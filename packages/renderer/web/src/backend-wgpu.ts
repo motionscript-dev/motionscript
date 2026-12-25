@@ -840,9 +840,10 @@ export class WgpuBackend {
                 }
                 const sample = img.sample3d;
                 if (sample) {
-                    this.r.scene3d_sample(img.id, true, ...sample);
+                    const [jx, jy, lx, ly, gx, gy, part, boxes] = sample;
+                    this.r.scene3d_sample(img.id, boxes ? 2 : 1, jx, jy, lx, ly, gx, gy, part);
                     this.sampled3d.add(img.id);
-                } else if (this.sampled3d.delete(img.id)) this.r.scene3d_sample(img.id, false, 0, 0, 0, 0, 0, 0, 0);
+                } else if (this.sampled3d.delete(img.id)) this.r.scene3d_sample(img.id, 0, 0, 0, 0, 0, 0, 0, 0);
                 this.bindTextures3d(img, table);
             } else {
                 this.forgetScene3d(img.id);

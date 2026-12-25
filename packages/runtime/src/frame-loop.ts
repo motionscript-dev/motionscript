@@ -3,7 +3,7 @@ import {
     AssetTimeline, type AssetTimelineResult, type FrameRange, type ProjectDocument, type Registry,
     isFatalRenderIssue, RenderBackendError, type RenderIssue, renderIssueKey, renderSettled, SETTLE_PASSES,
     type FrameSpec, type Size2D, spansCovering, StateEvaluator, type StorageAdapter, type ThemeTokens, yieldToScheduler,
-    type FrameSampling, type ResolvedSampling, resolveSampling, shutterOffset, subframeSamples, type Subframe,
+    type FrameSampling, type ResolvedSampling, resolveSampling, shutterOffset, SOFT_BOX_SAMPLES, subframeSamples, type Subframe,
 } from "@motionscript/core";
 
 /** Rendering a timeline is portable; encoding is not, so the codec is injected as a `VideoFrameSink` (the browser's mediabunny over WebCodecs, a server's ffmpeg). */
@@ -120,13 +120,16 @@ async function settleWarm(storageAdapter: StorageAdapter, pass: () => void, fram
 interface FramePlan {
     sampling: ResolvedSampling;
     samples: Subframe[];
+    /** What a frame drawn once is averaged over again, by the soft boxes' light points alone, where one casts a shadow. */
+    softBoxes: Subframe[];
     /** Logical px per output pixel, what a sample's shift is a fraction of. */
     pixel: number;
 }
 
-function framePlan(params: CommonParams, scale: number): FramePlan {
+function framePlan(params: CommonParams, scale: number, still = false): FramePlan {
     const sampling = resolveSampling(params.sampling);
-    return { sampling, samples: subframeSamples(sampling.samples), pixel: 1 / (params.outputScale ?? scale) };
+    const softBoxes = still && sampling.samples === 1 && params.sampling?.samples === undefined ? subframeSamples(SOFT_BOX_SAMPLES) : [];
+    return { sampling, samples: subframeSamples(sampling.samples), softBoxes, pixel: 1 / (params.outputScale ?? scale) };
 }
 
 const UNSAMPLED_FEATURE = "export:samples";
@@ -162,6 +165,7 @@ async function drawFrame(
         }
         stateEvaluator.layout(measurer);
         await renderWarmFrame(harness, render, frame);
+        if (plan.softBoxes.length > 0 && renderContext.drewSoftBoxShadows()) await averageSoftBoxes(harness, render, frame, plan.softBoxes);
         return;
     }
     const scene = plan.sampling.shutter;
@@ -185,6 +189,23 @@ async function drawFrame(
                 stateEvaluator.layout(measurer);
                 renderContext.execute(render);
             }, frame);
+            renderContext.addSample();
+        }
+        renderContext.endSamples();
+    } finally {
+        renderContext.setSample(null);
+    }
+}
+
+/** The frame as it stands, averaged over points across its soft boxes: nothing else in it moves, so text and edges keep their pixels. */
+async function averageSoftBoxes(harness: RenderHarness, render: () => void, frame: number, samples: readonly Subframe[]): Promise<void> {
+    const { renderContext } = harness;
+    const count = samples.length;
+    if (!renderContext.beginSamples(count)) return;
+    try {
+        for (const [index, { lightX, lightY }] of samples.entries()) {
+            renderContext.setSample({ index, count, jitterX: 0, jitterY: 0, lensX: 0, lensY: 0, lightX, lightY, softBoxes: true });
+            await renderWarmFrame(harness, render, frame);
             renderContext.addSample();
         }
         renderContext.endSamples();
@@ -403,7 +424,8 @@ export async function drawFrameAt(params: DrawFrameParams): Promise<DrawnFrame> 
     if (project.tracks.length === 0) throw new Error("The project has no tracks to render.");
 
     renderContext.pixelRatio = scale;
-    const plan = framePlan(params, scale);
+    // Something else is drawn over an inspected frame.
+    const plan = framePlan(params, scale, !params.inspect);
     const { store, precomper, stateEvaluator, measurer, loads } = prepare(params);
     const restorePolicy = exactDecodes(storageAdapter);
     try {

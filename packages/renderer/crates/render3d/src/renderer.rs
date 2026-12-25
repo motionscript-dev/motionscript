@@ -417,7 +417,7 @@ impl Renderer3D {
         let eye = Eye::new(&scene, &self.sample, span, width, height);
         let mirrors = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.mirror.amount > 0.0 || m.surface.as_ref().is_some_and(|s| s.mirror)));
         let filter = match () {
-            _ if self.sample.active => shadows::Filter::Sharp,
+            _ if self.sample.whole() => shadows::Filter::Sharp,
             _ if settings.shadow_map_size <= FEW_SAMPLES => shadows::Filter::Few,
             _ => shadows::Filter::Soft,
         };
@@ -444,7 +444,7 @@ impl Renderer3D {
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = far(span);
-        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.active, scene.lights.iter().any(|l| l.kind == LightKind::Area), span, &eye, looks, (width, height));
+        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.whole(), scene.lights.iter().any(|l| l.kind == LightKind::Area), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
 

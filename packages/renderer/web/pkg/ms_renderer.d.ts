@@ -151,9 +151,9 @@ export class Renderer {
      */
     scene3d_pixels(scene: number, tex: number, rgba: Uint8Array | number[], width: number, height: number, kind: number): void;
     /**
-     * What 3D scene `id` draws as this subframe: a shift in texels, a lens point, a light point and how much of a light's width the subframe stands for; `active` false for none.
+     * What 3D scene `id` draws as this subframe: a shift in texels, a lens point, a light point and how much of a light's width the subframe stands for. `of`: 0 for none, 2 for the soft boxes alone.
      */
-    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number): void;
+    scene3d_sample(id: number, of: number, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number): void;
     /**
      * What the last 3D scenes recorded that `ms-render3d` doesn't draw.
      */

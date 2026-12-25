@@ -302,9 +302,10 @@ fn sampled(f: Found, layer: i32, size: f32, sun: bool, looks: vec4<f32>, front: 
     // The hardware compares four texels at one depth, so they are held against the plane a little nearer to the light.
     let front_of = f.at.z - min(steep, 0.5 * radius * deep) - f.slack;
     // A tap counts what is far enough off to be between here and that part of the light. Not where all around is covered:
-    // what is nearest to the light then hides that what is behind it goes on, and light would come in there.
+    // what is nearest to the light then hides that what is behind it goes on, and light would come in there. By degrees, or a pixel
+    // with one look past it all would be a bright dot.
     let behind = 1.0 - textureSampleCompareLevel(shadow_tex, shadow_sampler, at, layer, saturate(front_of));
-    let hidden = saturate(front * 10.0 - 79.0) * behind;
+    let hidden = saturate(front * 1.5 - 9.75) * behind;
     let nearer = 0.5 * (1.0 - hidden) * deep;
     let tilt = onto_lamp(shape, f.slope) * radius;
     var sum = 0.0;

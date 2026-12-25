@@ -25,6 +25,12 @@ the frame goes to the encoder.
   draw. The buffer is `width × height × 16` bytes and must fit the device's
   largest storage binding, or the frame draws once and reports
   `export:samples`.
+- **A soft box in a still.** Drawn once, the shadow of a `softBox` is grainy. A still that names no
+  `samples` is therefore drawn once as ever and then 16 times more (`SOFT_BOX_SAMPLES`), with only the box's light point
+  moving (`RenderSample.softBoxes`), and those are averaged. No pixel, lens or time moves, so text, edges and other
+  lights' shadows stay as one draw has them. Nothing is drawn again where no soft box casts. It takes 0.3 to 0.7 s at 1080p.
+  A video stays at one draw a frame: the same would take 10 s of it from about 5 s to minutes, and ordinary
+  samples, though cheaper, soften text, as `supersample` drops to 1.
 - **What subframes cost.** Each sample re-evaluates, lays out and draws the
   frame; decode and asset loads stay once per frame. Exporting 10 frames of the
   e2e `subframe-*` scenes at 960×540 through `@motionscript/server` on WARP (the

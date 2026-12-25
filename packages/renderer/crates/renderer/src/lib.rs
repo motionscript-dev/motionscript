@@ -315,10 +315,10 @@ mod api {
             self.core.accum_clear();
         }
 
-        /// What 3D scene `id` draws as this subframe: a shift in texels, a lens point, a light point and how much of a light's width the subframe stands for; `active` false for none.
+        /// What 3D scene `id` draws as this subframe: a shift in texels, a lens point, a light point and how much of a light's width the subframe stands for. `of`: 0 for none, 2 for the soft boxes alone.
         #[allow(clippy::too_many_arguments)]
-        pub fn scene3d_sample(&mut self, id: u32, active: bool, jx: f32, jy: f32, lx: f32, ly: f32, gx: f32, gy: f32, part: f32) {
-            self.core.scene3d_sample(id, ms_render3d::Sample3D { active, jitter: [jx, jy], lens: [lx, ly], light: [gx, gy], part });
+        pub fn scene3d_sample(&mut self, id: u32, of: u32, jx: f32, jy: f32, lx: f32, ly: f32, gx: f32, gy: f32, part: f32) {
+            self.core.scene3d_sample(id, ms_render3d::Sample3D { active: of > 0, boxes: of == 2, jitter: [jx, jy], lens: [lx, ly], light: [gx, gy], part });
         }
 
         /// Renders the scene offscreen and resolves to RGBA8 pixels (row-major,

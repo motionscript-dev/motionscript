@@ -33,7 +33,7 @@ export class R3d {
      * Uploads straight-alpha RGBA8 pixels (first row at v = 0) as texture
      * `id`, mipmapped; `srgb` for colour maps.
      */
-    upload_texture(id: number, rgba: Uint8Array | number[], width: number, height: number, srgb: boolean): void;
+    upload_texture(id: number, rgba: Uint8Array | number[], width: number, height: number, kind: number): void;
     /**
      * Resolves once the GPU has finished all submitted work.
      */
@@ -54,11 +54,11 @@ export interface InitOutput {
     readonly r3d_stats: (a: number) => [number, number];
     readonly r3d_upload_texture: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly r3d_wait_gpu: (a: number) => any;
-    readonly wasm_bindgen_c54cff2367d5891d___convert__closures_____invoke___js_sys_5cb9a9fb1a86bdfe___Function_fn_wasm_bindgen_c54cff2367d5891d___JsValue_____wasm_bindgen_c54cff2367d5891d___sys__Undefined___js_sys_5cb9a9fb1a86bdfe___Function_fn_wasm_bindgen_c54cff2367d5891d___JsValue_____wasm_bindgen_c54cff2367d5891d___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen_c54cff2367d5891d___convert__closures_____invoke___wasm_bindgen_c54cff2367d5891d___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_c54cff2367d5891d___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c54cff2367d5891d___convert__closures_____invoke___wasm_bindgen_c54cff2367d5891d___sys__JsNullable_wgpu_a064b5c3144d01e0___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_c54cff2367d5891d___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c54cff2367d5891d___convert__closures_____invoke___wasm_bindgen_c54cff2367d5891d___sys__JsNullable_wgpu_a064b5c3144d01e0___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_c54cff2367d5891d___JsError___true__12: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c54cff2367d5891d___convert__closures_____invoke___wasm_bindgen_c54cff2367d5891d___sys__JsNullable_wgpu_a064b5c3144d01e0___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_c54cff2367d5891d___JsError___true__13: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_33200cd510a38d94___convert__closures_____invoke___js_sys_2897d005e2db0f3f___Function_fn_wasm_bindgen_33200cd510a38d94___JsValue_____wasm_bindgen_33200cd510a38d94___sys__Undefined___js_sys_2897d005e2db0f3f___Function_fn_wasm_bindgen_33200cd510a38d94___JsValue_____wasm_bindgen_33200cd510a38d94___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_33200cd510a38d94___convert__closures_____invoke___wasm_bindgen_33200cd510a38d94___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_33200cd510a38d94___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_33200cd510a38d94___convert__closures_____invoke___wasm_bindgen_33200cd510a38d94___sys__JsNullable_wgpu_c82e2fa70aa4223e___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_33200cd510a38d94___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_33200cd510a38d94___convert__closures_____invoke___wasm_bindgen_33200cd510a38d94___sys__JsNullable_wgpu_c82e2fa70aa4223e___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_33200cd510a38d94___JsError___true__12: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_33200cd510a38d94___convert__closures_____invoke___wasm_bindgen_33200cd510a38d94___sys__JsNullable_wgpu_c82e2fa70aa4223e___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_33200cd510a38d94___JsError___true__13: (a: number, b: number, c: any) => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
