@@ -7,7 +7,7 @@ import {
     activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
-    type TextSegment, type TileRect, type TransformState, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter,
+    type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter,
 } from "@motionscript/core";
 import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
 import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
@@ -112,6 +112,14 @@ let sceneVersion = 1 << 20;
 
 /** Device px along a tile's longer edge before it is drawn coarser: a 4K frame's width fits. */
 const MAX_TILE_EDGE = 4096;
+
+/** Device px along a scene view's longer edge, the least a WebGPU device's textures reach. */
+const MAX_VIEW_EDGE = 8192;
+
+const rgba = (color: Color): [number, number, number, number] => {
+    const c = typeof color === "string" ? parseColor(color) : color;
+    return [c[0], c[1], c[2], 1];
+};
 
 /** core's kebab-case blend names to the doc's ("color-dodge" → "colorDodge"). */
 function docBlend(b: string): BlendMode | null {
@@ -324,6 +332,53 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     /** The group the scene draws into under the root (a host's frame clip). */
     protected frameGroup(root: Node): Node {
         return root;
+    }
+
+    /** The frame's size, which a surface may show more than. */
+    protected frameSize(): Size2D {
+        return { width: this.width, height: this.height };
+    }
+
+    override drawSceneView(view: SceneViewDraw, draw: () => void): boolean {
+        const { doc, width, height } = this;
+        const root = this.rootTransform();
+        doc.rect(doc.root, { w: width, h: height, fill: { kind: "solid", color: rgba(view.background) } });
+        const world = doc.group(doc.root, { transform: root });
+
+        const size = this.frameSize();
+        const inset = view.inset ?? { x: 0, y: 0, width: 0, height: 0 };
+        const scale = Math.min(inset.width / size.width, inset.height / size.height);
+        const group = doc.group(doc.root, {
+            transform: [scale, 0, 0, scale, width / 2 + inset.x, height / 2 + inset.y],
+            clip: { x: -size.width / 2, y: -size.height / 2, w: size.width, h: size.height, r: 0 },
+            ...(view.inset === null && { opacity: 0 }),
+        });
+        doc.rect(group, { transform: [1, 0, 0, 1, -size.width / 2, -size.height / 2], w: size.width, h: size.height, fill: { kind: "solid", color: [0, 0, 0, 1] } });
+        const outer = this.stack;
+        this.scene = { group, from: group.children.length };
+        this.stack = [group];
+        draw();
+
+        this.stack = [world];
+        const inverse = invert(root);
+        const { rect } = view;
+        if (inverse && rect.width > 0 && rect.height > 0) {
+            // Even about the rect's centre, where the view looks: what hangs off one side is drawn on both.
+            let halfW = 0, halfH = 0;
+            for (const [x, y] of [[0, 0], [width, height]]) {
+                halfW = Math.max(halfW, Math.abs(inverse[0] * x + inverse[4] - rect.x));
+                halfH = Math.max(halfH, Math.abs(inverse[3] * y + inverse[5] + rect.y));
+            }
+            const scene = view.scene((2 * halfH) / rect.height);
+            if (scene) {
+                const w = 2 * halfW, h = 2 * halfH;
+                const ratio = Math.min(this.assets.deviceScale(), 2 * this.pixelRatio, MAX_VIEW_EDGE / Math.max(w, h));
+                const x = rect.x - halfW, y = -rect.y - halfH;
+                doc.rect(world, { transform: [1, 0, 0, 1, x, y], w, h, fill: { kind: "image", image: this.assets.scene3d(scene, w, h, ratio), box: [0, 0, w, h], fit: "stretch" } });
+            }
+        }
+        this.stack = outer;
+        return true;
     }
 
     screenshot(): string | undefined {

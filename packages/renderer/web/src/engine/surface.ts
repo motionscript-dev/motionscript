@@ -360,6 +360,10 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         return this.clipToFrame ? this.doc.group(root, { clip: { ...box, r: 0 } }) : root;
     }
 
+    protected override frameSize(): Size2D {
+        return this.frame ?? super.frameSize();
+    }
+
     /** Hands the last recorded frame to the renderer, once it has started. */
     private present(): void {
         if (!this.syncDoc()) return;

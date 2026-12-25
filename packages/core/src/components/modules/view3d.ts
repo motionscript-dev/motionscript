@@ -85,8 +85,8 @@ export const state = {
 };
 
 export const commands = commandsFor(state, {
-    /** Swing the default camera: only the angles given move. */
-    orbitTo: { args: ["orbit", "elevation", "zoom"] },
+    /** Move the default camera: only what is given moves. */
+    orbitTo: { args: ["orbit", "elevation", "zoom", "target", "frustumHeight"] },
     lookTo: { args: ["target"] },
     /** Move one of the lights, by its place in the list: only the fields given move, each from where it stands. */
     lightTo: {

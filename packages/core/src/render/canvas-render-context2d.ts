@@ -13,6 +13,7 @@ import { EMPTY_TEXT_STYLE, textOps } from "@/attributes/text/ops";
 import { applyGraphicsTextDefaults } from "./text-defaults";
 import type { NodeRenderState, RasterizedSurface, RenderContext2D, RenderPass2D, SpaceRects, EffectTarget, SvgExport, SvgExportOptions, TileRect } from "./render-context2d";
 import type { NodeEffect } from "@/attributes/shape/effects/union";
+import type { SceneViewDraw } from "@/runtime/scene-view";
 
 /** What one subframe of a sampled frame draws differently (see `runtime/subframes`). */
 export interface RenderSample {
@@ -114,6 +115,14 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
      * nothing, and returns `false`.
      */
     captureNodes(nodeIds: readonly string[], draw: () => void): boolean {
+        return false;
+    }
+
+    /**
+     * Within {@link execute}: draws a host's view of a 3D scene over the whole surface, and `draw` (the frame) small in
+     * its inset. A backend that cannot draws nothing, and returns `false`.
+     */
+    drawSceneView(view: SceneViewDraw, draw: () => void): boolean {
         return false;
     }
 

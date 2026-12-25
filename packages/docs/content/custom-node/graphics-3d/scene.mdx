@@ -36,7 +36,7 @@ Canvas3D({ projection: 'orthographic', frustumHeight: 8, orbit: 45, elevation: 3
 
 The aspect ratio always tracks the viewport's layout box; there is no prop for it.
 
-Two commands move the camera, each moving only what it is given: `orbitTo` (`orbit`, `elevation`, `zoom`) and `lookTo` (`target`):
+Two commands move the camera, each moving only what it is given: `orbitTo` (`orbit`, `elevation`, `zoom`, `target`, `frustumHeight`) and `lookTo` (`target` alone):
 
 ```tsx
 export default {

@@ -15,6 +15,7 @@ import type {
     AssetTimelineResult,
     ProjectDocument,
     ReparentPlacement,
+    SceneView,
     VisualDocument,
     Session,
     Size2D,
@@ -230,6 +231,13 @@ export interface Player {
     /** Layer transient props over a node without rebuilding its track. */
     setNodeOverride(path: string, props: NodeOverride): void;
     clearNodeOverrides(path?: string): void;
+    /**
+     * Look round one 3D viewport's scene over the whole surface, or back at the frame (`null`). It is the player's,
+     * not the document's: a screenshot or an export shows the frame.
+     */
+    setSceneView(view: SceneView | null): void;
+    /** Points of the scene in the 3D viewport at `path`, in viewport space; `null` entries are behind the camera. */
+    projectScene3D(path: string, points: readonly Vector3[]): (Vector2 | null)[] | null;
 }
 
 /**
@@ -421,6 +429,11 @@ export function useMotionPlayer(options: MotionPlayerOptions): Player {
         controllerRef.current?.setMuted(muted);
     }, [session, muted]);
 
+    const sceneViewRef = useRef<SceneView | null>(null);
+    useEffect(() => {
+        if (sceneViewRef.current) controllerRef.current?.setSceneView(sceneViewRef.current);
+    }, [session]);
+
     // Parks a new session on the frame the playhead holds, so a rebuild keeps its
     // place. The seek pauses the clock the effect above just started, so a player
     // that was playing resumes once the park lands (assets loaded, so the first
@@ -516,6 +529,12 @@ export function useMotionPlayer(options: MotionPlayerOptions): Player {
             setNodeOverride: (path: string, props: NodeOverride) =>
                 controllerRef.current?.setNodeOverride(path, props),
             clearNodeOverrides: (path?: string) => controllerRef.current?.clearNodeOverrides(path),
+            setSceneView: (view: SceneView | null) => {
+                sceneViewRef.current = view;
+                controllerRef.current?.setSceneView(view);
+            },
+            projectScene3D: (path: string, points: readonly Vector3[]) =>
+                controllerRef.current?.projectScene3D(path, points) ?? null,
         };
     });
 
