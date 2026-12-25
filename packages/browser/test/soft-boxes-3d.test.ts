@@ -24,7 +24,7 @@ const things = component3d({
 
 const document_: CompositionDocument = comp([
     node("view", "canvas3d", {
-        width: "fill", height: "fill", fill: "#000000", orbit: 90, elevation: 12, distance: 6, fov: 38, target: [0, 0.6, 0], environment: { type: "none" },
+        width: "fill", height: "fill", fill: "#000000", orbit: 90, elevation: 12, distance: 6, fov: 38, target: [0, 0.6, 0], environment: { type: "none" }, indirect: false,
         lights: [
             { type: "softBox", intensity: 1, position: [-1.6, 1.8, 2.8], target: [0, 0.5, 0], width: 1.2, height: 2 },
             { type: "softBox", color: "#ffd0a0", intensity: 0.6, position: [3, 1.4, 1], target: [0, 0.5, 0], width: 0.5, height: 2, shadow: false },
