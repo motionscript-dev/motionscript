@@ -18,6 +18,7 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/tone.wgsl"),
     include_str!("shaders/mesh/layers.wgsl"),
     include_str!("shaders/mesh/pattern.wgsl"),
+    include_str!("shaders/mesh/folds.wgsl"),
     include_str!("shaders/mesh/stack.wgsl"),
     include_str!("shaders/mesh/subsurface.wgsl"),
     include_str!("shaders/mesh/surface.wgsl"),
@@ -82,7 +83,7 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
          @location(9) @interpolate(flat) user_n0: vec3<f32>,\n    @location(10) @interpolate(flat) user_n1: vec3<f32>,\n    @location(11) @interpolate(flat) user_n2: vec3<f32>,\n};",
     );
     edit(
-        "fn vs_main(v: VsIn) -> VsOut {\n",
+        "fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {\n",
         "fn vs_main(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> VsOut {\n    let v = user_vertex(stood(raw), ii, vi);\n",
     );
     edit(
@@ -133,7 +134,7 @@ fn identified_in(mesh: &str) -> String {
         s = s.replace(from, to);
     };
     edit("    @location(6) model_scale: vec3<f32>,\n};", "    @location(6) model_scale: vec3<f32>,\n    @location(7) @interpolate(flat) object: u32,\n};");
-    edit("fn vs_main(v: VsIn) -> VsOut {\n", "fn vs_main(v: VsIn, @builtin(instance_index) ii: u32) -> VsOut {\n");
+    edit("fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {\n", "fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {\n");
     edit(
         "    return seen_vertex(v);",
         "    var out = seen_vertex(v);\n    out.object = select(draw.flags.z >> 8u, ii + 1u, draw.flags.z < 256u);\n    return out;",

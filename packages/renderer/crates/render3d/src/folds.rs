@@ -11,12 +11,16 @@ use std::f32::consts::FRAC_PI_2;
 const LEAST: f32 = 0.01;
 /// What is folded back onto itself is a sheet with two sides, not an edge.
 const MOST: f32 = 3.05;
+/// Points no farther apart than this share of the mesh's size are one, where a side of a triangle would be alone.
+const NEAR: f32 = 3e-5;
 /// Folds shorter than this share of the reach are taken together, or a fine mesh would have too many.
-const SMALL: f32 = 0.6;
+const SMALL: f32 = 0.15;
 /// What folds no more than this in all is no edge and no crease that any layer comes to: a little over `FLAT`, and under `SHALLOW`, in
 /// `mesh/stack.wgsl`, as noise moves an edge's border by less than its width.
 const SOFT_EDGE: f32 = 0.27;
 const SOFT_CREASE: f32 = 0.045;
+/// A mesh of more folds than this has none so short beside its reach that it matters how they are taken together.
+const DENSE: usize = 20_000;
 /// Places in the grid the folds may take in all, about; beyond it they are taken together over more of the mesh.
 const PLACES: f32 = 3_000_000.0;
 
@@ -80,43 +84,154 @@ fn folds(m: &MeshData) -> Vec<Fold> {
             sides.push([u.min(v), u.max(v), face << 1 | ((u > v) != turned) as u32]);
         }
     }
-    let mut sides = by_first(&sides, points.len(), |s| s[0]);
-    for same in sides.chunk_by_mut(|a, b| a[0] == b[0]) {
-        same.sort_unstable();
+    let mut found = Pairs { faces, out: Vec::new(), ends: Vec::new() };
+    let alone = found.pair(&points, sides);
+    if !alone.is_empty() {
+        let near = tolerance(&points);
+        let same = together(&points, &alone, near);
+        let alone = alone.into_iter().filter_map(|[u, v, face]| {
+            let (a, b) = (same[u as usize], same[v as usize]);
+            (a != b).then(|| [a.min(b), a.max(b), face ^ (a > b) as u32])
+        });
+        let alone = found.pair(&points, alone.collect());
+        found.pair(&points, split(&points, &alone, near));
+        for ends in &mut found.ends {
+            *ends = ends.map(|p| same[p as usize]);
+        }
+    }
+    joined(&found.out, &found.ends)
+}
+
+/// Sides of triangles, two and two.
+struct Pairs {
+    faces: Vec<Vec3>,
+    out: Vec<Fold>,
+    ends: Vec<[u32; 2]>,
+}
+
+impl Pairs {
+    /// Adds the folds between `sides`, and gives back those that are alone.
+    fn pair(&mut self, points: &[Vec3], sides: Vec<[u32; 3]>) -> Vec<[u32; 3]> {
+        let mut sides = by_first(&sides, points.len(), |s| s[0]);
+        for same in sides.chunk_by_mut(|a, b| a[0] == b[0]) {
+            same.sort_unstable();
+        }
+        let mut alone = Vec::new();
+        for same in sides.chunk_by(|a, b| a[..2] == b[..2]) {
+            match same {
+                [side @ [.., a], [.., b]] if (a ^ b) & 1 == 1 => {
+                    let (a, b) = if a & 1 == 0 { (a, b) } else { (b, a) };
+                    self.put(points, *side, a >> 1, b >> 1);
+                }
+                [_] | [_, _] => alone.extend(same),
+                // Where more than two meet, each with the one it bends the least to.
+                _ => {
+                    let mut back: Vec<[u32; 3]> = same.iter().filter(|s| s[2] & 1 == 1).copied().collect();
+                    for side in same.iter().filter(|s| s[2] & 1 == 0) {
+                        let n = self.faces[(side[2] >> 1) as usize];
+                        let to = |k: usize| n.dot(self.faces[(back[k][2] >> 1) as usize]);
+                        let Some(k) = (0..back.len()).max_by(|i, j| to(*i).total_cmp(&to(*j))) else {
+                            alone.push(*side);
+                            continue;
+                        };
+                        let with = back.swap_remove(k);
+                        self.put(points, *side, side[2] >> 1, with[2] >> 1);
+                    }
+                    alone.extend(back);
+                }
+            }
+        }
+        alone
     }
 
-    let mut out: Vec<Fold> = Vec::new();
-    let mut ends: Vec<[u32; 2]> = Vec::new();
-    let mut put = |[u, v, _]: [u32; 3], a: u32, b: u32| {
+    fn put(&mut self, points: &[Vec3], [u, v, _]: [u32; 3], a: u32, b: u32) {
         let (from, to) = (points[u as usize], points[v as usize]);
         let length = from.distance(to);
-        let (na, nb, along) = (faces[a as usize], faces[b as usize], (to - from) / length);
+        let (na, nb, along) = (self.faces[a as usize], self.faces[b as usize], (to - from) / length);
         let angle = along.dot(na.cross(nb)).atan2(na.dot(nb));
         if angle.abs() < LEAST || angle.abs() > MOST || !(length > 0.0 && length.is_finite()) {
             return;
         }
-        out.push(Fold { middle: (from + to) / 2.0, along, half: length / 2.0, bend: angle / FRAC_PI_2, faces: (na + nb).normalize_or_zero(), thick: 0.0 });
-        ends.push([u, v]);
-    };
-    for same in sides.chunk_by(|a, b| a[..2] == b[..2]) {
-        match same {
-            [side @ [.., a], [.., b]] if (a ^ b) & 1 == 1 => {
-                let (a, b) = if a & 1 == 0 { (a, b) } else { (b, a) };
-                put(*side, a >> 1, b >> 1);
-            }
-            [_] | [_, _] => {}
-            // Where more than two meet, each with the one it bends the least to.
-            _ => {
-                let mut back: Vec<u32> = same.iter().filter(|s| s[2] & 1 == 1).map(|s| s[2] >> 1).collect();
-                for side in same.iter().filter(|s| s[2] & 1 == 0) {
-                    let n = faces[(side[2] >> 1) as usize];
-                    let Some(k) = (0..back.len()).max_by(|i, j| n.dot(faces[back[*i] as usize]).total_cmp(&n.dot(faces[back[*j] as usize]))) else { break };
-                    put(*side, side[2] >> 1, back.swap_remove(k));
+        self.out.push(Fold { middle: (from + to) / 2.0, along, half: length / 2.0, bend: angle / FRAC_PI_2, faces: (na + nb).normalize_or_zero(), thick: 0.0 });
+        self.ends.push([u, v]);
+    }
+}
+
+/// How far apart two points are that are meant to be one.
+fn tolerance(points: &[Vec3]) -> f32 {
+    let (lo, hi) = points.iter().filter(|p| p.is_finite()).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    NEAR * lo.distance(hi) + 4.0 * f32::EPSILON * lo.abs().max(hi.abs()).max_element()
+}
+
+/// The cells from `lo` to `hi`, one or two along each axis for what is smaller than a cell.
+fn cells(lo: Vec3, hi: Vec3, size: f32) -> impl Iterator<Item = [i32; 3]> {
+    let (lo, hi) = ((lo / size).floor().as_ivec3(), (hi / size).floor().as_ivec3());
+    (lo.x..=hi.x).flat_map(move |x| (lo.y..=hi.y).flat_map(move |y| (lo.z..=hi.z).map(move |z| [x, y, z])))
+}
+
+/// The ends of `sides`, each once.
+fn ends_of(sides: &[[u32; 3]]) -> Vec<u32> {
+    let mut all: Vec<u32> = sides.iter().flat_map(|s| [s[0], s[1]]).collect();
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
+/// For each point, itself or the first end of `sides` that is within `near` of it: a point at a seam often is there once for each side,
+/// and not quite the same.
+fn together(points: &[Vec3], sides: &[[u32; 3]], near: f32) -> Vec<u32> {
+    let mut same: Vec<u32> = (0..points.len() as u32).collect();
+    let size = 16.0 * near;
+    let mut firsts: FastMap<[i32; 3], Vec<u32>> = FastMap::default();
+    for i in ends_of(sides) {
+        let p = points[i as usize];
+        let known = cells(p - near, p + near, size).filter_map(|c| firsts.get(&c)).flatten().find(|q| points[**q as usize].distance(p) <= near);
+        match known {
+            Some(q) => same[i as usize] = *q,
+            None => firsts.entry((p / size).floor().as_ivec3().to_array()).or_default().push(i),
+        }
+    }
+    same
+}
+
+/// `sides`, cut where another of them ends on them: an edge is often cut otherwise on one side than on the other.
+fn split(points: &[Vec3], sides: &[[u32; 3]], near: f32) -> Vec<[u32; 3]> {
+    let ends = ends_of(sides);
+    let (lo, hi) = ends.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), i| (lo.min(points[*i as usize]), hi.max(points[*i as usize])));
+    let size = (2.0 * (hi - lo).max_element() / (ends.len() as f32).cbrt()).max(16.0 * near);
+    let mut at: FastMap<[i32; 3], Vec<u32>> = FastMap::default();
+    for i in ends {
+        at.entry((points[i as usize] / size).floor().as_ivec3().to_array()).or_default().push(i);
+    }
+    let mut out = Vec::with_capacity(sides.len());
+    let mut on: Vec<(f32, u32)> = Vec::new();
+    for &[u, v, face] in sides {
+        let (a, b) = (points[u as usize], points[v as usize]);
+        let length = a.distance(b);
+        let along = (b - a) / length;
+        on.clear();
+        // Cell by cell the way it runs the most.
+        let steps = ((b - a).abs().max_element() / size).ceil().max(1.0);
+        for k in 0..steps as u32 {
+            let (from, to) = (a + (b - a) * (k as f32 / steps), a + (b - a) * ((k + 1) as f32 / steps));
+            for i in cells(from.min(to) - near, from.max(to) + near, size).filter_map(|c| at.get(&c)).flatten() {
+                let to = points[*i as usize] - a;
+                let t = to.dot(along);
+                if t > near && t < length - near && (to - along * t).length() <= near {
+                    on.push((t, *i));
                 }
             }
         }
+        on.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let mut last = u;
+        for i in on.iter().map(|o| o.1).chain([v]) {
+            if i != last {
+                out.push([last.min(i), last.max(i), face ^ ((last > i) as u32)]);
+                last = i;
+            }
+        }
     }
-    joined(&out, &ends)
+    out
 }
 
 /// `folds` that go from `ends` to `ends`, straight runs of sharp ones as one: a mesh cut finer has its edges as they were.
@@ -179,12 +294,12 @@ fn by_first<T: Copy>(all: &[T], many: usize, of: impl Fn(&T) -> u32) -> Vec<T> {
     out
 }
 
-/// `folds`, those shorter than `small` taken together.
-fn gathered(folds: &[Fold], small: f32) -> Vec<Fold> {
+/// `folds`, those shorter than `small` taken together; the longer ones too, if `long`, that run side by side.
+fn gathered(folds: &[Fold], small: f32, long: bool) -> Vec<Fold> {
     let mut heaps = Heaps { of: FastMap::default(), all: Vec::new(), size: small };
     let mut out = Vec::new();
     for f in folds {
-        if 2.0 * f.half < small { heaps.put(f) } else { out.push(*f) }
+        if long || 2.0 * f.half < small { heaps.put(f) } else { out.push(*f) }
     }
     out.extend(heaps.all.iter().filter_map(|h| h.fold(small)));
     out
@@ -192,7 +307,7 @@ fn gathered(folds: &[Fold], small: f32) -> Vec<Fold> {
 
 /// Small folds that lie together and face the same way, as one.
 struct Heaps {
-    of: FastMap<[i32; 4], u32>,
+    of: FastMap<[i32; 5], u32>,
     all: Vec<Heap>,
     size: f32,
 }
@@ -225,7 +340,10 @@ impl Heaps {
     fn put(&mut self, f: &Fold) {
         let cell = (f.middle / self.size).floor();
         let axis = f.faces.abs().max_position();
-        let key = [cell.x as i32, cell.y as i32, cell.z as i32, 2 * axis as i32 + (f.faces[axis] < 0.0) as i32];
+        let long = 2.0 * f.half / self.size;
+        // Which way it runs matters more the longer it is.
+        let run = if long < 1.0 { 0 } else { let a = f.along * f.along.dot(Vec3::new(1.0, 0.1, 0.01)).signum(); (a * 8.0).round().dot(Vec3::new(1.0, 20.0, 400.0)) as i32 };
+        let key = [cell.x as i32, cell.y as i32, cell.z as i32, 2 * axis as i32 + (f.faces[axis] < 0.0) as i32 + 8 * (long * 2.0).log2().max(0.0) as i32, run];
         let i = *self.of.entry(key).or_insert_with(|| {
             self.all.push(Heap { cell: (cell + 0.5) * self.size, ..Default::default() });
             self.all.len() as u32 - 1
@@ -290,7 +408,8 @@ fn strength<'a>(p: Vec3, folds: impl Iterator<Item = &'a Fold>, reach: f32, way:
 /// block's 64 cells, the folds of each cell, the folds. Gives back their head: where the table starts and how many bits a place in it
 /// has, where the cells' folds start and where the folds do, the cells' size.
 /// What is around folds too soft to be an edge (`way` 1) or a crease (-1) is left out, so a pixel there has nothing to look at.
-fn filed(folds: &[Fold], cell: f32, way: f32, words: &mut Vec<u32>) -> [u32; 4] {
+/// If a pixel would have too many to look at it says how much more they should be taken together, unless this is the `last_try`.
+fn filed(folds: &[Fold], cell: f32, way: f32, last_try: bool, words: &mut Vec<u32>) -> Result<[u32; 4], i32> {
     let mut known: FastMap<[i32; 3], u32> = FastMap::default();
     let mut cells: Vec<[i32; 3]> = Vec::new();
     let mut found: Vec<[u32; 2]> = Vec::new();
@@ -315,6 +434,10 @@ fn filed(folds: &[Fold], cell: f32, way: f32, words: &mut Vec<u32>) -> [u32; 4] 
     }
     let found = by_first(&found, cells.len(), |f| f[0]);
     let lists: Vec<&[[u32; 2]]> = found.chunk_by(|a, b| a[0] == b[0]).collect();
+    let most = lists.iter().map(|l| l.len()).max().unwrap_or(0);
+    if !last_try && most > MANY {
+        return Err(if most > 2 * MANY { 2 } else { 1 });
+    }
     let least = if way > 0.0 { SOFT_EDGE } else { SOFT_CREASE };
     // Points along each fold, no farther apart than a cell, and whether the mesh folds enough there.
     let points = |f: &Fold| 2 * (f.half / cell).ceil().max(1.0) as usize;
@@ -404,7 +527,7 @@ fn filed(folds: &[Fold], cell: f32, way: f32, words: &mut Vec<u32>) -> [u32; 4] 
             pair(a.x, a.y), pair(a.z, n.x), pair(n.y, n.z), half(f.bend) | half(f.thick / cell) << 16,
         ]);
     }
-    head
+    Ok(head)
 }
 
 /// `v`, of 0 or between 1e-4 and 6e4, as the bits of a half.
@@ -416,6 +539,8 @@ fn half(v: f32) -> u32 {
 
 /// How far from a cell's middle a fold may be that a pixel in it sees, in cells.
 const SEES: f32 = 1.867;
+/// Where a cell has more folds than this they are taken together over more of the mesh.
+const MANY: usize = 400;
 /// As many of a cell's folds are looked at.
 const FULL: usize = 1023;
 
@@ -440,6 +565,11 @@ impl Asked {
         let axes = if one > 0.0 { (unit.abs() / one * 4096.0).round() / 4096.0 } else { Vec3::ONE };
         Asked { steps: reach.map(|r| (r > 0.0 && one > 0.0).then(|| (2.0 * (r / one).log2()).ceil() as i32)), axes: axes.to_array().map(f32::to_bits) }
     }
+
+    /// How long its axes are to each other.
+    pub fn axes(&self) -> Vec3 {
+        Vec3::from(self.axes.map(f32::from_bits))
+    }
 }
 
 /// How long a unit is on the whole that isn't as long along each axis: what folds are measured in.
@@ -447,10 +577,40 @@ pub fn even(unit: Vec3) -> f32 {
     unit.element_product().abs().cbrt()
 }
 
-/// A mesh's folds for the shader: the heads of those around its edges and of those around its creases, all 0 where it has none, and they.
-/// Also whether it has any of each.
-pub fn found(m: &MeshData, asked: &Asked) -> (Vec<u32>, [bool; 2]) {
-    let axes = Vec3::from(asked.axes.map(f32::from_bits));
+/// A mesh's folds for the shader.
+pub struct Found {
+    /// The heads of those around its edges and of those around its creases, all 0 where it has none, and they; then how long the longest
+    /// side around each vertex is.
+    pub words: Vec<u32>,
+    /// Whether it has any of each.
+    pub has: [bool; 2],
+    /// Where the sides begin in `words`, and the shortest of them.
+    pub sides: u32,
+    pub finest: f32,
+}
+
+/// The longest side of the triangles around each vertex.
+fn longest(m: &MeshData) -> Vec<f32> {
+    let mut out = vec![0.0f32; m.positions.len()];
+    let at = |i: u32| m.positions.get(i as usize).map_or(Vec3::NAN, |p| Vec3::from(*p));
+    let mut of = |t: [u32; 3]| {
+        let [a, b, c] = t.map(at);
+        let most = a.distance_squared(b).max(b.distance_squared(c)).max(c.distance_squared(a));
+        if most > 0.0 {
+            t.iter().for_each(|i| out[*i as usize] = out[*i as usize].max(most));
+        }
+    };
+    match &m.indices {
+        Some(i) => i.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|i| (*i as usize) < m.positions.len())).for_each(|t| of(*t)),
+        None => (0..m.positions.len() as u32 / 3).for_each(|t| of([3 * t, 3 * t + 1, 3 * t + 2])),
+    }
+    // What no triangle has is never drawn.
+    out.iter_mut().for_each(|v| *v = if *v > 0.0 { v.sqrt() } else { f32::MAX });
+    out
+}
+
+pub fn found(m: &MeshData, asked: &Asked) -> Found {
+    let axes = asked.axes();
     let stretched;
     let m = if axes == Vec3::ONE {
         m
@@ -469,16 +629,25 @@ pub fn found(m: &MeshData, asked: &Asked) -> (Vec<u32>, [bool; 2]) {
     for (c, way) in [1.0, -1.0].into_iter().enumerate() {
         let Some(step) = asked.steps[c].filter(|_| has[c]) else { continue };
         let reach = (step as f32 / 2.0).exp2();
-        let mut small = SMALL * reach;
-        let mut folds = gathered(&all, small);
-        while folds.iter().map(|f| (f.half * 2.0 / reach + 3.0) * 9.0).sum::<f32>() > PLACES {
-            small *= 1.5;
-            folds = gathered(&all, small);
-        }
-        let head = filed(&folds, reach, way, &mut words);
+        let dense = all.len() > DENSE;
+        let mut much = if dense { 3 } else { 0 };
+        let head = loop {
+            let share = SMALL * 1.6f32.powi(much);
+            let folds = gathered(&all, share * reach, much > 0 && !dense);
+            let places = folds.iter().map(|f| (f.half * 2.0 / reach + 3.0) * 9.0).sum::<f32>();
+            let last_try = share > 0.9;
+            match if places > PLACES && !last_try { Err(1) } else { filed(&folds, reach, way, last_try, &mut words) } {
+                Ok(head) => break head,
+                Err(more) => much += more,
+            }
+        };
         words[4 * c..][..4].copy_from_slice(&head);
     }
-    (words, has)
+    let long = longest(m);
+    let sides = words.len() as u32;
+    words.extend(long.iter().map(|v| v.to_bits()));
+    words.resize(words.len().next_multiple_of(4), 0);
+    Found { words, has, sides, finest: long.into_iter().fold(f32::MAX, f32::min) }
 }
 
 #[cfg(test)]
@@ -520,13 +689,59 @@ mod tests {
 
     #[test]
     fn a_mesh_with_nothing_but_creases_has_no_edges() {
-        assert_eq!(found(&corner(3), &Asked::new([0.02, 0.05], Vec3::ONE)).1, [false, true]);
+        assert_eq!(found(&corner(3), &Asked::new([0.02, 0.05], Vec3::ONE)).has, [false, true]);
     }
 
     #[test]
     fn halves_are_as_the_shader_reads_them() {
         for (v, bits) in [(0.0, 0), (1.0, 0x3c00), (-0.5, 0xb800), (0.25, 0x3400)] {
             assert_eq!(half(v), bits, "{v}");
+        }
+    }
+
+    /// A box 1 on a side as triangles with points of their own, its faces cut into `cuts` by as many, moved by `by` at the most.
+    fn soup(cuts: [usize; 3], by: f32) -> MeshData {
+        let mut m = MeshData::default();
+        let mut seed = 1u32;
+        for side in 0..6 {
+            let (axis, out) = (side / 2, side % 2);
+            let n = cuts[axis];
+            for k in 0..n * n {
+                let square = |x: usize, y: usize| [(k % n + x) as f32 / n as f32, (k / n + y) as f32 / n as f32];
+                let mut two = [square(0, 0), square(1, 0), square(1, 1), square(0, 0), square(1, 1), square(0, 1)];
+                if out == 0 {
+                    two.reverse();
+                }
+                for [a, b] in two {
+                    let mut p = [0.0; 3];
+                    (p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3]) = (out as f32, a, b);
+                    m.positions.push(p.map(|v| {
+                        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        v + (seed as f32 / u32::MAX as f32 - 0.5) * by
+                    }));
+                    let mut n = [0.0; 3];
+                    n[axis] = 2.0 * out as f32 - 1.0;
+                    m.normals.push(n);
+                    m.uvs.push([0.0; 2]);
+                }
+            }
+        }
+        m
+    }
+
+    #[test]
+    fn a_mesh_neednt_be_joined_to_fold() {
+        for (cuts, by) in [([1; 3], 0.0), ([8; 3], 0.0), ([1; 3], 1e-7), ([8; 3], 1e-5)] {
+            let sharp: Vec<Fold> = folds(&soup(cuts, by)).into_iter().filter(|f| f.bend.abs() > 0.1).collect();
+            assert!((2.0 * sharp.iter().map(|f| f.half).sum::<f32>() - 12.0).abs() < 1e-2 && sharp.iter().all(|f| (f.bend - 1.0).abs() < 0.01), "{cuts:?} {by}");
+        }
+    }
+
+    #[test]
+    fn an_edge_may_be_cut_otherwise_on_its_two_sides() {
+        for by in [0.0, 1e-5] {
+            let sharp: Vec<Fold> = folds(&soup([3, 7, 1], by)).into_iter().filter(|f| f.bend.abs() > 0.1).collect();
+            assert!((2.0 * sharp.iter().map(|f| f.half).sum::<f32>() - 12.0).abs() < 1e-2 && sharp.iter().all(|f| (f.bend - 1.0).abs() < 0.02), "{by}: {sharp:?}");
         }
     }
 }

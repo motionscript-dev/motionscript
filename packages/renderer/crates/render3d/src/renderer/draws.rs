@@ -1,5 +1,6 @@
 //! What a scene draws: every material of every draw as an [`Item`], with its uniforms and instances, sorted.
 
+use super::felt::felt_key;
 use super::*;
 use copies::Field;
 
@@ -11,7 +12,7 @@ pub(super) struct Item {
     /// How curved and thick it is, where light gets into it.
     pub(super) inner: Option<wgpu::Buffer>,
     /// Where it folds, for a material that lies there.
-    pub(super) folds: Option<FoldsKey>,
+    pub(super) folds: Option<FeltKey>,
     pub(super) pipe: PipeKey,
     pub(super) uniform: u32,
     pub(super) first_instance: u32,
@@ -402,6 +403,9 @@ impl Renderer3D {
                 if !m.layers.is_empty() {
                     self.stack_atlas(encoder, m);
                 }
+                if let Some(folds) = r.folds.filter(|_| m.folds(lines)) {
+                    self.feel(encoder, felt_key(folds, stack::reaches(m, self.geoms[&r.geom].bounds, d.unit)));
+                }
             }
             let g = &self.geoms[&r.geom];
             let mut copies = n_inst;
@@ -572,7 +576,7 @@ impl Renderer3D {
                         geom: r.geom,
                         laid: laid.clone().filter(|_| reads_lay),
                         inner: inner.clone(),
-                        folds: r.folds.filter(|_| m.folds(lines)),
+                        folds: r.folds.filter(|_| m.folds(lines)).map(|f| felt_key(f, stack::reaches(m, g.bounds, d.unit))),
                         pipe: look.pipe(*side, cw),
                         uniform,
                         first_instance: first,

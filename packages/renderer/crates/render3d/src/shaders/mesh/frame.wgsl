@@ -254,6 +254,8 @@ override COPIES: bool;
 @group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
 // Where the mesh folds (`folds.rs`).
 @group(1) @binding(2) var<storage, read> folds: array<vec4<u32>>;
+// What `near_folds` says at each of its vertices, if anybody asked (`felt.wgsl`).
+@group(1) @binding(3) var<storage, read> felt: array<vec4<u32>>;
 
 // @end
 

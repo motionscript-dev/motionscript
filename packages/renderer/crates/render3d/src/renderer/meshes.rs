@@ -54,12 +54,14 @@ pub(super) struct GpuLaid {
     pub(super) flaw: Option<String>,
 }
 
-/// Where a geometry folds (`folds`), beside it, and the draw group that has it.
+/// Where a geometry folds (`folds`), beside it.
 pub(super) struct GpuFolds {
     pub(super) buf: wgpu::Buffer,
     /// Whether it has any edges, and any creases.
     pub(super) has: [bool; 2],
-    pub(super) group: Option<wgpu::BindGroup>,
+    /// Where the longest side around each vertex begins in it, and the shortest of these.
+    pub(super) sides: u32,
+    pub(super) finest: f32,
     pub(super) used: u64,
 }
 
@@ -318,14 +320,14 @@ impl Renderer3D {
         let folds = asked.map(|asked| (key, asked));
         if let Some(of) = folds {
             if !self.folded.contains_key(&of) {
-                let (words, has) = crate::folds::found(built.get_or_insert_with(build), &of.1);
+                let crate::folds::Found { words, has, sides, finest } = crate::folds::found(built.get_or_insert_with(build), &of.1);
                 let bytes: &[u8] = bytemuck::cast_slice(&words);
                 let fits = bytes.len() as u64 <= self.device.limits().max_storage_buffer_binding_size;
                 if !fits {
                     self.issues.push("a mesh has too many edges for a layer on its edges or in its creases: nothing lies there".into());
                 }
                 let buf = init_buffer(&self.device, &self.queue, "r3d-folds", if fits { bytes } else { &[0; 48] }, wgpu::BufferUsages::STORAGE);
-                self.folded.insert(of, GpuFolds { buf, has, group: None, used: 0 });
+                self.folded.insert(of, GpuFolds { buf, has, sides, finest: if fits { finest } else { f32::INFINITY }, used: 0 });
             }
             self.folded.get_mut(&of).unwrap().used = self.frame_no;
         }
