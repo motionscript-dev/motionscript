@@ -160,7 +160,7 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
 
 function lookMaterials(look: Exclude<SceneLook3D, "real">, index: number): ((source: Material3D) => Material3D)[] {
     if (look === "clay") return [(source) => ({ type: "lit", fill: CLAY, roughness: 0.85, metalness: 0, ...shapeOf(source) }) as Material3D];
-    if (look === "normals") return [(source) => ({ type: "normal", ...shapeOf(source), toneMapped: false }) as Material3D];
+    if (look === "normals") return [(source) => ({ type: "normal", ...pick(shapeOf(source), ["faces", "flat", "visible", "alphaTest"]), toneMapped: false }) as Material3D];
     if (look === "parts") return [(source) => ({ type: "lit", shading: "unlit", fill: partColor(index), ...shapeOf(source), toneMapped: false }) as Material3D];
     return [
         (source) => ({ type: "lit", shading: "unlit", fill: WIRE_BODY, ...shapeOf(source), toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }) as Material3D,
@@ -176,7 +176,7 @@ function shapeOf(source: Material3D): Partial<LitMaterial3D> {
     if (maps.height !== undefined && source.relief) out.relief = pick(source.relief, ["height", "level"]);
     // A cut-out is in its picture's alpha, so its colours come along and tint the look.
     if (source.alphaTest !== undefined) maps.color = resolveLitMaterial3D(source).maps.color;
-    return { ...out, maps };
+    return Object.keys(maps).length > 0 ? { ...out, maps } : out;
 }
 
 function pick<T extends object>(from: T, keys: readonly (keyof T)[]): Partial<T> {
