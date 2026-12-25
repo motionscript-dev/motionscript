@@ -603,7 +603,7 @@
     "hexagon": "shape",
     "triangle": "shape",
     "geoRegion": "shape",
-    "geoMap": "shape",
+    "geoMap": "solid",
     "barChart": "shape",
     "lineChart": "shape",
     "pieChart": "shape",
