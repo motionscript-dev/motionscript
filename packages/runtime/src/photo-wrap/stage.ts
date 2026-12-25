@@ -7,7 +7,8 @@ import { composeSheet, resizePicture } from "../stage3d/sheet";
 import type { Stage3D, StagePicture3D } from "../stage3d/stage";
 import { describePart3D, round, stageSubject3D, subjectNotes3D } from "../stage3d/subject";
 import type { StageWrap3D, StageWrapOptions3D } from "../stage3d/wrap";
-import type { WrapPhoto } from "./look";
+import { middleOf } from "./light";
+import { toLinear, toSrgb, type WrapPhoto } from "./look";
 import type { WrapPiece } from "./surface";
 import { wrapPhotos, type WrapPicture } from "./wrap";
 
@@ -40,10 +41,11 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
     const wrap = wrapPhotos({ pieces, photos: photos.map(photoOf), size: options.size, light: options.light });
     const colours: Pictures = { tiled: wrap.tiled?.color ?? null, flat: new Map([...wrap.flat].map(([piece, { color }]) => [piece, color])) };
 
+    let brightness = 1;
     const reliefOf = (piece: number) => (options.relief ?? 0) / scaleOf(pieces[piece]);
     const made = (mesh: Mesh, name: string, { tiled, flat }: Pictures): Material3D => {
         const piece = mesh.piece.get(name)!, own = mesh.take.get(name)!, color = flat.get(piece);
-        return color ? coloured(own, color) : Mat.wrapped({ color: tiled!, map: wrap.tiled!.map, piece, relief: reliefOf(piece), roughness: roughnessOf(own) });
+        return color ? coloured(own, color) : Mat.wrapped({ color: tiled!, map: wrap.tiled!.map, piece, brightness, ...keptOf(own, reliefOf(piece)).look });
     };
     const materials = (pictures: Pictures) => new Map(meshes.map((mesh) => {
         const parts: Record<string, Material3D> = { ...mesh.parts };
@@ -52,8 +54,14 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
         return [mesh.op, { material: mesh.take.has("") ? made(mesh, "", pictures) : mesh.material, parts }];
     }));
 
+    const views = photos.map((photo) => viewOf(photo.camera!, photo.reference));
+    const by = await brightnessOf(stage, subject.omit, views, photos.map(photoOf), (factor) => { brightness = factor; return materials(colours); });
+    // Two parts in a hundred nobody sees.
+    brightness = by === null || Math.abs(Math.log(by)) < 0.03 ? 1 : round(by, 2);
+    if (brightness !== 1) for (const picture of colours.flat.values()) lighten(picture, brightness);
+
     // The first photo, and the one from the side most unlike it.
-    const views = photos.map((photo) => viewOf(photo.camera!, photo.reference)), scale = options.scale ?? 1;
+    const scale = options.scale ?? 1;
     const unlike = (i: number) => views[0].forward.reduce((sum, v, k) => sum + v * views[i].forward[k], 0);
     const shown = photos.length > 1 ? [0, photos.map((_, i) => i).slice(1).reduce((best, i) => (unlike(i) < unlike(best) ? i : best))] : [0];
     const cell = { width: Math.round(CELL.width * scale), height: Math.round(CELL.height * scale) }, wrapped = materials(colours), frames: { image: StagePicture3D; label: string }[] = [];
@@ -77,15 +85,18 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
     const laid = meshes.map((mesh) => ({ mesh, names: [...mesh.take.keys()].filter((name) => !wrap.flat.has(mesh.piece.get(name)!)) })).filter(({ names }) => names.length > 0);
     const report = {
         stage: stage.id, frame: stage.frame, size: { width: largest.width, height: largest.height }, unseen: round(wrap.unseen), slanted: round(wrap.slanted),
-        texel: round(wrap.texel, 6), finest: round(wrap.finest, 6), light: wrap.light && { taken: round(wrap.light.taken, 2), uneven: round(wrap.light.uneven), explained: round(wrap.light.explained), error: round(wrap.light.error), each: wrap.light.each }, disputed: round(wrap.disputed),
+        texel: round(wrap.texel, 6), finest: round(wrap.finest, 6), light: wrap.light && { taken: round(wrap.light.taken, 2), uneven: round(wrap.light.uneven), explained: round(wrap.light.explained), error: round(wrap.light.error), each: wrap.light.each }, brightness, disputed: { ...wrap.disputed, share: round(wrap.disputed.share) }, shaded: { ...wrap.shaded, share: round(wrap.shaded.share) },
         gains: wrap.gains.map(({ photo, gain }) => ({ photo, gain: gain.map((v) => round(v)) as [number, number, number] })),
         parts: wrap.parts.map((part) => ({ ...part, area: round(part.area, 6), unseen: round(part.unseen) })),
         meshes: laid.map(({ mesh, names }) => ({
             node: mesh.name, left: mesh.left, ...(mesh.model && { model: mesh.model }),
-            parts: names.map((name) => ({ name, piece: mesh.piece.get(name)!, roughness: roughnessOf(mesh.take.get(name)!), relief: reliefOf(mesh.piece.get(name)!) })),
+            parts: names.map((name) => { const piece = mesh.piece.get(name)!, { said, computed } = keptOf(mesh.take.get(name)!, reliefOf(piece)); return { name, piece, material: said, computed }; }),
         })),
         notes,
     };
+    const lost = new Map<string, string[]>();
+    for (const { mesh, names } of laid) for (const name of names) for (const what of keptOf(mesh.take.get(name)!, 0).lost) lost.set(what, [...(lost.get(what) ?? []), name || mesh.name]);
+    for (const [what, names] of lost) notes.push(`${[...new Set(names)].join(", ")} had \`${what}\`, which cannot go under photos and is gone. Skip what needs it.`);
     const open = photos.flatMap(({ name, mask }, i) => (mask ? [] : [name ?? `photo ${i + 1}`]));
     if (open.length > 0) notes.push(`${open.join(", ")}: no mask, so where the model reaches past the subject it takes what is behind it.`);
     if (wrap.plain.length > 0) notes.push(`No photo shows a large enough patch of ${wrap.plain.join(", ")} to take its grain from: what is filled in there is plain.`);
@@ -94,6 +105,34 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
         return mesh.model && pictures.size > 0 ? [{ src: mesh.model, node: mesh.name, pictures }] : [];
     });
     return { tiled: wrap.tiled && { color: wrap.tiled.color, map: wrap.tiled.map }, models, sheet: composeSheet(frames, 2).sheet, report, text: [...linesOf(report), ...notes] };
+}
+
+/** What `brightness` makes the model as bright, in this stage's light, as the photos show it. `null` where too little of it shows. */
+async function brightnessOf(stage: Stage3D, omit: readonly number[], views: ReturnType<typeof viewOf>[], photos: readonly WrapPhoto[], materials: (brightness: number) => ReadonlyMap<number, { material: Material3D; parts?: Record<string, Material3D> }>): Promise<number | null> {
+    const wanted: number[] = [], STEP = 1.25;
+    // What differs between the two is only a number, so the pictures go to the GPU once.
+    const looks = [materials(1), materials(STEP)];
+    for (const [i, { picture, mask, hidden }] of photos.entries()) {
+        const region = around(stage, omit, views[i], picture), fit = Math.min(1, 320 / Math.max(region.width, region.height)), size = { width: Math.max(1, Math.round(region.width * fit)), height: Math.max(1, Math.round(region.height * fit)) };
+        const drawn = (look: number) => drawRegion(stage, views[i], region, size, { look: "real", plain: true, omit, materials: looks[look] });
+        const photo = resizePicture(cutPicture(picture, region), size.width, size.height), one = await drawn(0), two = await drawn(1);
+        for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+            const at = Math.min(picture.height - 1, region.y + Math.floor((y + 0.5) / fit)) * picture.width + Math.min(picture.width - 1, region.x + Math.floor((x + 0.5) / fit)), o = (y * size.width + x) * 4;
+            if ((mask && !mask.data[at]) || hidden?.data[at]) continue;
+            const [is, brighter, shown] = [one, two, photo].map(({ data }) => Math.log(Math.max(0.002, luminance(data, o))));
+            // Only what the photos were laid on answers to it, and what the screen can still show brighter.
+            const answer = (brighter - is) / Math.log(STEP);
+            if (answer > 0.35) wanted.push((shown - is) / answer);
+        }
+    }
+    return wanted.length < 400 ? null : Math.min(4, Math.max(0.25, Math.exp(middleOf(wanted))));
+}
+
+const luminance = (data: ArrayLike<number>, o: number) => 0.2126 * toLinear(data[o]) + 0.7152 * toLinear(data[o + 1]) + 0.0722 * toLinear(data[o + 2]);
+
+function lighten({ data }: StagePicture3D, by: number): void {
+    const to = Uint8Array.from({ length: 256 }, (_, v) => Math.round(255 * toSrgb(Math.min(1, toLinear(v) * by))));
+    for (let i = 0; i < data.length; i++) if (i % 4 !== 3) data[i] = to[data[i]];
 }
 
 /** `material` with a photo for its colour, and its relief and roughness as they were. */
@@ -158,7 +197,7 @@ function piecesOf(stage: Stage3D, parts: Parts, { only = [], skip = [] }: StageW
         if (!known.has(name)) throw new Stage3DError(`Nothing of the model is called "${name}".`, "UNKNOWN_NODE", `Its nodes and named parts: ${[...known].join(", ")}.`);
     }
     if (meshes.length === 0) throw new Stage3DError("Nothing of the model is left to lay the photos on.", "NOTHING_TO_SHOW", "Skip less. Solids, raw geometry and model files can take photos, but not what bones move, points or lines.");
-    if (shiny.length > 0) notes.push(`Left as they are: ${[...new Set(shiny)].join(", ")}, which mirror or let light through, so a photo of them shows other things. Name them to lay the photos on them all the same.`);
+    if (shiny.length > 0) notes.push(`Left as they are: ${[...new Set(shiny)].join(", ")}, which let light through or are so smooth that they mirror, so a photo of them shows what is around them. \`only\` lays the photos on them all the same.`);
     if (moved.length > 0) notes.push(`Left as they are: ${[...new Set(moved)].join(", ")}: what bones move, or what is copied in the file, has no one place to lay a photo on.`);
     if (several.length > 0) notes.push(`Left as they are: ${[...new Set(several)].join(", ")}, one mesh drawn in several places, which cannot each look different.`);
     return { pieces, meshes };
@@ -173,15 +212,40 @@ function joined(meshes: readonly BufferGeometry3D[]): Pick<WrapPiece, "position"
     return { position: all((mesh) => mesh.position)!, normal: all((mesh) => mesh.normal), uv: all((mesh) => mesh.uv), index: Uint32Array.from(meshes.flatMap((mesh, i) => Array.from(indexed(mesh), (v) => v + starts[i]))) };
 }
 
+/** So smooth that it mirrors what is around it, painted or not. */
+const GLOSS = 0.15;
+
 /** Whose colour in a photo is what is around it, and not its own. */
 function mirrors(material: Material3D): boolean {
     if (!isLitMaterial3D(material)) return material.type !== "surface" && material.type !== undefined;
-    const { metalness, roughness, transmission, opacity } = resolveLitMaterial3D(material) as { metalness?: number; roughness?: number; transmission?: number; opacity?: number };
-    return (transmission ?? 0) > 0.2 || (opacity ?? 1) < 0.7 || ((metalness ?? 0) > 0.6 && (roughness ?? 1) < 0.4);
+    const { metalness, roughness, opacity, glass, coat, maps } = resolveLitMaterial3D(material);
+    return glass.amount > 0.2 || (opacity ?? 1) < 0.7 || (metalness > 0.6 && roughness < 0.4 && !maps.metalness) || (roughness < GLOSS && !maps.roughness) || (coat.amount > 0.5 && coat.roughness < GLOSS);
 }
 
-function roughnessOf(material: Material3D): number {
-    return isLitMaterial3D(material) ? round((resolveLitMaterial3D(material) as { roughness?: number }).roughness ?? 0.85, 2) : 0.85;
+const KEPT = ["roughness", "metalness", "emission", "emissionStrength", "opacity", "transparent", "alphaTest", "faces", "wireframe", "blend", "toneMapped", "depthWrite", "depthTest", "polygonOffset", "polygonOffsetFactor", "polygonOffsetUnits"] as const;
+const LOST = ["coat", "sheen", "subsurface", "glass", "brushed", "film", "mirror", "layers", "flat"] as const;
+const PICTURED = ["normal", "orm", "occlusion", "roughness", "metalness", "emission"] as const;
+
+/** What a part keeps of its own under the photos' colour: as `Mat.wrapped` takes it, as it can be written down (without the pictures that are `computed`), and what is `lost`, which `Mat.wrapped` cannot do. */
+function keptOf(material: Material3D, photo: number): { look: Omit<Parameters<typeof Mat.wrapped>[0], "color" | "map">; said: Record<string, unknown>; computed: string[]; lost: string[] } {
+    const own = (isLitMaterial3D(material) ? material : { roughness: 0.85 }) as LitMaterial3D & Record<string, unknown>, look: Record<string, unknown> = {}, computed: string[] = [];
+    for (const key of KEPT) if (own[key] !== undefined) look[key] = own[key];
+    look.roughness ??= isLitMaterial3D(material) ? 1 : 0.85;
+    const { color: _color, opacity, height, ...maps } = own.maps ?? {}, pictured = PICTURED.some((key) => maps[key] !== undefined), relief: Record<string, number> = {};
+    if (pictured) {
+        look.maps = maps;
+        for (const key of ["normal", "occlusion"] as const) if (own.relief?.[key] !== undefined) relief[key] = own.relief[key]!;
+    }
+    if (photo > 0) relief.photo = Number(photo.toPrecision(3));
+    if (Object.keys(relief).length > 0) look.relief = relief;
+    const said = { ...look };
+    if (pictured) for (const key of PICTURED) if (typeof maps[key] === "object" && ("data" in maps[key] || "source" in maps[key])) computed.push(key);
+    if (computed.length > 0) delete said.maps;
+    const lost: string[] = LOST.filter((key) => (Array.isArray(own[key]) ? own[key].length > 0 : Boolean(own[key])));
+    if (own.shading !== undefined && own.shading !== "lit") lost.push(`shading: "${own.shading}"`);
+    if (opacity) lost.push("maps.opacity");
+    if (height) lost.push("maps.height");
+    return { look, said, computed, lost };
 }
 
 const scaleOf = ({ world: m }: WrapPiece) => Math.hypot(m[0], m[1], m[2]) || 1;
@@ -231,7 +295,7 @@ function tinted({ color: { width, height, data }, seen }: WrapPicture): StagePic
 
 const percent = (share: number) => `${(share * 100).toFixed(0)}%`;
 
-function linesOf({ size, unseen, slanted, parts, gains, light, disputed, texel, finest }: Omit<StageWrap3D["report"], "notes">): string[] {
+function linesOf({ size, unseen, slanted, parts, gains, light, disputed, shaded, brightness, texel, finest }: Omit<StageWrap3D["report"], "notes">): string[] {
     const off = gains.filter(({ gain }) => gain.some((v) => Math.abs(Math.log(v)) > 0.05)), blind = parts.filter((part) => part.unseen > 0.5).map(({ piece, part, unseen: share }) => `${part || piece} ${percent(share)}`);
     return [
         `${percent(unseen)} of the surface no photo shows: made up from what is around it. ${percent(slanted)} more is seen at a slant: its colour is the photos', its grain made up${blind.length > 0 ? `; most of it in ${blind.join(", ")}` : ""}.`,
@@ -240,6 +304,8 @@ function linesOf({ size, unseen, slanted, parts, gains, light, disputed, texel, 
         ...(light ? [light.taken === 0
             ? `The light was left in: the form explains only ${percent(light.explained)} of how unevenly bright the photos are, so what is light and what is colour cannot be told apart.`
             : `Light taken out${light.taken < 1 ? ` by ${percent(light.taken)}` : ""}: ${light.each ? "each photo's own, as the thing seems to have been turned before the camera" : "one for all photos"}. The form explains ${percent(light.explained)} of how unevenly bright they are; shine stays in.`] : []),
-        ...(disputed > 0.08 ? [`On ${percent(disputed)} of what several photos show they differ: something stands before the model that no \`hidden\` names, or the form is off there.`] : []),
+        ...(brightness !== 1 ? [`Made ${brightness} x as bright, so that the model is as bright in this stage's light as in the photos: how bright a thing is by itself no photo says. For a scene lit otherwise change \`brightness\`.`] : []),
+        ...(disputed.share > 0.05 ? [`On ${percent(disputed.share)} of what several photos show they show different things, most of it on ${disputed.on.join(", ")}: something stands before the model that no \`hidden\` names, or the form is off there.`] : []),
+        ...(shaded.share > 0.05 ? [`On ${percent(shaded.share)} one photo is only darker than another, most of it on ${shaded.on.join(", ")}: shade, and nothing to name as \`hidden\`.`] : []),
     ];
 }

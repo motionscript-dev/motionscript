@@ -39,13 +39,16 @@ export interface StageWrap3D {
         finest: number;
         /** What was found of the light: how much of it was taken out, and how much of the photos' unevenness the form explains. `null` where it was to stay, or too little is seen to tell. */
         light: { taken: number; uneven: number; explained: number; error: number; each: boolean } | null;
-        /** Of what several photos show, the share they show very differently. */
-        disputed: number;
+        /** What the colour is multiplied by for the model to be as bright in this stage's light as in the photos: in `Mat.wrapped`, and already in the pictures of {@link StageWrap3D.models}. */
+        brightness: number;
+        /** Of what several photos show, the share where they show different things, and the parts most of it is on; and the share where one is only darker, in the shade. */
+        disputed: { share: number; on: string[] };
+        shaded: { share: number; on: string[] };
         /** What each photo was multiplied by to agree with the others, red, green and blue. */
         gains: { photo: string; gain: [number, number, number] }[];
         parts: { piece: string; part: string; area: number; unseen: number }[];
-        /** What takes `Mat.wrapped({ piece, roughness, relief })`: each mesh's parts, `""` for the rest of it, and the parts that keep their own. */
-        meshes: { node: string; model?: string; parts: { name: string; piece: number; roughness: number; relief: number }[]; left: string[] }[];
+        /** What takes `Mat.wrapped({ piece, brightness, ...material })`: each mesh's parts, `""` for the rest of it, with what they keep of their own material but the `maps` that are `computed`; and the parts that keep all of it. */
+        meshes: { node: string; model?: string; parts: { name: string; piece: number; material: Record<string, unknown>; computed: string[] }[]; left: string[] }[];
         notes: string[];
     };
     /** The same in a few lines. */

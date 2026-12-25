@@ -47,22 +47,34 @@ export async function wrap(ctx: Context): Promise<Outcome> {
         }
         return drawn(ctx, session, {
             json: { sheet: out, files: files.slice(1), lines, ...report },
-            text: [...files, ...text, 'In the model, in place of what it has there:', ...lines.map((line) => `  ${line}`)].join('\n'),
+            text: [...files, ...text, 'In the model, in place of what it has there (keep a prop of the component where a number came from one):', ...lines.map((line) => `  ${line}`)].join('\n'),
         });
     }), { withoutDocument: flags.component !== undefined });
 }
 
 /** What to write in the component. */
-function linesFor(folder: string, { meshes }: StageWrap3D['report']): string[] {
+function linesFor(folder: string, { meshes, brightness }: StageWrap3D['report']): string[] {
     if (meshes.length === 0) return [];
-    const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
-    return [`const wrap = { color: "${folder}/color.jpg", map: "${folder}/map.png" };`, ...meshes.map(({ node, model, parts: taken, left }) => {
-        const made = ({ piece, roughness, relief }: (typeof taken)[number]) => `Mat.wrapped({ ...wrap${piece > 0 ? `, piece: ${piece}` : ''}, roughness: ${roughness}${relief > 0 ? `, relief: ${Number(relief.toPrecision(3))}` : ''} })`;
+    return [`const wrap = { color: "${folder}/color.jpg", map: "${folder}/map.png"${brightness === 1 ? '' : `, brightness: ${brightness}`} };`, ...meshes.map(({ node, model, parts: taken, left }) => {
+        const made = ({ piece, material }: (typeof taken)[number]) => `Mat.wrapped({ ...wrap${[...(piece > 0 ? [['piece', piece] as const] : []), ...Object.entries(material)].map(([key, value]) => `, ${key}: ${written(value)}`).join('')} })`;
         const rest = taken.find(({ name }) => name === '');
         // A part that is as the rest needs no word of its own.
-        const own = taken.filter(({ name, roughness }) => name !== '' && roughness !== rest?.roughness);
-        const parts = [...own.map((part) => `${key(part.name)}: ${made(part)}`), ...(left.length > 0 ? [`/* ${left.join(', ')} as they are */`] : [])];
-        const notes = [...(meshes.length > 1 || model ? [node] : []), ...(rest && left.length > 0 ? [`write ${left.join(', ')} out in full: there is no material below them to take from`] : [])];
+        const own = taken.filter((part) => part.name !== '' && !(rest && made(part) === made(rest) && part.computed.length === 0));
+        const parts = [...own.map((part) => `${keyed(part.name)}: ${made(part)}`), ...(left.length > 0 ? [`/* ${left.join(', ')} as they are */`] : [])];
+        const computed = taken.filter((part) => part.computed.length > 0).map(({ name }) => name || node);
+        const notes = [
+            ...(meshes.length > 1 || model ? [node] : []), ...(rest && left.length > 0 ? [`write ${left.join(', ')} out in full: there is no material below them to take from`] : []),
+            ...(computed.length > 0 ? [`add the \`maps\` that ${computed.join(', ')} had`] : []),
+        ];
         return `${[...(rest ? [`material: ${made(rest)}`] : []), ...(parts.length > 0 ? [`parts: { ${parts.join(', ')} }`] : [])].join(', ')}${notes.length > 0 ? `  // ${notes.join('; ')}` : ''}`;
     })];
+}
+
+const keyed = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
+
+/** A value as code. */
+function written(value: unknown): string {
+    if (Array.isArray(value)) return `[${value.map(written).join(', ')}]`;
+    if (typeof value === 'object' && value !== null) return `{ ${Object.entries(value).filter(([, v]) => v !== undefined).map(([key, v]) => `${keyed(key)}: ${written(v)}`).join(', ')} }`;
+    return JSON.stringify(value);
 }

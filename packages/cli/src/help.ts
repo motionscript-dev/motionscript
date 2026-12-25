@@ -111,7 +111,8 @@ light they were taken in taken out as far as the form explains it (--light 0 lea
 insists); what no photo shows is made up from what is around it. Writes a picture into
 public/wraps/<--name> and prints the lines that show it, and a sheet with photo, model, the side
 photos show least and in pink what is made up. A model file with UVs of its own gets the picture
-in a copy of the file, its normal picture kept. Glass and polished metal are left out, as photos
+in a copy of the file, its normal picture kept. A part keeps its own roughness, maps, relief and
+emission. Glass, polished metal and what else is smooth enough to mirror are left out, as photos
 of them show the room; --only and --skip name parts or nodes. --size <longest side, 4096>,
 --relief <height of light over dark, for bark and stone>, --photo a,b; --stage, --component,
 --at, --node, --hide, --scale as for review; --out sheet.png`,
