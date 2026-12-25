@@ -43,7 +43,7 @@ export {
 export { componentStageDocument, openStage3D, type OpenStage3D, type Stage3D, type StageHost3D, type StagePicture3D, type StageRender3D } from "./stage3d/stage";
 export { Stage3DError } from "./stage3d/error";
 export { reviewStage3D, type StageReview3D, type StageReviewOptions3D } from "./stage3d/review";
-export { checkCompareOptions3D, compareStage3D, type StageCompareOptions3D, type StageComparison3D, type StageMask3D, type StagePhoto3D, type StagePhotoComparison3D } from "./stage3d/compare";
+export { checkCompareOptions3D, compareStage3D, type StageCompareOptions3D, type StageComparison3D, type StageHidden3D, type StageMask3D, type StagePhoto3D, type StagePhotoComparison3D } from "./stage3d/compare";
 export type { CameraMove3D } from "./stage3d/camera-fit";
 export type { PartDifference3D, WholeDifference3D } from "./stage3d/part-differences";
 export { closeUp, type CloseUp, type CloseUpOptions } from "./stage3d/close-up";

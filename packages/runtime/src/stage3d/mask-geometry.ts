@@ -9,13 +9,14 @@ export interface DistanceField {
     out(x: number, y: number): [number, number];
 }
 
-/** Pixels on the edge of a mask, about `most` spread along it; where the picture cuts the subject off is no edge of it. */
-export function edgeOf({ width, height, data }: SubjectMask, most: number): [number, number][] {
+/** Pixels on the edge of a mask, about `most` spread along it; where the picture or what is `hidden` cuts the subject off is no edge of it. */
+export function edgeOf({ width, height, data }: SubjectMask, most: number, hidden?: SubjectMask | null): [number, number][] {
+    const cut = (x: number, y: number) => hidden && [-2, 0, 2].some((v) => [-2, 0, 2].some((u) => hidden.data[Math.min(height - 1, Math.max(0, y + v)) * width + Math.min(width - 1, Math.max(0, x + u))]));
     const all: [number, number][] = [];
     for (let y = 1; y < height - 1; y++) {
         for (let x = 1; x < width - 1; x++) {
             const i = y * width + x;
-            if (data[i] && (!data[i - 1] || !data[i + 1] || !data[i - width] || !data[i + width])) all.push([x, y]);
+            if (data[i] && (!data[i - 1] || !data[i + 1] || !data[i - width] || !data[i + width]) && !cut(x, y)) all.push([x, y]);
         }
     }
     const step = Math.max(1, Math.floor(all.length / most));
@@ -55,9 +56,10 @@ export function signedDistances({ width, height, data }: SubjectMask): DistanceF
     };
 }
 
-export function overlapOf(a: SubjectMask, b: SubjectMask): number {
+export function overlapOf(a: SubjectMask, b: SubjectMask, ignore?: SubjectMask | null): number {
     let both = 0, either = 0;
     for (let i = 0; i < a.data.length; i++) {
+        if (ignore?.data[i]) continue;
         if (a.data[i] && b.data[i]) both++;
         if (a.data[i] || b.data[i]) either++;
     }

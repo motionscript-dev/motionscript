@@ -198,6 +198,7 @@ describe('compare', () => {
         expect(same.code).toBe(0);
         const [photo] = same.json.photos;
         expect(photo.comparison.overlap).toBeGreaterThan(0.97);
+        expect(same.json).toMatchObject({ files: [path.join(dir, 'out', 'compare', 'mask-3.png')], frame: 29, track: 't' });
         expect(photo.panels.map((p: { name: string }) => p.name)).toEqual(['reference', 'render', 'outline', 'difference']);
         // The camera sees the block's top, which the mask leaves out: 2 of 142 px.
         expect(same.json.differences.every((d: { distance: number }) => d.distance < 0.06)).toBe(true);
@@ -243,7 +244,7 @@ describe('compare', () => {
         const { code, json } = await run('compare', 'short.json', '--camera', 'two.camera.json', '--region', 'all', ...SOFTWARE);
         expect(json.error).toBeUndefined();
         expect(code).toBe(0);
-        expect(json.files.map((file: string) => path.basename(file))).toEqual(['compare-one.png', 'compare-two.png']);
+        expect(json.files.map((file: string) => path.basename(file))).toEqual(['one.png', 'two.png']);
         expect(json.photos[0].region).toEqual({ x: 0, y: 0, width: 400, height: 300 });
         expect(json.differences[0].photos.map((p: { photo: string }) => p.photo)).toEqual(['one', 'two']);
         const one = await run('compare', 'short.json', '--camera', 'two.camera.json', '--photo', 'two', ...SOFTWARE);
@@ -267,6 +268,22 @@ describe('compare', () => {
         expect(json.photos[0].comparison.overlap).toBeGreaterThan(0.97);
         write('open.json', { outline: [[1, 2], [3, 4]] });
         expect((await run('compare', '--reference', mask(3), '--mask', 'open.json')).json.error.code).toBe('INVALID_MASK');
+    });
+
+    it('judges nothing where a photo says that something hides the subject', async (context) => {
+        if (!canRender) context.skip();
+        const reference = mask(3), unit = 150 / (11.5 * Math.tan(Math.PI / 12)), top = 150 - 1.6 * unit;
+        const right = [200, top, 1.2 * unit, 1.1 * unit];
+        write('hidden.camera.json', { photos: [{ name: 'one', file: 'mask-3.png', mask: 'mask-3.png', hidden: [right] }], cameras: [{ photo: 'one', size: { width: 400, height: 300 }, camera: { type: 'perspective', position: { x: 0, y: 1.5, z: 12 }, target: { x: 0, y: 1.5, z: 0 }, fov: 30 }, within: { direction: 2, distance: 0.5 }, stage: { distance: 12 } }] });
+        // The tower that is a unit short is short where nobody can see.
+        const short = await run('compare', 'short.json', '--camera', 'hidden.camera.json', '--out', 'behind', ...SOFTWARE);
+        expect(short.json.files).toEqual([path.join(dir, 'behind', 'one.png')]);
+        expect(short.json.photos[0].comparison.overlap).toBeGreaterThan(0.95);
+        expect(short.json.differences.filter((d: { distance: number }) => d.distance > 0.1)).toEqual([]);
+        const refusal = async (...args: string[]) => (await run('compare', '--reference', reference, ...args)).json.error;
+        write('in-front.json', { outline: [[[1, 2], [3, 4], [5, 9]]], hidden: [[1, 2, 3]] });
+        expect(await refusal('--mask', 'in-front.json')).toMatchObject({ code: 'INVALID_MASK', message: expect.stringContaining('`hidden`') });
+        expect(await refusal('--out', 'sheet.png')).toMatchObject({ code: 'INVALID_OPTION', fix: expect.stringContaining('folder') });
     });
 
     it('refuses what cannot be right', async (context) => {

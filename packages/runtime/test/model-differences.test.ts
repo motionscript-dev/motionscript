@@ -1,7 +1,7 @@
 import { applyMatrix4, outlineOf, type Matrix4 } from "@motionscript/core";
 import { describe, expect, it } from "vitest";
 import type { GivenCamera3D } from "../src/stage3d/camera";
-import { compareStage3D, type StagePhoto3D } from "../src/stage3d/compare";
+import { checkCompareOptions3D, compareStage3D, type StageHidden3D, type StagePhoto3D } from "../src/stage3d/compare";
 import { seenIn, viewOf } from "../src/stage3d/photo-view";
 import type { Stage3D, StagePicture3D } from "../src/stage3d/stage";
 
@@ -133,6 +133,24 @@ describe("compareStage3D", { timeout: 60_000 }, () => {
     it("says of a part the subject does not have to take it out", async () => {
         const { text } = await said({ ...TRUTH, hat: { at: [0.1, 1.75, 0], size: [0.2, 0.2, 0.2] } }, await photosOf(TRUTH));
         expect(text).toMatch(/"hat" stands where the subject has nothing/);
+    });
+
+    it("judges nothing where something else hides the subject, and still sees what is wrong beside it", async () => {
+        // A thing in front of the left half of every photo, which their masks leave out.
+        const photos = (await photosOf(TRUTH)).map((photo) => {
+            const mask = photo.mask as StagePicture3D, data = mask.data.map((v, i) => ((i >> 2) % SIZE.width < 215 && i % 4 < 3 ? 0 : v));
+            return { ...photo, mask: { ...mask, data } };
+        });
+        const cut = await said(TRUTH, photos), hidden: StageHidden3D = [{ x: 0, y: 0, width: 120, height: 360 }, [[120, 0], [215, 0], [215, 360], [120, 360]]];
+        expect(Math.min(...cut.photos.map(({ comparison }) => comparison!.overlap))).toBeLessThan(0.8);
+        const same = await said(TRUTH, photos.map((photo) => ({ ...photo, hidden })));
+        expect(same.photos.every(({ comparison, hidden: share }) => comparison!.overlap > 0.99 && share > 0.05 && share < 0.6)).toBe(true);
+        expect([same.whole, same.differences]).toEqual([null, []]);
+        expect(same.text).toMatch(/\d+% of the model is hidden in it, and was not judged\./);
+        const { differences: [first] } = await said({ ...TRUTH, arm: { ...TRUTH.arm, at: [0.55, 0.88, 0.1] } }, photos.map((photo) => ({ ...photo, hidden })));
+        expect(first).toMatchObject({ node: "arm", kind: "moved" });
+        expect(first.by[1]).toBeCloseTo(-0.08, 1);
+        expect(() => checkCompareOptions3D({ photos: [{ ...photos[0], hidden: [{ x: 0, y: 0, width: 480, height: 360 }] }] })).toThrow("All of the subject in");
     });
 
     it("puts cameras by hand right, unless all of them say that it is the model", async () => {

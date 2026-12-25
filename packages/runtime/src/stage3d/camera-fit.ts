@@ -36,11 +36,11 @@ const REACH = [4, 2.5, 1.5, 1, 1, 1];
  * the distances from the subject's outline to the model's, with a price on every move and none on the lens. A model of
  * the wrong shape keeps its differences, because far-off outline pulls no harder than near one.
  */
-export async function fitCamera(given: GivenCamera3D, photo: PictureSize3D, wanted: SubjectMask, middle: Triple, draw: Draw): Promise<{ camera: GivenCamera3D; move: CameraMove3D } | null> {
+export async function fitCamera(given: GivenCamera3D, photo: PictureSize3D, wanted: SubjectMask, middle: Triple, draw: Draw, hidden: SubjectMask | null = null): Promise<{ camera: GivenCamera3D; move: CameraMove3D } | null> {
     const from = viewOf(given, photo);
     if (from.camera.type !== "perspective") return null;
     const depth = dot([middle[0] - from.eye[0], middle[1] - from.eye[1], middle[2] - from.eye[2]], from.forward);
-    const points = edgeOf(wanted, 400);
+    const points = edgeOf(wanted, 400, hidden);
     if (!(depth > 0) || points.length < 8) return null;
     const size = Math.sqrt(wanted.data.reduce((sum, v) => sum + (v ? 1 : 0), 0));
     // The size of the subject at the model's depth, in the model's units.
@@ -92,7 +92,7 @@ export async function fitCamera(given: GivenCamera3D, photo: PictureSize3D, want
         camera,
         move: {
             turned: degrees(Math.hypot(q[0] * Math.hypot(from.forward[0], from.forward[2]), q[1])), rolled: degrees(q[2]), farther: Math.exp(q[5]) - 1,
-            shifted: [q[3] * px, -q[4] * px], before: overlapOf(wanted, first.mask), after: overlapOf(wanted, now.mask),
+            shifted: [q[3] * px, -q[4] * px], before: overlapOf(wanted, first.mask, hidden), after: overlapOf(wanted, now.mask, hidden),
         },
     };
 }
