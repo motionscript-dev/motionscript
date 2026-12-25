@@ -282,7 +282,7 @@ As a `roughness` the noise multiplies `roughness`; as a `normal` it is a bump wh
 
 ## Metals need something to reflect
 
-A surface with high `metalness` shows what is around it, and without an environment it is black. A stage has the [photo studio](./scene#the-studio) unless you give it something else; a dim one, beside `lights` of your own, takes an `intensity`:
+A surface with high `metalness` shows what is around it, and without an environment it is black. A stage has the [photo studio](./scene#the-studio) unless you give it something else; beside `lights` of your own it is dim, and lights alone, soft boxes too, leave metal black around their highlights, so give it an `intensity`:
 
 ```ts
 import { Canvas3D, Sphere3D } from '@motionscript/sdk/v2';

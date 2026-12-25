@@ -140,12 +140,14 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 
 | Scene | A place to start |
 |---|---|
-| A product | Nothing: the studio is made for it. Or the three lights above, with the studio at `1` if it is metal or glass |
+| A product | Nothing: the studio is made for it. Or the three lights above |
+| Chrome, polished metal | `environment: { type: 'studio', intensity: 1 }`, and a tall `softBox` of `0.9` to one side and of `0.3` to the other. Metal shows only what is around it: two soft boxes alone, however large, leave it black |
+| Glass | Something bright behind it: a light wall or `fill`, or a plane with `emission` as wide as the picture. Glass is as dark as what is seen through it, and a soft box isn't seen, only the floor it lights. A tall `softBox` on each side then draws the edges |
 | A face | Nothing. For a face with a dark side, `environment: { type: 'studio', layout: 'portrait' }` and `exposure: 0.5` |
 | Outdoors | `lights: [{ type: 'sun', intensity: 0.9, temperature: 5000 }, { type: 'sky', sky: '#bcd6f5', ground: '#8a8072', intensity: 0.35 }]`, and `environment: { type: 'none' }` or a picture of a sky |
 | Dusk | `lights: [{ type: 'sky', sky: '#7f98cf', ground: '#5a4a44', intensity: 0.35 }, { type: 'sun', intensity: 0.25, elevation: 6, temperature: 2500 }]`, `environment: { type: 'none' }`, `exposure: 1`, `fill: '#3b4a70'`, a lamp at `2700` where one burns, and `post: [{ type: 'bloom', strength: 0.4 }]` |
 | Night | Dusk with the sky at `0.06`, the sun a moon (`intensity: 0.1`, `elevation: 40`, `temperature: 9000`) and `fill: '#0e1526'` |
-| A room by day | A `sun` of `2` through the window, and in the window a `softBox` of its size at `0.5` and `7500`, facing into the room, which is the light of the sky. A lamp that is on is `3000`, by its distance |
+| A room by day | A `sun` of `2` through the window, and in the window a `softBox` of its size at `0.5` and `7500`, which is the light of the sky. Put it a few centimetres inside the wall, not in it, with its `target` straight across the room at the height of its `position`, so that it stands upright. A lamp that is on is `3000`, by its distance |
 | A room at night | A lamp at `3000`, by its distance, `environment: { type: 'studio', intensity: 0.15 }`, `exposure: 0.5` and the bloom of dusk |
 
 Light doesn't bounce from wall to wall yet, so a room needs the fill that the studio or a soft box gives. A lamp lights nothing outside a closed lit mesh: give the bulb around it `emission`, which also makes it glow.
