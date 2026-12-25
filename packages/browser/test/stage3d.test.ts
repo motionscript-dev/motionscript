@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Graphics3D, Registry, Solid, type CompositionDocument, type NodeConstructor, type RenderIssue } from "@motionscript/core";
 import { component3d } from "@motionscript/core/sdk";
 import { comp, node } from "./document.fixtures";
-import { createStillRenderer, matchStageCamera3D, compareStage3D, reviewStage3D, withStage3D, type StillRenderer } from "../src";
+import { compareStage3D, createStillRenderer, givenCamera3D, reviewStage3D, solveStagePhotos3D, withStage3D, type StillRenderer } from "../src";
 
 /** Drawn in software, a stage's first pictures take their time. */
 const SLOW = 120_000;
@@ -65,8 +65,9 @@ describe("withStage3D in a page", () => {
         // Seen straight on from 6 units before its face, 90 px a unit there.
         const at = (x: number, y: number) => ({ pixel: [300 + x * 90, 200 - (y - 1) * 90], at: [x, y, 0.25] });
         const behind = (x: number, y: number) => ({ pixel: [300 + (x * 90 * 6) / 6.5, 200 - ((y - 1) * 90 * 6) / 6.5], at: [x, y, -0.25] });
-        const camera = matchStageCamera3D([at(-1.5, 0), at(1.5, 0), at(-1.5, 2), at(1.5, 2), behind(-1.5, 0), behind(1.5, 2), behind(1.5, 0)], { width: 600, height: 400 });
-        expect(camera.error.max).toBeLessThan(0.5);
+        const solved = await solveStagePhotos3D({ size: [600, 400], within: 0, points: [at(-1.5, 0), at(1.5, 0), at(-1.5, 2), at(1.5, 2), behind(-1.5, 0), behind(1.5, 2), behind(1.5, 0)] });
+        const camera = givenCamera3D({ ...solved });
+        expect(solved.error.max).toBeLessThan(0.5);
         const reference = { width: 600, height: 400, data: new Uint8Array(600 * 400 * 4).fill(255) };
         const outline = [[[165, 110], [435, 110], [435, 290], [345, 290], [345, 155], [255, 155], [255, 290], [165, 290]]] as [number, number][][];
         const { report: compared } = await withStage3D(still, scene, {}, (stage) => compareStage3D(stage, { reference, camera, mask: { outline } }));

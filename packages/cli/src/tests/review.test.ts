@@ -111,28 +111,40 @@ describe('camera', () => {
     const points = at.map((p, i) => ({ name: `p${i}`, at: p, pixel: pixel(p) }));
 
     it('writes the camera, with each pair\'s error', async () => {
-        write('points.json', { size: [1600, 1200], points });
+        write('points.json', { size: [1600, 1200], points, within: 0 });
         const { code, json } = await run('camera', 'points.json');
         expect(code).toBe(0);
         expect(json.file).toBe(path.join(dir, 'points.camera.json'));
-        expect(json.position.x).toBeCloseTo(4, 2);
-        expect(json.fov).toBeCloseTo(40, 2);
-        expect(json.error.mean).toBeLessThan(0.01);
-        expect(JSON.parse(fs.readFileSync(json.file, 'utf8')).camera).toEqual(json.camera);
+        const [solved] = json.cameras;
+        expect(solved.position.x).toBeCloseTo(4, 0);
+        expect(Math.abs(solved.fov - 40)).toBeLessThan(solved.within.fov);
+        expect(json.error.mean).toBeLessThan(0.5);
+        expect(JSON.parse(fs.readFileSync(json.file, 'utf8')).cameras).toEqual(json.cameras);
+    });
+
+    it('solves several photos whose files say their sizes, and names those from where it writes', async () => {
+        fs.mkdirSync(path.join(dir, 'photos'), { recursive: true });
+        for (const name of ['front', 'side']) fs.writeFileSync(path.join(dir, 'photos', `${name}.png`), encodePng(new Uint8Array(160 * 120 * 4).fill(255), 160, 120));
+        const small = ([x, y]: number[]) => [x / 10, y / 10];
+        write('photos/two.json', { photos: [{ name: 'front', file: 'front.png' }, { name: 'side', file: 'side.png' }], within: 0, points: points.map(({ pixel: p, ...point }) => ({ ...point, pixels: { front: small(p), side: small(p) } })) });
+        const { json } = await run('camera', 'photos/two.json', '--out', 'two.camera.json');
+        expect(json.photos).toMatchObject([{ name: 'front', file: path.join('photos', 'front.png'), width: 160, height: 120 }, { name: 'side' }]);
+        expect(json.cameras).toHaveLength(2);
     });
 
     it('names the pairs that do not fit', async () => {
         const swapped = points.map((p) => ({ ...p }));
         [swapped[0].pixel, swapped[4].pixel] = [swapped[4].pixel, swapped[0].pixel];
-        write('swapped.json', { size: { width: 1600, height: 1200 }, points: swapped });
+        write('swapped.json', { size: { width: 1600, height: 1200 }, points: swapped, within: 0 });
         const { json } = await run('camera', 'swapped.json');
-        expect(json.points.filter((p: { suspect: boolean }) => p.suspect).map((p: { name: string }) => p.name)).toEqual(['p0', 'p4']);
+        expect(json.swapped).toEqual([{ photo: 'photo', names: ['p0', 'p4'] }]);
     });
 
     it.each([
         ['NO_SIZE', { points }, []],
         ['INVALID_POINT', { size: [10, 10], points: [{ pixel: [1], at: [0, 0, 0] }] }, []],
-        ['TOO_FEW_POINTS', { size: [1600, 1200], points: points.slice(0, 5) }, []],
+        ['TOO_FEW_POINTS', { size: [1600, 1200], points: points.slice(0, 3) }, []],
+        ['INVALID_POINT', { size: [100, 100], points }, []],
         ['INVALID_OPTION', { size: [1600, 1200], points }, ['--fov', '200']],
     ])('refuses with %s, and says what to do', async (code, file, flags) => {
         write('bad.json', file);

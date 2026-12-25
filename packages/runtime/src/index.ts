@@ -44,6 +44,6 @@ export { componentStageDocument, openStage3D, type OpenStage3D, type Stage3D, ty
 export { Stage3DError } from "./stage3d/error";
 export { reviewStage3D, type StageReview3D, type StageReviewOptions3D } from "./stage3d/review";
 export { checkCompareOptions3D, compareStage3D, type StageCompareOptions3D, type StageComparison3D, type StageMask3D } from "./stage3d/compare";
-export { describeCameraMatch3D, givenCamera3D, matchStageCamera3D, type GivenCamera3D, type PictureSize3D, type StageCameraMatch3D } from "./stage3d/camera";
+export { describePhotos3D, givenCamera3D, solveStagePhotos3D, type GivenCamera3D, type PictureSize3D, type StagePhotoEntry3D, type StagePhotoOptions3D, type StagePhotoSolution3D } from "./stage3d/camera";
 export type { StageSubjectOptions3D } from "./stage3d/subject";
 export { composeSheet, resizePicture, type SheetCell } from "./stage3d/sheet";
