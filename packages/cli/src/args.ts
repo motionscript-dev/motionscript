@@ -13,6 +13,7 @@ const OPTIONS = {
     name: { type: 'string' },
     code: { type: 'boolean' },
     component: { type: 'string' },
+    '3d': { type: 'boolean' },
     theme: { type: 'string' },
     tag: { type: 'string' },
     force: { type: 'boolean' },

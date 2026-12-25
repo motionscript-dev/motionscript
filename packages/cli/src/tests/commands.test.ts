@@ -602,6 +602,24 @@ describe('motionscript', () => {
         expect(out).toMatch(/NOT COMPLETE: an object is missing from the picture:\n✗ it: A solid is missing from the picture: shell/);
     });
 
+    it('starts a 3D component with a stage and lights around it, which draws as it is', async (context) => {
+        const dir = path.join(root, 'mug');
+        fs.mkdirSync(dir);
+        const made = await run(['init', '--component', 'Coffee mug', '--3d', '--size', '640x360', '--cwd', dir]);
+        expect(made).toMatchObject({ code: 0, json: { component: { slug: 'coffee-mug', key: 'coffeeMug' }, document: path.join(dir, 'coffee-mug.json') } });
+        expect(await run(['init', '--3d', '--cwd', dir])).toMatchObject({ code: 1, json: { error: { fix: expect.stringContaining('--component') } } });
+        if (!canRender) context.skip();
+        expect(issuesOf(await run(['check', 'coffee-mug.json', '--cwd', dir, ...SOFTWARE]))).toEqual([]);
+        const stills = await run(['still', 'coffee-mug.json', '--at', 'first', '--scale', '1', '--cwd', dir, ...SOFTWARE]);
+        expect(stills).toMatchObject({ code: 0, json: { complete: true, messages: [] } });
+        const { file } = (stills.json as { stills: Array<{ file: string }> }).stills[0];
+        // The glaze in the middle, the stage's grey beside it.
+        const [r, g, b] = pixelOf(file, 300, 220), corner = pixelOf(file, 20, 20);
+        expect(g - r).toBeGreaterThan(20);
+        expect(b - r).toBeGreaterThan(20);
+        expect(Math.max(...corner.slice(0, 3)) - Math.min(...corner.slice(0, 3))).toBeLessThan(12);
+    });
+
     it('checks the files only a component names, and lets a 3D ground go on past the picture', async (context) => {
         if (!canRender) context.skip();
         const dir = path.join(root, 'named-inside');
