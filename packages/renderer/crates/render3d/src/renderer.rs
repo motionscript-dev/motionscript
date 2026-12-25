@@ -30,6 +30,7 @@ use std::sync::{Arc, Mutex};
 
 mod camera;
 mod casters;
+mod copies;
 mod deform;
 mod draws;
 mod effects;
@@ -118,6 +119,8 @@ pub struct Stats {
     pub instances: u32,
     pub triangles: u64,
     pub shadow_maps: u32,
+    /// Scattered copies drawn in the picture.
+    pub copies: u32,
     pub geometries: u32,
     pub pipelines: u32,
 }
@@ -182,6 +185,8 @@ pub struct Renderer3D {
     spare_laid: Vec<wgpu::Buffer>,
     /// Geometry defs by id (stream v3): immutable, kept while a frame refers to them.
     defs: HashMap<u32, GeometryDesc>,
+    /// Scattered copies by id (stream v18), as the defs.
+    sets: HashMap<u32, copies::GpuSet>,
     frame_no: u64,
     scene: Scene,
     pub stats: Stats,
@@ -208,6 +213,7 @@ impl Drop for Renderer3D {
             self.textures[id].texture().destroy();
         }
         self.orders.values().for_each(wgpu::Buffer::destroy);
+        self.sets.values().for_each(|s| s.buf.destroy());
         self.target.iter().for_each(SceneTarget::destroy);
         self.layers.iter().for_each(Layers::destroy);
         self.prepass.iter().for_each(Prepass::destroy);
@@ -319,6 +325,7 @@ impl Renderer3D {
             laid: HashMap::new(),
             spare_laid: Vec::new(),
             defs: HashMap::new(),
+            sets: HashMap::new(),
             frame_no: 0,
             scene: Scene::default(),
             stats: Stats::default(),
@@ -334,6 +341,7 @@ impl Renderer3D {
         self.defs.extend(scene.geometry_defs.drain(..));
         let live: std::collections::HashSet<u32> = scene.geometry_refs.iter().copied().collect();
         self.defs.retain(|id, _| live.contains(id));
+        self.take_sets(&mut scene);
         for id in std::mem::take(&mut scene.dropped_textures) {
             self.remove_texture(id);
         }
@@ -459,10 +467,17 @@ impl Renderer3D {
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
-        if let Some(i) = &plan.indirect {
-            let wide = i.frames(&mut frame, &eye, width, height);
-            self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(&wide));
+        let wide = plan.indirect.as_ref().map(|i| i.frames(&mut frame, &eye, width, height));
+        if let Some(wide) = &wide {
+            self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(wide));
         }
+        let mirrored = plan.mirror.as_ref().filter(|_| plan.mirrored.is_some()).map(|m| m.frame(&frame, &eye));
+        self.cull(&mut draws, &eye, wide.as_ref(), mirrored.as_ref(), &lighting.layers, settings.shadow_map_size, height);
+        stats.copies = draws.opaque.iter().chain(&draws.readers).chain(&draws.transparent).filter_map(|it| Some((it, it.field?))).map(|(it, f)| {
+            let n: u32 = draws.fields[f].runs(copies::View::Picture).iter().map(|r| r.count).sum();
+            stats.triangles += (it.range.1 / 3) as u64 * n as u64;
+            n
+        }).sum();
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&frame));
         for buf in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf] {
             around.iter().for_each(|a| a.light(encoder, buf));

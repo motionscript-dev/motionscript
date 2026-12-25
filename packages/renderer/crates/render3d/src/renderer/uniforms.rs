@@ -126,6 +126,8 @@ pub(super) struct DrawU {
     pub(super) noise_hi: [f32; 4],
     /// How long a unit of the mesh's own space is along each axis (`DrawDesc::unit`); 1 where it is shaded round, 0 where flat.
     pub(super) unit: [f32; 4],
+    /// Of scattered copies (`Field::uniform`).
+    pub(super) copies: [[f32; 4]; 6],
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.

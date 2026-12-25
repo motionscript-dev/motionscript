@@ -1,4 +1,5 @@
 import { MOVED_SHAPES, NO_PASS } from "./leftovers3d";
+import { grassGeometry3D, type GrassOptions3D } from "./scatter";
 import { studioData3D, type StudioOptions3D } from "./studio";
 import type {
     BufferGeometry3D, EdgesGeometry3D, Geometry3D, GpuGeometry3D, ModelGeometry3D, ParametricGeometry3D, WireframeGeometry3D,
@@ -34,7 +35,10 @@ export const Geo = {
     model: (src: string, o?: Omit<ParamsOf<ModelGeometry3D>, "src">): ModelGeometry3D =>
         ({ type: "modelGeometry", src, ...o }),
 
-    /** Triangles a GPU program computed: marching cubes, hair, grass. */
+    /** A tuft of grass, or with `blades: 1` a blade, for `scatter` to cover a lawn with. */
+    grass: (o?: GrassOptions3D): BufferGeometry3D => grassGeometry3D(o),
+
+    /** Triangles a GPU program computed: marching cubes, hair. */
     gpu: (o: ParamsOf<GpuGeometry3D>): GpuGeometry3D => ({ type: "gpu", ...o }),
 } as const;
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Canvas3D } from "@/components/builtins/three/canvas3d";
-import { Group3D, Box3D, Sphere3D, Instances3D, Sprite3D } from "@/components/builtins/three/three";
+import { Group3D, Box3D, Sphere3D, Instances3D, Scatter3D, Sprite3D } from "@/components/builtins/three/three";
 import { SceneCamera } from "@/components/builtins/three/tests/scene-wide.fixtures";
 import { Text } from "@/components/builtins/text/text";
 import { Canvas2D } from '@/components/trees/root/canvas2d-node';
@@ -529,6 +529,21 @@ describe('collectBoxes – 3D: the other camera and drawable cases', () => {
 
             const scaled = viewport([new SceneCamera(ORTHO), new Sprite3D({ fill: 'red', scale: 3 })]);
             closeTo(at(boxesOf(scaled), '1').width, 3 * PX_PER_UNIT, 1e-9);
+        });
+    });
+
+    describe('a scatter', () => {
+        const things = { geometry: Solid.sphere({ radius: 0.1 }) }, reach = Math.sqrt(0.1 ** 2 * 2 + 0.2 ** 2);
+        it('is as large as its surface and what stands on it', () => {
+            const canvas = viewport([new SceneCamera(ORTHO), new Scatter3D({ on: Solid.box({ width: 4 }), things, x: 1 } as any)]);
+            const box = at(boxesOf(canvas), '1');
+            closeTo(box.width, (4 + 2 * reach) * PX_PER_UNIT, 1e-6);
+            closeTo(box.center.x, PX_PER_UNIT, 1e-6);
+        });
+
+        it('is where the node around it is, whose surface it covers', () => {
+            const canvas = viewport([new SceneCamera(ORTHO), new Box3D({ width: 4, x: -1, children: [new Scatter3D({ things } as any)] } as any)]);
+            closeTo(at(boxesOf(canvas), '1.0').width, (4 + 2 * reach) * PX_PER_UNIT, 1e-6);
         });
     });
 

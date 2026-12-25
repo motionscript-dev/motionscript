@@ -425,6 +425,9 @@ ops         u count, then per op:
   10 model  transform, u n, then per part: u kind (0 mesh 1 points 2 line segments), geometry, material, (v12) f the file's own scale of it*3,
             u copies + f matrix*16 each, u flags (1 skin 2 morphs 4 bounds),
             [u joints + f rows*12 each], [u n + f weight*n], [f min xyz, f max xyz]
+  13 copies (v18) u set, f how far this mesh is off, f the next simpler one, f lowest y, f height, f height and f finest width at the
+            mean size, u tall, f grown, f wind's way(deg), f strength, f speed, f gust, f time, u brings + (u n, f*12*n, u cells,
+            (u first, u n, f min xyz, f max xyz)*cells), f mean size*3, geometry, material, u n + (text part, material)*n, transform
 transform   u flags (1 position, 2 rotation, 4 quaternion, 8 scale, 16 lookAt, 32 hidden,
             64 shadow, 128 renderOrder), then present fields in that order:
             f xyz | f xyz deg + u order (XYZ YXZ ZXY ZYX YZX XZY) | f xyzw | f xyz | f xyz |
@@ -492,7 +495,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -633,6 +636,29 @@ frames in a row, at more than 16 ms each, is told once what changes and what to 
 
 What only the GPU's side finds (`scene3d_issues`) draws the scenes that wait first, so that a still and `layout()` have
 it too, though they ask before anything is presented.
+
+## Scattered copies
+
+`web/src/r3d/scatter.ts` works out where they stand, `scattered.ts` keeps what was worked out from frame to frame, `encode.ts` writes
+one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs` with `stood` in `mesh/vertex.wgsl` draws them.
+
+- **The places are made in TypeScript**, the same code in a page and on a server, out of sums, products, square roots and
+  whole-number hashes: `Math.sin` and its like may differ in the last digit from one engine to the next. 20,000 on a mesh of 7,200
+  triangles take about 60 ms, and 100 the first time.
+- **Points come from space, not from triangles.** Seen along each of the six axis directions, space has a square lattice with one
+  jittered point in every cell, and finer lattices between, each with the density from which on its points are there. A triangle
+  takes those of the way it faces most, as many more as it is steep. So more density only adds, a surface that moves a little
+  carries its copies along, and its triangulation doesn't matter. A mask, a clump or a slope weighs that density, and `count` takes
+  the points that come first. `spacing` lets them in in that order.
+- **A set of copies** (48 bytes each: position and size, a quaternion, a linear colour, a rank) goes in the stream once, with the first
+  draw of it, and stays while a frame refers to it, as geometry defs do. `grow`, `wind` and the camera are uniforms.
+- **Cells** of 64 copies or more that stand together, sorted by rank, are what is culled, on the CPU, for the picture, the wide view
+  of indirect light, a mirror and each shadow map. A cell is drawn with the simplest mesh less than 0.6 pixels off.
+- **Far off** (`Field::kept` and `stood_in` must agree), where the finest part of a thing is under a pixel, those with the highest
+  ranks shrink away, and the ones left are as much wider: tall ones across the view only, so that they cover as much from above as
+  from the side. At the least 1 in 16 of tall and 1 in 64 of round things are left, until they are a sixteenth of a pixel high.
+  A shadow map counts its own texels, so it has its own copies.
+- A copy casts through the dressed shadow pass, whose vertices are the picture's. Its box is no obstacle for a lamp inside it.
 
 ## Environments
 

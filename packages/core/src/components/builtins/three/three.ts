@@ -7,6 +7,7 @@ import type { Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, C
 import { Graphics3D, type LineStroke3D, type MaterialParts3D, type MaterialShorthand3D, type ModelAnimation3D } from "@/render3d/graphics3d";
 import type { Material3D } from "@/render3d/material";
 import { lerpParts3D } from "@/render3d/material-lit";
+import type { ScatterMask3D, ScatterOptions3D, ScatterRange3D, ScatterThing3D, ScatterWind3D } from "@/render3d/scatter";
 import type { Segments3D } from "@/render3d/segments";
 import type { Transform3D } from "@/render3d/transform";
 import type { Vector3Input } from "@/render3d/vector3";
@@ -20,6 +21,8 @@ import { defined, optional, optionalBoolean, optionalExtent, optionalNumber, opt
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { resolveVector3 } from "@/render3d/vector3";
 import type { Node3DProps } from "@/components/trees/three/node3d";
+
+const SCATTER_KEYS = ["density", "count", "seed", "size", "turn", "tilt", "upright", "sink", "colors", "colorVariation", "slope", "height", "mask", "edge", "spacing", "clumps", "grow", "wind", "along", "every"] as const satisfies readonly (keyof ScatterOptions3D)[];
 
 /** The 3D tree: groups, meshes, other drawables, lights, camera, fog and environment. */
 
@@ -182,6 +185,44 @@ export const Instances3D = component3d({
     },
 });
 export type Instances3D = NodeOf<typeof Instances3D>;
+
+const metres = (o: { min?: number; step?: number } = {}) => optionalNumber({ step: 0.01, unit: "m", ...o });
+const share = () => optionalNumber({ min: 0, max: 1, step: 0.01 });
+
+/** Copies of `things` over a surface: `on`, or what the node around it draws. */
+export const Scatter3D = component3d({
+    key: "scatter3d",
+    state: {
+        on: optional<Geometry3D>(),
+        part: "",
+        things: optional<ScatterThing3D | readonly ScatterThing3D[]>(),
+        density: optionalNumber({ min: 0, step: 1 }),
+        count: optionalNumber({ min: 0, step: 1 }),
+        seed: Types.number(1, { step: 1 }),
+        size: optionalNumeric<ScatterRange3D>({ min: 0, step: 0.05 }),
+        turn: optionalNumber({ min: 0, max: 360, step: 1, unit: "°" }),
+        tilt: optionalNumber({ min: 0, max: 180, step: 1, unit: "°" }),
+        upright: share(),
+        sink: metres(),
+        colors: optional<readonly Color[]>(),
+        colorVariation: share(),
+        slope: optionalNumeric<ScatterRange3D>({ min: 0, max: 180, step: 1, unit: "°" }),
+        height: optional<readonly [number, number]>(),
+        mask: optional<ScatterMask3D | readonly ScatterMask3D[]>(),
+        edge: metres({ min: 0 }),
+        spacing: metres(),
+        clumps: optionalNumeric<NonNullable<ScatterOptions3D["clumps"]>>({ min: 0, max: 1, step: 0.01 }),
+        grow: Types.number(1, { min: 0, max: 1, step: 0.01 }),
+        wind: optionalNumeric<number | ScatterWind3D>({ min: 0, max: 1, step: 0.01 }),
+        along: optionalPoints<Vector3Input>("vector3"),
+        every: metres({ min: 0 }),
+    },
+    render: (ctx, s) => {
+        if (!s.things) return;
+        ctx.draw(new Graphics3D().scatter({ on: s.on, part: s.part, things: s.things, ...defined<ScatterOptions3D>(s, SCATTER_KEYS) }));
+    },
+});
+export type Scatter3D = NodeOf<typeof Scatter3D>;
 
 export const Points3D = component3d({
     key: "points3d",
@@ -369,6 +410,15 @@ export interface Instances3DProps extends Mesh3DProps {
     instances: readonly Transform3D[];
     /** Per-instance tint. Needs a material that reads instance colour. */
     colors: readonly Color[] | undefined;
+}
+
+export interface Scatter3DProps extends Node3DProps, ScatterOptions3D {
+    /** The surface the copies stand on, in this node's own space. Unset, what the node around this one draws. */
+    on: Geometry3D | undefined;
+    /** Only this part of the surface. */
+    part: string;
+    /** What is scattered: one thing, or several by their `share`. */
+    things: ScatterThing3D | readonly ScatterThing3D[];
 }
 
 export type Points3DProps = Mesh3DProps;

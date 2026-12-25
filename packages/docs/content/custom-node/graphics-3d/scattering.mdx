@@ -1,0 +1,120 @@
+---
+sidebar_position: 5
+---
+
+# Scattering
+
+A scatter covers a surface with copies: grass on a lawn, pebbles on a path, leaves, trees, rivets on a seam, books on a shelf. You say what is scattered, on what and how densely, and each copy finds its own place, size and turn.
+
+```ts
+import { Geo, Graphics3D, Solid, Types, component3d } from '@motionscript/sdk/v2';
+
+export const Lawn = component3d({
+  key: 'lawn',
+  state: { density: Types.number(120, { min: 0, max: 400 }), grown: Types.number(1, { min: 0, max: 1 }) },
+  render: (ctx, { density, grown }) => {
+    const ground = Solid.box({ width: 6, height: 0.2, depth: 4 });
+    ctx.draw(new Graphics3D()
+      .shape(ground, { fill: '#5c4a35' })
+      .scatter({
+        on: ground, slope: 10,
+        things: { geometry: Geo.grass({ height: 0.15 }), fill: '#ffffff' },
+        colors: ['#55702f', '#6b8638', '#8f9a55'], colorVariation: 0.2,
+        density, size: [0.7, 1.2], tilt: 10, wind: 0.3, grow: grown,
+      })
+      .scatter({
+        on: ground, slope: 10, seed: 2,
+        things: { geometry: Solid.sphere({ radius: 0.03 }), fill: '#8f897d', roughness: 0.9 },
+        count: 40, size: [0.5, 1.5], sink: 0.01, spacing: 0.02,
+      }));
+  },
+});
+```
+
+In a scene it is a node with the same words as props. Inside another node, it covers what that node draws:
+
+```ts
+Sphere3D({
+  radius: 2, fill: '#6a5a45',
+  children: [Scatter3D({ things: { geometry: Geo.grass(), fill: '#6b8638' }, density: 200, slope: 60 })],
+})
+```
+
+## What, and on what
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `things` | one or a list | – | Each has a `geometry` or a model's `src`, the material of any mesh (`fill`, `roughness`, `parts`, …), and a `share` against the others. How it stands (below) can be said for each |
+| `on` | `Geometry3D` | what the node around draws | A solid, a sculpted one, a buffer or `Geo.model(…)`. `g.scatter` places it as it would a mesh, and its scale is the surface's, not the copies' |
+| `part` | `string` | all of it | Only a named part of the surface |
+
+A thing stands on its lowest point, its own y pointing away from the surface. `Geo.grass({ height, width, blades, spread, bend })` is a tuft of grass, 12 blades unless you say. Make its fill white and give the scatter `colors`, which are laid over the fill.
+
+## How many
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `density` | `number` | – | Copies per square metre. More of it adds copies and moves none |
+| `count` | `number` | `100` | So many in all, in place of a density |
+| `seed` | `number` | `1` | Another number is another arrangement |
+| `spacing` | `number` | may overlap | How far apart copies are kept, from side to side, in metres. 0 lets them touch |
+| `clumps` | `number` or `{ amount, size }` | none | How much they gather, 0 to 1, and how far a clump reaches |
+
+A lawn seen from standing height takes about 200 tufts a square metre near by. One scatter draws up to 200,000 copies; one that asks for more draws the first of them and reports an issue.
+
+## How each stands
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `size` | `number` or `[from, to]` | `1` | Against the thing's own size |
+| `turn` | degrees | `360` (0 along a line) | How far it may be turned around its own up |
+| `tilt` | degrees | `0` | How far it may lean |
+| `upright` | 0 to 1 | `0` | 0 follows the surface's slope, 1 stands straight up, as trees do |
+| `sink` | metres | `0` | How deep it is set in |
+| `colors` | colours | – | One is picked for each copy |
+| `colorVariation` | 0 to 1 | `0` | How much lighter or darker one is than the next |
+
+## Where
+
+| Prop | Type | Description |
+|---|---|---|
+| `slope` | degrees or `[from, to]` | Only where the surface is no steeper: 0 is level, 90 a wall, 180 its underside |
+| `height` | `[from, to]` | Only between these heights |
+| `edge` | metres | How far to stay from the surface's edges, open or sharp |
+| `mask` | one or a list | Where copies may stand. Of a list, where each lets them |
+
+A mask is one of these. All but the picture and `any` take `soft`, how far it takes from none to all, and each takes `outside: true`, which turns it around.
+
+```ts
+{ circle: [x, z], radius: 2 }
+{ box: [x, z], size: [4, 2] }
+{ path: [[0, 5], [1, 0], [0, -5]], width: 1.2, outside: true }  // beside a path
+{ sphere: [x, y, z], radius: 1 }
+{ noise: 3, amount: 0.6 }           // patches about 3 m across, over 60 % of it
+{ picture: 'where.png' }            // white keeps all, black none; from above, -z up
+{ picture: ['0099', '0999'] }       // the same as rows of digits
+{ any: [ … ] }                      // where one of them does
+```
+
+## Along a line
+
+`along` puts copies on a line in place of a whole surface: `every` so many metres, `count` of them spread over it, or with neither side by side, `spacing` apart. With `on` they are put on the surface nearest to the line. Each has its x along the line.
+
+```ts
+g.scatter({ on: tank, along: seam, every: 0.08, things: { geometry: rivet, fill: '#5c6f7a', metalness: 0.7 } })
+g.scatter({ along: [[-0.8, 0, 0], [0.8, 0, 0]], spacing: 0.002, things: books, size: [0.9, 1.15] })
+```
+
+## Moving
+
+- `grow` goes from 0 to 1 and grows them, each in its own time. It costs nothing to tween.
+- `wind` bends them, the higher up the more: a strength (0.3 is a breeze, 1 a storm) or `{ strength, direction, speed, gust }`. It is a function of the time alone, so a seek shows what playback does.
+- `density` and `count` can be tweened too: copies appear one by one in their places. They, and anything else that changes where copies are, are worked out again on every frame they change: about 100 ms for 20,000 copies, so tween `grow` for a large field.
+
+A surface that changes shape a little carries its copies along. On a model that moves by its own clip they stay where it is at rest.
+
+## Far away
+
+Copies outside the picture are not drawn, in the picture or in each shadow. Farther off, solids and `Geo.grass` are drawn with fewer triangles, where the difference is under a pixel. Where the finest part of a thing is thinner than a pixel, fewer copies are drawn and each is wider, so that they cover as much: down to one in 16 of what is tall and thin, and one in 64 of what is round. Below a sixteenth of a pixel in height they are gone. Give the ground under a far lawn a colour near the grass's, and nothing is seen to go.
+
+A buffer or a model as a thing has no simpler versions, so keep its triangles few.

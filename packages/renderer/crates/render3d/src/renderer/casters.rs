@@ -66,7 +66,8 @@ impl Renderer3D {
         let mut lost = Vec::new();
         for (i, r) in placed.iter_mut().enumerate() {
             let d = &scene.draws[r.draw];
-            let own = r.own.filter(|_| !r.lost);
+            // Nothing is inside a lawn for being inside the box around it.
+            let own = r.own.filter(|_| !r.lost && d.copies.is_none());
             // A picture painted around the scene: the light comes from it, not through it.
             let around = |m: &MaterialDesc| {
                 own_colour(m, programs)
@@ -104,7 +105,12 @@ impl Renderer3D {
                 lost.push((casts, receives));
             }
             let Some((lo, hi)) = r.within.filter(|_| !r.lost) else { continue };
-            let Some(own) = own else { continue };
+            let Some(own) = own else {
+                if d.copies.is_some() {
+                    out.push(Body { lo, hi, casts, receives, spares: 0 });
+                }
+                continue;
+            };
 
             r.spares.clear();
             if d.indirect.is_none() && d.particles.is_none() {

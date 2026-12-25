@@ -424,3 +424,36 @@ fn a_lens_sees_and_blurs_as_a_thin_one() {
     let across = camera.blur(wide, 2.0).unwrap() * 2.0 * 20.25;
     assert!((across - 0.457_875).abs() < 1e-4, "{across}");
 }
+
+#[test]
+fn copies_come_with_the_first_draw_of_their_set() {
+    let mut w = W(Vec::new());
+    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
+    let copies = |w: &mut W, brings: bool, grown: f32| {
+        w.u(13).u(3).f(0.0).f(0.02).f(-0.5).f(1.0).f(1.1).f(0.3).u(0).f(grown);
+        for v in [30.0, 0.4, 2.0, 6.0, 1.5] {
+            w.f(v);
+        }
+        w.u(brings as u32);
+        if brings {
+            w.u(2);
+            (0..24).for_each(|i| { w.f(i as f32); });
+            w.u(1).u(0).u(2).f(-1.0).f(-1.0).f(-1.0).f(1.0).f(1.0).f(1.0);
+        }
+        w.f(1.0).f(1.0).f(1.0).cube();
+        w.material(0, [1.0; 4]).u(0).u(0);
+    };
+    w.u(3);
+    copies(&mut w, true, 1.0);
+    copies(&mut w, false, 1.0);
+    // Not grown at all: nothing to draw, and still kept.
+    copies(&mut w, false, 0.0);
+    w.u(0).u(0).u(0);
+    let s = scene::decode(&w.0).expect("decodes");
+    assert_eq!((s.draws.len(), s.copy_refs.as_slice()), (2, &[3, 3, 3][..]));
+    let [(3, set)] = &s.copy_sets[..] else { panic!("{} sets", s.copy_sets.len()) };
+    assert_eq!((set.data.len(), set.cells[0].count, set.cells[0].hi), (24, 2, Vec3::ONE));
+    let c = s.draws[1].copies.as_ref().unwrap();
+    assert_eq!((c.simpler, c.base, c.height, c.wind.gust, c.wind.time), (0.02, -0.5, 1.0, 6.0, 1.5));
+}

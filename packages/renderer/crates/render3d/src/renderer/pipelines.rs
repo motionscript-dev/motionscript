@@ -113,6 +113,8 @@ impl Shared3D {
             Into::Through => ("fs_through", Vec::new()),
         };
         let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("AREA", key.areas), ("MAPPED", key.mapped), ("LAYERED", key.layered), ("CUTS", key.cuts)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
+        let told = key.shape.constants(prefix);
+        let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let constants = switches.each_ref().map(|(name, on)| (name.as_str(), *on));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
@@ -120,7 +122,7 @@ impl Shared3D {
             vertex: wgpu::VertexState {
                 module,
                 entry_point: Some(&format!("{prefix}{}", if key.background { "vs_background" } else { "vs_main" })),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() },
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
@@ -157,10 +159,12 @@ impl Shared3D {
     /// What draws `key` into the object ids: opaque, unsampled.
     pub(super) fn make_id_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str) -> wgpu::RenderPipeline {
         let layouts = user::vertex_layouts(key.shape);
+        let told = key.shape.constants(vs.strip_suffix("vs_main").unwrap_or(""));
+        let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-ids"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &layouts },
+            vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() }, buffers: &layouts },
             primitive: wgpu::PrimitiveState {
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
                 cull_mode: match key.cull {

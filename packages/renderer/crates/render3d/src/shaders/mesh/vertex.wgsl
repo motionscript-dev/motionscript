@@ -47,7 +47,8 @@ fn vs_main(v: VsIn) -> VsOut {
     return seen_vertex(v);
 }
 
-fn seen_vertex(v: VsIn) -> VsOut {
+fn seen_vertex(raw: VsIn) -> VsOut {
+    let v = stood(raw);
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
     var out: VsOut;
     var world: vec4<f32>;
@@ -138,6 +139,96 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     return out;
 }
 
+// ─── Scattered copies ───────────────────────────────────────────────────────
+
+// The least share of tall things and of round ones that is left far off (`LEAST` in renderer/copies.rs).
+const LEAST_TALL: f32 = 0.0625;
+const LEAST_ROUND: f32 = 0.125;
+
+// Set while a shadow map is drawn: what is seen from its light, and how many lines the map has.
+var<private> light_view: mat4x4<f32>;
+var<private> light_lines: f32 = 0.0;
+
+// An instance as the rest of the stage takes it, whether it is the frame's or a set's copy.
+fn stood(raw: VsIn) -> VsIn {
+    if (!COPIES) {
+        return raw;
+    }
+    if (light_lines > 0.0) {
+        return stood_in(raw, light_view, light_lines);
+    }
+    // The wide view's own lines aside: it shows the copies the picture does.
+    return stood_in(raw, frame.proj * frame.view, frame.viewport.y / frame.wide.w);
+}
+
+fn turned_by(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+// A copy where it stands, seen by `view` onto that many lines. A set's copy comes as its position and size, a quaternion, its
+// colour and its rank, which is as good as a number drawn at random.
+fn stood_in(raw: VsIn, view: mat4x4<f32>, lines: f32) -> VsIn {
+    if (!COPIES) {
+        return raw;
+    }
+    let onto = transpose(mat3x4<f32>(draw.copies[0], draw.copies[1], draw.copies[2]));
+    let whole = mat3x3<f32>(onto[0], onto[1], onto[2]);
+    let rank = raw.m2.w;
+    let base = draw.copies[3].x;
+    let high = draw.copies[3].y;
+    let tall = draw.copies[3].w > 0.5;
+    let foot = onto * vec4<f32>(raw.m0.xyz, 1.0);
+
+    // Far off, where the finest of it is under a pixel, fewer are left, and those cover as much as all did.
+    let seen = transpose(view);
+    let metre = length(seen[1].xyz) * 0.5 * lines / max(dot(seen[3], vec4<f32>(foot, 1.0)), 1e-4);
+    let fine = clamp(draw.copies[4].x * metre, select(LEAST_ROUND, LEAST_TALL, tall), 1.0);
+    let left = select(fine * fine, fine, tall) * saturate(draw.copies[4].y * metre * 16.0 - 1.0);
+    let shrunk = saturate((left * 1.25 - rank) / max(left * 0.25, 1e-6));
+
+    // Each grows in its own time.
+    let grown = smoothstep(0.0, 1.0, saturate(draw.copies[3].z * 1.6 - fract(rank * 61.7) * 0.6));
+    let size = raw.m0.w * shrunk * grown;
+    // Round ones are larger, tall ones wider to whoever sees them, from above as from the side.
+    let scale = select(size / fine, size, tall);
+    let aside = normalize(seen[0].xyz);
+    let wider = select(0.0, 1.0 / fine - 1.0, tall);
+
+    var out = raw;
+    // Bent by the wind, more the higher up, and no longer for it.
+    let blows = draw.copies[5];
+    if (blows.y > 0.0 && high > 0.0) {
+        let way = vec3<f32>(cos(blows.x), 0.0, -sin(blows.x));
+        let along = dot(foot, way);
+        let across = dot(foot, vec3<f32>(way.z, 0.0, -way.x));
+        let turn = 6.2831853;
+        let gust = 0.5 + 0.5 * sin(turn * (along / blows.w - blows.z) + 1.4 * sin(across / blows.w * 2.3) + rank);
+        let shiver = sin(draw.copies[4].z * (5.0 + 4.0 * rank) + rank * 97.0);
+        let force = blows.y * (0.25 + 0.6 * gust * gust + (0.05 + 0.1 * gust) * shiver);
+        let up = saturate((raw.position.y - base) / high);
+        let to = turned_by(vec4<f32>(-raw.m1.xyz, raw.m1.w), normalize(way * whole));
+        let bend = force * up * up * high;
+        out.position += to * bend - vec3<f32>(0.0, 0.5 * bend * bend / max(up * high, 1e-6), 0.0);
+        out.normal -= vec3<f32>(0.0, dot(raw.normal, to) * 2.0 * force * up, 0.0);
+    }
+
+    let x = whole * turned_by(raw.m1, vec3<f32>(scale, 0.0, 0.0));
+    let y = whole * turned_by(raw.m1, vec3<f32>(0.0, scale, 0.0));
+    let z = whole * turned_by(raw.m1, vec3<f32>(0.0, 0.0, scale));
+    out.m0 = vec4<f32>(x + aside * dot(aside, x) * wider, 0.0);
+    out.m1 = vec4<f32>(y + aside * dot(aside, y) * wider, 0.0);
+    out.m2 = vec4<f32>(z + aside * dot(aside, z) * wider, 0.0);
+    out.m3 = vec4<f32>(foot - (y + aside * dot(aside, y) * wider) * base, 1.0);
+    // The inverse, transposed, but for its length: lit as it was before it was made wider.
+    let room = dot(x, cross(y, z));
+    let by = select(0.0, 1.0 / room, abs(room) > 1e-30) * scale;
+    out.n0 = vec4<f32>(cross(y, z) * by, 0.0);
+    out.n1 = vec4<f32>(cross(z, x) * by, 0.0);
+    out.n2 = vec4<f32>(cross(x, y) * by, 0.0);
+    out.icolor = vec4<f32>(raw.m2.rgb, 1.0);
+    return out;
+}
+
 // @maps
 // ─── Where the pictures lie (vertex) ────────────────────────────────────────
 
@@ -203,6 +294,8 @@ struct DressedShadowU {
 // The shadow pass of a mesh its heights move, or that is cut out: the same vertices the main pass draws.
 @vertex
 fn vs_dressed_shadow(v: VsIn) -> VsOut {
+    light_view = dressed_shadow.view_proj;
+    light_lines = draw.copies[4].w;
     var out = seen_vertex(v);
     out.clip = onto_map(dressed_shadow.view_proj, vec4<f32>(out.world_pos, 1.0));
     return out;
