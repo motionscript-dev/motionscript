@@ -190,6 +190,10 @@ pub struct Renderer3D {
     /// Scattered copies by id (stream v18), as the defs.
     sets: HashMap<u32, copies::GpuSet>,
     frame_no: u64,
+    /// What of a mesh light gets into hangs on its triangles alone.
+    nets: crate::within::Nets,
+    /// How far a lamp is from such a mesh, by the mesh and where the lamp is on it, and the frame that was last asked.
+    lamps_off: HashMap<(u64, [u32; 16], [u32; 3]), (f32, u64)>,
     scene: Scene,
     pub stats: Stats,
     /// The subframe the next draw is (see `sample.rs`).
@@ -330,6 +334,8 @@ impl Renderer3D {
             defs: HashMap::new(),
             sets: HashMap::new(),
             frame_no: 0,
+            nets: Default::default(),
+            lamps_off: Default::default(),
             scene: Scene::default(),
             stats: Stats::default(),
             sample: Default::default(),
@@ -403,6 +409,9 @@ impl Renderer3D {
         let shot = scene.shot.as_ref().map_or((scene.camera.as_ref(), width as f32 / height as f32), |(camera, shape)| (Some(camera), *shape));
         let shot = Eye::of(shot.0, extent.span, shot.1);
         let studio = lights::studio(&scene);
+        let lights = scene.lights.clone();
+        self.too_deep(&scene, &placed);
+        self.let_out(&mut scene, programs, &mut placed, studio.len());
         let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let drawn = scene.draws.len();
         let far = |span: Option<f32>| scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
@@ -436,7 +445,9 @@ impl Renderer3D {
         if halved {
             lighting.layers.iter_mut().for_each(|l| (l.halved, l.uniform.blend[1]) = (false, 0.0));
         }
-        self.ensure_shadow_maps(maps as u32, if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
+        // What light gets into is on maps of its own behind the others, which tell where it gets in.
+        let twice = maps > 0 && scene.draws.iter().any(|d| d.kind == DrawKind::Mesh && d.materials.iter().any(|m| m.visible && m.scatters(m.wireframe)));
+        self.ensure_shadow_maps(maps as u32 * (1 + twice as u32), if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
         let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);
@@ -541,6 +552,7 @@ impl Renderer3D {
         stats.pipelines = self.shared.compiled() as u32;
         self.stats = stats;
         scene.draws.truncate(drawn);
+        scene.lights = lights;
         self.scene = scene;
     }
 
@@ -624,5 +636,7 @@ impl Renderer3D {
             }
         }
         self.sweep_deformed();
+        self.nets.retire(frame_no);
+        self.lamps_off.retain(|_, l| l.1 == frame_no);
     }
 }

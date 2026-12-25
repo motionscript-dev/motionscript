@@ -34,9 +34,9 @@ Pseudo-slot names (`props/observer.ts`): `PRESENCE_PREFIX` `presence:`, `STRUCTU
 | image | start − clamp(round(2 × MB), 2, 120) | end + 30 |
 | video | start − min(120, 2 × image lead + round(fps)) | end + 30 |
 | font | 0 | `null`: never discarded |
-| loader | start − 120 | end + 30 |
+| loader | start − max(120, 4 × fps) | end + 30 |
 
-`loadAt(frame)` waits for every asset whose window is open, so a seek lands with its look-ahead loaded. An export passes `ahead: "start"`: a loader no frame has needed yet is started and left running beside the frames, and only a frame that needs it waits.
+`loadAt(frame)` waits for every asset whose window is open, so a seek lands with its look-ahead loaded. An export passes `ahead: "start"`: a loader no frame has needed yet is started and left running beside the frames, and only a frame that needs it waits. An `"export"` loader (below) is never waited for ahead of its first frame: compiling what the next 3D scene draws with can take seconds, and playback would stand still for it.
 
 An asset several tracks use is one entry over the union window, the first holder's content speaking.
 

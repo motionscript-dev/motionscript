@@ -276,7 +276,7 @@ impl Renderer3D {
         }
         if inner && self.geoms[&key].inner.is_none() {
             let m = built.get_or_insert_with(build);
-            let found = crate::within::measure(m);
+            let found = crate::within::measure(m, &mut self.nets, self.frame_no);
             self.geoms.get_mut(&key).unwrap().inner = Some(init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX));
         }
         self.shape_errors.extend(self.geoms[&key].flaw.as_ref().map(|e| (id.unwrap_or(0), e.clone())));
