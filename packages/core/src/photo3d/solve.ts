@@ -125,9 +125,8 @@ export function doubted(begun: Begun): Story {
 }
 
 /** Whether one or two marks that are wrong are all there is to explain. */
-export function explainsAll(problem: Problem, story: Story, most = 2): boolean {
-    const many = story.wrong.size + story.swapped.length;
-    return many <= most && many > 0 && costOf(sumOf(problem, factsWith(problem, story), problem.free, SOLVING), story.p) < GOOD * (story.marks.length - story.wrong.size);
+export function explainsAll(problem: Problem, story: Story): boolean {
+    return story.wrong.size + story.swapped.length > 0 && costOf(sumOf(problem, factsWith(problem, story), problem.free, SOLVING), story.p) < GOOD * (story.marks.length - story.wrong.size);
 }
 
 /** What a mark costs on average in a fit with nothing left to explain. */

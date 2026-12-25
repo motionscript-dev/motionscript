@@ -90,10 +90,11 @@ function flippedIn(input: PhotoInput3D, begun: Begun | null): FlippedPhoto | nul
     if (begun) {
         const { problem: { cameras, facts, marks }, fits: [{ p }] } = begun;
         const shared = (a: number, b: number) => points.filter(({ pixels }) => pixels[photos[a].name] && pixels[photos[b].name]).length;
-        const through = cameras.some((a, i) => cameras.some((b, j) => i < j && shared(i, j) >= SHARED && dot(axesOf(p, a)[2], axesOf(p, b)[2]) < Math.cos(OPPOSITE)));
+        const through = (p: Float64Array) => cameras.some((a, i) => cameras.some((b, j) => i < j && shared(i, j) >= SHARED && dot(axesOf(p, a)[2], axesOf(p, b)[2]) < Math.cos(OPPOSITE)));
         const off = costOf({ terms: facts.filter((fact) => fact.about === "mark"), weights: SOLVING }, p);
-        if (!through && off < 2 * marks.length) return null;
-        if (explainsAll(begun.problem, doubted(begun), through ? 1 : 2)) return null;
+        if (!through(p) && off < 2 * marks.length) return null;
+        const story = doubted(begun);
+        if (explainsAll(begun.problem, story) && !through(story.p)) return null;
     }
     const told = begun ? badness(begun.problem, begun.problem.facts, begun.fits[0].p) : Infinity;
     const tried = photos.flatMap(({ name }) => {
