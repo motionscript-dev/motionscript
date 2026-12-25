@@ -25,6 +25,12 @@ const SOLID: f32 = 1e6;
 // How many spots of a map a pixel asks what is before it. All ask the same: shared between pixels, they show as a grid.
 const SPOTS: f32 = 6.0;
 
+// The way the triangle faces, to the eye: a copy's far off as before it was made wider, which turns it to the eye.
+fn own_face(in: VsOut) -> vec3<f32> {
+    let p = in.world_pos - normalize(transpose(frame.proj * frame.view)[0].xyz) * in.place.z;
+    return -normalize(cross(dpdx(p), dpdy(p)));
+}
+
 // `face`: the way the triangle faces, to the eye.
 fn enter_body(curved: vec2<f32>, n: vec3<f32>, face: vec3<f32>) {
     body_twice = curved.y > -0.75 && curved.y < -0.25;

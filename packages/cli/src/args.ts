@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import type { Region3D } from '@motionscript/runtime';
+import type { NamedRegion3D, Region3D } from '@motionscript/runtime';
 import { CliError } from './output.js';
 
 const OPTIONS = {
@@ -13,6 +13,7 @@ const OPTIONS = {
     name: { type: 'string' },
     code: { type: 'boolean' },
     component: { type: 'string' },
+    '3d': { type: 'boolean' },
     theme: { type: 'string' },
     tag: { type: 'string' },
     force: { type: 'boolean' },
@@ -76,7 +77,8 @@ export function parseInvocation(argv: readonly string[], cwd = process.cwd()): I
     try {
         parsed = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true, strict: true });
     } catch (err) {
-        throw new CliError((err as Error).message, 'Run `motionscript --help` for the commands and their options.', 'INVALID_OPTION');
+        const command = argv.find((a) => /^[a-z]+$/.test(a));
+        throw new CliError((err as Error).message, `Run \`motionscript ${command ? `${command} ` : ''}--help\` for ${command ? 'its options' : 'the commands and their options'}.`, 'INVALID_OPTION');
     }
     const [command, ...positionals] = parsed.positionals;
     const flags = parsed.values as Flags;
@@ -112,6 +114,17 @@ export function parseSize(value: string | undefined): { width: number; height: n
     const match = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(value ?? '');
     if (!match) throw new CliError(`--size must be WIDTHxHEIGHT or one of ${Object.keys(SIZES).join(', ')} (got ${JSON.stringify(value)}).`, undefined, 'INVALID_OPTION');
     return { width: Number(match[1]), height: Number(match[2]) };
+}
+
+/** `--region` of `camera`: one part of a photo or several, `door:100,200,300,400 sill:120,610,80,40`, each with a name or not. */
+export function regionsFlag(value: string): NamedRegion3D[] {
+    const parts: NamedRegion3D[] = [], one = /[\s;]*(?:([^:;,]+):)?\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?=[\s;]|$)/y;
+    for (let found = one.exec(value); found; found = one.exec(value)) {
+        const [x, y, width, height] = found.slice(2).map(Number);
+        parts.push({ ...(found[1] && { name: found[1].trim() }), x, y, width, height });
+        if (one.lastIndex >= value.trimEnd().length) return parts;
+    }
+    throw new CliError(`--region: ${JSON.stringify(value)} is no part of a photo.`, 'Use x,y,width,height in the photo\'s pixels; several on one sheet as "door:100,200,300,400 sill:120,610,80,40".', 'INVALID_OPTION');
 }
 
 /** `--region`. */

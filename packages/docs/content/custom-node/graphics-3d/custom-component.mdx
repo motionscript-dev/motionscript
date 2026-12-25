@@ -12,6 +12,8 @@ A custom 3D component has three parts:
 2. **`state`**, its entries. Each is animatable and shows up in a host's inspector.
 3. **`render`**, which records what it draws.
 
+With the command line, `npx @motionscript/cli init --component "Coffee mug" --3d` writes one to start from: a solid with two materials and a command, and `coffee-mug.json`, a stage with lights that shows it.
+
 ## The shader
 
 Waves are a sum of sines. `vertex` moves the plane's vertices with the first few; `shade` takes all of them again per pixel for the normal, then mixes what is below the water with what is above it.

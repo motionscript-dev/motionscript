@@ -123,8 +123,9 @@ function walk(
                     if (thing.src === undefined) material(thing.material);
                 }
                 [op.options.mask ?? []].flat().forEach(function picture(mask: ScatterMask3D): void {
-                    if (mask && "any" in mask) mask.any?.forEach?.(picture);
-                    else if (mask && "picture" in mask && typeof mask.picture === "string" && mask.picture !== "") texture(mask.picture);
+                    if (typeof mask !== "object" || mask === null) return;
+                    if ("any" in mask) mask.any?.forEach?.(picture);
+                    else if ("picture" in mask && typeof mask.picture === "string" && mask.picture !== "") texture(mask.picture);
                 });
                 break;
             // light/camera reference neither.

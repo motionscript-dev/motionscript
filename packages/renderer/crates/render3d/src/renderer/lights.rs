@@ -118,6 +118,7 @@ impl Lighting {
                 break;
             }
             let to_light = (l.position - l.target).normalize_or_zero();
+            let stage = &Stage { filter: if l.kind == LightKind::Area && sample.active { Filter::Sharp } else { stage.filter }, ..*stage };
             // A sampled frame moves the light across itself instead of blurring one sharp shadow.
             let soft = stage.filter == Filter::Soft;
             let mut part = 0.0;
@@ -133,7 +134,7 @@ impl Lighting {
                     issues.push("much of a soft box is inside a wall or under the floor, which takes its light: move it out, or make it smaller".into());
                 }
                 let (at, dense) = sample.panel(l.position, l.half_width, l.half_height, hidden);
-                part = if soft { 1.0 } else { sample.part };
+                part = if stage.filter == Filter::Sharp { sample.part } else { 1.0 };
                 let maps = shadows::panel(stage, i, l, at, to_light, part, dense);
                 (1.0, at, maps)
             } else {

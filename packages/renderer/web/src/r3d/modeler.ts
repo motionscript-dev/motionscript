@@ -1,6 +1,7 @@
 // The solid modeler (crates/model), which makes meshes out of recipes: a WASM file of its own, asked for by the first
 // frame that draws more than a plain shape. A Node host has it in its addon instead.
 
+import type { Lack } from "./solid-mend";
 import type { SolidMesh } from "./solids";
 import { measured, MOST_WORN, toWear, wearNote, wornGeometry } from "./wear";
 import type { WearWidths3D } from "@motionscript/core";
@@ -61,6 +62,10 @@ export interface MadeSolid {
     mesh: SolidMesh | null;
     issues: readonly StepNote[];
     notes: readonly StepNote[];
+    /** What the mesh is without, or coarser than, since a step couldn't be done (`solid-mend.ts`). */
+    lacks?: readonly Lack[];
+    /** It came from the worker, which only says what is wrong. */
+    unmended?: boolean;
     /** What it took to build. */
     ms?: number;
 }
@@ -204,6 +209,7 @@ export function wornSolid(key: string, made: MadeSolid, widths: WearWidths3D, we
     return {
         mesh: raw ? { ...wornGeometry(made.mesh, mesh, raw, widths), solid: key } : made.mesh,
         issues: made.issues,
+        lacks: made.lacks,
         notes: note ? [...made.notes, { step: null, message: note }] : made.notes,
     };
 }

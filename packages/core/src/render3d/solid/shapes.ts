@@ -243,6 +243,14 @@ const near = (a: D3, b: D3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 /** @internal The rule of a shape; nothing for any other step. */
 export const shapeRule = (op: string): ShapeRule | undefined => (Object.hasOwn(SHAPES, op) ? SHAPES[op] : undefined);
 
+const words = new Map<string, ReadonlySet<string>>();
+/** @internal What may be said of a shape, but for its place. */
+export function shapeWords(op: string): ReadonlySet<string> {
+    let out = words.get(op);
+    if (!out) words.set(op, (out = new Set([...Object.keys(SHAPES[op].fields ?? {}), "segments", "name", "part", "uv", "crease", "mirror", "faces"])));
+    return out;
+}
+
 /** @internal The faces this very shape has: a whole turn has no `start`, and a ball no `top`. As the modeler finds them. */
 export function facesOf(s: PlainShape3D): readonly string[] {
     const all = SHAPES[s.op].faces;

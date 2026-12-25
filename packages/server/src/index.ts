@@ -13,7 +13,7 @@
 export { MotionScriptServerEngine, createServerEngine } from './server-engine.js';
 export type {
     ServerEngineOptions, ServerImageOptions, ServerImagesOptions, ServerImage, ServerVideoOptions, ServerAudioOptions, ServerVideoEncoder, ServerNodeType,
-    ServerTimeline, ServerLayoutOptions, ServerLayoutFrame, ServerLayoutBox, ServerLayoutText, ServerPixelBounds,
+    ServerTimeline, ServerLayoutOptions, ServerLayoutFrame, ServerAsset, ServerLayoutBox, ServerLayoutText, ServerPixelBounds,
 } from './server-engine.js';
 // Raw RGBA to PNG, for a host composing frames into one picture (a contact sheet) without a decoder of its own.
 export { encodePng } from '@motionscript/renderer-native';

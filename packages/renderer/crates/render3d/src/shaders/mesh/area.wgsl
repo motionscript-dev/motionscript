@@ -5,7 +5,7 @@
 // it is in `dfg_tex` (`scripts/fit-area-tables.mjs`, which says what the tables hold).
 
 // Off when the scene has no soft box: all of this is compiled out.
-override AREA: bool = true;
+override AREA: bool;
 
 const TABLES: f32 = 64.0;
 const TABLE: f32 = 32.0;

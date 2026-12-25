@@ -315,11 +315,14 @@ export class Registry {
         }
         const evolution = propEvolutionOf(record.ctor);
         const given = props ?? spec.props;
-        return new record.ctor({
+        const node = new record.ctor({
             ...(evolution ? applyPropEvolution(evolution, given).props : given),
             id: spec.id,
             ...(spec.key !== undefined && { key: spec.key }),
         });
+        // The timeline tells what a row has too much.
+        if ("_strays" in node) node._strays = undefined;
+        return node;
     }
 
     /** Same uniqueness rule as {@link addNode}. */

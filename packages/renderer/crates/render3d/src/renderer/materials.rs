@@ -178,13 +178,13 @@ impl Shared3D {
             })
         });
         let layouts = user::vertex_layouts(shape);
-        let told = shape.constants("");
+        let told = Switches::colour(shape).told("");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let told = wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-dressed-shadow"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_dressed_shadow"), compilation_options: told, buffers: &layouts },
+            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_dressed_shadow"), compilation_options: told.clone(), buffers: &layouts },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
@@ -194,7 +194,7 @@ impl Shared3D {
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: cut.then(|| wgpu::FragmentState { module: &self.module, entry_point: Some("fs_cut_shadow"), compilation_options: Default::default(), targets: &[] }),
+            fragment: cut.then(|| wgpu::FragmentState { module: &self.module, entry_point: Some("fs_cut_shadow"), compilation_options: told, targets: &[] }),
             multiview_mask: None,
             cache: None,
         })

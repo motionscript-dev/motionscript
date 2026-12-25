@@ -78,5 +78,5 @@ blur of a preview is skipped (the lens points blur instead, with the camera's ow
 shadows are as sharp as their map (the light points move the light across its own
 `size`, so nothing is blurred twice), and the
 viewport's quad is counter-shifted so its texels stay on the pixel grid while
-the projection jitters. A `softBox` is seen from points all over its rectangle, and each sample blurs its shadow by its own share of that (`part`, one over the root of the number of samples); its highlight is exact in one draw. Samples are averaged after tone
+the projection jitters. A `softBox` is seen from points all over its rectangle, and each sample blurs its shadow by its own share of that (`part`, one over the root of the number of samples); its highlight is exact in one draw. A sample with `softBoxes` moves that point alone, and all else draws as without samples: a still that names no `samples` averages `SOFT_BOX_SAMPLES` of those. Samples are averaged after tone
 mapping ([why](../../renderer/docs/why.md#a-sampled-export-averages-finished-pictures)).

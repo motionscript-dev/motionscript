@@ -1,5 +1,5 @@
 import { Env, Graphics2D, Graphics3D, Scene3D, type DataTexture3D, type EnvironmentData3D, type Material3D, type RenderIssue, type Subframe } from "@motionscript/core";
-import { NativeRenderer } from "../index.js";
+import { buildSolid, NativeRenderer, wearMesh } from "../index.js";
 
 /** One 3D scene drawn by this renderer from the page's side of it, to measure light on. */
 
@@ -9,6 +9,7 @@ process.env.MS_GPU_TIMERS = "1";
 /** The page's side, from the renderer's source; see gpu.test.ts. */
 const source = (path: string) => import(/* @vite-ignore */ new URL(`../../../renderer/web/src/${path}`, import.meta.url).href);
 const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new () => { attach(renderer: unknown, memory: unknown, width: number, height: number): void; sync(doc: unknown): void; readPixels(): Promise<Uint8Array>; stats(): Record<string, number>; shaderIssues3d(): RenderIssue[] } };
+const { SolidStore } = (await source("r3d/solid-store.ts")) as { SolidStore: new (host: object) => { begin(): void } };
 const { readGltf } = (await source("r3d/gltf.ts")) as { readGltf(file: Uint8Array, from: object): Promise<unknown> };
 const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; readonly images: Map<string, Loaded>; execute(callback: () => void): void; draw(g: Graphics2D): void } };
 
@@ -84,6 +85,7 @@ export function lab(size = SIZE, page?: string) {
     const backend = new WgpuBackend();
     backend.attach(renderer, renderer.memory, size, size);
     const ctx = new WgpuRenderContext(size, size, () => ({ width: 0, height: 0 }));
+    const solids = new SolidStore({ letters: () => null, playing: () => false, modeler: { build: buildSolid, wear: (m: { positions: Float32Array; normals: Float32Array; indices: Uint32Array }, radii: readonly [number, number], most: number) => wearMesh(m.positions, m.normals, m.indices, radii, most) } });
     /** `scene`'s pixels, first row at the top, and what the renderer holds after. `sample`: as one subframe of a sampled frame of `of` draws it. */
     const draw = async (scene: Scene3D, pictures: Record<string, Panorama> = {}, model?: unknown, sample?: Subframe, of = 64): Promise<Uint8Array> => {
         ctx.execute(() => {
@@ -92,8 +94,9 @@ export function lab(size = SIZE, page?: string) {
         });
         for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; links3d?: unknown; sample3d?: number[] }> }).images) {
             if (image.scene3d && sample) image.sample3d = [sample.jitterX, sample.jitterY, sample.lensX, sample.lensY, sample.lightX, sample.lightY, 1 / Math.sqrt(of)];
-            if (image.scene3d) image.links3d = { ...(image.links3d as object), panorama: (e: EnvironmentData3D) => pictures[String(e.src)] ?? null, model: () => model ?? null };
+            if (image.scene3d) image.links3d = { ...(image.links3d as object), panorama: (e: EnvironmentData3D) => pictures[String(e.src)] ?? null, model: () => model ?? null, solids };
         }
+        solids.begin();
         backend.sync(ctx.doc);
         return backend.readPixels();
     };

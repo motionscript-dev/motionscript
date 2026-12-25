@@ -36,6 +36,14 @@ export interface AssetCatalog {
     getImageSize(src: string): { width: number; height: number };
 }
 
+/** A picture or a video the manifest doesn't have. */
+export class AssetNotDeclaredError extends Error {
+    constructor(readonly kind: "image" | "video", readonly src: string) {
+        super(`${kind === "image" ? "Image" : "Video"} asset not found: "${src}". Check the file exists in your public folder and the src matches its filename.`);
+        this.name = "AssetNotDeclaredError";
+    }
+}
+
 /** The {@link AssetCatalog} the runtime builds: a query engine over a static {@link AssetManifest}. */
 export class ManifestAssetCatalog implements AssetCatalog {
     constructor(private manifest: AssetManifest) { }
@@ -52,13 +60,13 @@ export class ManifestAssetCatalog implements AssetCatalog {
 
     getImageMeta(src: string): ImageMeta {
         const meta = this.manifest.image[this.normalizeKey(src)];
-        if (!meta) throw new Error(`Image asset not found: "${src}". Check the file exists in your public folder and the src matches its filename.`);
+        if (!meta) throw new AssetNotDeclaredError("image", src);
         return meta;
     }
 
     getVideoMeta(src: string): VideoMeta {
         const meta = this.manifest.video[this.normalizeKey(src)];
-        if (!meta) throw new Error(`Video asset not found: "${src}". Check the file exists in your public folder and the src matches its filename.`);
+        if (!meta) throw new AssetNotDeclaredError("video", src);
         return meta;
     }
 

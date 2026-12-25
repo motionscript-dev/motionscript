@@ -3,7 +3,7 @@
 export { Graphics3D } from "./graphics3d";
 export type {
     Graphics3DOp, LineMode3D, LineStroke3D, ModelAnimation3D,
-    MaterialParts3D, MaterialPartsInput3D, MaterialShorthand3D, MeshShorthand3D,
+    MaterialParts3D, MaterialBesideFill3D, MaterialPartsInput3D, MaterialShorthand3D, MeshShorthand3D,
 } from "./graphics3d";
 /** @internal */ export { DRAWABLE_KINDS, resolveMaterialShorthand3D } from "./graphics3d";
 
@@ -16,7 +16,7 @@ export type { Node3DRenderState } from "./render-context3d";
 export type {
     GrassOptions3D, ScatterMask3D, ScatterOp3D, ScatterOptions3D, ScatterRange3D, ScatterStance3D, ScatterThing3D, ScatterWind3D, ScatteredThing3D,
 } from "./scatter";
-/** @internal */ export { hash3D, MOST_SCATTERED, resolveScatter3D, scatterBounds3D, scatterLevels3D, scatterReach3D, turned3D } from "./scatter";
+/** @internal */ export { bladeFoot3D, hash3D, MOST_SCATTERED, resolveScatter3D, scatterBounds3D, scatterLevels3D, turned3D } from "./scatter";
 /** @internal */ export type { ScatterPlan3D, ScatterStancePlan3D } from "./scatter";
 
 export { Env, Fog, Geo, Mat, Post, Tex } from "./builders";
@@ -95,7 +95,7 @@ export type {
 export { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
 /** @internal */ export { toneMapped3D } from "./material-lit";
 export type { MaterialIssue3D, MaterialPlacement3D, ResolvedLitMaterial3D } from "./material-lit";
-/** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D } from "./material-lit";
+/** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D, unknownInMaterial3D } from "./material-lit";
 /** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
 export { MAX_MATERIAL_LAYERS, checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-layers";
 /** @internal */ export { wearWidths3D } from "./material-layers";
@@ -144,5 +144,5 @@ export type { Look3D } from "./looks";
 
 /** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike } from "./walk";
 
-export { canvas3DResourceKey } from "./resources";
+export { canvas3DResourceKey, canvas3DResourceOf } from "./resources";
 export type { Canvas3DResourceKind } from "./resources";

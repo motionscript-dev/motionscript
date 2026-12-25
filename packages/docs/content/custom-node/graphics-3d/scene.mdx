@@ -314,6 +314,8 @@ A `sun`, a `lamp`, a `spot` and a `softBox` cast unless they say `shadow: false`
 
 There is nothing else to tune. A sun's map is fitted to what the shot's camera sees and everything that can cast into it, however far away, and a large scene gets up to three maps, finer near the camera. A lamp uses six maps, a soft box one, and a spot one, or six when its `angle` is over 60.
 
+**A soft box's shadow is grainy in one draw** and smooth in an average of many. A still averages it by itself. A preview and a video draw it once: give a video `sampling: { samples: 16 }` when its shadow is in plain view, which takes ten to thirty times as long to export.
+
 **Four lights can cast at once.** A light that states `shadow: true` comes before a [sky's sun](#a-skys-sun), which casts by default, and then the strongest come first, by their `intensity`. When more than four ask, the weakest cast none and the scene reports an issue.
 
 ### The ground

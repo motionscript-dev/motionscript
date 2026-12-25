@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { givenCamera3D, Stage3DError, type GivenCamera3D, type StageSubjectOptions3D } from '@motionscript/runtime';
+import { givenCamera3D, Stage3DError, type GivenCamera3D, type StageHidden3D, type StageSubjectOptions3D } from '@motionscript/runtime';
 import { decodeImage, unpremultiply, type ServerStage3D, type StagePicture3D } from '@motionscript/server';
-import { checkDocument, formatCheck } from './commands/check.js';
+import { checkDocument, formatCheck, tellLeftOut } from './commands/check.js';
 import { parseAt } from './commands/still.js';
 import type { Context } from './context.js';
 import { CliError } from './output.js';
@@ -19,6 +19,7 @@ export async function withStage<T>(ctx: Context, session: EngineSession, work: (
         const result = await checkDocument(session);
         if (!result.ok) throw new CliError(formatCheck('The document', result), 'Fix the errors (`motionscript check`), or pass --force to go on anyway.', 'INVALID_DOCUMENT');
     }
+    await tellLeftOut(session);
     const fps = flags.component !== undefined ? 30 : (await engine.timeline({ document })).fps;
     const ats = parseAt(flags.at ?? 'last', fps);
     if (ats.length !== 1) throw new CliError('--at takes one frame here: first, mid, last, a frame or a time like 2.5s.', undefined, 'INVALID_OPTION');
@@ -77,4 +78,22 @@ export function readPicture(file: string): StagePicture3D {
     } catch (error) {
         throw new CliError(`${path.basename(file)} cannot be read as a picture: ${(error as Error).message}`, 'Give a PNG, JPEG, WebP or GIF.', 'INVALID_FILE');
     }
+}
+
+/** Closed lines of pixels, or rectangles as `[x, y, width, height]`. */
+export function hiddenIn(hidden: unknown): StageHidden3D | undefined {
+    if (hidden === undefined) return undefined;
+    const numbers = (list: unknown, count: number) => Array.isArray(list) && list.length === count && list.every(Number.isFinite);
+    if (!Array.isArray(hidden) || !hidden.every((part) => numbers(part, 4) || (Array.isArray(part) && part.length > 2 && part.every((p) => numbers(p, 2))))) {
+        throw new CliError('`hidden` is no list of what stands in front.', 'Give closed lines of pixels or rectangles: { "hidden": [[[412, 700], [640, 690], [655, 900]], [80, 600, 200, 300]] }, x, y, width and height.', 'INVALID_MASK');
+    }
+    return (hidden as (number[] | [number, number][])[]).map((part) => (typeof part[0] === 'number' ? { x: part[0], y: part[1] as number, width: part[2] as number, height: part[3] as number } : part as [number, number][]));
+}
+
+/** `{ "outline": [[[x, y], …]] }` traced in a photo's pixels, or the `rough` one. */
+export function outlineIn(entry: { outline?: unknown; rough?: unknown }, what: string, key: 'outline' | 'rough' = 'outline'): { outline: [number, number][][] } {
+    const outline = entry[key];
+    const closed = Array.isArray(outline) && outline.length > 0 && outline.every((ring) => Array.isArray(ring) && ring.length > 2 && ring.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)));
+    if (!closed) throw new CliError(`${what} holds no ${key === 'rough' ? 'rough ' : ''}outline.`, `Write closed lines of pixels in the photo: { "${key}": [[[412, 288], [640, 290], [655, 900]]] }.`, 'INVALID_MASK');
+    return { outline: outline as [number, number][][] };
 }

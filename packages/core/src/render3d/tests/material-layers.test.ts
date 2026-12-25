@@ -79,6 +79,12 @@ describe("checkMaterialLayers3D", () => {
         ]);
     });
 
+    it("knows every word of a worn layer, and the nearest right one of a wrong one", () => {
+        const change = { slot: "roughness", to: 0.4, amount: 0.5 } as const;
+        expect(checkMaterialLayers3D([{ where: "edges", width: 0.01, softness: 0.1, height: -0.001, changes: [change] }]).issues).toEqual([]);
+        expect(checkMaterialLayers3D([{ where: "edges", widht: 0.01, changes: [change] }] as never).issues).toEqual(["Layer 1 has no `widht`: did you mean `width`?"]);
+    });
+
     it("clamps numbers to their range", () => {
         const [l] = checkMaterialLayers3D([{ strength: 3, spread: -1, changes: [{ slot: "metal", amount: 2 }] }]).layers;
         expect([l.strength, l.spread, l.metal]).toEqual([1, 0, 1]);

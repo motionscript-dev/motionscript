@@ -23,7 +23,7 @@ const BLADE = Geo.parametric({
 export const RealOrganic = component3d({
     key: 'realOrganic',
     render: (ctx) => {
-        ctx.environment(Env.studio({ intensity: 0.25 }));
+        ctx.environment(Env.studio({ intensity: 0.2 }));
         const g3 = new Graphics3D();
 
         g3.box({ width: 14, height: 0.3, depth: 7, cornerRadius: 0.05, position: [0, -0.15, 0], fill: { noise: 'fbm', scale: 1.5, colors: ['#23262b', '#3a3e45'] }, roughness: 0.6 });
@@ -56,7 +56,7 @@ export const RealOrganic = component3d({
         g3.sphere({
             radius: 0.72, segments: 192, position: [-2.45, 0.46, 0.35], scale: [1.2, 0.68, 0.95],
             fill: { noise: 'fbm', scale: 3, colors: ['#57534d', '#a59f93'] },
-            material: { maps: { height: { noise: 'fbm', scale: 1.6, octaves: 5 }, normal: { noise: 'cells', scale: 14 } }, relief: { height: 0.28 } }, roughness: 0.85,
+            material: { maps: { height: { noise: 'fbm', scale: 1.6, octaves: 5 }, normal: { noise: 'cells', scale: 14 } }, relief: { height: 0.28, normal: 0.02 } }, roughness: 0.85,
         });
 
         // Fruit: an apple with a stalk, a lemon and grapes.
@@ -66,7 +66,7 @@ export const RealOrganic = component3d({
             material: Mat.lit({ fill: '#b3231c', roughness: 0.28, coat: { amount: 0.6, roughness: 0.12 } }),
         });
         g3.tube({ points: [{ x: 0.45, y: 0.8, z: 0.85 }, { x: 0.47, y: 0.98, z: 0.85 }, { x: 0.55, y: 1.1, z: 0.85 }], radius: 0.022, fill: '#4a3018', roughness: 0.9 });
-        g3.sphere({ radius: 0.33, segments: 96, position: [-0.85, 0.3, 1.25], scale: [1.35, 0.95, 0.95], rotation: [0, 28, 0], fill: '#e9c32b', roughness: 0.38, material: { maps: { normal: { noise: 'cells', scale: 22 } } } });
+        g3.sphere({ radius: 0.33, segments: 96, position: [-0.85, 0.3, 1.25], scale: [1.35, 0.95, 0.95], rotation: [0, 28, 0], fill: '#e9c32b', roughness: 0.38, material: { maps: { normal: { noise: 'cells', scale: 22 } }, relief: { normal: 0.006 } } });
         const grape = Mat.lit({ fill: '#6b3170', roughness: 0.25, subsurface: { color: '#ff5f7d', radius: 0.15 } });
         for (const [x, y, z] of [[0, 0, 0], [0.22, 0, 0.05], [0.11, 0, 0.21], [-0.1, 0, 0.18], [0.11, 0.17, 0.07], [0.33, 0, 0.2], [0.02, 0.16, 0.14]] as const) {
             g3.sphere({ radius: 0.125, segments: 32, position: [1.35 + x, 0.125 + y, 0.9 + z], material: grape });

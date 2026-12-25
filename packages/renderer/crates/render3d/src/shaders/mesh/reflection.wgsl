@@ -1,7 +1,7 @@
 // ─── Reflections ────────────────────────────────────────────────────────────
 
 // Off in a pipeline whose frame reflects nothing, which compiles their code out: a software adapter pays for it unrun.
-override REFLECTIONS: bool = true;
+override REFLECTIONS: bool;
 
 // The mirror's picture at this pixel (a point on the plane is its own reflection, so it lies under the same pixel),
 // blurred by roughness through its mips. Premultiplied: alpha is how much is covered, the rest is the environment.

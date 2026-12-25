@@ -18,6 +18,8 @@ export interface TypeDef {
     readonly editor: PropertyEditor;
     readonly private: boolean;
     readonly inherit?: Inherit;
+    /** Fields of this entry that may also be written beside it, where the component has no entry of that name. */
+    readonly fields?: Iterable<string>;
 }
 
 export const TYPE_DEF = "_def";

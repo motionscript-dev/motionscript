@@ -5,6 +5,7 @@ import { polyline, type TextOutlines } from "../svg/text-outlines";
 import type { TextSpec } from "../doc";
 import type { ModelGeometry } from "./gltf";
 import { askedBy, loadModeler, type MadeSolid, madeSolid, type Modeler, type StepNote, wornKey, wornSolid } from "./modeler";
+import { mendedSolid } from "./solid-mend";
 import { AheadOfTime } from "./solid-worker";
 import type { SolidMesh } from "./solids";
 import { MOST_WORN, type WornGeometry, WornMeshes } from "./wear";
@@ -56,7 +57,7 @@ export class SolidCache {
             this.kept.delete(k);
             this.held -= of.bytes;
             // Notes are told once more when it is built again, so only what has none is found this way.
-            if (of.made.mesh && of.made.notes.length === 0) this.gone.set(k, new WeakRef(of.made.mesh));
+            if (of.made.mesh && of.made.notes.length === 0 && !of.made.lacks?.length) this.gone.set(k, new WeakRef(of.made.mesh));
         }
         if (this.gone.size > 256) for (const [k, ref] of this.gone) if (!ref.deref()) this.gone.delete(k);
     }
@@ -71,7 +72,7 @@ const ahead = new AheadOfTime(async () => (await loadModeler()).module, (key) =>
     // The frame that draws it may have been first, and its mesh is on the GPU.
     if (cache.has(key)) return;
     const { wear } = askedBy(key), made = madeSolid(key, raw);
-    cache.put(key, { ...(wear ? wornSolid(key, made, wear, { raw: raw.worn ?? null }) : made), ms: raw.ms });
+    cache.put(key, { ...(wear ? wornSolid(key, made, wear, { raw: raw.worn ?? null }) : made), ms: raw.ms, ...(!made.mesh && { unmended: true }) });
 });
 const wornMeshes = new WornMeshes();
 
@@ -178,13 +179,13 @@ export class SolidStore {
         const tell = (issue: RenderIssue) => issues.push(node ? { ...issue, nodeId: node } : issue);
         if (!this.modeler) {
             // The loader said why.
-            if (!this.failed) tell({ kind: "missing", feature: "3d:modeler", message: "A solid that is more than a plain shape is left out, since the modeler is not loaded yet." });
+            if (!this.failed) tell({ kind: "missing", feature: "3d:modeler", lacks: "object", message: "A solid that is more than a plain shape is left out, since the modeler is not loaded yet." });
             return null;
         }
         const key = wornKey(this.keyOf(solid), wear), slot = `${node}|${n}`;
         let made = cache.get(key), ms = 0;
-        if (!made) {
-            const before = node === "" ? null : this.before(slot, key);
+        if (!made || made.unmended) {
+            const before = made || node === "" ? null : this.before(slot, key);
             if (before) return before;
             const now = this.host.now ?? (() => performance.now());
             const from = now();
@@ -195,9 +196,9 @@ export class SolidStore {
         const unset = this.unset(solid);
         for (const issue of unset) tell(issue);
         const flat = solid.flattened();
-        for (const [notes, of] of [[made.issues, "wrong"], [unset.length > 0 ? [] : made.notes, "note"]] as const) {
-            for (const note of notes) tell(stepIssue(note, flat, of));
-        }
+        for (const issue of made.issues) tell(stepIssue(issue, flat, "gone"));
+        for (const lack of made.lacks ?? []) tell(stepIssue(lack, flat, lack.what));
+        if (unset.length === 0) for (const note of made.notes) tell(stepIssue(note, flat, "note"));
         const slow = this.watch(slot, solid, key, this.host.playing() ? ms : 0);
         if (slow) tell(slow);
         return made.mesh;
@@ -207,7 +208,7 @@ export class SolidStore {
     worn(g: ModelGeometry, wear: WearWidths3D, most: number, node: string, issues: RenderIssue[]): ModelGeometry {
         const about = node ? { nodeId: node } : {};
         if (!this.modeler) {
-            if (!this.failed) issues.push({ kind: "missing", feature: "3d:modeler", message: "What lies on a mesh's edges and creases is left out, since the modeler, which finds them, is not loaded yet.", ...about });
+            if (!this.failed) issues.push({ kind: "missing", feature: "3d:modeler", lacks: "detail", message: "What lies on a mesh's edges and creases is left out, since the modeler, which finds them, is not loaded yet.", ...about });
             return g;
         }
         const { mesh, note } = wornMeshes.of(g, wear, most, this.modeler.wear);
@@ -217,8 +218,9 @@ export class SolidStore {
 
     private make(modeler: Modeler, key: string): MadeSolid {
         const { recipe, wear } = askedBy(key);
-        if (!wear) return madeSolid(key, modeler.build(recipe));
-        return wornSolid(key, cache.get(recipe) ?? madeSolid(recipe, modeler.build(recipe)), wear, modeler.wear);
+        const kept = wear && cache.get(recipe);
+        const made = kept && !kept.unmended ? kept : mendedSolid(recipe, modeler.build);
+        return wear ? wornSolid(key, made, wear, modeler.wear) : made;
     }
 
     /** The mesh to show while the worker builds the one of `key`. Null if it is to be built now. */
@@ -311,11 +313,19 @@ export class SolidStore {
     }
 }
 
+const SAID = {
+    gone: "A solid is missing from the picture",
+    step: "A solid is drawn without one step",
+    fineness: "A solid is drawn coarser than it asks for",
+    note: "In a solid",
+} as const;
+
 /** What was wrong with, or is worth knowing about, a step of a solid, in the words its author built it with. */
-export function stepIssue({ step, message }: StepNote, flat: ReturnType<Solid["flattened"]>, of: "wrong" | "note"): RenderIssue {
+export function stepIssue({ step, message }: StepNote, flat: ReturnType<Solid["flattened"]>, of: keyof typeof SAID): RenderIssue {
     const at = step === null ? "" : flat.path(step);
     const fields: Readonly<Record<string, unknown>> = step === null ? {} : flat.recipe.nodes?.[step] ?? {};
-    const field = [...message.matchAll(/`([^`]+)`/g)].map((m) => m[1]).find((f) => f in fields);
+    // An edit's fields are not the sculpture's.
+    const field = /^edit \d/.test(message) ? undefined : [...message.matchAll(/`([^`]+)`/g)].map((m) => m[1]).find((f) => f in fields);
     const where = [at, field].filter(Boolean).join(", ");
     const said = /[.?!]$/.test(message) ? message : `${message}.`;
     // All edits of a sculpture are one step, so what is said about one mustn't hide the next. Without its numbers, or a tween would say it anew each frame.
@@ -323,7 +333,8 @@ export function stepIssue({ step, message }: StepNote, flat: ReturnType<Solid["f
     return {
         kind: "data",
         feature: `3d:solid:${where ? where + about : message}`,
-        message: of === "wrong" ? `A solid is left out${where ? `: ${where}` : ""}: ${said}` : `In a solid${where ? `, ${where}` : ""}: ${said}`,
+        ...(of !== "note" && { lacks: of === "gone" ? "object" as const : "detail" as const }),
+        message: `${SAID[of]}${where ? `${of === "note" ? "," : ":"} ${where}` : ""}: ${said}`,
     };
 }
 

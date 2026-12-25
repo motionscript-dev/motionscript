@@ -54,13 +54,6 @@ pub(super) struct VertexShape {
 
 pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false, within: false, copies: false };
 
-impl VertexShape {
-    /// What a vertex stage of the mesh module, or one made of it, is told of it.
-    pub(super) fn constants(self, prefix: &str) -> [(String, f64); 1] {
-        [(format!("{prefix}COPIES"), self.copies as u32 as f64)]
-    }
-}
-
 /// A frame's uniforms for user shaders, staged.
 #[derive(Default)]
 pub(super) struct UserUniforms {
@@ -193,7 +186,7 @@ impl Renderer3D {
             .or_insert_with(|| {
                 let layout = self.user_pipe_layout(program);
                 let layouts = vertex_layouts(shape);
-                let told = shape.constants("ms_");
+                let told = Switches::colour(shape).told("ms_");
                 let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
                 self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("user-shadow"),
@@ -239,6 +232,10 @@ impl Renderer3D {
                 } else {
                     self.user_pipe_layout(program)
                 };
+                let told = Switches::all().told("ms_");
+                let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
+                // A sky's module is without the meshes'.
+                let told = wgpu::PipelineCompilationOptions { constants: if sky { &[] } else { &told }, ..Default::default() };
                 self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(entry),
                     layout: Some(&layout),
@@ -249,7 +246,7 @@ impl Renderer3D {
                     fragment: Some(wgpu::FragmentState {
                         module: &program.module,
                         entry_point: Some(entry),
-                        compilation_options: Default::default(),
+                        compilation_options: told,
                         targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
                     }),
                     multiview_mask: None,

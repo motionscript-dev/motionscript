@@ -10,7 +10,7 @@ export type Disposer = () => void;
 export type LoaderFn = (storage?: StorageAdapter, report?: (issue: LoadIssue) => void) => Promise<void | Disposer>;
 
 /** What a loader could not load. A `feature` makes it one issue however many loaders say it. */
-export type LoadIssue = Pick<RenderIssue, "message" | "feature">;
+export type LoadIssue = Pick<RenderIssue, "message" | "feature" | "lacks">;
 
 /** The frame window one asset is needed over. */
 interface BaseAssetRecord {

@@ -2,7 +2,7 @@
 // material has, then what its kind has, and of a lit one's groups only those that are there.
 
 import {
-    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, parseColor, resolveLitMaterial3D, toneMapped3D,
+    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
     type Color, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
@@ -65,6 +65,7 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
         }
         return;
     }
+    for (const { at, message } of unknownInMaterial3D(material as Material3D)) issue(at, message);
     const m = material as Exclude<AnyMaterial, LitMaterial3D>;
     writeCommon(w, KIND[m.type], m as MaterialCommon3D, "color" in m ? m.color : undefined, "opacity" in m ? m.opacity : undefined, {
         flat: m.type === "normal" && m.flat === true,

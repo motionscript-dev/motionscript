@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-    EMPTY_MANIFEST, ManifestAssetCatalog, NullRenderContext, Registry,
+    EMPTY_MANIFEST, ManifestAssetCatalog, NullRenderContext, Registry, SOFT_BOX_SAMPLES,
     type ProjectDocument, type RenderIssue, type RenderSample, type StorageAdapter, type TransformState,
 } from "@motionscript/core";
-import { drawFrameAt } from "../src/frame-loop";
+import { drawFrameAt, renderTimeline } from "../src/frame-loop";
 import { exportSupersample } from "../src/export-geometry";
 
 const project: ProjectDocument = {
@@ -34,7 +34,7 @@ class Recorder extends NullRenderContext {
     private sample: RenderSample | null = null;
     private added = 0;
 
-    constructor(private readonly averages: boolean) {
+    constructor(private readonly averages: boolean, private readonly softBox = false) {
         super();
     }
 
@@ -50,6 +50,10 @@ class Recorder extends NullRenderContext {
     override beginSamples(): boolean {
         this.added = 0;
         return this.averages;
+    }
+
+    override drewSoftBoxShadows(): boolean {
+        return this.softBox;
     }
 
     override setSample(sample: RenderSample | null): void {
@@ -117,6 +121,33 @@ describe("drawing a frame as subframes", () => {
         const issues = await draw(context);
         expect(context.draws).toEqual([{ x: 0, sample: null }]);
         expect(issues).toEqual([]);
+    });
+
+    it("averages the shadows of a soft box alone, moving nothing else, unless told to draw once", async () => {
+        const context = new Recorder(true, true);
+        await draw(context);
+        const [first, ...rest] = context.draws;
+        expect(first).toEqual({ x: 0, sample: null });
+        expect(context.averaged).toEqual([SOFT_BOX_SAMPLES]);
+        for (const { x, sample } of rest) expect({ x, ...sample }).toMatchObject({ x: 0, softBoxes: true, jitterX: 0, jitterY: 0, lensX: 0, lensY: 0 });
+        expect(new Set(rest.map((d) => `${d.sample!.lightX},${d.sample!.lightY}`)).size).toBe(SOFT_BOX_SAMPLES);
+
+        const once = new Recorder(true, true);
+        await draw(once, { samples: 1 });
+        expect(once.draws).toHaveLength(1);
+        const asked = new Recorder(true, true);
+        await draw(asked, { samples: 4 });
+        expect(asked.draws.map((d) => d.sample!.softBoxes)).toEqual([undefined, undefined, undefined, undefined]);
+    });
+
+    it("draws a video's frames once, soft box or not", async () => {
+        const context = new Recorder(true, true);
+        await renderTimeline({
+            project, registry: new Registry(), renderContext: context as never, storageAdapter: storage,
+            assetCatalog: new ManifestAssetCatalog(EMPTY_MANIFEST), frames: { start: 0, end: 2 },
+            sink: { start: async () => {}, addFrame: async () => {}, finalize: async () => {} },
+        });
+        expect(context.draws.map((d) => d.sample)).toEqual([null, null]);
     });
 });
 

@@ -148,7 +148,7 @@ describe("what is wrong with a part", () => {
         const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
         const wrong = { coat: { strength: 1 } } as Material3D;
         encodeScene3D(new Scene3D().draw(new Graphics3D().box({ material: { sheen: { strength: 1 } } as never, parts: { top: wrong, right: { ...wrong } } })), report, new TextureTable());
-        expect(report.issues.map((i) => [i.feature, i.message.split(";")[0]])).toEqual([
+        expect(report.issues.map((i) => [i.feature, i.message.replace(/`: [^`].*/, "`")])).toEqual([
             ["material:sheen.strength", "`sheen` has no `strength`"],
             ["material:parts.top.coat.strength", "In the part `top`: `coat` has no `strength`"],
             ["material:parts.right.coat.strength", "In the part `right`: `coat` has no `strength`"],

@@ -84,13 +84,13 @@ The axis props are the real ones, and the vector props are sugar over them. That
 
 ## Material shorthand
 
-Every mesh node takes its surface's six everyday values itself, and everything else in `material`:
+Every mesh node takes what its surface is made of itself, or in a `material`:
 
 ```ts
 Sphere3D({ radius: 1, fill: 'cyan', roughness: 0.2, metalness: 0.8 })
 Plane3D({ width: 10, height: 10, fill: '#11141c', roughness: 0.85, rotation: [-90, 0, 0] })
-Sphere3D({ radius: 1, fill: '#b3202a', roughness: 0.6, material: { coat: { roughness: 0.05 } } })
-Torus3D({ radius: 1.4, thickness: 0.08, fill: 'white', material: { shading: 'unlit' } })
+Sphere3D({ radius: 1, fill: '#b3202a', roughness: 0.6, coat: { roughness: 0.05 } })
+Torus3D({ radius: 1.4, thickness: 0.08, fill: 'white', shading: 'unlit' })
 ```
 
 | Prop | Description |

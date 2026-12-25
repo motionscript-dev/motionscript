@@ -9,12 +9,12 @@
 // parametric surfaces (evaluated to buffers here).
 
 import {
-    partMaterial3D, evaluateParametric, parseColor, solidOf,
+    bladeFoot3D, partMaterial3D, evaluateParametric, parseColor, solidOf,
     cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, NO_PASS, resolveCameraPlacement, sunPlace3D, TWO_LENSES,
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
-    identity4, invert4, MOST_SCATTERED, multiply4, resolveScatter3D, transformMatrix4,
-    type Matrix4, type ScatterMask3D, type ScatterOp3D, type WearWidths3D, wearWidths3D,
+    identity4, invert4, multiply4, transformMatrix4,
+    type Matrix4, type ScatterOp3D, type WearWidths3D, wearWidths3D,
     resolveTexture3D, studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
@@ -23,8 +23,8 @@ import { materialIssue, uvsOf, writeMaterial, type MaterialContext } from "./mat
 import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 import { namesHave, partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
-import { rowsPicture, type MaskPicture, type SurfaceMesh } from "./scatter";
-import { levelsOf, modelMeshes, ScatterTable, through } from "./scattered";
+import { rowsPicture, type MaskPicture } from "./scatter";
+import { levelsOf, meshIn, posed, ScatterTable, stand, through, type Drawn, type KeptCopies, type Reading } from "./scattered";
 import type { SkySun } from "./sun";
 import { MOST_WORN, MOST_WORN_COPIES, unitOf, wearAt, type WornGeometry } from "./wear";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
@@ -99,6 +99,7 @@ export class Writer {
         return true;
     }
     set(i: number, v: number): void { this.u32[i] = v >>> 0; }
+    setF(i: number, v: number): void { this.f32[i] = v; }
     append(other: Writer): void {
         this.room(other.n);
         this.u32.set(other.u32.subarray(0, other.n), this.n);
@@ -570,7 +571,7 @@ function unknownGeometry(type: string, node: string): RenderIssue {
     const instead = SHAPES.has(type)
         ? `Write \`Solid.${type}(…)\` in code, or \`{ "type": "solid", "v": 1, "root": "a", "nodes": { "a": { "op": "${type}", … } } }\` in a document.`
         : "It can be a `Solid`, or one of those `Geo` makes.";
-    return { kind: "data", feature: `3d:geometry:${type}`, message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
+    return { kind: "data", feature: `3d:geometry:${type}`, lacks: "object", message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
 }
 
 /**
@@ -685,7 +686,8 @@ export function encodeScene3D(
             writeMaterial(w, partMaterial3D(material, part), ctx(), { name, mesh: material });
         }
     };
-    const misfit = (parts: Readonly<Record<string, unknown>> = {}) => {
+    const misfit = ({ misfits: parts = {}, strays = {} }: { misfits?: Readonly<Record<string, unknown>>; strays?: Readonly<Record<string, string>> }) => {
+        for (const [name, message] of Object.entries(strays)) materialIssue(report, ctx().at.node, name, `${message} It is left out.`);
         for (const [name, given] of Object.entries(parts)) {
             const instead = typeof given === "string" ? ` Write \`{ fill: ${JSON.stringify(given)} }\` for a colour.` : given === false ? " Leave it `undefined` where there is none." : "";
             materialIssue(report, ctx().at.node, `parts.${name}`, `\`parts.${name}\` is ${JSON.stringify(given)}, which is no material, and is left out.${instead}`);
@@ -730,10 +732,10 @@ export function encodeScene3D(
     // v14: something to stand on. Under all there is: what the renderer sees, unless that moves.
     const ground = scene.groundLevel(), indirect = scene.indirectSettings();
     w.u(ground === null ? 0 : 1);
+    // Told below, once what is scattered at rest can be asked for.
+    const level = w.n, rest = ground === "auto" && (shadows?.enabled === true || indirect) ? scene.atRest() : null;
     if (ground !== null) {
-        const rest = ground === "auto" && (shadows?.enabled === true || indirect) ? scene.atRest() : null;
-        const there = (g: Geometry3D) => { const found = resolved(g); return found === NOTHING ? null : found; };
-        w.f(ground !== "auto" ? ground : rest ? Math.min(lowestAtRest(rest, { geometry: there, model: (src) => host?.model?.(src) ?? null }) ?? 0, 0) : undefined);
+        w.f(ground !== "auto" ? ground : undefined);
     }
     // v17: indirect light. v19: its reach, and how much of the renderer's own comes on top.
     w.u(indirect ? 1 : 0);
@@ -776,112 +778,46 @@ export function encodeScene3D(
     const drew = (of: Geometry3D | ModelOp3D, t: Transform3D | undefined) => {
         if (scattering) within.drew.push({ of, at: multiply4(through(locals.slice(within.depth)) ?? identity4(), transformMatrix4(t, worlds[worlds.length - 1])) });
     };
-    /** The triangles of a geometry, whatever it is. */
-    const meshOf = (g: Geometry3D): BufferGeometry3D | null => {
-        const made = g.type === "solid" ? host?.solid?.(solidOf(g), ctx().at.node) ?? null : resolved(g);
-        if (!made && !host?.solid) report.unsupported.add("solid");
-        if (!made || made === NOTHING) return null;
-        if (made.type === "parametric") return evaluateParametric(made);
-        return made.type === "buffer" ? made : null;
+    const reading: Reading = {
+        mesh: (g) => {
+            const made = g.type === "solid" ? host?.solid?.(solidOf(g), ctx().at.node) ?? null : resolved(g);
+            if (!made && !host?.solid) report.unsupported.add("solid");
+            return made === NOTHING ? null : meshIn(made);
+        },
+        model: loaded,
+        picture: (mask) => (!("picture" in mask) ? null : typeof mask.picture === "string" ? host?.mask?.(mask.picture) ?? null : rowsPicture(mask.picture)),
     };
     const scatters = geometries?.scatters ?? new ScatterTable();
+    if (ground === "auto" && rest) {
+        // What there is to say of a geometry is said where it is drawn, with its node.
+        const said = report.issues?.length ?? 0;
+        const there = (g: Geometry3D) => { const found = resolved(g); return found === NOTHING ? null : found; };
+        const lowest = lowestAtRest(rest, { geometry: there, model: (src) => host?.model?.(src) ?? null, scatter: (op, parent, around, n) => stand(scatters, `rest|${n}`, op, parent, around, reading, () => { }) });
+        if (report.issues) report.issues.length = said;
+        w.setF(level, Math.min(lowest ?? 0, 0));
+    }
+    /** What the nearest node around this one draws, this one's own first, as seen from in here. */
+    const around = (): Drawn[] | null => {
+        let of: NodeScope | null = within;
+        while (of && of.drew.length === 0) of = of.above;
+        const back = of && invert4(through(locals.slice(of.depth)) ?? identity4());
+        return back ? of!.drew.map((d) => ({ of: d.of, at: multiply4(back, d.at) })) : null;
+    };
     /** Copies over a surface: how many draws it took. */
     const scatter = (op: ScatterOp3D): number => {
-        const { node, time } = ctx().at, options = op.options;
-        const say = (what: string, message: string, kind: RenderIssue["kind"] = "data") => {
+        const { node, time } = ctx().at, slot = `${scopes[scopes.length - 1]}|${nthScatter++}`;
+        const stands = stand(scatters, slot, op, worlds[worlds.length - 1], around, reading, (what, message, kind = "data") => {
             const feature = `3d:scatter:${what}`;
             if (!report.issues?.some((said) => said.feature === feature && said.message === message && (said.nodeId ?? "") === node)) (report.issues ??= []).push({ kind, feature, message, ...(node && { nodeId: node }) });
-        };
-        const plan = resolveScatter3D(options, op.things, say);
-        if (op.things.length === 0) say("things", "Nothing is scattered: `things` has none. Give it a geometry and a fill, as in `{ geometry: Solid.sphere({ radius: 0.02 }), fill: \"#888\" }`.");
-
-        const things = op.things.map((thing) => {
-            if (thing.src !== undefined) {
-                const file = loaded(thing.src);
-                return { meshes: file ? modelMeshes(file, thing.parts).map((m) => ({ ...m, parts: undefined, given: null })) : [], missing: !file };
-            }
-            const g = thing.geometry;
-            if (!g || g.type === "gpu" || g.type === "edges" || g.type === "wireframe") {
-                say("things", g ? `A thing's geometry is of type "${g.type}", which can't be scattered: it takes a \`Solid\`, a mesh or a model.` : "A thing has neither a `geometry` nor a model's `src`, and is left out.");
-                return { meshes: [], missing: false };
-            }
-            const mesh = meshOf(g);
-            return { meshes: mesh ? [{ mesh, material: thing.material, parts: thing.parts, given: g }] : [], missing: !mesh };
         });
-        const feet = things.map(({ meshes }) => {
-            const all = meshes.map((m) => scatters.measure(m.mesh));
-            const most = (pick: (m: (typeof all)[number], k: number) => number, of: (...v: number[]) => number) => [0, 1, 2].map((k) => (all.length > 0 ? of(...all.map((m) => pick(m, k))) : 0)) as [number, number, number];
-            const area = all.reduce((sum, m) => sum + m.fine, 0);
-            return { min: most((m, k) => m.min[k], Math.min), max: most((m, k) => m.max[k], Math.max), fine: all.length > 0 ? area / all.length : 0 };
-        });
-
-        // A surface that isn't there yet is waited for, and so is a thing, as its size says where the others have room.
-        const world = worlds[worlds.length - 1], own = op.transform && transformMatrix4(op.transform, world);
-        let on: SurfaceMesh[] | null = null;
-        if (op.on) {
-            const { type } = op.on;
-            if (type === "gpu" || type === "edges" || type === "wireframe") {
-                say("on", `The surface is of type "${type}", which only the GPU or no one knows the triangles of: scatter on a \`Solid\`, a mesh or a model.`);
-                return 0;
-            }
-            const mesh = meshOf(op.on);
-            if (!mesh) return 0;
-            on = [{ mesh, at: own ?? null }];
-        } else if (!plan.along) {
-            // What this node drew before, or else the nearest around it that draws something.
-            let of: NodeScope | null = within;
-            while (of && of.drew.length === 0) of = of.above;
-            if (!of) {
-                say("on", "There is nothing to scatter on: put this node inside the one that draws the surface, or give the surface as `on`.");
-                return 0;
-            }
-            const back = invert4(through(locals.slice(of.depth)) ?? identity4());
-            if (!back) return 0;
-            const list: SurfaceMesh[] = [];
-            for (const { of: thing, at } of of.drew) {
-                const inside = multiply4(back, at), placed = own ? multiply4(own, inside) : inside;
-                if ("kind" in thing) {
-                    const file = loaded(thing.src);
-                    if (!file) return 0;
-                    for (const { mesh } of modelMeshes(file)) list.push({ mesh, at: placed });
-                } else if (thing.type !== "gpu" && thing.type !== "edges" && thing.type !== "wireframe") {
-                    const mesh = meshOf(thing);
-                    if (!mesh) return 0;
-                    list.push({ mesh, at: placed });
-                }
-            }
-            on = list;
-        }
-        if (things.some((t) => t.missing)) return 0;
-        if (op.part && on) {
-            const names = [...new Set(on.flatMap((s) => partNames(s.mesh) ?? []))];
-            if (!names.includes(op.part)) {
-                say("part", `\`part\` is "${op.part}", but nothing on the surface is called that. ${namesHave(op.part, names, on.some((s) => "solid" in s.mesh))}`, "missing");
-                return 0;
-            }
-        }
-        const lengths = [0, 4, 8].map((c) => Math.hypot(world[c], world[c + 1], world[c + 2]));
-        if (Math.max(...lengths) > Math.min(...lengths) * 1.05) {
-            say("scale", "Something around this scatter is scaled by more along one axis than another, which stretches every copy and what counts as a square metre. Scale the surface itself, or give it its real size.");
-        }
-
-        const picture = (mask: ScatterMask3D): MaskPicture | null => {
-            if (!("picture" in mask)) return null;
-            if (typeof mask.picture !== "string") return rowsPicture(mask.picture);
-            return host?.mask?.(mask.picture) ?? null;
-        };
-        const { sets, of } = scatters.copies(`${scopes[scopes.length - 1]}|${nthScatter++}`, plan, feet, on, op.part ?? "", picture);
-        const round = (n: number) => Math.round(n).toLocaleString("en-US");
-        if (of.over !== undefined) say("density", `This scatter asks for about ${round(of.over)} copies, and ${round(of.count)} are drawn: ${round(MOST_SCATTERED)} is the most there are. Lower \`density\`, cover less with a \`mask\`, or scatter larger things, such as a tuft for a blade.`);
-        else if (of.short !== undefined) say("count", `This scatter asks for ${round(of.short)} copies, and only ${round(of.count)} find a place${plan.spacing !== undefined ? " that far apart" : ""} where its slope, height, mask and edge let them.`);
-        else if (of.count === 0 && (plan.density ?? 1) > 0) say("nowhere", "No copy finds a place on this surface: see its size against the density, and its `slope`, `height`, `mask` and `edge`.");
-
-        let draws = 0;
+        if (!stands) return 0;
+        const { plan, things, feet, sets, frame } = stands;
+        let draws = 0, brought: KeptCopies | null = null;
         things.forEach(({ meshes }, i) => {
             const set = sets[i], foot = feet[i];
             if (!set || set.count === 0) return;
             const height = foot.max[1] - foot.min[1], long = Math.max(height, foot.max[0] - foot.min[0], foot.max[2] - foot.min[2]);
-            const { wind } = plan;
+            const { wind } = plan, { fresh } = set;
             for (const { mesh, material, parts, given } of meshes) {
                 const lods: { mesh: BufferGeometry3D; error: number }[] = [{ mesh, error: 0 }];
                 const faces = (g: BufferGeometry3D) => (g.index?.length ?? g.position.length / 3) / 3;
@@ -901,11 +837,16 @@ export function encodeScene3D(
                     w.f(height);
                     w.f(long * set.size);
                     w.f(foot.fine * set.size);
-                    w.u(foot.fine < height * 0.25 ? 1 : 0);
+                    // For grass, 1 and how wide a blade is at its foot, of the tuft's height.
+                    w.f(given && bladeFoot3D(given) > 0 && bladeFoot3D(lod.mesh) > 0 ? 1 + foot.fine * bladeFoot3D(lod.mesh) / height : foot.fine < height * 0.25 ? 1 : 0);
                     w.f(plan.grow);
                     for (const v of [wind.direction, wind.strength, wind.speed, wind.gust, time]) w.f(v);
-                    w.u(set.fresh ? 1 : 0);
-                    if (set.fresh) {
+                    const brings = fresh && brought !== set;
+                    w.u(brings ? 1 : 0);
+                    if (brings) {
+                        brought = set;
+                        w.floats(set.min);
+                        w.floats(set.max);
                         w.u(set.count);
                         w.floats(set.data);
                         w.u(set.cells.length);
@@ -915,18 +856,19 @@ export function encodeScene3D(
                             w.floats(c.min);
                             w.floats(c.max);
                         }
-                        set.fresh = false;
                     }
                     w.v3({ x: set.size, y: set.size, z: set.size });
                     const drawn = geometry(worn(lod.mesh, wears(material, parts), set.size, MOST_WORN_COPIES[Math.min(k, MOST_WORN_COPIES.length - 1)]), `scatter${k}`);
                     surface(drawn, material, parts);
                     if (k === 0 && parts) unknownParts(drawn, parts, node, report);
-                    writeTransform(w, op.transform && { visible: op.transform.visible, shadow: op.transform.shadow, renderOrder: op.transform.renderOrder }, report);
+                    writeTransform(w, { ...(frame && posed(frame)), visible: op.transform?.visible, shadow: op.transform?.shadow, renderOrder: op.transform?.renderOrder }, report);
                     draws++;
                 });
             }
         });
-        op.things.forEach((thing) => misfit(thing.misfits));
+        scatters.sent(slot);
+        // Its strays are told with what else is wrong with the scatter.
+        op.things.forEach(({ misfits }) => misfit({ misfits }));
         return draws;
     };
     let nthScatter = 0;
@@ -960,7 +902,7 @@ export function encodeScene3D(
                 w.u(5);
                 const g = geometry(op.geometry, op.kind, wears(op.material, op.parts));
                 surface(g, op.material, op.parts);
-                misfit(op.misfits);
+                misfit(op);
                 if (op.about === undefined) { named(g, op.parts); drew(op.geometry, op.transform); }
                 else abouts.push({ name: op.about, node: ctx().at.node, of: within.above });
                 gpuArguments(op.geometry);
@@ -971,7 +913,7 @@ export function encodeScene3D(
                 w.u(6);
                 const g = geometry(op.geometry, op.kind, wears(op.material, op.parts));
                 surface(g, op.material, op.parts);
-                misfit(op.misfits);
+                misfit(op);
                 named(g, op.parts);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
@@ -1020,9 +962,9 @@ export function encodeScene3D(
             case "model": {
                 w.u(10); writeTransform(w, op.transform, report);
                 drew(op, op.transform);
-                misfit(op.misfits);
+                misfit(op);
                 const file = loaded(op.src);
-                if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
+                if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", lacks: "object", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];
                 w.u(parts.length);
                 for (const p of parts) {

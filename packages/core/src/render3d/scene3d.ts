@@ -1,7 +1,7 @@
 import { DRAWABLE_KINDS, Graphics3D, type Graphics3DOp } from "./graphics3d";
 import { RenderContext3D, type Node3DRenderState } from "./render-context3d";
 import type { CameraData3D, OrthographicCameraData3D, PerspectiveCameraData3D } from "./camera";
-import type { LightData3D } from "./light";
+import { fitLight3D, LIGHT_DEFAULTS, type LightData3D } from "./light";
 import {
     resolveIndirect3D,
     resolveShadows3D,
@@ -87,7 +87,7 @@ export class Scene3D extends RenderContext3D {
             Object.assign(this, { _camera, _fog, _environment, _shadows, _ground, _tone });
             this._ops.length = ops;
             this._post.length = post;
-            this.issues.push({ kind: "data", feature: "3d:component", message: told(error), nodeId: id });
+            this.issues.push({ kind: "data", feature: "3d:component", lacks: "object", message: told(error), nodeId: id });
         }
     }
 
@@ -192,6 +192,14 @@ export class Scene3D extends RenderContext3D {
     }
     groundLevel(): number | "auto" | null {
         return this._ground;
+    }
+    /** Whether a soft box among its lights casts a shadow. */
+    softBoxCasts(): boolean {
+        return this._shadows?.enabled === true && this._ops.some((op) => {
+            if (op.kind !== "light" || op.light?.type !== "softBox") return false;
+            const { intensity, shadow } = { ...LIGHT_DEFAULTS.softBox, ...fitLight3D(op.light) };
+            return shadow && intensity > 0;
+        });
     }
     indirectSettings(): MovingIndirect3D | null {
         return this._indirect;
