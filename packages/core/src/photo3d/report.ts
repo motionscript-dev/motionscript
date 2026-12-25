@@ -290,7 +290,7 @@ function improvementsOf(solved: Solved, answer: PhotoSolution3D): string[] {
     if (photos.length === 2 && loosest > 3) {
         out.push("A third photo of it, from between the two or beyond, with the same points marked: two photos leave how deep it is and how far apart they are loose, and no better mark changes that.");
         if (!input.turntable && !input.sameLens) out.push("If one camera stood still and the thing was turned: `turntable: true`.");
-        if (!relations.some((relation) => "ground" in relation)) out.push('What stands on the ground, three spots or more: { "ground": ["…"] } among the `relations`.');
+        if (!relations.some((relation) => "ground" in relation)) out.push('What stands on the ground, three spots or more if it is even: { "ground": ["…"] } among the `relations`.');
     }
     for (const { mark, by } of farthestOff(answer)) out.push(`Look again at "${mark.name}" in photo "${mark.photo}": it is ${by.toFixed(0)} px from where the others have it, ${mark.times.toFixed(0)} times the usual. Two spots may have one name.`);
     for (const index of wrong) out.push(`Mark "${names[problem.marks[index].point]}" again${several ? ` in photo "${photos[problem.marks[index].photo].name}"` : ""}.`);
