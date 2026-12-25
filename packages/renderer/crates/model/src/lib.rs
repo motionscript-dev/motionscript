@@ -17,7 +17,7 @@ pub mod shapes;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
-use ms_solid::fast;
+pub use ms_solid::fast;
 pub use ms_solid::{boolean, exact, int, math, solid};
 
 pub use fields::Issue;

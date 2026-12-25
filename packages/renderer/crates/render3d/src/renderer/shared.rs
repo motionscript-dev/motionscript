@@ -52,6 +52,8 @@ pub struct Shared3D {
     pub(super) white_color: wgpu::Buffer,
     /// A vertex's `charts::Lay` with nothing in it, for every one of a mesh.
     pub(super) no_lay: wgpu::Buffer,
+    /// Stands in for a mesh's own folds, and has none.
+    pub(super) no_folds: wgpu::Buffer,
     /// Stands in for a mesh's own `within::Within`.
     pub(super) solid: wgpu::Buffer,
     pub(super) passes: Passes,
@@ -127,17 +129,19 @@ impl Shared3D {
                 sampler_entry(11, fs, wgpu::SamplerBindingType::NonFiltering),
             ],
         });
+        let words = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: fs,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("r3d-draw"),
             entries: &[
                 uniform(0, vf, true),
-                // The frame's material stacks (renderer/stack.rs).
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: fs,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
-                    count: None,
-                },
+                // The frame's material stacks (renderer/stack.rs), and the mesh's folds (folds.rs).
+                words(1),
+                words(2),
             ],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -348,6 +352,7 @@ impl Shared3D {
                 })
                 .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
             no_lay: init_buffer(device, queue, "r3d-no-lay", bytemuck::bytes_of(&charts::Lay::default()), wgpu::BufferUsages::VERTEX),
+            no_folds: buffer(device, "r3d-no-folds", 48, wgpu::BufferUsages::STORAGE),
             solid: init_buffer(device, queue, "r3d-solid", bytemuck::bytes_of(&Within::UNKNOWN), wgpu::BufferUsages::VERTEX),
             white_color: init_buffer(device, queue, "r3d-white-color", bytemuck::cast_slice(&[1.0f32, 1.0, 1.0, 0.0]), wgpu::BufferUsages::VERTEX),
             passes: Passes::new(device),

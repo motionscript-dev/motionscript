@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { buildSolid, decodeImage, encodeJpeg, encodePng, MsText, rasterizeSvg, validate_shader, wearMesh } from "../index.js";
+import { buildSolid, decodeImage, encodeJpeg, encodePng, MsText, rasterizeSvg, validate_shader } from "../index.js";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const INTER = readFileSync(here("../../../e2e/fonts/inter/inter-regular.ttf"));
@@ -46,11 +46,11 @@ describe("solids", () => {
     const RECIPES = here("../../../renderer/crates/model/examples/recipes/");
 
     it("are the same to the bit as the page's modeler makes them", async () => {
-        const { connect } = await import("../../../renderer/web/src/r3d/modeler.js" as string) as { connect(m: unknown): { build: typeof buildSolid; wear(mesh: ReturnType<typeof buildSolid>, radii: readonly [number, number], most: number): ReturnType<typeof wearMesh> } };
+        const { connect } = await import("../../../renderer/web/src/r3d/modeler.js" as string) as { connect(m: unknown): typeof buildSolid };
         // Node has it, but its types do not.
         const { WebAssembly } = globalThis as unknown as { WebAssembly: { instantiate(bytes: Uint8Array, imports: object): Promise<{ instance: { exports: unknown } }> } };
         const { instance } = await WebAssembly.instantiate(readFileSync(here("../../../renderer/web/pkg/ms_model.wasm")), {});
-        const { build: page, wear } = connect(instance.exports);
+        const page = connect(instance.exports);
         for (const name of ["facade", "flange", "vase", "bottle", "bays", "window", "machine-part"]) {
             const recipe = readFileSync(`${RECIPES}${name}.json`, "utf8");
             const [a, b] = [buildSolid(recipe), page(recipe)];
@@ -58,13 +58,6 @@ describe("solids", () => {
             expect(a.told, name).toBe(b.told);
             for (const key of ["positions", "normals", "uvs", "indices", "groups"] as const) {
                 expect(Buffer.from(a[key].buffer, a[key].byteOffset, a[key].byteLength).equals(Buffer.from(b[key].buffer)), `${name} ${key}`).toBe(true);
-            }
-            if (name !== "flange" && name !== "bottle") continue;
-            const size = a.positions.reduce((most, v) => Math.max(most, Math.abs(v)), 0), radii = [0.05 * size, 0.08 * size] as const;
-            const here = wearMesh(a.positions, a.normals, a.indices, radii, 20_000)!, there = wear(b, radii, 20_000)!;
-            expect([here.full, here.wear.some((v) => v > 0.5)], name).toEqual([there.full, true]);
-            for (const key of ["added", "between", "shares", "indices", "ends", "wear"] as const) {
-                expect(Buffer.from(here[key].buffer, here[key].byteOffset, here[key].byteLength).equals(Buffer.from(there[key].buffer, there[key].byteOffset, there[key].byteLength)), `${name} ${key}`).toBe(true);
             }
         }
     });

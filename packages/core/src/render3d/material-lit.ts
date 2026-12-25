@@ -327,6 +327,9 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         if (reliefs?.normal !== undefined && !mapped("normal")) issue("relief.normal", "`relief.normal` is how strongly `maps.normal` tilts the surface, and there is none: add `maps: { normal: … }`, or leave it out.");
         if (reliefs?.occlusion !== undefined && !mapped("occlusion") && !mapped("orm")) issue("relief.occlusion", "`relief.occlusion` is how strongly `maps.occlusion` darkens, and there is none: add `maps: { occlusion: … }` or `orm`, or leave it out.");
     }
+    const normal = map("normal"), emission = map("emission", "color");
+    const pictures = [color, ...Object.values(packed), height, normal, emission];
+    if (maps.breakup === true && !pictures.some((p) => p !== undefined && !isNoiseTexture3D(p))) issue("maps.breakup", "`maps.breakup` hides that a picture repeats, and there is none: add one, or leave it out.");
     if (mapped("height") && reliefs?.height === undefined) issue("maps.height", "`maps.height` moves nothing until `relief` says how far: add `relief: { height: … }` in the mesh's units, or leave the picture out.");
     const ramp = picture("ramp", m.ramp, "data");
     if (ramp && shading !== "toon") issue("ramp", "`ramp` is the light of a toon surface: add `shading: \"toon\"`.");
@@ -341,7 +344,7 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         emissionStrength: own("emissionStrength") as number,
         ior: own("ior") as number,
         environment: own("environment") as number,
-        maps: { color, normal: map("normal"), emission: map("emission", "color"), height: relief.height !== 0 ? height : undefined, ...packed },
+        maps: { color, normal, emission, height: relief.height !== 0 ? height : undefined, ...packed },
         placement: placementOf(maps, fill.map, read, issue),
         wrap: fill.map !== undefined && !SHARED_PLACE.some((key) => maps[key] !== undefined) ? "clamp" : "repeat",
         relief,

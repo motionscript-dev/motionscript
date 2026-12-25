@@ -5,7 +5,7 @@ import type { MeasureContext2D, PlatformDeps, Size2D } from "@motionscript/core"
 import { HostRenderContext, type HostSurface, NativeExportContext } from "../native/context";
 import { StreamWriter } from "../native/recorder";
 import { loadRendererWasm, prewarmDevice } from "../backend-wgpu";
-import { type BuildSolid, setModelerUrl, type WearMesh } from "../r3d/modeler";
+import { type BuildSolid, setModelerUrl } from "../r3d/modeler";
 import { type LocalBytes, type Shaper, WgpuStorageAdapter } from "./storage";
 import type { ImageDecoder } from "./images";
 import type { VideoOpener } from "./videos";
@@ -104,8 +104,6 @@ export interface HostRendererOptions {
     createShaper(): Shaper;
     /** The solid modeler (`@motionscript/renderer-native`'s `buildSolid`). */
     buildSolid: BuildSolid;
-    /** Where a mesh has edges and creases (`@motionscript/renderer-native`'s `wearMesh`). */
-    wearMesh(...of: [positions: Float32Array, normals: Float32Array, indices: Uint32Array, radii: readonly [number, number], most: number]): ReturnType<WearMesh>;
     /** Image decoders returning premultiplied pixels. */
     images: ImageDecoder;
     /** Opens video clips for frame reads, yielding pixels. */
@@ -126,10 +124,10 @@ export interface HostRenderer extends Omit<WgpuRenderer, "createRenderContext"> 
  * host supplies. Loads no WASM.
  */
 export function createHostRenderer(options: HostRendererOptions): HostRenderer {
-    const { createSurface, createShaper, buildSolid, wearMesh, images, videos, loadBytes } = options;
+    const { createSurface, createShaper, buildSolid, images, videos, loadBytes } = options;
     return {
         createStorageAdapter({ catalog, viewport, fps }: PlatformDeps): WgpuStorageAdapter {
-            return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, images, videos, createShaper, buildSolid, wearMesh: (m, radii, most) => wearMesh(m.positions, m.normals, m.indices, radii, most) });
+            return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, images, videos, createShaper, buildSolid });
         },
         createRenderContext(storage: WgpuStorageAdapter, size = storage.size): HostRenderContext {
             return new HostRenderContext(storage, storage.size, createSurface(size.width, size.height), size);

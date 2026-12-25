@@ -65,7 +65,7 @@ use indirect::{Indirect, IndirectPasses};
 use lights::Lighting;
 use looks::{BACKGROUND, Look, does};
 use materials::*;
-use meshes::{GpuGeom, GpuLaid, Mode, draw_geometry};
+use meshes::*;
 use mirror::{Mirror, Stand};
 pub use mirror::flat_plane;
 use packs::Packs;
@@ -183,6 +183,7 @@ pub struct Renderer3D {
     spare: Vec<GpuGeom>,
     /// How their uvs lie on them, by geometry and the size of its units; and the last frame's, as with `spare`.
     laid: HashMap<u64, GpuLaid>,
+    folded: HashMap<FoldsKey, GpuFolds>,
     spare_laid: Vec<wgpu::Buffer>,
     /// Geometry defs by id (stream v3): immutable, kept while a frame refers to them.
     defs: HashMap<u32, GeometryDesc>,
@@ -223,7 +224,7 @@ impl Drop for Renderer3D {
         self.pictures.iter().for_each(Pictures::destroy);
         self.environments.destroy();
         self.deformed.values().for_each(Deformed::destroy);
-        self.laid.values().map(|l| &l.buf).chain(&self.spare_laid).for_each(wgpu::Buffer::destroy);
+        self.laid.values().map(|l| &l.buf).chain(self.folded.values().map(|f| &f.buf)).chain(&self.spare_laid).for_each(wgpu::Buffer::destroy);
         if let Some(t) = &self.ids {
             t.textures.iter().for_each(wgpu::Texture::destroy);
         }
@@ -277,7 +278,7 @@ impl Renderer3D {
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
         let stacks = Stacks::new(device);
-        let draw_group = stack::draw_group(device, &shared.draw_layout, &draw_buf, &stacks.buf);
+        let draw_group = stack::draw_group(device, &shared.draw_layout, &draw_buf, &stacks.buf, &shared.no_folds);
         let shadow_group = make_dyn_group(device, &shared.shadow_layout, &shadow_pass_buf, "r3d-shadow", 64);
         let mut textures = HashMap::new();
         textures.insert(WHITE.0, shared.white.clone());
@@ -325,6 +326,7 @@ impl Renderer3D {
             geoms: HashMap::new(),
             spare: Vec::new(),
             laid: HashMap::new(),
+            folded: HashMap::new(),
             spare_laid: Vec::new(),
             defs: HashMap::new(),
             sets: HashMap::new(),
@@ -559,12 +561,12 @@ impl Renderer3D {
     /// Writes what the draws read: their uniforms, layer stacks, instances and the shadow passes' projections.
     fn upload(&mut self, draws: &Draws, maps: &[shadows::Layer]) {
         let draw_bytes = draws.uniforms.len().max(1) as u64 * DRAW_STRIDE;
+        let mut moved = false;
         if draw_bytes > self.draw_cap {
+            moved = true;
             self.draw_cap = draw_bytes.next_power_of_two();
             let grown = buffer(&self.device, "r3d-draws", self.draw_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
             std::mem::replace(&mut self.draw_buf, grown).destroy();
-            self.draw_group =
-                stack::draw_group(&self.device, &self.shared.draw_layout, &self.draw_buf, &self.stacks.buf);
         }
         let mut staged = vec![0u8; draw_bytes as usize];
         for (i, u) in draws.uniforms.iter().enumerate() {
@@ -572,8 +574,13 @@ impl Renderer3D {
             staged[o..o + std::mem::size_of::<DrawU>()].copy_from_slice(bytemuck::bytes_of(u));
         }
         self.queue.write_buffer(&self.draw_buf, 0, &staged);
-        if self.stacks.upload(&self.device, &self.queue) {
-            self.draw_group = stack::draw_group(&self.device, &self.shared.draw_layout, &self.draw_buf, &self.stacks.buf);
+        moved |= self.stacks.upload(&self.device, &self.queue);
+        if moved {
+            self.folded.values_mut().for_each(|f| f.group = None);
+            self.draw_group = stack::draw_group(&self.device, &self.shared.draw_layout, &self.draw_buf, &self.stacks.buf, &self.shared.no_folds);
+        }
+        for f in self.folded.values_mut().filter(|f| f.used == self.frame_no && f.group.is_none()) {
+            f.group = Some(stack::draw_group(&self.device, &self.shared.draw_layout, &self.draw_buf, &self.stacks.buf, &f.buf));
         }
         let inst_bytes = (draws.instances.len().max(1) * std::mem::size_of::<InstanceU>()) as u64;
         if inst_bytes > self.inst_cap {
@@ -617,6 +624,12 @@ impl Renderer3D {
                 self.spare_laid.push(l.buf);
             }
         }
+        self.folded.retain(|_, f| {
+            if f.used != frame_no {
+                f.buf.destroy();
+            }
+            f.used == frame_no
+        });
         self.sweep_deformed();
     }
 }

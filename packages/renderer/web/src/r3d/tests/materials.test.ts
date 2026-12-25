@@ -84,7 +84,7 @@ describe("a lit material", () => {
 
     it("writes a layer on edges with its width in metres", () => {
         const { out } = written({ layers: [{ where: "edges", width: 0.05, softness: 0.25, height: -0.5, seed: 2, changes: [{ slot: "roughness", to: 0.5 }, { slot: "metal", to: 0 }] }] });
-        expect(out.slice(GROUPS)).toEqual([1 << 8, 1, 5 | (1 << 4), 1, 0.5, 20, 2, 0, null, 0, 1, 1, 0.05, 0.25, -0.5, 0.5, 0]);
+        expect(out.slice(GROUPS)).toEqual([1 << 8, 1, 5 | (1 << 4), 1, 0.4, -1, 2, 0, null, 0, 1, 1, 0.05, 0, 0.25, -0.5, 0.5, 0]);
     });
 
     it("writes its layers bottom first", () => {
@@ -93,8 +93,8 @@ describe("a lit material", () => {
         const { out, textures } = written({ layers: [wear, dirt] });
         expect(out.slice(GROUPS)).toEqual([
             1 << 8, 2,
-            3 | (1 << 4), 0.8, 0.5, 3, 0, 0, [1, 0, 0, 1], 0.5, 0.6, 0, 0, 0, 0, 1, 1,
-            1 | (2 << 4), 1, 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, null, 0, 0, 1, 0, 0, 0, 1, 1,
+            3 | (1 << 4), 0.8, 0.5, 3, 0, 0, [1, 0, 0, 1], 0.5, 0.6, 0, 0, 0, 0, 0, 1, 1,
+            1 | (2 << 4), 1, 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, null, 0, 0, 1, 0, 0, 0, 0, 1, 1,
         ]);
         expect(textures.pending.map((r) => r.kind)).toEqual([TEXELS.data]);
         const unlit = written({ shading: "unlit", layers: [dirt] });

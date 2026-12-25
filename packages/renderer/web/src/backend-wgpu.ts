@@ -3,7 +3,6 @@
 // crosses into WASM once.
 
 import { encodeScene3D, GeometryTable } from "./r3d/encode";
-import type { ModelGeometry } from "./r3d/gltf";
 import { grayOf } from "./r3d/mask-picture";
 import { texelBytes, TextureTable } from "./r3d/textures";
 import { Pipelines3D } from "./r3d/looks";
@@ -13,7 +12,7 @@ import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
-import { type EnvironmentData3D, isWgslShader, normalizeUniforms, type RenderIssue, type Solid, type WearWidths3D, withTheme } from "@motionscript/core";
+import { type EnvironmentData3D, isWgslShader, normalizeUniforms, type RenderIssue, type Solid, withTheme } from "@motionscript/core";
 import { EFFECT_BLEND, packParams, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
@@ -814,10 +813,9 @@ export class WgpuBackend {
                     return { id, sun: picture.sun };
                 };
                 const solids = img.links3d?.solids;
-                const solid = solids && ((s: Solid, node: string, wear?: WearWidths3D | null) => solids.mesh(s, node, report.issues, wear));
-                const worn = solids && ((g: ModelGeometry, wear: WearWidths3D, most: number, node: string) => solids.worn(g, wear, most, node, report.issues));
+                const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, worn, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: this.shaders, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
                 this.issues3d.set(img.id, report.issues);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.

@@ -41,10 +41,12 @@ export interface MaterialLayer3D {
     changes: readonly MaterialLayerChange3D[];
     /** Default `"all"`. `"edges"` and `"creases"` need triangles to be measured, so they draw on a `Solid`, a mesh or a model, not on what a GPU program makes. */
     where?: MaterialLayerWhere3D;
-    /** 0–1: how far the region reaches (the rim's width, how much faces the camera, how high up the mesh, how steep a side `"top"` still covers), softly. On `"edges"` and `"creases"`, how much of the `width` is covered. Default 0.5. */
+    /** 0–1: how far the region reaches (the rim's width, how much faces the camera, how high up the mesh, how steep a side `"top"` still covers), softly. On `"edges"` and `"creases"`, how much of the `width` is covered, and how much of an edge at all. Default 0.5, on `"edges"` 0.4, which leaves three quarters of them as they were, and in `"creases"` 0.6. */
     spread?: number;
-    /** `"edges"`, `"creases"`: how far from the edge it reaches at most, in metres of the thing's own size. Default 0.02, and on `"edges"` never more than a twentieth of the thing's middle side. A curve rounder than about five times that is no edge. */
+    /** `"edges"`, `"creases"`: how far from the edge it reaches at most, in metres of the thing's own size. Default a fiftieth of the thing's middle side, so 0.02 on what is 1 metre large; at most a twentieth of that side on `"edges"`, and half of it in `"creases"`. A curve rounder than about five times the width is no edge. */
     width?: number;
+    /** @internal Of a tween, how much of the default width there is besides `width`. */
+    sized?: number;
     /** `"edges"`, `"creases"`, `"top"`: 0–1, from a sharp border, as chipped paint has, to one as wide as the region. Default 0.05 on edges, 0.6 in creases, where it is thickest in the crease itself, 0.3 on top. */
     softness?: number;
     /** `"edges"`, `"creases"`, `"top"`: how far the layer stands above the surface, in metres: below 0 it is chipped into it, above it lies on it, as moss does. Only the light sees it, not the outline. Default 0. */
@@ -64,16 +66,18 @@ export const MAX_MATERIAL_LAYERS = 8;
 
 const WHERE: readonly MaterialLayerWhere3D[] = ["all", "rim", "facing", "bottom", "top", "edges", "creases"];
 /** What a layer has unless it says otherwise, where that hangs on the region. */
-const REGION: Partial<Record<MaterialLayerWhere3D, { pattern: MaterialLayerPattern3D; softness: number }>> = {
-    edges: { pattern: "noise", softness: 0.05 },
-    creases: { pattern: "noise", softness: 0.6 },
+const REGION: Partial<Record<MaterialLayerWhere3D, { pattern: MaterialLayerPattern3D; softness: number; spread?: number }>> = {
+    edges: { pattern: "noise", softness: 0.05, spread: 0.4 },
+    creases: { pattern: "noise", softness: 0.6, spread: 0.6 },
     top: { pattern: "noise", softness: 0.3 },
 };
+const spreadOf = (where: unknown) => REGION[where as MaterialLayerWhere3D]?.spread ?? 0.5;
+/** How wide a layer is on what is 1 metre large, unless it says so. */
 const WIDTH = 0.02;
 const patternOf = (l: { where?: unknown; pattern?: unknown }) => (l.pattern ?? REGION[l.where as MaterialLayerWhere3D]?.pattern ?? "even") as MaterialLayerPattern3D;
 const bends = (where: unknown) => where === "edges" || where === "creases";
-/** Features per metre. */
-const scaleOf = (l: { where?: unknown; pattern?: unknown }, width: number) => (patternOf(l) === "picture" ? 1 : bends(l.where) ? 1 / Math.max(width, 1e-6) : 4);
+/** Features per metre, or below 0 as many as make them as large as the layer is wide. */
+const scaleOf = (l: { where?: unknown; pattern?: unknown }) => (patternOf(l) === "picture" ? 1 : bends(l.where) ? -1 : 4);
 const PATTERN: readonly MaterialLayerPattern3D[] = ["even", "noise", "picture"];
 const SLOTS = ["color", "roughness", "metal"] as const;
 
@@ -84,9 +88,12 @@ export interface ResolvedMaterialLayer3D {
     spread: number;
     /** Metres; 0 but on edges and creases. */
     width: number;
+    /** How much of the width that suits the thing's size there is besides: 1 where none is given. */
+    sized: number;
     softness: number;
     height: number;
     pattern: MaterialLayerPattern3D;
+    /** Below 0, features as large as the layer is wide. */
     scale: number;
     seed: number;
     picture?: Exclude<Texture3D, { noise: string }>;
@@ -105,7 +112,6 @@ export interface CheckedMaterialLayers3D {
 }
 
 const unit = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
-const finite = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 const isColor = (v: unknown): v is Color => typeof v === "string" || (Array.isArray(v) && v.length === 4 && v.every((c) => typeof c === "number"));
 
 /**
@@ -131,11 +137,28 @@ export function checkMaterialLayers3D(layers: unknown): CheckedMaterialLayers3D 
 }
 
 const LAYER_WORDS = ["name", "hidden", "strength", "changes", "where", "spread", "pattern", "scale", "seed", "picture", "width", "softness", "height"] as const satisfies readonly (keyof MaterialLayer3D)[];
+const ELSEWHERE: Readonly<Record<string, string>> = { amount: "write it in a change, as `changes: [{ slot: \"metal\", amount: 0.5 }]`, or `strength` for the whole layer." };
 const CHANGE_WORDS = ["slot", "color", "to", "amount"] as const;
 
-function unknownWords(name: string, given: Record<string, unknown>, words: readonly string[], issues: string[]): void {
-    for (const key in given) if (given[key] !== undefined && !words.includes(key)) issues.push(`${name} has no \`${key}\`: ${didYouMean(key, words, `it has ${words.join(", ")}.`)}`);
+function unknownWords(name: string, given: Record<string, unknown>, words: readonly string[], issues: string[], elsewhere: Readonly<Record<string, string>> = {}): void {
+    for (const key in given) {
+        if (given[key] === undefined || words.includes(key) || key === "sized") continue;
+        issues.push(`${name} has no \`${key}\`: ${Object.hasOwn(elsewhere, key) ? elsewhere[key] : didYouMean(key, words, `it has ${words.join(", ")}.`)}`);
+    }
 }
+
+/** What number `value` is drawn as, and why not as it is. */
+function number(name: string, key: string, value: unknown, fallback: number, issues: string[], [min, max]: readonly [number, number] = [-Infinity, Infinity], metres = false): number {
+    if (value === undefined || value === null) return fallback;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+        issues.push(`${name} has ${key} ${typeof value === "number" ? value : JSON.stringify(value)}, not a number${metres ? " of metres, as 0.02 for 2 cm" : ""}; it is drawn as if it were left out.`);
+        return fallback;
+    }
+    const kept = Math.min(max, Math.max(min, value));
+    if (kept !== value) issues.push(`${name} has ${key} ${value}, which goes ${max === Infinity ? `from ${min} up` : `from ${min} to ${max}`}; it is drawn as ${kept}.`);
+    return kept;
+}
+const SHARE = [0, 1] as const, SIZE = [0, Infinity] as const;
 
 function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMaterialLayer3D | null {
     const name = typeof raw === "object" && raw !== null && typeof (raw as MaterialLayer3D).name === "string" && (raw as MaterialLayer3D).name
@@ -148,7 +171,7 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
     if (typeof raw !== "object" || raw === null) return fail("is not a layer object");
     const l = raw as Record<string, unknown>;
     if (l.hidden === true) return null;
-    unknownWords(name, l, LAYER_WORDS, issues);
+    unknownWords(name, l, LAYER_WORDS, issues, ELSEWHERE);
     const where = (l.where ?? "all") as MaterialLayerWhere3D;
     if (!WHERE.includes(where)) {
         return fail(`has where ${JSON.stringify(l.where)}, not one of ${WHERE.join(", ")}`);
@@ -163,17 +186,20 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
     if (!Array.isArray(l.changes)) return fail("has no `changes` list");
 
     const own = REGION[where];
-    const width = bends(where) ? Math.max(0, finite(l.width, WIDTH)) : 0;
+    const read = (key: "strength" | "spread" | "width" | "softness" | "height" | "scale" | "seed", fallback: number, range?: readonly [number, number], metres = false) => number(name, key, l[key], fallback, issues, range, metres);
+    const sized = bends(where) ? unit(l.sized, 0) : 0;
+    const width = bends(where) ? read("width", -1, SIZE, true) : 0;
     const resolved: ResolvedMaterialLayer3D = {
-        strength: unit(l.strength, 1),
+        strength: read("strength", 1, SHARE),
         where,
-        spread: unit(l.spread, 0.5),
-        width,
-        softness: own ? unit(l.softness, own.softness) : 0,
-        height: own ? finite(l.height, 0) : 0,
+        spread: read("spread", spreadOf(where), SHARE),
+        width: Math.max(0, width),
+        sized: width < 0 ? 1 : sized,
+        softness: own ? read("softness", own.softness, SHARE) : 0,
+        height: own ? read("height", 0, undefined, true) : 0,
         pattern,
-        scale: Math.max(0, finite(l.scale, scaleOf(l, width))),
-        seed: finite(l.seed, 0),
+        scale: read("scale", scaleOf(l), SIZE),
+        seed: read("seed", 0),
         roughness: 0,
         metal: 0,
         to: { roughness: 1, metal: 1 },
@@ -203,7 +229,7 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
             return;
         }
         seen.add(slot);
-        const amount = unit(change.amount, 1);
+        const amount = number(at, "amount", change.amount, 1, issues, SHARE);
         if (slot === "color") {
             if (!isColor(change.color)) {
                 issues.push(`${at} changes color with no colour; it is not drawn.`);
@@ -213,29 +239,18 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
         } else {
             if (change.color !== undefined) issues.push(`${at} changes ${slot}, which takes no colour; the colour is ignored.`);
             resolved[slot] = amount;
-            resolved.to[slot] = unit(change.to, 1);
+            resolved.to[slot] = number(at, "to", change.to, 1, issues, SHARE);
         }
         any = true;
     });
     // An edge no wider than nothing has nothing on it.
-    return any && !(bends(where) && width === 0) ? resolved : null;
+    return any && !(bends(where) && resolved.width === 0 && resolved.sized === 0) ? resolved : null;
 }
 
-/** How far from edges and from creases a material looks for them, in metres, at most; 0 where it has no layer there. */
-export interface WearWidths3D {
-    readonly edges: number;
-    readonly creases: number;
-}
-
-/** What of `materials` lands on edges and creases, which a renderer measures only for these; null where nothing does. */
-export function wearWidths3D(...materials: readonly unknown[]): WearWidths3D | null {
-    const out = { edges: 0, creases: 0 };
-    for (const m of materials) {
-        const layers = (m as { layers?: unknown } | null | undefined)?.layers;
-        if (!Array.isArray(layers) || !layers.some((l) => bends((l as MaterialLayer3D | null)?.where))) continue;
-        for (const l of checkMaterialLayers3D(layers).layers) if (l.where === "edges" || l.where === "creases") out[l.where] = Math.max(out[l.where], l.width);
-    }
-    return out.edges > 0 || out.creases > 0 ? out : null;
+/** Whether something of a material lies on a mesh's edges or in its creases. */
+export function onFolds3D(material: unknown): boolean {
+    const layers = (material as { layers?: unknown } | null | undefined)?.layers;
+    return Array.isArray(layers) && layers.some((l) => bends((l as MaterialLayer3D | null)?.where)) && checkMaterialLayers3D(layers).layers.some((l) => bends(l.where));
 }
 
 /** Tweens a stack: layers at the same place with the same region, pattern, picture and slots blend their numbers and colours; a layer only one side has fades from or to strength 0; anything else switches at the end. */
@@ -273,15 +288,18 @@ function lerpLayer(a: MaterialLayer3D, b: MaterialLayer3D, t: number): MaterialL
         return p + ((y ?? fallback) - p) * t;
     };
     const own = REGION[a.where ?? "all"];
-    // A scale nobody gives follows the width.
+    // A scale nobody gives follows the width, and a width nobody gives the thing's size.
     const scales = a.scale !== undefined || b.scale !== undefined || !bends(a.where);
+    const about = (l: MaterialLayer3D) => l.scale ?? (bends(l.where) && patternOf(l) !== "picture" ? 1 / Math.max(l.width ?? WIDTH, 1e-6) : scaleOf(l));
+    const sizes = (l: MaterialLayer3D) => l.sized ?? (l.width === undefined ? 1 : 0);
+    const widths = bends(a.where) && (a.width !== undefined || b.width !== undefined);
     return {
         ...b,
         strength: num(a.strength, b.strength, 1),
-        spread: num(a.spread, b.spread, 0.5),
-        ...(bends(a.where) && { width: num(a.width, b.width, WIDTH) }),
+        spread: num(a.spread, b.spread, spreadOf(a.where)),
+        ...(widths && { width: num(a.width, b.width, 0), ...((sizes(a) || sizes(b)) && { sized: num(sizes(a), sizes(b), 0) }) }),
         ...(own && { softness: num(a.softness, b.softness, own.softness), height: num(a.height, b.height, 0) }),
-        ...(scales && { scale: num(a.scale ?? scaleOf(a, a.width ?? WIDTH), b.scale ?? scaleOf(b, b.width ?? WIDTH), 0) }),
+        ...(scales && { scale: num(about(a), about(b), 0) }),
         seed: num(a.seed, b.seed, 0),
         changes: a.changes.map((c, i) => {
             const d = b.changes[i];

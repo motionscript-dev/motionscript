@@ -3,7 +3,7 @@
 import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D } from "./material";
-import { wearWidths3D } from "./material-layers";
+import { onFolds3D } from "./material-layers";
 import { isBasicLit, isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
 import type { Scene3D } from "./scene3d";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
@@ -122,7 +122,7 @@ function bareLit(material: LitMaterial3D): LitMaterial3D {
         if (m.placement.breakup) maps.breakup = true;
     }
     // What lands on edges and on top is painted by another program than the rest.
-    const where = wearWidths3D(material) ? { where: "edges" } : m.layers.some((l) => l.where === "top") ? { where: "top" } : {};
+    const where = onFolds3D(material) ? { where: "edges" } : m.layers.some((l) => l.where === "top") ? { where: "top" } : {};
     return {
         ...common(material),
         ...(m.roughness < ROUGHEST_MIRRORING && SMOOTH),

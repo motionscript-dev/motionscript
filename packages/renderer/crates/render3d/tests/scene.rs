@@ -71,7 +71,7 @@ impl W {
     /// v14: nothing around the scene, no ground, and neither indirect light, air nor effects.
     fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0).u(0).u(0) }
     /// v23: what a layer has that neither wears nor moves toward anything but 1.
-    fn bare_layer(&mut self) -> &mut Self { self.f(0.0).f(0.0).f(0.0).f(1.0).f(1.0) }
+    fn bare_layer(&mut self) -> &mut Self { self.f(0.0).f(0.0).f(0.0).f(0.0).f(1.0).f(1.0) }
     /// A lit (0), unlit (1) or toon (2) material with nothing but a colour and roughness.
     fn material(&mut self, ty: u32, color: [f32; 4]) -> &mut Self {
         self.common(ty, color, 0).lit(0)
@@ -337,7 +337,7 @@ fn decodes_a_material_stack() {
             } else {
                 w.u(1 | (2 << 4)).f(1.0).f(0.7).f(2.0).f(0.0);
                 w.u(1).u(9).u(1 | (1 << 2) | 16).f(2.0).f(0.0).f(0.0).f(0.0).f(2.0).f(0.0);
-                w.color(None).f(0.0).f(0.0).f(1.0).f(0.01).f(0.05).f(-0.001).f(0.4).f(0.9);
+                w.color(None).f(0.0).f(0.0).f(1.0).f(0.01).f(0.25).f(0.05).f(-0.001).f(0.4).f(0.9);
             }
         }
     };
@@ -363,7 +363,7 @@ fn decodes_a_material_stack() {
     assert_eq!(rows, [2.0, 0.0, 0.0, 0.0, 2.0, 0.0]);
     assert_eq!((picture.texture, picture.wrap_s, picture.wrap_t, picture.flip_y), (9, 1, 1, true));
     assert_eq!((wear.color, wear.metal), (None, 1.0));
-    assert_eq!((wear.width, wear.softness, wear.height, wear.to), (0.01, 0.05, -0.001, [0.4, 0.9]));
+    assert_eq!((wear.width, wear.sized, wear.softness, wear.height, wear.to), (0.01, 0.25, 0.05, -0.001, [0.4, 0.9]));
 
     // Past eight layers the stream is refused.
     let mut w = W(Vec::new());

@@ -16,9 +16,10 @@ struct VsIn {
     // go around once (0 open); the way u runs, and which side of it v is on
     @location(12) lay: vec4<f32>,
     @location(13) tangent: vec4<f32>,
-    // how curved the mesh is here, and how thick, where light gets into it; how near an edge and a crease are, where it wears
+    // how curved the mesh is here, and how thick, where light gets into it; which way it faced and where it was before it moved
     // (`within::Within`)
     @location(14) body: vec4<f32>,
+    @location(15) still: vec3<f32>,
 };
 
 struct VsOut {
@@ -40,12 +41,21 @@ struct VsOut {
     @location(14) place: vec3<f32>,
     // the way u runs, in the world, and which side of it v is on
     @location(15) tangent: vec4<f32>,
-    // `VsIn.body`, the first two in metres
-    @location(8) body: vec4<f32>,
+    // the first two of `VsIn.body`, in metres
+    @location(8) body: vec2<f32>,
+    // in the mesh's own metres, where it was before anything moved it, and which way it faced; last, which of its copies it is
+    @location(9) still_pos: vec3<f32>,
+    @location(10) still_normal: vec4<f32>,
     // @end
     // the model matrix's axis lengths (transmission thickness)
     @location(6) model_scale: vec3<f32>,
 };
+
+// The direction `within::octahedral` wrote as two numbers.
+fn unfolded(e: vec2<f32>) -> vec3<f32> {
+    let n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
+    return vec3<f32>(n.xy - select(vec2<f32>(-1.0), vec2<f32>(1.0), n.xy >= vec2<f32>(0.0)) * max(-n.z, 0.0), n.z);
+}
 
 @vertex
 fn vs_main(v: VsIn) -> VsOut {
@@ -118,7 +128,10 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));
     // @maps
     let along = length(axes * v.normal);
-    out.body = vec4<f32>(v.body.x * 3.0 / max(out.model_scale.x + out.model_scale.y + out.model_scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0), v.body.zw);
+    out.body = vec2<f32>(v.body.x * 3.0 / max(out.model_scale.x + out.model_scale.y + out.model_scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0));
+    let moves = v.body.z <= 1.5;
+    out.still_pos = select(raw.position, v.still, moves) * draw.unit.xyz;
+    out.still_normal = vec4<f32>(select(raw.normal, unfolded(v.body.zw), moves), select(v.n0.w, raw.m2.w * 977.0, COPIES));
     // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
     out.off_true = draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z));
@@ -143,7 +156,9 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     // @maps
     out.place = vec3<f32>(0.0);
     out.tangent = vec4<f32>(0.0);
-    out.body = vec4<f32>(0.0);
+    out.body = vec2<f32>(0.0);
+    out.still_pos = vec3<f32>(0.0);
+    out.still_normal = vec4<f32>(0.0);
     // @end
     out.model_scale = vec3<f32>(1.0);
     return out;

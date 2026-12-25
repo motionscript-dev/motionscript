@@ -15,22 +15,20 @@ pub struct Within {
     /// How far it is straight in from here to where it ends. -1 on a mesh that is open: a sheet, or the face of something solid.
     /// [`TWICE`] on a sheet that has each of its triangles both ways around, as a blade of grass.
     pub depth: f32,
-    /// How near an edge and a crease are: 1 on one, 0 as far from it as the mesh was looked at, less beyond.
-    pub near: [f32; 2],
+    /// Of a body that moves, the way it faces (`octahedral`, 2 on one that doesn't) and where it is before it does.
+    pub facing: [f32; 2],
+    pub at: [f32; 3],
 }
 
 impl Within {
     /// Of a mesh nobody measured.
-    pub const UNKNOWN: Within = Within { curved: 0.0, depth: -2.0, near: [FAR; 2] };
+    pub const UNKNOWN: Within = Within { curved: 0.0, depth: -2.0, facing: [2.0; 2], at: [0.0; 3] };
 }
 
-/// Where nothing bends.
-const FAR: f32 = -0.6;
-
-/// What `ms_model::detail::wear` found, as a distance: from a clean edge of 90 degrees it falls in a straight line from 0.75 to 0.2
-/// at half the radius, and a line is what triangles say exactly, however large they are. A blunter edge begins lower.
-pub fn near(bend: f32) -> f32 {
-    if bend > 0.2 { (bend - 0.2) / 0.55 } else { 3.0 * bend + FAR }
+/// A direction as two numbers from -1 to 1: laid out on an octahedron, unfolded.
+pub fn octahedral(n: Vec3) -> [f32; 2] {
+    let n = n / (n.x.abs() + n.y.abs() + n.z.abs()).max(1e-20);
+    if n.z >= 0.0 { [n.x, n.y] } else { [(1.0 - n.y.abs()).copysign(n.x), (1.0 - n.x.abs()).copysign(n.y)] }
 }
 
 const TWICE: f32 = -0.5;

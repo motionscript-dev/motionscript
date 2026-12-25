@@ -6,7 +6,7 @@ use ms_model::math::{D3, dot, unit};
 use ms_model::shapes::FACES;
 use std::collections::{HashMap, HashSet};
 
-use crate::scene::{ShapeDesc, WearDesc};
+use crate::scene::ShapeDesc;
 
 /// The indices of one named part. Without a name they belong to the mesh as a whole.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,34 +25,8 @@ pub struct MeshData {
     pub colors: Option<Vec<[f32; 3]>>,
     pub indices: Option<Vec<u32>>,
     pub groups: Vec<Group>,
-    /// Where it bends, and what it was before it was cut to say so.
-    pub wear: Option<WearDesc>,
     /// Why the shape could not be made, or what of it can't be drawn.
     pub flaw: Option<String>,
-}
-
-impl WearDesc {
-    /// The triangles there were, out of `indices`, which have each of them in pieces: those keep its corners.
-    fn whole(&self, indices: &[u32]) -> Vec<u32> {
-        let mut from = 0;
-        let mut out = Vec::with_capacity(self.ends.len() * 3);
-        for end in &self.ends {
-            let pieces = indices.get(from..*end as usize * 3).unwrap_or(&[]);
-            from = *end as usize * 3;
-            let mut corners = [0; 3];
-            let mut n = 0;
-            for i in pieces.iter().filter(|i| **i < self.own) {
-                if n < 3 && !corners[..n].contains(i) {
-                    corners[n] = *i;
-                    n += 1;
-                }
-            }
-            if n == 3 {
-                out.extend(corners);
-            }
-        }
-        out
-    }
 }
 
 impl MeshData {
@@ -82,7 +56,7 @@ impl MeshData {
             groups.push(Group { start: from * 3, count: (to - from) * 3, part: part.into() });
         }
         let uvs = s.uvs.iter().map(|u| u.map(|v| v as f32)).collect();
-        Ok(MeshData { positions, normals, uvs, colors: None, indices: Some(indices), groups, wear: None, flaw: None })
+        Ok(MeshData { positions, normals, uvs, colors: None, indices: Some(indices), groups, flaw: None })
     }
 
     pub fn vertex_count(&self) -> u32 {
@@ -186,18 +160,6 @@ impl MeshData {
         let normal = |i: usize| self.normals.get(i).map_or(Vec3::ZERO, |n| Vec3::from(*n).normalize_or_zero());
         let point = |i: usize| Vec3::from(self.positions[i]);
         let mut most = vec![0.0f32; self.positions.len()];
-        // Of a triangle that was cut, as it was: its pieces are as flat as it, and lie as far under.
-        if let (Some(w), Some(ix)) = (&self.wear, &self.indices) {
-            let whole = MeshData { wear: None, indices: Some(w.whole(ix)), ..self.clone() }.bulges();
-            let mut from = 0;
-            for end in &w.ends {
-                let pieces = ix.get(from..*end as usize * 3).unwrap_or(&[]);
-                let bulge = pieces.iter().filter(|i| **i < w.own).map(|i| whole[*i as usize]).fold(0.0, f32::max);
-                pieces.iter().for_each(|i| most[*i as usize] = most[*i as usize].max(bulge));
-                from = *end as usize * 3;
-            }
-            return most;
-        }
         // A third more in the middle of a triangle than on its edges.
         let widest = self.bounding_sphere().1 * 0.03;
         let mut triangle = |t: [usize; 3]| {
@@ -428,23 +390,6 @@ mod tests {
         assert!(m.sound().is_some());
         assert_eq!(m.indices.unwrap()[..6], [0, 0, 0, 3, 4, 5]);
         assert_eq!(MeshData::default().sound(), None);
-    }
-
-    #[test]
-    fn a_triangle_cut_for_its_edges_lies_as_far_under_as_it_did() {
-        // A side of a round thing, its first triangle cut in two at the middle of its longest edge.
-        let tilt = |x: f32| [x, 0.0, (1.0f32 - x * x).sqrt()];
-        let mut m = MeshData { normals: vec![tilt(-0.3), tilt(0.3), tilt(0.3), tilt(-0.3)], ..quad() };
-        let whole = m.bulges();
-        assert!(whole.iter().all(|b| *b > 0.01), "{whole:?}");
-        m.positions.push([0.5, 0.5, 0.0]);
-        m.normals.push([0.0, 0.0, 1.0]);
-        m.uvs.push([0.5, 0.5]);
-        m.indices = Some(vec![0, 1, 4, 4, 1, 2, 0, 2, 3]);
-        m.wear = Some(WearDesc { widths: [0.1; 2], bends: vec![[0.0; 2]; 5], own: 4, ends: vec![2, 3] });
-        let cut = m.bulges();
-        assert_eq!(cut[..4], whole[..]);
-        assert_eq!(cut[4], whole[0]);
     }
 
     #[test]

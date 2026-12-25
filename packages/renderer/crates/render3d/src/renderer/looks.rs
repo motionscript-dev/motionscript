@@ -175,7 +175,7 @@ impl Ahead {
             .looks
             .iter()
             .map(|(kind, m, copies)| {
-                let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), within: *kind == DrawKind::Mesh && (m.scatters(m.wireframe) || m.bends(m.wireframe)), copies: *copies, ..MESH_SHAPE };
+                let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), within: *kind == DrawKind::Mesh && m.scatters(m.wireframe), copies: *copies, ..MESH_SHAPE };
                 (*kind, m, Look::new(m, *kind, m.wireframe || matches!(kind, DrawKind::Line(_)), shape, None))
             })
             .collect();

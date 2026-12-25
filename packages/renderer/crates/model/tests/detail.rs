@@ -5,7 +5,6 @@ mod common;
 
 use common::{breaks, distance, open_edges, winding};
 use ms_model::cases::{DETAILS, RECIPES, Rng, detail, recipe};
-use ms_model::detail::wear::{MOST, wear};
 use ms_model::math::*;
 use ms_model::{Built, Mesh, build};
 use std::collections::HashMap;
@@ -513,63 +512,6 @@ fn inside_of_cuts() {
     mixed(8);
 }
 
-/// Along a line over a box's top, how much each corner near it wears.
-fn worn(segments: u32, radius: f64) -> Vec<(f64, [f32; 2])> {
-    let text = format!(r#"{{"v":1,"root":"a","nodes":{{"a":{{"op":"box","width":2,"height":1,"depth":2,"segments":{segments}}}}}}}"#);
-    let (m, wear) = with_wear(&made(&text).unwrap().mesh, [radius; 2]);
-    sound(&m).unwrap();
-    let on = |p: &[f32; 3], n: &[f32; 3]| n[1] > 0.9 && p[2].abs() < 0.5;
-    (0..wear.len()).filter(|i| on(&m.positions[*i], &m.normals[*i])).map(|i| (1.0 - m.positions[i][0].abs() as f64, wear[i])).collect()
-}
-
-/// The mesh with the triangles it needs to wear, and how it does at each corner.
-fn with_wear(m: &ms_model::Mesh, radii: [f64; 2]) -> (ms_model::Mesh, Vec<[f32; 2]>) {
-    let w = wear(&m.positions, &m.normals, &m.indices, radii, MOST).unwrap();
-    assert_eq!(w.wear.len(), m.positions.len() + w.added.len());
-    assert_eq!(w.ends.len() * 3, m.indices.len());
-    let mut out = m.clone();
-    for (at, (of, share)) in w.added.iter().zip(w.between.iter().zip(&w.shares)) {
-        let mix = |f: &dyn Fn(usize) -> f32| (0..3).map(|k| f(of[k] as usize) * share[k]).sum::<f32>();
-        let meant: [f32; 3] = std::array::from_fn(|i| mix(&|c| m.positions[c][i]));
-        assert!((0..3).all(|i| (meant[i] - at[i]).abs() < 1e-5), "{meant:?} {at:?}");
-        let n: D3 = std::array::from_fn(|i| mix(&|c| m.normals[c][i]) as f64);
-        out.positions.push(*at);
-        out.normals.push(unit(n).map(|v| v as f32));
-        out.uvs.push(std::array::from_fn(|i| mix(&|c| m.uvs[c][i])));
-    }
-    let ends = |i: u32| if i == 0 { 0 } else { 3 * w.ends[i as usize / 3 - 1] };
-    out.groups.iter_mut().for_each(|g| (g.start, g.count) = (ends(g.start), ends(g.start + g.count) - ends(g.start)));
-    out.indices = w.indices;
-    (out, w.wear)
-}
-
-#[test]
-fn wear_is_the_same_however_fine_the_triangles_are() {
-    let mean = |of: &[(f64, [f32; 2])], from: f64, to: f64| {
-        let v: Vec<f64> = of.iter().filter(|w| (from..to).contains(&w.0)).map(|w| w.1[0] as f64).collect();
-        assert!(!v.is_empty(), "no corners from {from} to {to}");
-        v.iter().sum::<f64>() / v.len() as f64
-    };
-    for radius in [0.1, 0.2] {
-        let all: Vec<_> = [1, 7, 60].map(|s| worn(s, radius)).into();
-        let edges: Vec<f64> = all.iter().map(|w| mean(w, -1e-9, 1e-6)).collect();
-        println!("radius {radius}: edges {edges:?}");
-        assert!(edges.iter().all(|e| (0.68..0.82).contains(e) && (e - edges[2]).abs() < 0.05));
-        assert!(all.iter().all(|w| w.iter().all(|(far, w)| w[1] < 0.02 && (*far < radius || w[0] == 0.0))));
-    }
-}
-
-#[test]
-fn wear_tells_edges_from_creases() {
-    let l = r#"{"v":1,"root":"a","nodes":{"a":{"op":"union","of":["b","c"]},"b":{"op":"box","width":2,"height":1,"depth":1},"c":{"op":"box","width":1,"height":2,"depth":1,"position":[-0.5,0.5,0]}}}"#;
-    let (m, wear) = with_wear(&made(l).unwrap().mesh, [0.1; 2]);
-    let near = |x: f32, y: f32| m.positions.iter().zip(&wear).filter(|(p, _)| (p[0] - x).abs() < 1e-3 && (p[1] - y).abs() < 1e-3 && p[2].abs() < 0.3).map(|w| *w.1).collect::<Vec<_>>();
-    let (edge, crease) = (near(1.0, 0.5), near(0.0, 0.5));
-    println!("edge {:?} crease {:?}", edge[0], crease[0]);
-    assert!(!edge.is_empty() && edge.iter().all(|w| w[0] > 0.65 && w[1] < 0.02), "{edge:?}");
-    assert!(!crease.is_empty() && crease.iter().all(|w| w[1] > 0.65 && w[0] < 0.02), "{crease:?}");
-}
-
 #[test]
 fn levels_get_simpler_and_say_how_far_they_are_off() {
     let mut text = include_str!("../examples/recipes/flange-bevel.json").to_string();
@@ -937,30 +879,6 @@ fn a_slope_mask_ends_at_an_edge() {
     assert!(moved > 0.2 && tops.iter().any(|t| (t - 0.5).abs() > 0.1), "{tops:?}");
     let rough = tops.windows(3).map(|w| (w[0] + w[2] - 2.0 * w[1]).abs()).fold(0.0, f64::max);
     assert!(rough < 0.3, "{rough}: {tops:?}");
-}
-
-/// A plate with so many holes has more edges than there may be triangles along them.
-#[test]
-fn wear_ends_with_many_edges() {
-    let plate = |n: usize| {
-        let (wide, first) = (0.12 * n as f64 + 0.2, -0.06 * (n - 1) as f64);
-        made(&format!(
-            r#"{{"v":1,"root":"q","nodes":{{"p":{{"op":"box","width":{wide},"height":0.05,"depth":{wide}}},"h":{{"op":"cylinder","radius":0.04,"height":1,"segments":24}},
-            "r":{{"op":"array","of":"h","count":{n},"step":[0.12,0,0],"position":[{first},0,0]}},"g":{{"op":"array","of":"r","count":{n},"step":[0,0,0.12],"position":[0,0,{first}]}},
-            "q":{{"op":"subtract","from":"p","cut":["g"]}}}}}}"#
-        ))
-        .unwrap()
-        .mesh
-    };
-    for (n, radii) in [(30, [0.0001; 2]), (45, [0.02; 2]), (45, [0.02, 0.05]), (4, [0.01, 0.0])] {
-        let m = plate(n);
-        let start = std::time::Instant::now();
-        let w = wear(&m.positions, &m.normals, &m.indices, radii, MOST).unwrap();
-        let (took, now) = (start.elapsed().as_secs_f64(), w.indices.len() / 3);
-        println!("{n} {radii:?}: {took:.2} s, {} triangles to {now}, full {}", m.indices.len() / 3, w.full);
-        assert!(now <= m.indices.len() / 3 + MOST && took < 45.0);
-        assert_eq!(w.full, n == 4);
-    }
 }
 
 /// Small recipes that took up to two minutes. In work and not in seconds, they end the same everywhere.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkMaterialLayers3D, lerpMaterialLayers3D, MAX_MATERIAL_LAYERS, type MaterialLayer3D, wearWidths3D } from "@/render3d/material-layers";
+import { checkMaterialLayers3D, lerpMaterialLayers3D, MAX_MATERIAL_LAYERS, type MaterialLayer3D, onFolds3D } from "@/render3d/material-layers";
 import { Graphics3D, resolveMaterialShorthand3D } from "@/render3d/graphics3d";
 import { forEachTexture3D } from "@/render3d/walk";
 import { parseColor } from "@/attributes/shape/fill/color/parser";
@@ -18,7 +18,7 @@ describe("checkMaterialLayers3D", () => {
         const { layers, issues } = checkMaterialLayers3D([wear, dirt, { changes: [{ slot: "roughness" }] }]);
         expect(issues).toEqual([]);
         expect(layers.map((l) => l.where)).toEqual(["all", "bottom", "rim"]);
-        expect(layers[0]).toEqual({ strength: 1, where: "all", spread: 0.5, width: 0, softness: 0, height: 0, pattern: "even", scale: 4, seed: 0, roughness: 1, metal: 0, to: { roughness: 1, metal: 1 } });
+        expect(layers[0]).toEqual({ strength: 1, where: "all", spread: 0.5, width: 0, sized: 0, softness: 0, height: 0, pattern: "even", scale: 4, seed: 0, roughness: 1, metal: 0, to: { roughness: 1, metal: 1 } });
         expect(layers[1].color).toEqual({ color: parseColor("#3b2a1a"), amount: 0.7 });
         expect(layers[2]).toMatchObject({ pattern: "picture", picture: "/scratches.png", scale: 1, metal: 1, roughness: 0 });
     });
@@ -85,9 +85,20 @@ describe("checkMaterialLayers3D", () => {
         expect(checkMaterialLayers3D([{ where: "edges", widht: 0.01, changes: [change] }] as never).issues).toEqual(["Layer 1 has no `widht`: did you mean `width`?"]);
     });
 
-    it("clamps numbers to their range", () => {
-        const [l] = checkMaterialLayers3D([{ strength: 3, spread: -1, changes: [{ slot: "metal", amount: 2 }] }]).layers;
+    it("clamps numbers to their range, leaves out what is no number, and says so", () => {
+        const { layers: [l], issues } = checkMaterialLayers3D([{ strength: 3, spread: -1, changes: [{ slot: "metal", amount: 2 }] }]);
         expect([l.strength, l.spread, l.metal]).toEqual([1, 0, 1]);
+        expect(issues).toEqual([
+            "Layer 1 has strength 3, which goes from 0 to 1; it is drawn as 1.",
+            "Layer 1 has spread -1, which goes from 0 to 1; it is drawn as 0.",
+            "Layer 1, change 1 has amount 2, which goes from 0 to 1; it is drawn as 1.",
+        ]);
+        const odd = checkMaterialLayers3D([{ where: "edges", width: "2cm", softness: NaN, changes: [{ slot: "metal" }] }] as never);
+        expect(odd.layers[0]).toMatchObject({ width: 0, sized: 1, softness: 0.05 });
+        expect(odd.issues).toEqual([
+            'Layer 1 has width "2cm", not a number of metres, as 0.02 for 2 cm; it is drawn as if it were left out.',
+            "Layer 1 has softness NaN, not a number; it is drawn as if it were left out.",
+        ]);
     });
 });
 
@@ -95,9 +106,9 @@ describe("edges, creases and top", () => {
     const on = (where: MaterialLayer3D["where"], more: Partial<MaterialLayer3D> = {}): MaterialLayer3D => ({ where, changes: [{ slot: "metal" }], ...more });
     const one = (l: MaterialLayer3D) => checkMaterialLayers3D([l]).layers[0];
 
-    it("break up by themselves, in pieces as large as the width", () => {
-        expect(one(on("edges"))).toMatchObject({ width: 0.02, softness: 0.05, height: 0, pattern: "noise", scale: 50 });
-        expect(one(on("creases", { width: 0.1 }))).toMatchObject({ width: 0.1, softness: 0.6, pattern: "noise", scale: 10 });
+    it("break up by themselves, in pieces as large as the width, which suits the thing unless given", () => {
+        expect(one(on("edges"))).toMatchObject({ width: 0, sized: 1, spread: 0.4, softness: 0.05, height: 0, pattern: "noise", scale: -1 });
+        expect(one(on("creases", { width: 0.1 }))).toMatchObject({ width: 0.1, sized: 0, spread: 0.6, softness: 0.6, pattern: "noise", scale: -1 });
         expect(one(on("top"))).toMatchObject({ width: 0, softness: 0.3, pattern: "noise", scale: 4 });
         expect(one(on("edges", { pattern: "even", scale: 3, height: -0.001 }))).toMatchObject({ pattern: "even", scale: 3, height: -0.001 });
     });
@@ -111,17 +122,19 @@ describe("edges, creases and top", () => {
         expect(checkMaterialLayers3D([on("edges", { width: 0 })])).toEqual({ layers: [], issues: [] });
     });
 
-    it("are measured as far as the widest layer that is drawn reaches, and not at all without one", () => {
-        expect(wearWidths3D({ layers: [on("edges", { width: 0.01 }), on("edges", { width: 0.03 })] }, { layers: [on("creases")] })).toEqual({ edges: 0.03, creases: 0.02 });
+    it("are looked for where a layer that is drawn lies on them", () => {
+        expect(onFolds3D({ layers: [on("top"), on("creases")] })).toBe(true);
         for (const none of [undefined, "#fff", {}, { layers: "edges" }, { layers: [null] }, { layers: [on("top"), on("rim")] }, { layers: [on("edges", { hidden: true })] }, { layers: [on("edges", { width: 0 })] }]) {
-            expect(wearWidths3D(none)).toBeNull();
+            expect(onFolds3D(none)).toBe(false);
         }
     });
 
     it("tween, and the size of the pieces follows the width unless given", () => {
         const mid = lerpMaterialLayers3D([on("edges", { width: 0.01 })], [on("edges", { width: 0.03, height: -0.002 })], 0.5)!;
         expect(mid[0]).toMatchObject({ width: expect.closeTo(0.02), height: -0.001, softness: 0.05 });
-        expect(one(mid[0]).scale).toBeCloseTo(50);
+        expect(one(mid[0]).scale).toBe(-1);
+        expect(one(lerpMaterialLayers3D([on("edges")], [on("edges", { width: 0.04 })], 0.25)![0])).toMatchObject({ width: 0.01, sized: 0.75 });
+        expect(one(lerpMaterialLayers3D([on("edges", { scale: 100 })], [on("edges", { width: 0.02 })], 0.5)![0]).scale).toBeCloseTo(75);
         const to = (v?: number): MaterialLayer3D => ({ changes: [{ slot: "roughness", to: v }] });
         expect(lerpMaterialLayers3D([to(0.2)], [to()], 0.5)![0].changes[0]).toMatchObject({ to: expect.closeTo(0.6) });
     });

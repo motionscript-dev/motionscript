@@ -1,16 +1,16 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Solid, solidTextOf, type RenderIssue } from "@motionscript/core";
 
-import { connect, type Modeler, type ModelerExports } from "../modeler";
+import { type BuildSolid, connect, type ModelerExports } from "../modeler";
 import { SolidCache, SolidStore } from "../solid-store";
 import { AheadOfTime } from "../solid-worker";
 
 // The web tsconfig has no Node types: read the files through an untyped import.
 const { readFileSync } = await import("node:fs" as string);
-let modeler: Modeler;
+let build: BuildSolid;
 beforeAll(async () => {
     const { instance } = await WebAssembly.instantiate(readFileSync(new URL("../../../pkg/ms_model.wasm", import.meta.url)), {});
-    modeler = connect(instance.exports as unknown as ModelerExports);
+    build = connect(instance.exports as unknown as ModelerExports);
 });
 
 const wall = (door: number) => Solid.box({ width: 8, height: 3, depth: 0.3, part: "brick" })
@@ -19,25 +19,19 @@ const wall = (door: number) => Solid.box({ width: 8, height: 3, depth: 0.3, part
     .subtract(Solid.box({ width: 1, height: 2, depth: 1, position: [door, -0.5, 0] }).named("door"));
 
 describe("SolidStore", () => {
-    let calls = 0, wears = 0, playing = false, clock = 0, took = 0;
+    let calls = 0, playing = false, clock = 0, took = 0;
     const store = (more: object = {}) => new SolidStore({
         letters: () => null,
         playing: () => playing,
         now: () => clock,
-        modeler: {
-            build: (recipe) => {
-                calls++;
-                clock += took;
-                return modeler.build(recipe);
-            },
-            wear: (...of) => {
-                wears++;
-                return modeler.wear(...of);
-            },
+        build: (recipe) => {
+            calls++;
+            clock += took;
+            return build(recipe);
         },
         ...more,
     });
-    beforeEach(() => ([calls, wears, playing, clock, took] = [0, 0, false, 0, 0]));
+    beforeEach(() => ([calls, playing, clock, took] = [0, false, 0, 0]));
 
     it("makes a mesh once, for every solid with that recipe", () => {
         const s = store(), issues: RenderIssue[] = [];
@@ -48,18 +42,6 @@ describe("SolidStore", () => {
         expect(store().mesh(wall(0.1), "a", issues)).toBe(mesh);
         expect(calls).toBe(1);
         expect(issues).toEqual([]);
-    });
-
-    it("measures where a solid bends only when asked, once for each width", () => {
-        const s = store(), issues: RenderIssue[] = [], solid = wall(0.17);
-        const bare = s.mesh(solid, "a", issues)!;
-        expect(wears).toBe(0);
-        const worn = s.mesh(solid, "a", issues, { edges: 0.25, creases: 0 })!;
-        expect(worn.index!.length).toBeGreaterThan(bare.index!.length);
-        expect(s.mesh(solid, "b", issues, { edges: 0.25, creases: 0 })).toBe(worn);
-        s.mesh(solid, "a", issues, { edges: 0.5, creases: 0 });
-        expect(s.mesh(solid, "a", issues)).toBe(bare);
-        expect([calls, wears]).toEqual([1, 2]);
     });
 
     it("says which step is wrong, and which field, in the words it was built with", () => {
@@ -245,7 +227,7 @@ describe("a tube with a radius at each end", () => {
     const of = (radius: number | [number, number]) => {
         const issues: RenderIssue[] = [];
         const horn = Solid.tube({ points: [[0, 0, 0], [0.1, 0.5, 0], [0.4, 0.8, 0]], radius, segments: [12, 24] }).named("horn");
-        const mesh = new SolidStore({ letters: () => null, playing: () => false, modeler }).mesh(horn, "it", issues)!;
+        const mesh = new SolidStore({ letters: () => null, playing: () => false, build }).mesh(horn, "it", issues)!;
         expect(issues).toEqual([]);
         return mesh;
     };
@@ -265,7 +247,7 @@ describe("a tube with a radius at each end", () => {
 describe("a solid with a wrong step", () => {
     const draw = (solid: Solid) => {
         const issues: RenderIssue[] = [];
-        const mesh = new SolidStore({ letters: () => null, playing: () => false, modeler }).mesh(solid, "it", issues);
+        const mesh = new SolidStore({ letters: () => null, playing: () => false, build }).mesh(solid, "it", issues);
         return { mesh, issues, said: issues.map((i) => i.message), lacks: issues.map((i) => i.lacks) };
     };
     const wall = Solid.box({ width: 2, height: 1, depth: 0.4 });
@@ -282,14 +264,6 @@ describe("a solid with a wrong step", () => {
             expect.stringMatching(/^A solid is drawn without one step: bevel, wide: a bevel has no `wide`/),
         ]);
         expect(lacks).toEqual(["detail", "detail"]);
-    });
-
-    it("wears all the same, and says once what it lacks", () => {
-        const wrong = wall.bevel({ width: 0.05, segmnts: 3 } as never), issues: RenderIssue[] = [];
-        const s = new SolidStore({ letters: () => null, playing: () => false, modeler });
-        const worn = s.mesh(wrong, "it", issues, { edges: 0.1, creases: 0 })!;
-        expect(worn.index!.length).toBeGreaterThan(s.mesh(wall, "bare", [])!.index!.length);
-        expect(issues.map((i) => i.lacks)).toEqual(["detail"]);
     });
 
     it("is missing where the step is a form, a cut or a place, and all that is wrong is told", () => {
@@ -358,7 +332,7 @@ describe("letters without a font", () => {
     const told = (path: object) => {
         const issues: RenderIssue[] = [];
         const letters = { fonts: () => 1, has: (f: string) => f === "Inter", textOutlines: () => null, mergeRings: () => [] };
-        new SolidStore({ letters: () => letters, playing: () => false, modeler }).mesh(Solid.extrude({ path: path as never }), "sign", issues);
+        new SolidStore({ letters: () => letters, playing: () => false, build }).mesh(Solid.extrude({ path: path as never }), "sign", issues);
         return issues;
     };
     it("are told of by the font that is missing, and by nothing else", () => {
@@ -372,7 +346,7 @@ describe("letters without a font", () => {
 });
 
 describe("the faces a shape says it has", () => {
-    const raw = (s: Solid) => JSON.parse(modeler.build(s.key).told) as { issues: { message: string }[]; parts: string[] };
+    const raw = (s: Solid) => JSON.parse(build(s.key).told) as { issues: { message: string }[]; parts: string[] };
     // The same numbers in every run.
     let seed = 7;
     const next = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
@@ -585,7 +559,7 @@ describe("the boxes a solid says it is in", () => {
     };
     const made = (solid: Solid) => {
         const issues: RenderIssue[] = [];
-        const mesh = new SolidStore({ letters: () => null, playing: () => false, modeler }).mesh(solid, "a", issues)!;
+        const mesh = new SolidStore({ letters: () => null, playing: () => false, build }).mesh(solid, "a", issues)!;
         expect(issues).toEqual([]);
         return { at: mesh.position, index: mesh.index!, parts: mesh.parts! };
     };

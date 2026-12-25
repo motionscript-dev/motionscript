@@ -251,6 +251,8 @@ override COPIES: bool;
 @group(2) @binding(13) var height_sampler: sampler;
 // The frame's material layers (paint_stack); their pictures are an atlas in the ramp's slot.
 @group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
+// Where the mesh folds (`folds.rs`).
+@group(1) @binding(2) var<storage, read> folds: array<vec4<u32>>;
 
 // @end
 

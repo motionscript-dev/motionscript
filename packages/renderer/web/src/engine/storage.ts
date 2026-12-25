@@ -4,7 +4,7 @@
 // host's `loadBytes` (a plain fetch by default), so a local store is honoured;
 // images through its `ImageDecoder` (the browser's by default).
 
-import { type AssetCatalog, type Canvas3DResourceKind, type DecodePolicy, type Disposer, type EnvironmentData3D, type Look3D, type MaterialParts3D, type Size2D, type Solid, StorageAdapter, type WearWidths3D, wearWidths3D } from "@motionscript/core";
+import { type AssetCatalog, type Canvas3DResourceKind, type DecodePolicy, type Disposer, type EnvironmentData3D, type Look3D, type Size2D, type Solid, StorageAdapter } from "@motionscript/core";
 import type { VideoFrames } from "../adapter/context";
 import { assetKey, type Decoded } from "../adapter/driver";
 import type { Panorama } from "../doc";
@@ -13,9 +13,7 @@ import { decodeExr } from "../r3d/exr";
 import { type ModelFile, readGltf } from "../r3d/gltf";
 import { decodeHdr, type FloatImage, floatKind, lightOnly, linearOf, panoramaOf } from "../r3d/hdr";
 import { encodeLook3D } from "../r3d/looks";
-import type { BuildSolid, WearMesh } from "../r3d/modeler";
-import { poseModel } from "../r3d/model";
-import { MOST_WORN, unitOf, wearAt } from "../r3d/wear";
+import type { BuildSolid } from "../r3d/modeler";
 import { type LetterShaper, SolidStore } from "../r3d/solid-store";
 import { Sky } from "../r3d/sun";
 import type { OutlineShaper } from "../svg/text-outlines";
@@ -97,7 +95,6 @@ export interface StorageOptions {
     createShaper?: () => Shaper;
     /** The solid modeler; defaults to its WASM file, loaded when a frame needs it. */
     buildSolid?: BuildSolid;
-    wearMesh?: WearMesh;
 }
 
 const sharedLoaders = new WeakMap<LoadBytes, LoadBytes>();
@@ -160,7 +157,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.decoder = options.images ?? browserImages;
         this.opener = options.videos;
         this.createShaper = options.createShaper;
-        this.solids = new SolidStore({ letters: () => this.letters, playing: () => this.playing, live: () => !this.exact, modeler: options.buildSolid && options.wearMesh && { build: options.buildSolid, wear: options.wearMesh } });
+        this.solids = new SolidStore({ letters: () => this.letters, playing: () => this.playing, live: () => !this.exact, build: options.buildSolid });
     }
 
     /** The session's viewport, in scene units. */
@@ -254,17 +251,8 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         return this.solids.load();
     }
 
-    override prepareSolid(solid: Solid, slot?: string, wear?: WearWidths3D | null): void {
-        this.solids.prepare(solid, slot, wear && wearAt(wear));
-    }
-
-    override async prepareWear(src: string, parts: MaterialParts3D): Promise<void> {
-        await Promise.all([this.loadResource3D("gltf", src), this.loadModeler()]);
-        const file = this.model(src);
-        for (const { primitive, material, unit } of file ? poseModel(file, [], parts) : []) {
-            const wear = primitive.kind === "mesh" && wearWidths3D(material);
-            if (wear) this.solids.worn(primitive.geometry, wearAt(wear, unitOf(unit)), MOST_WORN, "", []);
-        }
+    override prepareSolid(solid: Solid, slot?: string): void {
+        this.solids.prepare(solid, slot);
     }
 
     model(src: string): ModelFile | null {

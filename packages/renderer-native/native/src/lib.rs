@@ -527,34 +527,6 @@ pub fn build_solid(recipe: String) -> Solid {
     }
 }
 
-/// How a mesh wears, as `ms_model::detail::wear::Worn` says it.
-#[napi(object, object_from_js = false)]
-pub struct Worn {
-    pub added: Float32Array,
-    pub between: Uint32Array,
-    pub shares: Float32Array,
-    pub indices: Uint32Array,
-    pub ends: Uint32Array,
-    pub wear: Float32Array,
-    pub full: bool,
-}
-
-/// None where it has too many triangles. `radii`: within which edges and creases are looked for; `most`: how many triangles it may add.
-#[napi]
-pub fn wear_mesh(positions: &[f32], normals: &[f32], indices: &[u32], radii: Vec<f64>, most: u32) -> Option<Worn> {
-    let radius = |i: usize| radii.get(i).copied().unwrap_or(0.0);
-    let w = ms_model::detail::wear::wear(positions.as_chunks().0, normals.as_chunks().0, indices, [radius(0), radius(1)], most as usize)?;
-    Some(Worn {
-        added: Float32Array::new(w.added.into_flattened()),
-        between: Uint32Array::new(w.between.into_flattened()),
-        shares: Float32Array::new(w.shares.into_flattened()),
-        indices: Uint32Array::new(w.indices),
-        ends: Uint32Array::new(w.ends),
-        wear: Float32Array::new(w.wear.into_flattened()),
-        full: w.full,
-    })
-}
-
 /// How a mesh's UVs lie on it, four numbers a vertex: metres in a unit of u and of v, and how far each goes around once
 /// where it closes (0 where it doesn't). `unit`: how long a unit along each of its axes is.
 #[napi]

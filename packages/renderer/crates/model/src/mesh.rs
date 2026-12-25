@@ -70,7 +70,7 @@ pub fn finish(m: &mut Mesh, recipe: &Recipe, limits: &mut crate::boolean::Limits
         let message = format!("`levels` is too much for {tris} triangles, counting the steps before it; use fewer `segments` or a larger `detail`");
         return Err(Issue { step: None, message: recipe.advise(None, message) });
     }
-    crate::detail::wear::levels(m, &recipe.levels);
+    crate::detail::simplify::levels(m, &recipe.levels);
     Ok(())
 }
 

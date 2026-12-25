@@ -228,6 +228,6 @@ function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D
         w.f(l.color?.amount ?? 0);
         w.f(l.roughness);
         w.f(l.metal);
-        for (const v of [l.width, l.softness, l.height, l.to.roughness, l.to.metal]) w.f(v);
+        for (const v of [l.width, l.sized, l.softness, l.height, l.to.roughness, l.to.metal]) w.f(v);
     }
 }

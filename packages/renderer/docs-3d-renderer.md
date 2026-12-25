@@ -487,11 +487,10 @@ geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces name
               13 tube u closed even capped along around, f r, u n + f (x y z)*n |
               18 extrude f depth, u hasBevel, [f size thickness offset, u segments], u n + outline*n
             or, without flags:
-            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 computeNormals 32 skin 64 morphs 128 parts 256 wear), u nVerts, u nIndex,
+            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 computeNormals 32 skin 64 morphs 128 parts), u nVerts, u nIndex,
               f position*3n, [normal*3n], [uv*2n], [color*3n], [u index*nIndex],
               [u joints*2n (two a word), f weights*4n], [u targets, then u has (1 position 2 normal), [f 3n], [f 3n]],
-              [u n + (u start, u count, text)*n],
-              [(v23) f width of edges, f of creases, f (out, in)*nVerts, u vertices before it was cut, u n + u end*n: per triangle it had, how many there are up to it] |
+              [u n + (u start, u count, text)*n] |
             14 edges f threshold, geometry | 15 wireframe geometry | 16 ref u def id |
             17 gpu buffer vertices, buffer indices, u count, (v14) u has + f min xyz, f max xyz (and buffer indirect after its material) | 255 unsupported
 outline     u kind: 0 points u smooth segments, u n + f (x y)*n | 1 circle f rx ry, u segments | 2 rect f w h cornerRadius, u segments
@@ -512,9 +511,9 @@ maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in me
             picture each, u which noises (bits: color roughness normal height), (f scale octaves seed kind
             (0 fbm 1 ridged 2 turbulence 3 cells)) each, [a noise colour: colour low, colour high]
 layers      u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom 4 top 5 edges 6 creases)
-            | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale, f seed, u has, [picture, f rows*6],
+            | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale (below 0: as large as it is wide), f seed, u has, [picture, f rows*6],
             colour change, f its amount, f roughness, f metal,
-            f width, f softness, f height, f what roughness goes toward, f metal (v23)
+            f width, f how much of the width that suits the mesh there is besides, f softness, f height, f what roughness goes toward, f metal (v23)
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
             u n + texture*n (u kind: 0 none | 1 picture | 2 u program slot, u resource, u sampler),
             u n + buffer*n (u program slot, u resource; 0xffffffff none)
@@ -686,30 +685,33 @@ it too, though they ask before anything is presented.
 
 ## Worn edges
 
-`edges` and `creases` need to know where a mesh bends. The modeler measures it (`crates/model/src/detail/wear.rs`), on any
-mesh of triangles; `web/src/r3d/wear.ts` asks for it and `paint_stack` reads it.
+`edges` and `creases` need to know how far a pixel is from where its mesh folds, and how sharply it folds there. `folds.rs` lists the
+folds, `near_folds` in `mesh/stack.wgsl` sums those near a pixel, and `paint_stack` lays the layers by it. The mesh keeps its vertices.
 
-- **Only for a material that asks.** `wearWidths3D` of the materials on a mesh is `null` otherwise, and then nothing is loaded,
-  measured, sent or compiled. What is measured is kept: a solid's by its recipe and widths (`SolidCache`), another mesh's for as
-  long as its position array lives, one that vouches for nothing by its content, the last 16.
-- **A number per vertex, and vertices where they are needed.** For each vertex and each side, out and in, the area around it is
-  weighed by how far it lies under or over the plane there, within a radius of two widths. On a clean edge of 90 degrees that
-  falls in a nearly straight line up to a width away. So `wear` cuts a mesh along its bends alone, into triangles about a width long: a face
-  of two triangles gets a crisp border, and the same one as a face of 7,200, as an integral doesn't mind the triangulation.
-- **Then most of them go again** (`web/src/r3d/thin.ts`): a vertex whose wear lies within 0.06 of the straight line between those around it is
-  merged into one of them, so an edge takes long strips. An 18 m table goes from 82,000 triangles to 1,200, and drawing it from 2.5 ms
-  to a tenth. The modeler cuts for edges only where something falls away and for creases only where something rises, so a box asked for
-  creases stays 12 triangles. The function closes over nothing, as the worker gets its text.
-- **New vertices are mixes of three of the mesh's own** and come after them, so positions, normals, texture coordinates, colours,
-  bones and morphs follow. What asks for the mesh as it was (its outline, the box, hardness of its bends) has `WearDesc.own` and `ends`.
-- **Widths are in steps of the square root of two**, the next above the widest layer's, so that a tween of `width` measures anew
-  rarely; the shader narrows each layer to its own.
-- **In the shader** closeness to the edge (`Within::near` in `within.rs`: 1 on it, 0 a width away) is moved by a noise of six octaves (`ragged`), and
-  the layer lies where that is over the border. Where nothing is near, a material with no other layers is done before it looks at one. Its width on the screen comes from the closeness and the noise each on their own, so a
-  border is about two pixels wide however thin the chip. Octaves finer than a pixel are left out. `height` tilts the normal by the
-  slope of that border, never more than a pixel shows.
-- **Location 14** carries the two numbers, in a buffer of its own that only measured meshes have. No texture slot is used.
-- **The outline stays**, and so do shadows, a GLB and the picker's mesh: only the colour, roughness, metalness and normal change.
+- **Only for a material that asks** (`MaterialDesc::folds`). Without one nothing is listed, bound or compiled (`WORN`). What is listed is kept
+  by mesh and width (`folded` in `renderer.rs`) for as long as something draws it.
+- **A fold is a side two triangles share at an angle.** Flat ones are left out, and straight runs of sharp ones are one fold, so a cut
+  finer changes nothing. Those shorter than 0.6 of the reach lie in heaps, by where they are and the way they face, each a fold as long and
+  as thick as what is in it. So a statue of 236,000 triangles has some ten thousand.
+- **A grid in one storage buffer** (group 1, binding 2): cells as large as the reach, each with the folds a pixel in it may see, in blocks
+  of 4 by 4 by 4 found by hash. `Fold`s are two vec4: middle and half length; direction, facing, angle and thickness, packed. Cells whose
+  folds are too soft in all to paint anything are left out (`strength`), and so is a kind the mesh has none of: a pixel of a flat or evenly
+  round face ends at one look into the table, which is most of what the whole thing costs. The coarse bounce-light view leaves both out.
+- **A pixel sums what each fold has of the ball around it**, weighed `(1 - d²)²`, in closed form. That and the same sum at the next power tell how
+  far off the folds are, how sharp they are in all, and where they end, however many pieces they come in. Angles that go the other
+  way take away: a thin rib is no crease. A fold counts only for a surface that faces as its sides do, so a wall's back has nothing of its front.
+- **Corners**, where chips begin, are where folds run three ways: the length of the mean of their directions' squares tells.
+- **Widths are asked for in steps of the square root of two**, 1.25 widths far, and the shader narrows each layer to its own: a tween of `width`
+  lists anew rarely, and as the sums don't hang on the reach nothing jumps where it does. A layer without a width has a fiftieth of the
+  mesh's middle side, from the box of the mesh at rest.
+- **In a body that moves its points** (bones, morphs) pixels are looked up where they were at rest: `still_pos` and `still_normal`, which the
+  vertex stage passes on. Its mesh has the rest pose at locations 14 and 15 (`within.rs`).
+- **In the shader** closeness to the fold (1 on it, 0 a width away) is moved by a noise of six octaves (`ragged`), and the layer lies
+  where that is over the border. Its width on the screen comes from the closeness and the noise each on their own, so a border is
+  about two pixels wide however thin the chip. Octaves finer than a pixel are left out, and a layer thinner than a pixel covers as much of it as it
+  is wide. `height` tilts the normal by the slope of that border, never more than a pixel shows. Copies move the noise by their number.
+- **The outline stays**, and so do shadows, a GLB and the picker's mesh: only the colour, roughness, metalness and normal change. No
+  texture slot is used.
 
 **A picture that hides its repeat** (`maps.breakup`, `broken_up` in `mesh/pattern.wgsl`): the surface is in patches of about a tile with ragged
 borders, each moved by its own number of `breakupGrid` steps, and where two meet both are read

@@ -65,7 +65,8 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     }
     if (STACKED && draw.feat.w > 0u) {
         g_geometry_n = n;
-        color = paint_stack(Painted(color, draw.pbr.x, draw.pbr.y, n), in).color;
+        // Chips and dirt are too small to tell in the light a surface sends on.
+        color = paint_stack(Painted(color, draw.pbr.x, draw.pbr.y, n), in, false).color;
     }
     // @end
     var direct = vec3<f32>(0.0);
@@ -77,7 +78,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
         direct = light.direct;
         // @maps
         if (SCATTER) {
-            enter_body(in.body.xy, n, face);
+            enter_body(in.body, n, face);
             direct = body_matt(direct, in.world_pos, frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW));
         }
         // @end

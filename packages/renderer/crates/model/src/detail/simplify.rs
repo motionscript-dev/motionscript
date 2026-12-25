@@ -8,6 +8,7 @@ use super::offset::from_triangle;
 use super::surface::{Corner, Corners, Surface};
 use crate::fast::{FastMap, sort_numbers};
 use crate::math::*;
+use crate::mesh::{Group, Level, Mesh};
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -439,4 +440,47 @@ pub fn simplify(s: Surface, most: Option<u32>, error: Option<f64>, job: &mut Job
     let mut out = Surface::of_corners(points, tris, looks, own, &style, s.styles.clone());
     out.open = s.open;
     Ok(out)
+}
+
+/// Corners at one place as one point. What isn't a number is none.
+fn weld(positions: &[[f32; 3]]) -> (Vec<D3>, Vec<u32>) {
+    let mut seen: FastMap<[u32; 3], u32> = FastMap::default();
+    let mut points = Vec::new();
+    let point = positions
+        .iter()
+        .map(|p| {
+            if !p.iter().all(|v| v.is_finite()) {
+                return u32::MAX;
+            }
+            *seen.entry(p.map(|v| (v + 0.0).to_bits())).or_insert_with(|| {
+                points.push(p.map(|v| v as f64));
+                points.len() as u32 - 1
+            })
+        })
+        .collect();
+    (points, point)
+}
+
+fn triangles(m: &Mesh) -> impl Iterator<Item = [u32; 3]> + '_ {
+    m.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]])
+}
+
+/// The same vertices with fewer triangles, once per share of them.
+pub fn levels(m: &mut Mesh, shares: &[f64]) {
+    let (points, point) = weld(&m.positions);
+    let ids: Vec<[u32; 3]> = triangles(m).collect();
+    let part: Vec<u32> = m.groups.iter().enumerate().flat_map(|(i, g)| std::iter::repeat_n(i as u32, g.count as usize / 3)).collect();
+    let normals: Vec<D3> = m.normals.iter().map(|n| n.map(|v| v as f64)).collect();
+    let all = ids.len();
+    let mut web = Web::new(&points, &point, &normals, ids, &part);
+    for share in shares {
+        web.reduce(((all as f64 * share) as usize).max(4), f64::MAX);
+        let mut level = Level { error: web.moved() as f32, ..Level::default() };
+        for (i, g) in m.groups.iter().enumerate() {
+            let start = level.indices.len() as u32;
+            level.indices.extend(web.left().filter(|t| part[*t] == i as u32).flat_map(|t| web.ids[t]));
+            level.groups.push(Group { start, count: level.indices.len() as u32 - start, part: g.part });
+        }
+        m.levels.push(level);
+    }
 }

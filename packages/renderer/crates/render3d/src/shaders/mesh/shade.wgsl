@@ -78,7 +78,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         }
     }
     if (STACKED && draw.feat.w > 0u) {
-        let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness, n), in);
+        let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness, n), in, true);
         diffuse = vec4<f32>(painted.color, diffuse.a);
         base_roughness = painted.roughness;
         base_metalness = painted.metalness;
@@ -263,7 +263,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         // @maps
         if (SCATTER) {
             // By itself after the lights, which leave a GPU few registers to spare.
-            enter_body(in.body.xy, g_geometry_n, own_face(in));
+            enter_body(in.body, g_geometry_n, own_face(in));
             if (MAPPED && (has(F_NORMAL_MAP) || feat(G_NOISE << 2u))) {
                 body_n = soft_normal(g_geometry_n, in);
             }

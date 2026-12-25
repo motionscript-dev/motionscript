@@ -1,14 +1,12 @@
 // The meshes of solids, made once per recipe and kept for the page, and what is told about them.
 
-import { type RenderIssue, type Solid, solidTextOf, type WearWidths3D } from "@motionscript/core";
+import { type RenderIssue, type Solid, solidTextOf } from "@motionscript/core";
 import { polyline, type TextOutlines } from "../svg/text-outlines";
 import type { TextSpec } from "../doc";
-import type { ModelGeometry } from "./gltf";
-import { askedBy, loadModeler, type MadeSolid, madeSolid, type Modeler, type StepNote, wornKey, wornSolid } from "./modeler";
+import { type BuildSolid, loadModeler, type MadeSolid, madeSolid, type StepNote } from "./modeler";
 import { mendedSolid } from "./solid-mend";
 import { AheadOfTime } from "./solid-worker";
 import type { SolidMesh } from "./solids";
-import { MOST_WORN, type WornGeometry, WornMeshes } from "./wear";
 
 /** Finished meshes by recipe, the least recently drawn let go first. One that is still drawn somewhere is found again. */
 export class SolidCache {
@@ -63,18 +61,17 @@ export class SolidCache {
     }
 }
 
-const sizeOf = (m: SolidMesh) => [m.position, m.normal, m.uv, m.index, (m as Partial<WornGeometry>).wear?.values].reduce((n, a) => n + ((a as Float32Array | undefined)?.byteLength ?? 0), 0);
+const sizeOf = (m: SolidMesh) => [m.position, m.normal, m.uv, m.index].reduce((n, a) => n + ((a as Float32Array | undefined)?.byteLength ?? 0), 0);
 
 /** Bytes of meshes kept for the page. */
 const MOST = 256 << 20;
 const cache = new SolidCache(MOST);
-const ahead = new AheadOfTime(async () => (await loadModeler()).module, (key) => cache.has(key), (key, raw) => {
+const ahead = new AheadOfTime(async () => (await loadModeler()).module, (key) => cache.has(key), (key, raw, ms) => {
     // The frame that draws it may have been first, and its mesh is on the GPU.
     if (cache.has(key)) return;
-    const { wear } = askedBy(key), made = madeSolid(key, raw);
-    cache.put(key, { ...(wear ? wornSolid(key, made, wear, { raw: raw.worn ?? null }) : made), ms: raw.ms, ...(!made.mesh && { unmended: true }) });
+    const made = madeSolid(key, raw);
+    cache.put(key, { ...made, ms, ...(!made.mesh && { unmended: true }) });
 });
-const wornMeshes = new WornMeshes();
 
 /** Letters as closed lines, none crossing another, by the host's shaper. */
 export interface LetterShaper {
@@ -94,7 +91,7 @@ export interface SolidHost {
     /** A preview, which may show what an edit changes a moment later. What is awaited or exported may not. */
     live?(): boolean;
     /** A host's own modeler; without one it is the WASM file. */
-    modeler?: Modeler;
+    build?: BuildSolid;
     /** Where solids are built away from the page; without one it is the page's, for the WASM file. */
     ahead?: Pick<AheadOfTime, "ask" | "want">;
     now?(): number;
@@ -127,7 +124,7 @@ const WATCHED = 4096;
 
 /** One storage adapter's solids: what its scenes draw, out of the page's meshes. */
 export class SolidStore {
-    private modeler: Modeler | null;
+    private build: BuildSolid | null;
     private readonly ahead: SolidHost["ahead"] | null;
     private failed = false;
     private moving = new Map<string, Moving>();
@@ -138,15 +135,15 @@ export class SolidStore {
     private waiting = new Set<Promise<void>>();
 
     constructor(private readonly host: SolidHost) {
-        this.modeler = host.modeler ?? null;
-        this.ahead = host.ahead ?? (host.modeler ? null : ahead);
+        this.build = host.build ?? null;
+        this.ahead = host.ahead ?? (host.build ? null : ahead);
     }
 
     /** Has the modeler here; rejects with why not. */
     async load(): Promise<void> {
-        if (this.modeler) return;
+        if (this.build) return;
         try {
-            this.modeler = await loadModeler();
+            this.build = (await loadModeler()).build;
             this.failed = false;
             ahead.again();
         } catch (e) {
@@ -156,8 +153,8 @@ export class SolidStore {
     }
 
     /** A solid some later frame draws, at `slot`. */
-    prepare(solid: Solid, slot = "", wear?: WearWidths3D | null): void {
-        if (solid.texts.length === 0) this.ahead?.ask(wornKey((wear ? solid.faced() : solid).key, wear), slot);
+    prepare(solid: Solid, slot = ""): void {
+        if (solid.texts.length === 0) this.ahead?.ask(solid.key, slot);
     }
 
     /** A frame begins. */
@@ -172,26 +169,26 @@ export class SolidStore {
     }
 
     /** Its mesh, whatever that takes; in a preview, the one drawn there before while an edited one takes long. What is to
-     *  be said about it goes to `issues`. `wear`: how far from its edges and creases something lies on it. */
-    mesh(solid: Solid, node: string, issues: RenderIssue[], wear?: WearWidths3D | null): SolidMesh | null {
+     *  be said about it goes to `issues`. */
+    mesh(solid: Solid, node: string, issues: RenderIssue[]): SolidMesh | null {
         const n = this.nth.get(node) ?? 0;
         this.nth.set(node, n + 1);
         const tell = (issue: RenderIssue) => issues.push(node ? { ...issue, nodeId: node } : issue);
-        if (!this.modeler) {
+        if (!this.build) {
             // The loader said why.
             if (!this.failed) tell({ kind: "missing", feature: "3d:modeler", lacks: "object", message: "A solid that is more than a plain shape is left out, since the modeler is not loaded yet." });
             return null;
         }
-        const key = wornKey(this.keyOf(solid), wear), slot = `${node}|${n}`;
+        const key = this.keyOf(solid), slot = `${node}|${n}`;
         let made = cache.get(key), ms = 0;
         if (!made || made.unmended) {
             const before = made || node === "" ? null : this.before(slot, key);
             if (before) return before;
             const now = this.host.now ?? (() => performance.now());
             const from = now();
-            made = this.make(this.modeler, key);
+            const mended = mendedSolid(key, this.build);
             ms = now() - from;
-            cache.put(key, (made = { ...made, ms }));
+            cache.put(key, (made = { ...mended, ms }));
         }
         const unset = this.unset(solid);
         for (const issue of unset) tell(issue);
@@ -202,25 +199,6 @@ export class SolidStore {
         const slow = this.watch(slot, solid, key, this.host.playing() ? ms : 0);
         if (slow) tell(slow);
         return made.mesh;
-    }
-
-    /** `g` with its edges and creases measured, for what lies so far from them; as it is while the modeler isn't here. It may add `most` triangles. */
-    worn(g: ModelGeometry, wear: WearWidths3D, most: number, node: string, issues: RenderIssue[]): ModelGeometry {
-        const about = node ? { nodeId: node } : {};
-        if (!this.modeler) {
-            if (!this.failed) issues.push({ kind: "missing", feature: "3d:modeler", lacks: "detail", message: "What lies on a mesh's edges and creases is left out, since the modeler, which finds them, is not loaded yet.", ...about });
-            return g;
-        }
-        const { mesh, note } = wornMeshes.of(g, wear, most, this.modeler.wear);
-        if (note && most >= MOST_WORN) issues.push({ kind: "data", feature: "3d:wear", message: `On a mesh, ${note}`, ...about });
-        return mesh;
-    }
-
-    private make(modeler: Modeler, key: string): MadeSolid {
-        const { recipe, wear } = askedBy(key);
-        const kept = wear && cache.get(recipe);
-        const made = kept && !kept.unmended ? kept : mendedSolid(recipe, modeler.build);
-        return wear ? wornSolid(key, made, wear, modeler.wear) : made;
     }
 
     /** The mesh to show while the worker builds the one of `key`. Null if it is to be built now. */
