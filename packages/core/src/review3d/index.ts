@@ -4,7 +4,7 @@ export { backdropParts3D, partGeometry3D, partsBounds3D, partsOutline3D, reviewC
 export type { ModelInfo3D, ModelLookup3D, PartGeometry3D, ReviewAngle3D, SceneLookups3D, ScenePart3D, SolidLookup3D } from "./scene-parts";
 
 export { nearestStep3D } from "./nearest-step";
-export type { SolidStepAt } from "./nearest-step";
+export type { MaterialAt3D, SolidStepAt } from "./nearest-step";
 
 export { partColors3D, reviewScene3D, stageCamera3D, unshapedKinds3D } from "./review-scene";
 export type { ReviewSceneOptions3D, SceneLook3D } from "./review-scene";

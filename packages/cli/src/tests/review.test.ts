@@ -140,6 +140,28 @@ describe('camera', () => {
         expect(json.swapped).toEqual([{ photo: 'photo', names: ['p0', 'p4'] }]);
     });
 
+    it('enlarges a part of a photo under its own pixels, with the marks made in it', async () => {
+        const shade = new Uint8Array(160 * 120 * 4).fill(255);
+        for (let i = 0; i < shade.length; i += 4) shade[i] = shade[i + 1] = shade[i + 2] = 90;
+        fs.writeFileSync(path.join(dir, 'plain.png'), encodePng(shade, 160, 120));
+        const bare = await run('camera', 'plain.png', '--region', '40,30,60,40');
+        expect(bare.json).toMatchObject({ file: path.join(dir, 'out', 'look', 'plain.png'), region: { x: 40, y: 30, width: 60, height: 40 } });
+        expect(bare.json.zoom).toBeGreaterThan(5);
+        const before = fs.readFileSync(bare.json.file);
+
+        write('marks.json', { photos: [{ name: 'front', file: 'plain.png' }, { name: 'side', file: 'plain.png' }], points: [{ name: 'ear', pixels: { front: [70, 50] } }] });
+        const marked = await run('camera', 'marks.json', '--photo', 'front', '--region', '40,30,60,40');
+        expect(fs.readFileSync(marked.json.file).equals(before)).toBe(false);
+        expect((await run('camera', 'marks.json', '--photo', 'back')).json.error.code).toBe('INVALID_OPTION');
+    });
+
+    it('refuses a file that is a list', async () => {
+        write('list.json', points);
+        const { code, json } = await run('camera', 'list.json');
+        expect(code).toBe(1);
+        expect(json.error.message).toContain('not a JSON object');
+    });
+
     it.each([
         ['NO_SIZE', { points }, []],
         ['INVALID_POINT', { size: [10, 10], points: [{ pixel: [1], at: [0, 0, 0] }] }, []],

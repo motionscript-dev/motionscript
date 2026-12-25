@@ -1,8 +1,10 @@
 import { compareMasks, maskBox, maskFromOutline, maskFromPixels, outlineOf, type CameraData3D, type MaskComparison, type SubjectMask } from "@motionscript/core";
 import type { GivenCamera3D, PictureSize3D } from "./camera";
-import { fitCamera, overlapOf, type CameraMove3D } from "./camera-fit";
+import { fitCamera, type CameraMove3D } from "./camera-fit";
 import { Stage3DError } from "./error";
-import { partDifferences3D, type PartDifference3D, type SeenDifferences } from "./part-differences";
+import { overlapOf } from "./mask-geometry";
+import type { SeenDifferences } from "./model-reading";
+import { modelDifferences3D, type PartDifference3D, type WholeDifference3D } from "./part-differences";
 import { cutPicture, drawRegion, viewOf, type PhotoView, type Region3D } from "./photo-view";
 import { bestColumns, composeSheet, drawText, fillRect, resizePicture, type Colour, type SheetCell } from "./sheet";
 import type { Stage3D, StagePicture3D } from "./stage";
@@ -39,7 +41,11 @@ export interface StageCompareOptions3D extends StageSubjectOptions3D {
     photos: readonly StagePhoto3D[];
     /** What of a photo the sheet shows, in its pixels: `"subject"`, the subject and the model with a margin, or `"all"`. */
     region?: "subject" | "all" | Region3D;
-    /** Move a photo's `camera` a little so that the model covers the subject better, and say how much. Takes a mask. Default true. */
+    /**
+     * Move a photo's `camera` a little so that the model covers the subject better, and say how much. Takes a mask, and is
+     * only for a camera written by hand: one that marks gave stays where they put it, so that the model cannot hide in it.
+     * Default true.
+     */
     fit?: boolean;
     /** Of a sheet, at most 1500 by 1600 px at 1. */
     scale?: number;
@@ -70,7 +76,9 @@ export interface StageComparison3D {
         stage: string;
         frame: number;
         photos: StagePhotoComparison3D[];
-        /** What to change about the model, biggest first, from all photos together. */
+        /** What is off about all of the model, in every photo alike: too high, too large, turned. To put right first. */
+        whole: WholeDifference3D | null;
+        /** What to change about the model, biggest first, from all photos together, once {@link whole} is done. */
         differences: PartDifference3D[];
         backdrops: ReturnType<typeof describePart3D>[];
         notes: string[];
@@ -96,71 +104,121 @@ export function checkCompareOptions3D({ photos, region }: Pick<StageCompareOptio
     }
 }
 
+/** A photo with everything that is read of it once. */
+interface OpenPhoto {
+    name: string;
+    reference: StagePicture3D;
+    mask: StageMask3D | undefined;
+    given: GivenCamera3D | undefined;
+    /** What it is drawn from. */
+    camera: GivenCamera3D;
+    moved: CameraMove3D | null;
+    seen: SeenDifferences | null;
+}
+
+type Subject = ReturnType<typeof stageSubject3D>;
+
 /**
  * Each photo beside the stage seen from the same camera, and the model's outline over it; with a mask, how well the two
- * agree and what of the model to change. A camera given with a mask is first moved a little to where the model fits
- * best, so that what is left is the model's.
+ * agree and what of the model to change. A camera that was solved from marks is taken at its word. One written by hand is
+ * first moved a little to where the model fits best, unless all photos say that it is the model that is off.
  */
 export async function compareStage3D(stage: Stage3D, options: StageCompareOptions3D): Promise<StageComparison3D> {
     checkCompareOptions3D(options);
-    const subject = stageSubject3D(stage, options);
+    const subject = stageSubject3D(stage, options), { omit, bounds } = subject;
     const notes = subjectNotes3D(stage, subject);
     const several = options.photos.length > 1;
-    const seen: SeenDifferences[] = [], sheets: StagePicture3D[] = [], photos: StagePhotoComparison3D[] = [], text: string[] = [];
-    for (const [i, photo] of options.photos.entries()) {
-        const name = photo.name ?? (several ? `photo ${i + 1}` : "photo");
-        const one = await comparePhoto(stage, { ...photo, name }, subject, options);
-        sheets.push(one.sheet);
-        photos.push(one.report);
-        if (one.seen) seen.push(one.seen);
-        notes.push(...one.notes.map((note) => (several ? `"${name}": ${note}` : note)));
-        text.push(...one.text.map((line) => (several ? `"${name}": ${line}` : line)));
+    const photos = options.photos.map(({ name, reference, mask, camera }, i): OpenPhoto => {
+        const own = camera ?? (stage.camera && { camera: stage.camera, size: null });
+        if (!own) throw new Stage3DError(`The 3D stage "${stage.id}" has no camera.`, "INVALID_CAMERA", "Give the one the photo was taken from.");
+        return { name: name ?? (several ? `photo ${i + 1}` : "photo"), reference, mask, given: camera, camera: own, moved: null, seen: null };
+    });
+    const told = (photo: OpenPhoto, line: string) => (several ? `"${photo.name}": ${line}` : line);
+    for (const photo of photos) await lookAgain(stage, photo, omit);
+    const differ = (whole: boolean) => modelDifferences3D(stage, omit, photos.flatMap((photo) => photo.seen ?? []), bounds, { whole });
+    let found = differ(true);
+    const byHand = photos.filter(({ given, mask }) => given && mask && !given.within);
+    // One camera by hand and a whole model that is off are the same picture; several that all are off alike are not.
+    if (options.fit !== false && byHand.length > 0 && !(found.whole && photos.filter((photo) => photo.seen).length > 1)) {
+        for (const photo of byHand) await fitTo(stage, photo, bounds, omit);
+        if (byHand.some((photo) => photo.moved)) found = differ(false);
     }
-    const { min, max } = subject.bounds;
-    const differences = partDifferences3D(stage, subject.omit, seen, Math.max(max.x - min.x, max.y - min.y, max.z - min.z));
-    if (differences.length > 0) text.push("What to change, biggest first (in the stage's units; an orange or blue patch has its number):", ...differences.map((d) => `  ${d.text}`));
-    else if (seen.length > 0 && seen.every((one) => one.comparison.model)) text.push("The outlines agree to within 1% of the subject's size.");
+    const { whole, differences } = found;
+
+    const sheets: StagePicture3D[] = [], reports: StagePhotoComparison3D[] = [], text: string[] = [];
+    for (const photo of photos) {
+        const { sheet, report, shows } = await sheetOf(stage, photo, subject, options);
+        sheets.push(sheet);
+        reports.push(report);
+        text.push(...linesOf(photo, whole !== null).map((line) => told(photo, line)));
+        notes.push(...notesOf(stage, photo, shows).map((note) => told(photo, note)));
+    }
+    const fitted = photos.some((photo) => photo.moved);
+    if (whole) text.push(whole.text);
+    if (differences.length > 0) text.push(`What to change${whole ? " after that" : ""}, biggest first (in the stage's units; an orange or blue patch has its number):`, ...differences.map((d) => `  ${d.text}`));
+    else if (whole) text.push("After that the outlines agree to within 1% of the subject's size, as far as they can be told from here: compare again.");
+    else if (photos.some((photo) => photo.seen) && photos.every((photo) => !photo.seen || photo.seen.comparison.model)) text.push(`The outlines agree to within 1% of the subject's size${fitted ? ", with the cameras fitted to them" : ""}.`);
+    if (fitted) text.push("A model that is as a whole too high, too large or turned hides in a fitted camera. Marked points give cameras that show it (`camera`).");
     return {
         sheets,
-        report: { stage: stage.id, frame: stage.frame, photos, differences, backdrops: subject.backdrops.map(describePart3D), notes },
+        report: { stage: stage.id, frame: stage.frame, photos: reports, whole, differences, backdrops: subject.backdrops.map(describePart3D), notes },
         text: [...text, ...notes],
     };
 }
 
-async function comparePhoto(stage: Stage3D, { name, reference, mask, camera: given }: StagePhoto3D & { name: string }, subject: ReturnType<typeof stageSubject3D>, options: StageCompareOptions3D) {
-    const { omit, bounds } = subject, { width, height } = reference;
-    const notes = [...(given?.notes ?? [])], text: string[] = [];
-    const own = given ?? (stage.camera && { camera: stage.camera, size: null });
-    if (!own) throw new Stage3DError(`The 3D stage "${stage.id}" has no camera.`, "INVALID_CAMERA", "Give the one the photo was taken from.");
-    if (!given) notes.push("Seen from the stage's own camera, not from one matched to the reference.");
-    if (!given && !sameShape(stage, reference)) notes.push("The stage's box is another shape than the reference, which shows more or less at the sides than the stage does.");
+async function outlineIn(stage: Stage3D, view: PhotoView, { width, height }: PictureSize3D, size: PictureSize3D, omit: readonly number[]) {
+    const parts = await drawRegion(stage, view, { x: 0, y: 0, width, height }, size, { look: "parts", omit, exact: true });
+    return { parts, model: outlineOf({ ...size, parts: parts.data, normals: parts.data }).mask };
+}
 
-    const whole: Region3D = { x: 0, y: 0, width, height };
-    const outlineIn = async (view: PhotoView, region: Region3D, size: PictureSize3D) => {
-        const parts = await drawRegion(stage, view, region, size, { look: "parts", omit, exact: true });
-        return { parts, ...outlineOf({ ...size, parts: parts.data, normals: parts.data }) };
+/** Reads the model from the photo's camera as it now is. */
+async function lookAgain(stage: Stage3D, photo: OpenPhoto, omit: readonly number[]): Promise<void> {
+    const { reference, mask, camera, given } = photo;
+    if (!mask) return;
+    const view = viewOf(camera, reference), size = comparedSize(reference, COMPARED), wanted = maskAt(mask, reference, size);
+    const { parts, model } = await outlineIn(stage, view, reference, size, omit);
+    refuseInverted(wanted, model);
+    photo.seen = {
+        photo: photo.name, size: { width: reference.width, height: reference.height }, view, parts, model, wanted,
+        comparison: compareMasks(wanted, model, { scale: reference.width / size.width }), trusted: given?.within?.direction ?? null,
     };
-    let camera = own, moved: CameraMove3D | null = null;
-    if (mask && given && options.fit !== false) {
-        const small = comparedSize(reference, FITTED);
-        const middle = [(bounds.min.x + bounds.max.x) / 2, (bounds.min.y + bounds.max.y) / 2, (bounds.min.z + bounds.max.z) / 2] as const;
-        const fitted = await fitCamera(own, reference, maskAt(mask, reference, small), middle, async (view) => (await outlineIn(view, whole, small)).mask);
-        // Where it wins nothing the camera stays the one that was given.
-        if (fitted && fitted.move.after > fitted.move.before + 0.002) ({ camera, move: moved } = fitted);
-    }
-    const view = viewOf(camera, reference);
+}
 
-    let comparison: MaskComparison | null = null, seen: SeenDifferences | null = null;
-    if (mask) {
-        const size = comparedSize(reference, COMPARED), wanted = maskAt(mask, reference, size);
-        const { parts, mask: model } = await outlineIn(view, whole, size);
-        refuseInverted(wanted, model);
-        comparison = compareMasks(wanted, model, { scale: width / size.width });
-        seen = { photo: name, size: reference, view, parts, model, wanted, comparison };
-        if (moved) moved = { ...moved, after: comparison.overlap, before: overlapOf(wanted, (await outlineIn(viewOf(own, reference), whole, size)).mask) };
-    }
+async function fitTo(stage: Stage3D, photo: OpenPhoto, { min, max }: Subject["bounds"], omit: readonly number[]): Promise<void> {
+    const { reference, mask, given } = photo, small = comparedSize(reference, FITTED), before = photo.seen!.comparison.overlap;
+    const middle = [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2] as const;
+    const fitted = await fitCamera(given!, reference, maskAt(mask!, reference, small), middle, async (view) => (await outlineIn(stage, view, reference, small, omit)).model);
+    // Where it wins nothing the camera stays the one that was given.
+    if (!fitted || fitted.move.after <= fitted.move.before + 0.002) return;
+    photo.camera = fitted.camera;
+    await lookAgain(stage, photo, omit);
+    photo.moved = { ...fitted.move, before, after: photo.seen!.comparison.overlap };
+}
 
-    const region = regionOf(options.region ?? "subject", reference, comparison, comparison ? null : (await outlineIn(view, whole, comparedSize(reference, COMPARED))).mask);
+function linesOf({ given, moved, seen }: OpenPhoto, wholeIsOff: boolean): string[] {
+    if (!seen) return ["No overlap score: that takes a mask, the subject white on black, cut out, or traced."];
+    const { comparison } = seen;
+    return [
+        `Overlap ${percent(comparison.overlap)} (intersection over union); ${percent(comparison.missing)} of the subject is not covered, ${percent(comparison.extra)} is drawn outside it.`,
+        ...(moved ? [describeMove(moved)] : []),
+        ...(given?.within ? [describeTrust(given)] : []),
+        // Of a model near its place the joint reading knows better whether it is all of it that is off, or a part.
+        ...(!comparison.model ? comparison.advice : wholeIsOff || comparison.overlap > 0.75 ? [] : comparison.whole),
+    ];
+}
+
+function notesOf(stage: Stage3D, { given, seen, reference }: OpenPhoto, shows: boolean): string[] {
+    return [
+        ...(given?.notes ?? []),
+        ...(given ? [] : ["Seen from the stage's own camera, not from one matched to the reference."]),
+        ...(!given && !sameShape(stage, reference) ? ["The stage's box is another shape than the reference, which shows more or less at the sides than the stage does."] : []),
+        ...(!seen && !shows ? ["The model does not show from this camera."] : []),
+    ];
+}
+
+async function sheetOf(stage: Stage3D, { name, reference, mask, camera, moved, seen }: OpenPhoto, { omit }: Subject, options: StageCompareOptions3D): Promise<{ sheet: StagePicture3D; report: StagePhotoComparison3D; shows: boolean }> {
+    const { width, height } = reference, view = viewOf(camera, reference), comparison = seen?.comparison ?? null;
+    const region = regionOf(options.region ?? "subject", reference, comparison, seen ? null : (await outlineIn(stage, view, reference, comparedSize(reference, COMPARED), omit)).model);
     const scale = options.scale ?? 1, count = mask ? 4 : 3;
     const { columns, cell } = bestColumns(count, region.width / region.height, { width: SHEET.width * scale, height: SHEET.height * scale }, options.columns);
     const panel = { width: cell, height: Math.max(1, Math.round((cell * region.height) / region.width)) };
@@ -176,15 +234,8 @@ async function comparePhoto(stage: Stage3D, { name, reference, mask, camera: giv
         frames.push({ image: withDifference(plain, wanted, lines.mask, comparison, region, panel.width / region.width), label: `OVERLAP ${percent(comparison.overlap)}  ORANGE EXTRA  BLUE MISSING` });
     }
     const { sheet, cells } = composeSheet(frames, columns);
-
-    if (!comparison && !lines.mask.data.some(Boolean)) notes.push("The model does not show from this camera.");
-    if (comparison) {
-        text.push(`Overlap ${percent(comparison.overlap)} (intersection over union); ${percent(comparison.missing)} of the subject is not covered, ${percent(comparison.extra)} is drawn outside it.`);
-        if (moved) text.push(describeMove(moved, given?.within?.direction));
-        text.push(...(comparison.model ? comparison.whole : comparison.advice));
-    } else text.push("No overlap score: that takes a mask, the subject white on black, cut out, or traced.");
     return {
-        sheet, seen, notes, text,
+        sheet, shows: lines.mask.data.some(Boolean),
         report: {
             name, reference: { width, height }, camera: camera.camera, ...(camera.frame && { frame: camera.frame }), moved, region,
             panels: cells.map((at, i) => ({ name: ["reference", "render", "outline", "difference"][i], ...at })), comparison,
@@ -194,16 +245,21 @@ async function comparePhoto(stage: Stage3D, { name, reference, mask, camera: giv
 
 const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
 
-function describeMove({ turned, rolled, farther, shifted: [right, down], before, after }: CameraMove3D, trusted: number | undefined): string {
+function describeMove({ turned, rolled, farther, shifted: [right, down], before, after }: CameraMove3D): string {
     const parts = [
         turned >= 0.1 && `turned ${round(turned, 1)}° about the model`,
         Math.abs(rolled) >= 0.1 && `rolled ${round(Math.abs(rolled), 1)}°`,
         Math.abs(farther) >= 0.002 && `moved ${percent(Math.abs(farther))} ${farther > 0 ? "farther" : "nearer"}`,
         Math.hypot(right, down) >= 1 && `shifted the model ${round(Math.hypot(right, down), 0)} px`,
     ].filter(Boolean);
-    const left = trusted !== undefined && trusted > 8 ? `What is left may still be partly the camera's, which is only known to within ${round(trusted, 0)}°` : "What is left is the model's";
-    const past = trusted !== undefined && turned > Math.max(1, trusted) ? ` That is more than the camera was said to be off (${round(trusted, 1)}°): look at the marks again.` : "";
-    return `The camera was fitted to the outline (${parts.join(", ") || "hardly moved"}): overlap ${percent(before)} before, ${percent(after)} after. ${left}.${past}`;
+    return `The camera was written by hand, so it was fitted to the outline (${parts.join(", ") || "hardly moved"}): overlap ${percent(before)} before, ${percent(after)} after.`;
+}
+
+/** Of a camera that marks gave: what holds it, and how far it can be trusted. */
+function describeTrust({ within, marks }: GivenCamera3D): string {
+    const held = marks ? `its ${marks.count} marks, which are ${round(marks.error, 1)} px off on average` : "what it was solved from";
+    const loose = within!.direction > 8;
+    return `The camera is held by ${held}, and was not moved to fit the model: ${loose ? `it is only known to within ${round(within!.direction, 0)}°, so some of what differs may still be the camera's` : "what differs is the model's"}.`;
 }
 
 function regionOf(wanted: "subject" | "all" | Region3D, { width, height }: PictureSize3D, comparison: MaskComparison | null, model: SubjectMask | null): Region3D {

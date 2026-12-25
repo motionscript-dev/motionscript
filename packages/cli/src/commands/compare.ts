@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkCompareOptions3D, compareStage3D, type Region3D, type StageMask3D, type StagePhoto3D } from '@motionscript/runtime';
+import { checkCompareOptions3D, compareStage3D, type StageMask3D, type StagePhoto3D } from '@motionscript/runtime';
 import { encodePng } from '@motionscript/server';
-import { numberFlag } from '../args.js';
+import { numberFlag, regionFlag } from '../args.js';
 import type { Context } from '../context.js';
 import { CliError, type Outcome } from '../output.js';
 import { withEngine } from '../session.js';
@@ -63,13 +63,6 @@ function readPhotos({ inv: { flags, cwd } }: Context): StagePhoto3D[] {
     if (chosen.length === 0) throw new CliError('compare needs the picture to compare with.', `${USAGE}, or a --camera file whose photos name their \`file\``, 'INVALID_OPTION');
     if (flags.mask !== undefined && chosen.length > 1) throw new CliError('One --mask cannot be that of several photos.', 'Give each photo its `mask` or `outline` in the points file, or name one with --photo.', 'INVALID_OPTION');
     return chosen.map((entry) => ({ name: entry.name, reference: readPicture(from(entry.file!)), mask: maskOf(entry), camera: readCamera(file!, entry.name) }));
-}
-
-function regionFlag(value: string | undefined): 'subject' | 'all' | Region3D | undefined {
-    if (value === undefined || value === 'subject' || value === 'all') return value;
-    const [x, y, width, height, ...rest] = value.split(',').map(Number);
-    if (rest.length > 0 || ![x, y, width, height].every(Number.isFinite)) throw new CliError(`--region: ${JSON.stringify(value)} is no part of a photo.`, 'Use subject, all or x,y,width,height in the photo\'s pixels.', 'INVALID_OPTION');
-    return { x, y, width, height };
 }
 
 /** A picture, or `{ "outline": [[[x, y], …]] }` traced in the reference's pixels. */
