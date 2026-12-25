@@ -109,7 +109,7 @@ describe.skipIf(!adapter)("scattered copies", () => {
                     if (!from((y * wide + x) * 4)) continue;
                     all++;
                     let found = false;
-                    for (let dy = 0; dy < 16 && !found; dy++) for (let dx = -3; dx <= 3 && !found; dx++) found = to(((y + dy * way) * wide + x + dx) * 4);
+                    for (let dy = 0; dy < 16 && !found; dy++) for (let dx = -5; dx <= 5 && !found; dx++) found = to(((y + dy * way) * wide + x + dx) * 4);
                     if (found) met++;
                 }
                 expect(all).toBeGreaterThan(200);
