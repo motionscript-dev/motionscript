@@ -226,14 +226,30 @@ Every scene then goes through the same passes, in linear light until the last.
   the lights' own loops, `inside` adds what a body sends back beyond a matt surface. The part that turns back is a matt
   face's cosine blurred to either side, which adds up to the same around a ball whatever the blur; the part that goes through comes out of
   the far side, tinted. The two shares are those of a ball as thick, so they are never more than came in. `within.rs` measures
-  how bent and how thick a mesh is at each vertex when a scattering material first draws it, into a vertex buffer of its own
-  (slot 4). Under a shadow map the way through is the map's, read by `textureGather` with bilinear weights at `SPOTS` places on a disk
-  as wide as light spreads, the same ones for every pixel: shared between pixels they show as a grid. Where a face turns from the
-  light, depth falls off within a texel by more than light gets through, so the map is believed only as far as the body's own shape
-  can't explain it (`doubt`). `seen` of the lights' loops isn't used there: some edge-on pixels count as lit, which a matt face
-  multiplies by nothing. A lamp inside a scattering caster or within `radius` of it is not blocked by it
-  (`casters.rs`). `body_matt` does the same in the wide view, so what a body lets through also bounces. A soft box's map may lie in
-  a smaller level of its layer, which `textureGather` can't read: it is loaded texel by texel. Scattered copies carry the measure of
+  how bent and how thick a mesh is at each vertex when a scattering material draws it, into a vertex buffer of its own
+  (slot 4). What hangs on the triangles alone (`Nets`: which corners are one, their neighbours, the order of the tree) is kept, so a mesh
+  that moves each frame is only refitted, and rays go from at most about 4,000 places.
+  - **What a light sends through** has one rule: it gets in where the body is what is nearest to the light. So a scene with a
+    scattering material has each shadow map twice, the second half with only what light gets into (`draw_shadow_maps`). Where the
+    first is nearer than the second another thing is in the way, and nothing comes; the way through is the second's. Both are read
+    with bilinear weights at `SPOTS` places on a disk as wide as light spreads, the same ones for every pixel: shared between pixels
+    they show as a grid. Where a face turns from the light, depth falls off within a texel by more than light gets through, so the
+    map is believed only as far as the body's own shape can't explain it (`doubt`). It is loaded texel by texel, as a soft box's map
+    may lie in a smaller level of its layer.
+  - **What turns back past the edge of the shade** is shaded by the lights' own lookup, asked from a little off the surface and for a
+    face turned to the light (`raise_face`), so that the body's round shape doesn't stand in its own way. `seen` means the same
+    on both sides of the edge.
+  - **A lamp in or near a body** (`let_out`, `casters.rs`) is let out by its distance to the triangles, all of it to a `radius` and
+    none from two, times `amount`. Meshes that touch and share `radius` and `amount` are one lump, as near as the nearest of them,
+    so a flame is let out whole by its candle and the drips, which costs nothing. For the part between, the lamp is split into two
+    in the same place, one with the body in its maps and one without; without a free map or light it is the nearer of the two. A
+    mesh deformed on the GPU is asked as it is at rest.
+  - **How much and in what hue** comes from `scripts/light-in-a-body.mjs`, which walks light through a ball, a ball behind a wall, a
+    nose, a candle and a plate. Plates agree with it but for hue: a warm fill would glow green in it, so no colour comes through
+    more than the one that goes farthest (`come_through`). A thick round body sends 2 to 3 times more through than it says: the
+    engine keeps all of what goes in for one side or the other.
+
+  `body_matt` does the same in the wide view, so what a body lets through also bounces. Scattered copies carry the measure of
   their mesh. One with each triangle both ways around (`Geo.grass`) is a sheet whose normals don't tell its sides apart, so there the
   triangle's own face says which side of it the light is on.
 - **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.

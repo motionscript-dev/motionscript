@@ -2,7 +2,7 @@
 //! it when the device was asked for `TIMESTAMP_QUERY` and is only the encoder otherwise.
 
 /// Passes one frame can time; the rest are drawn untimed.
-const MAX_PASSES: u32 = 128;
+const MAX_PASSES: u32 = 512;
 const BYTES: u64 = MAX_PASSES as u64 * 2 * 8;
 
 /// One pass of the last frame, in milliseconds from the frame's first. A tile-based GPU runs one pass's vertex work
