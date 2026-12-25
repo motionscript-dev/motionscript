@@ -18,10 +18,10 @@ afterEach(() => {
 /** A magenta frame holding a small navy viewport: a green cube in the middle of it, a yellow one past its right edge. */
 async function open() {
     const cube = (id: string, x: number, fill: string) =>
-        node(id, "mesh3d", { x, geometry: { type: "box" }, material: { type: "basic", color: fill, toneMapped: false } }, "view");
+        node(id, "mesh3d", { x, geometry: { type: "solid", v: 1, root: "a", nodes: { a: { op: "box" } } }, fill, material: { shading: "unlit" } }, "view");
     const doc = comp([
         node("bg", "rect", { width: "fill", height: "fill", fill: "#ff00ff" }),
-        node("view", "canvas3d", { ...CAMERA, x: BOX.x, y: BOX.y, width: BOX.width, height: BOX.height, fill: "#000033", tone: "none" }, null, 1),
+        node("view", "canvas3d", { ...CAMERA, fov: 45, x: BOX.x, y: BOX.y, width: BOX.width, height: BOX.height, fill: "#000033", tone: "none", environment: { type: "none" }, ground: false }, null, 1),
         cube("middle", 0, "#00ff00"),
         cube("beside", 5, "#ffff00"),
     ] as never, [], 1);
