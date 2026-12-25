@@ -135,9 +135,14 @@ describe('motionscript', () => {
         expect(issues.map((i) => [i.severity, i.path, i.message.replace(/command [^)]+/, 'command')])).toEqual([
             ['warning', at, '"sphere3d" (node ball) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.'],
             ['warning', at, '"sphere3d" (node ball), `material.color`: A material has no `color`: a surface\'s colour is `fill`. It is left out.'],
-            ['warning', at, '"sphere3d" (node ball), `material.coat.amout`: `coat` has no `amout`; it has `amount` and `roughness`. It is left out.'],
+            ['warning', at, '"sphere3d" (node ball), `material.coat.amout`: `coat` has no `amout`: did you mean `amount`? It is left out.'],
             ['warning', expect.stringMatching(/commands\[\d+\]$/), '"materialTo" (command) has no `clearcoat`: it is now `material: { coat: { amount } }`. It is left out.'],
         ]);
+        if (!canRender) return;
+        const still = await run(['still', file, '--cwd', dir, '--at', '0', '--scale', '0.1', ...SOFTWARE]);
+        expect(still.code).toBe(0);
+        const told = (still.json as { messages: Array<{ text: string }> }).messages.map((m) => m.text);
+        for (const word of ['clearcoat`: it is now', 'color`: a surface', 'amout`']) expect(told.filter((text) => text.includes(`no \`${word}`) && !text.includes('materialTo'))).toHaveLength(1);
     });
 
     it('warns that a map has no tiles until the project names some', async () => {

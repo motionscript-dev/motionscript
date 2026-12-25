@@ -56,13 +56,16 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
         if (themed.found) issues.push(...themeAssetIssues(themed.found.theme, themed.found.base, session.project.publicDir));
         issues.push(...await componentIssues(opened.components, engine, new Set(clips.flatMap((c) => c.nodes.map((n) => n.type ?? '')))));
     }
-    if (document !== undefined && issues.every((i) => i.severity !== 'error')) issues.push(...await leftOutIssues(engine, document));
+    const leftOut = document !== undefined && issues.every((i) => i.severity !== 'error') ? await leftOutIssues(engine, document) : [];
+    issues.push(...leftOut);
     let sample: LayoutSample | undefined;
     if (options.layout && document !== undefined && issues.every((i) => i.severity !== 'error')) {
         try {
             sample = await sampleLayout(engine, document);
             const missing = drawnAssetIssues(sample, opened.assets, opened.components.found);
-            issues.push(...missing.values(), ...layoutIssues(sample, { safeArea: !rules.has('safeArea'), missing: new Set(missing.keys()) }));
+            const drawn = layoutIssues(sample, { safeArea: !rules.has('safeArea'), missing: new Set(missing.keys()) });
+            // What a material hasn't is told by the document and again by the frame.
+            issues.push(...missing.values(), ...drawn.filter((d) => !leftOut.some((l) => l.path === d.path && l.message.includes(d.message.replace(/^At [^:]*: /, '')))));
         } catch (err) {
             issues.push({ severity: 'warning', path: '', message: `The layout could not be measured: ${(err as Error).message}`, fix: 'Run `motionscript still` to see the error, or pass --no-layout.' });
         }
@@ -136,6 +139,12 @@ function clipsOf(document: unknown): Clip[] {
 const prefixed = (clip: Clip, rest: string) => (clip.at ? `${clip.at}.${rest}` : rest);
 
 /** What the engine leaves out of the document to draw the rest: an old or misspelled value, mostly. */
+/** Tells what a document states and nothing takes, for the commands that go on to draw it: but for what is in a material, which the picture tells. */
+export async function tellLeftOut({ engine, document, messages }: EngineSession): Promise<void> {
+    if (document === undefined) return;
+    for (const { path: at, message } of await leftOutIssues(engine, document)) if (!/\), `(material|parts)\./.test(message)) messages.push({ type: 'warning', text: at ? `${at}: ${message}` : message });
+}
+
 async function leftOutIssues(engine: MotionScriptServerEngine, document: unknown): Promise<CheckIssue[]> {
     const clips = clipsOf(document);
     const tracks = (document as { tracks?: Array<{ id?: string }> }).tracks;

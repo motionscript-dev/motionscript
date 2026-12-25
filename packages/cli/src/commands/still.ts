@@ -10,7 +10,7 @@ import { scanAssets } from '../manifest.js';
 import { resolveProject } from '../project.js';
 import { mergeTheme, type Theme } from '@motionscript/sdk/theme';
 import { baseOf, loadThemes, resolveTheme, tokensFor, withTheme } from '../themes.js';
-import { checkDocument, formatCheck } from './check.js';
+import { checkDocument, formatCheck, tellLeftOut } from './check.js';
 
 type At = { label: string; frame: number | 'first' | 'last' | 'mid' };
 
@@ -43,6 +43,7 @@ export async function still(ctx: Context): Promise<Outcome> {
             const result = await checkDocument(session);
             if (!result.ok) throw new CliError(formatCheck('The document', result), 'Fix the errors (`motionscript check`), or pass --force to render anyway.', 'INVALID_DOCUMENT');
         }
+        await tellLeftOut(session);
         if (themed) return themeFrames(ctx, session, themed.picked);
         const fps = (document as { fps?: number } | undefined)?.fps ?? await engine.fps() ?? 30;
         const ats = parseAt(flags.at ?? 'first,mid,last', fps || 30);

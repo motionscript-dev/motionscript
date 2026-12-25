@@ -9,7 +9,7 @@ import { clipAt, issuePath, secondsLabel, settleFrames, timedClips } from '../fr
 import { CliError, type Outcome } from '../output.js';
 import { decodePng } from '../png.js';
 import { withEngine } from '../session.js';
-import { checkDocument, formatCheck } from './check.js';
+import { checkDocument, formatCheck, tellLeftOut } from './check.js';
 
 /** Frames per sheet: a picture an agent or a person can take in at once. */
 const ROWS_PER_SHEET = 6;
@@ -49,6 +49,7 @@ export async function filmstrip(ctx: Context): Promise<Outcome> {
             const result = await checkDocument(session);
             if (!result.ok) throw new CliError(formatCheck('The document', result), 'Fix the errors (`motionscript check`), or pass --force to render anyway.', 'INVALID_DOCUMENT');
         }
+        await tellLeftOut(session);
         const timeline = await engine.timeline({ document });
         const { fps } = timeline;
         const last = Math.max(0, timeline.totalFrames - 1);
