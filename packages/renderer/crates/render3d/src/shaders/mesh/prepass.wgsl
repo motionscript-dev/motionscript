@@ -24,7 +24,7 @@ fn unlit(in: VsOut, front: bool) -> Unlit {
 fn fs_prepass(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     // For what it cuts away.
     let seen = unlit(in, front);
-    return vec4<f32>(in.fog_depth_off_true.x, seen.diffuse.a * 0.0, 0.0, 1.0);
+    return vec4<f32>(in.depth_and_off.x, seen.diffuse.a * 0.0, 0.0, 1.0);
 }
 
 // ─── The wide view ──────────────────────────────────────────────────────────
@@ -46,7 +46,7 @@ fn in_picture(in: VsOut) -> VsOut {
 
 @fragment
 fn fs_wide(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    return packed_shape(normalize((frame.view * vec4<f32>(unlit(in_picture(in), front).facing, 0.0)).xyz), in.fog_depth_off_true.x);
+    return packed_shape(normalize((frame.view * vec4<f32>(unlit(in_picture(in), front).facing, 0.0)).xyz), in.depth_and_off.x);
 }
 
 @fragment
@@ -97,7 +97,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     let sent = direct + around + own;
     let shares = vec2<f32>(luminance(around), luminance(own)) / max(luminance(sent), 1e-6);
     return Wide(
-        packed_shape(normalize((frame.view * vec4<f32>(n, 0.0)).xyz), in.fog_depth_off_true.x),
+        packed_shape(normalize((frame.view * vec4<f32>(n, 0.0)).xyz), in.depth_and_off.x),
         vec4<f32>(clamp(sent, vec3<f32>(0.0), vec3<f32>(WIDE_BRIGHTEST)), packed_kinds(max(color.r, max(color.g, color.b)), saturate(shares))),
     );
 }
@@ -129,7 +129,7 @@ fn fs_through(in: VsOut, @builtin(front_facing) front: bool) {
         // Glass shows itself and what is behind it: neither may blur the other when that is the one in focus.
         let behind = max(textureLoad(depth_tex, vec2<i32>(in.clip.xy), 0).r, 1e-4);
         let focus = frame.reflections.x;
-        if (abs(behind - focus) / behind < abs(in.fog_depth_off_true.x - focus) / max(in.fog_depth_off_true.x, 1e-4)) {
+        if (abs(behind - focus) / behind < abs(in.depth_and_off.x - focus) / max(in.depth_and_off.x, 1e-4)) {
             discard;
         }
     }

@@ -18,8 +18,9 @@ struct FeltU {
 // or -1 for a pixel to look itself; then the same of creases
 @group(0) @binding(3) var<storage, read_write> out: array<vec4<u32>>;
 
-// A triangle is small up to this share of the reach.
+// A triangle is small up to this share of the reach, and where the mesh folds sharply up to this.
 const SMALL: f32 = 1.0;
+const BY_SHARP: f32 = 0.2;
 
 fn pow2(x: f32) -> f32 { return x * x; }
 
@@ -29,6 +30,9 @@ fn felt(which: u32, i: u32, p: vec3<f32>, n: vec3<f32>, side: f32, way: f32) -> 
         return vec2<u32>(0u, bitcast<u32>(-1.0));
     }
     let f = near_folds(which, p, n, r, way);
+    if (side > r * mix(SMALL, BY_SHARP, smoothstep(0.2, 0.6, f.x))) {
+        return vec2<u32>(0u, bitcast<u32>(-1.0));
+    }
     return vec2<u32>(pack2x16float(vec2<f32>(min(f.x, 1.0), f.z)), bitcast<u32>(f.y));
 }
 

@@ -30,7 +30,7 @@ struct VsOut {
     @location(2) @interpolate(perspective, centroid) color: vec3<f32>,
     @location(3) uv: vec2<f32>,
     // -mvPosition.z; of a line, scale * lineDistance (dashes), of a mesh, how far its flat triangles lie under the round shape they stand for
-    @location(4) fog_depth_off_true: vec2<f32>,
+    @location(4) depth_and_off: vec2<f32>,
     // the vertex in the mesh's own metres, and its normal (projections and noise)
     @location(12) local_pos: vec3<f32>,
     @location(13) local_normal: vec3<f32>,
@@ -144,7 +144,7 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     }
     // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
-    out.fog_depth_off_true = vec2<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z)));
+    out.depth_and_off = vec2<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z)));
     return out;
 }
 
@@ -159,7 +159,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     out.world_normal = vec3<f32>(0.0, 0.0, 1.0);
     out.color = vec3<f32>(1.0);
     out.uv = vec2<f32>(0.0);
-    out.fog_depth_off_true = vec2<f32>(0.0);
+    out.depth_and_off = vec2<f32>(0.0);
     out.local_pos = vec3<f32>(0.0);
     out.local_normal = vec3<f32>(0.0, 0.0, 1.0);
     // @maps

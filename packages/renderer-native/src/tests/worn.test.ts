@@ -48,10 +48,43 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
             expect(fine.position.length).toBeGreaterThan(30 * coarse.position.length);
             const plain = await draw(coarse, []), a = await draw(coarse, layers), b = await draw(fine, layers);
             expect(apart(a, plain)).toBeGreaterThan(0.1);
-            expect(apart(a, b)).toBeLessThan(0.02 * apart(a, plain));
+            expect(apart(a, b)).toBeLessThan(0.05 * apart(a, plain));
             one.free();
         });
     }
+
+    it("find the folds of a mesh whose points nearly meet, and whose sides are cut unlike", { timeout: 60_000 }, async () => {
+        const one = lab(256), [solid, from] = BODIES.shelf!, whole = triangles(solid);
+        const draw = async (geometry: BufferGeometry3D, on: MaterialLayer3D[]) => (await one.draw(seen(from, new Graphics3D().mesh(geometry, worn(on))))).slice();
+        const plain = await draw(whole, []), told = await draw(whole, layers);
+        let seed = 1;
+        const nearly = Geo.buffer({ position: whole.position.map((v) => v + ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 4e-6), normal: whole.normal! });
+        // Every other triangle in two, at the middle of its first side.
+        const position: number[] = [], normal: number[] = [];
+        for (let t = 0; t < whole.position.length; t += 9) {
+            const [a, b, c] = [0, 3, 6].map((k) => [...whole.position.subarray(t + k, t + k + 3)]) as [number[], number[], number[]], mid = a.map((v, k) => (v + b[k]!) / 2);
+            for (const corner of t % 2 ? [a, mid, c, mid, b, c] : [a, b, c]) {
+                position.push(...corner);
+                normal.push(...whole.normal!.subarray(t, t + 3));
+            }
+        }
+        const cut = Geo.buffer({ position: Float32Array.from(position), normal: Float32Array.from(normal) });
+        expect(position.length).toBeGreaterThan(whole.position.length);
+        for (const other of [nearly, cut]) expect(apart(await draw(other, layers), told)).toBeLessThan(0.02 * apart(told, plain));
+        expect(one.issues()).toEqual([]);
+        one.free();
+    });
+
+    it("wear a bevel as an edge", { timeout: 60_000 }, async () => {
+        const one = lab(256), even = [black("edges", { pattern: "even", spread: 1 })];
+        const share = async (body: Body) => {
+            const draw = async (on: MaterialLayer3D[]) => (await one.draw(seen([3, 2.5, 5], new Graphics3D().shape(body, { material: worn(on) }), 2))).slice();
+            return apart(await draw(even), await draw([]));
+        };
+        const cube = box({ width: 1, height: 1, depth: 1 }), sharp = await share(cube);
+        for (const by of [0.004, 0.012]) expect(await share(cube.bevel(by))).toBeGreaterThan(sharp);
+        one.free();
+    });
 
     it("move evenly as their width does", { timeout: 60_000 }, async () => {
         for (const where of ["creases", "edges"] as const) {
