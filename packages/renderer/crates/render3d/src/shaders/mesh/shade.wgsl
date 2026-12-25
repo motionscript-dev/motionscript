@@ -157,12 +157,14 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 }
                 let shows = panel_shows(light, in.world_pos, n) || (LAYERED && coat > 0.0 && panel_shows(light, in.world_pos, coat_n));
                 var color = light.color.rgb;
+                var shares: Shares;
+                if (shows) {
+                    shares = shares_of(light, in.world_pos, n, lobe.space);
+                }
                 if (SHADOWS && shadows_on && light.info.y >= 0.0) {
-                    // Part of it is over a surface's horizon where its middle isn't.
-                    color = color * pixel_shadow(i32(light.info.y), in.world_pos, n, in.clip.xy, true, shows);
+                    color = color * panel_shadow(light, in.world_pos, n, in.clip.xy, dot(shares.flux, n), shows);
                 }
                 if (shows) {
-                    let shares = shares_of(light, in.world_pos, n, lobe.space);
                     let l = direction_of(shares.flux);
                     var irr = color * (PI * saturate(dot(shares.flux, n)));
                     var highlight = color * shares.shown * sent_by(lobe, m);
@@ -202,7 +204,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             var color = incident.color;
             var seen = 1.0;
             if (SHADOWS && shadows_on && slot >= 0) {
-                seen = pixel_shadow(slot, in.world_pos, n, in.clip.xy, kind == 5u, any(color != vec3<f32>(0.0)));
+                seen = light_shadow(light, in.world_pos, n, in.clip.xy, kind == 5u, any(color != vec3<f32>(0.0)));
                 color = color * seen;
             }
             let dot_nl = saturate(dot(n, l));
@@ -367,9 +369,8 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 if (i >= light_count) {
                     break;
                 }
-                let slot = i32(frame.lights[i].info.y);
-                if (SHADOWS && slot >= 0) {
-                    shadow_mask = shadow_mask * pixel_shadow(slot, in.world_pos, n, in.clip.xy, frame.lights[i].info.x == 5.0, true);
+                if (SHADOWS && frame.lights[i].info.y >= 0.0) {
+                    shadow_mask = shadow_mask * light_shadow(frame.lights[i], in.world_pos, n, in.clip.xy, frame.lights[i].info.x == 5.0, true);
                 }
             }
         }

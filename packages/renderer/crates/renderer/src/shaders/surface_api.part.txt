@@ -121,7 +121,7 @@ fn ms_light(i: u32, world: vec3f, normal: vec3f, pixel: vec2f, in_air: bool) -> 
         if (in_air) {
             out.shadow = ms_air_shadow(slot, world);
         } else {
-            out.shadow = ms_get_shadow(slot, world, normal, pixel, kind == 5u);
+            out.shadow = ms_own_light_shadow(light, world, normal, pixel, kind == 5u);
         }
     }
     return out;

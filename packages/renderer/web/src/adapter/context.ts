@@ -188,7 +188,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             if (sample) {
                 const s = this.sample!;
                 // The picture moves under the pixel grid in the scene's own texels; `sampleShift` holds its quad still.
-                a.sample3d = [sample[0] * ratio, sample[1] * ratio, s.lensX, s.lensY, s.lightX, s.lightY];
+                a.sample3d = [sample[0] * ratio, sample[1] * ratio, s.lensX, s.lensY, s.lightX, s.lightY, 1 / Math.sqrt(s.count)];
             }
             // A scene is redrawn whenever it is handed over (it may animate).
             a.version = ++sceneVersion;

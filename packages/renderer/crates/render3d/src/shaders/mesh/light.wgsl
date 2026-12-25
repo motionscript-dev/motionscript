@@ -71,9 +71,8 @@ fn ground_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>) -> f32 {
         } else {
             let incident = incident_light(light, p);
             own = luminance(incident.color) * saturate(dot(n, incident.direction)) * RECIPROCAL_PI;
-            let slot = i32(light.info.y);
-            if (SHADOWS && slot >= 0) {
-                seen = pixel_shadow(slot, p, n, pixel, kind == 5u, own > 0.0);
+            if (SHADOWS && light.info.y >= 0.0) {
+                seen = light_shadow(light, p, n, pixel, false, own > 0.0);
             }
         }
         all = all + own;

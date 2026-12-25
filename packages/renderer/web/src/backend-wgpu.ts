@@ -841,7 +841,7 @@ export class WgpuBackend {
                 if (sample) {
                     this.r.scene3d_sample(img.id, true, ...sample);
                     this.sampled3d.add(img.id);
-                } else if (this.sampled3d.delete(img.id)) this.r.scene3d_sample(img.id, false, 0, 0, 0, 0, 0, 0);
+                } else if (this.sampled3d.delete(img.id)) this.r.scene3d_sample(img.id, false, 0, 0, 0, 0, 0, 0, 0);
                 this.bindTextures3d(img, table);
             } else {
                 this.forgetScene3d(img.id);

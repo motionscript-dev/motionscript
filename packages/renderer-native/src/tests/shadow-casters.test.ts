@@ -245,7 +245,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
 async function exported(one: ReturnType<typeof lab>, size: number, scene: () => Scene3D, count: number): Promise<Float32Array> {
     const sum = new Float32Array(size * size);
     for (const s of subframeSamples(count) as Subframe[]) {
-        const px = await one.draw(scene(), {}, undefined, s);
+        const px = await one.draw(scene(), {}, undefined, s, count);
         for (let i = 0; i < sum.length; i++) sum[i] += linear(px[i * 4]!) / count;
     }
     return sum;

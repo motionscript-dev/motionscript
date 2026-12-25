@@ -260,7 +260,7 @@ impl Renderer3D {
         let (lo, hi) = boxed(own, &d.world);
         extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));
         placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), sure: true, lost: false, stops: Vec::new(), sky: false, spares: Vec::new() });
-        shadows::Body { lo, hi, casts: false, receives: true, spares: 0 }
+        shadows::Body { lo, hi, casts: false, receives: true, spares: 0, solid: false }
     }
 
     #[allow(clippy::too_many_arguments)]

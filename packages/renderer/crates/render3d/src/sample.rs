@@ -16,6 +16,8 @@ pub struct Sample3D {
     pub lens: [f32; 2],
     /// A point across a light's area, −1…1 on each axis.
     pub light: [f32; 2],
+    /// How much of a light's width and height each sample stands for.
+    pub part: f32,
 }
 
 /// Shirley–Chiu: the unit square (−1…1) onto the unit disk.
@@ -77,12 +79,19 @@ impl Sample3D {
         position + radius * facing.map_or_else(|| self.ball(), |way| self.across(way))
     }
 
-    /// The part of a soft box this sample's shadow is cast from: `position` is its middle, and the rest half its sides.
-    pub fn panel(&self, position: Vec3, half_width: Vec3, half_height: Vec3) -> Vec3 {
+    /// The part of a soft box this sample's shadow is cast from, and how many times as much of the samples it gets as an even
+    /// share: `position` is its middle, and the rest half its sides. Where it goes through a floor or a wall, `hidden` says what
+    /// is behind that: it sends nothing there, so those samples go to the points across the middle.
+    pub fn panel(&self, position: Vec3, half_width: Vec3, half_height: Vec3, hidden: impl Fn(Vec3) -> bool) -> (Vec3, f32) {
         if !self.active {
-            return position;
+            return (position, 1.0);
         }
-        position + half_width * self.light[0] + half_height * self.light[1]
+        let off = half_width * self.light[0] + half_height * self.light[1];
+        match (hidden(position + off), hidden(position - off)) {
+            (true, false) => (position - off, 2.0),
+            (false, true) => (position + off, 2.0),
+            _ => (position + off, 1.0),
+        }
     }
 
     /// A point on the unit disk that faces `way`.
@@ -119,6 +128,18 @@ mod tests {
         assert_eq!(s.lens(m, 1.0, 5.0, 0.02), m);
         assert_eq!(s.sun(Vec3::Y, 0.1), Vec3::Y);
         assert_eq!(s.lamp(Vec3::ONE, 0.5, None), Vec3::ONE);
+    }
+
+    #[test]
+    fn a_soft_box_sends_nothing_from_inside_a_wall() {
+        let s = Sample3D { active: true, light: [0.5, -0.8], ..Default::default() };
+        let (at, x, y) = (Vec3::new(0.0, 1.0, 0.0), Vec3::X, Vec3::Y * 2.0);
+        assert_eq!(s.panel(at, x, y, |_| false), (Vec3::new(0.5, -0.6, 0.0), 1.0));
+        // Under a floor at 0: across the middle, for both.
+        assert_eq!(s.panel(at, x, y, |p| p.y < 0.0), (Vec3::new(-0.5, 2.6, 0.0), 2.0));
+        // The other of the two stays, and counts twice.
+        assert_eq!(s.panel(at, x, y, |p| p.y > 2.0), (Vec3::new(0.5, -0.6, 0.0), 2.0));
+        assert_eq!(Sample3D::default().panel(at, x, y, |_| true), (at, 1.0));
     }
 
     #[test]
