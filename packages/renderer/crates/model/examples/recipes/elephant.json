@@ -15,7 +15,7 @@
    {"op":"tube","name":"jaw","points":[[0,-0.12,0.05],[0,-0.21,0.115],[0,-0.255,0.16]],"radius":[0.07,0.04,0.018],"blend":0.04},
    {"op":"noise","name":"trunk_rings","noise":"ridged","points":[[0,-0.1,0.14],[0,-0.19,0.195],[0,-0.36,0.25],[0,-0.55,0.255],[0,-0.7,0.245]],"radius":[0.12,0.13,0.11,0.09,0.06],"soft":0.4,"size":[0.5,0.05],"amount":-0.0075,"octaves":2},
    {"op":"sphere","name":"tusk_socket","radius":[0.042,0.08,0.05],"position":[0.06,-0.12,0.13],"rotation":[-25,0,0],"blend":0.05},
-   {"op":"inflate","name":"brow","points":[[0.1,0.055,0.075],[0.115,0.045,0.02]],"radius":0.05,"amount":0.014,"onto":"right"},
+   {"op":"inflate","name":"brow","points":[[0,0.055,0.075],[0,0.045,0.02]],"radius":0.05,"amount":0.014,"onto":"right"},
    {"op":"sphere","name":"eye_socket","mode":"carve","radius":0.024,"position":[0.012,0.012,0.066],"onto":"right","blend":0.02},
    {"op":"extrude","name":"ear","path":{"points":[[0,0.1],[0.1,0.17],[0.21,0.16],[0.28,0.07],[0.27,-0.06],[0.2,-0.17],[0.12,-0.28],[0.06,-0.2],[0.0,-0.08]],"smooth":true},"depth":0.034,"cornerRadius":0.02,"position":[0.1,0.03,-0.03],"rotation":[6,38,0],"blend":0.04},
    {"op":"inflate","name":"ear_fold","points":[[0.13,0.14,0],[0.22,0.17,0],[0.3,0.1,0]],"radius":0.045,"amount":0.012,"onto":"front"},

@@ -1,17 +1,17 @@
 //! From edits to one closed mesh: finds the blocks the surface is in, makes those that aren't kept, and joins them.
 
 use super::blocks::*;
-use super::field::{Act, Acts, List, Live, Warp, What};
+use super::field::{Act, Acts, List, Live, Warp, What, looks};
 use crate::boolean::Limits;
 use crate::fast::{FastMap, Fnv, sort_by_number, sort_numbers};
 use crate::math::*;
 use std::rc::Rc;
 
 /// What is worth keeping from one build to the next: blocks by all that is in them, and places on the surface. Each with
-/// the turn it was last used in.
+/// the turn it was last used in, and a place with what it took to find.
 pub struct Kept {
     blocks: FastMap<u128, (Rc<Block>, u32)>,
-    pub places: FastMap<u128, (Laid, u32)>,
+    pub places: FastMap<u128, (Laid, u32, u64)>,
     pub turn: u32,
     most: usize,
     /// How many were made and how many are in use, for tests and reports.
@@ -65,7 +65,12 @@ pub struct Placed {
     pub cell: f64,
     pub bounds: Bounds,
     pub notes: Vec<String>,
+    /// What laying them took, whether it was kept or not.
     pub cost: u64,
+    /// How many edits are smaller than the finest triangles can show.
+    pub lost: usize,
+    /// How each edit is called, and what laying it took.
+    pub said: Vec<(String, u64)>,
 }
 
 /// A point on the surface, and the way out of it.
@@ -93,6 +98,8 @@ pub struct Made {
     pub notes: Vec<String>,
     /// Its seams are coarser than they should be, for want of budget.
     pub short: bool,
+    /// Which edits took most of the work.
+    pub most: String,
 }
 
 struct Leaf {
@@ -102,6 +109,20 @@ struct Leaf {
 }
 
 /// Steps of the grid along a block of that level.
+/// Of many forms in a block each place in it is near a few only, as measured: beyond so many, half of them count.
+const CROWD: u64 = 16;
+
+fn forms(acts: &[Act], list: &List) -> u64 {
+    list.live
+        .iter()
+        .map(|l| match (&acts[l.act as usize].what, &l.inner) {
+            (What::Group { acts, .. }, Some(inner)) => forms(acts, inner),
+            (What::Form { .. }, _) => 1 + (l.range.1 - l.range.0) as u64 / 2,
+            _ => 0,
+        })
+        .sum()
+}
+
 fn wide(level: u8) -> i32 {
     step(level) * CELLS as i32
 }
@@ -113,9 +134,14 @@ const MOST_TRIANGLES: usize = 2_000_000;
 
 struct Search<'a> {
     acts: &'a [Act],
+    said: &'a [(String, u64)],
     grid: Grid,
     leaves: Vec<Leaf>,
+    /// What it takes to make them, with the steps of the search so far.
     cost: u64,
+    steps: u64,
+    /// By edit.
+    costs: Vec<u64>,
     most: u64,
     room: usize,
     /// How many times finer it is, in halves, where forms flow into each other in less than the grid can show.
@@ -123,7 +149,7 @@ struct Search<'a> {
 }
 
 /// What one costs that takes about a second, which is for how fine one gets by itself.
-pub const USUAL: u64 = 750_000_000;
+pub const USUAL: u64 = 900_000_000;
 
 /// More blocks than this are not made for the sake of narrow seams.
 const SEAMED: usize = 4000;
@@ -147,18 +173,33 @@ fn step_of(level: u8) -> f64 {
     (1u32 << level) as f64
 }
 
-/// What a list takes at a point, where a plain form takes 1.
-fn weight(acts: &[Act], list: &List) -> u64 {
-    let of = |l: &Live| {
+/// What a list takes at a point, where a plain form takes 1, `times` over. All before a smoothing is looked at many times.
+/// `tell` hears what each edit has of it.
+pub fn weight(acts: &[Act], list: &List, mut deep: u32, times: u64, tell: &mut dyn FnMut(u32, u64)) -> u64 {
+    let (mut sum, mut times) = (0u64, times);
+    for (n, l) in list.live.iter().enumerate().rev() {
         let pieces = 1 + (l.range.1 - l.range.0) as u64 / 2;
-        match (&acts[l.act as usize].what, &l.inner) {
-            (What::Group { acts, .. }, Some(inner)) => 1 + weight(acts, inner),
-            (What::Noise { octaves, .. }, _) => pieces + 3 * *octaves as u64,
-            (What::Warp { warp: Warp::Pull { steps, .. }, .. }, _) => pieces * (1 + *steps as u64),
+        let own = match (&acts[l.act as usize].what, &l.inner) {
+            (What::Group { acts, .. }, Some(inner)) => {
+                sum += weight(acts, inner, deep, times, tell);
+                1
+            }
+            (What::Noise { octaves, .. }, _) => pieces + 6 * *octaves as u64,
+            (What::Form { shape, .. }, _) => pieces + shape.form.corners() as u64 / 6,
+            // Its height, and two more each way for the slope.
+            (What::Stamp { places, .. }, _) => 16 * places.len() as u64,
+            (What::Warp { warp: Warp::Pull { steps, .. }, .. }, _) => pieces * (1 + 4 * *steps as u64),
             _ => pieces,
+        };
+        sum += times * own;
+        tell(acts[l.act as usize].edit, times * own);
+        let is_smooth = |l: &Live| matches!(acts[l.act as usize].what, What::Smooth { .. });
+        if is_smooth(l) && (n == 0 || !is_smooth(&list.live[n - 1])) {
+            times *= looks(deep);
+            deep += 1;
         }
-    };
-    list.live.iter().map(of).sum()
+    }
+    sum
 }
 
 impl Search<'_> {
@@ -167,18 +208,23 @@ impl Search<'_> {
         let unit = self.grid.cell / 8.0;
         let half = wide_ as f64 / 2.0 * unit;
         let c = add(self.grid.at(lo), [half; 3]);
-        let (list, span) = Acts(self.acts).near(among, c, half * 1.7320508076, [2.0 * self.grid.cell; 2], &mut self.cost);
+        let mut steps = 0;
+        let (list, span) = Acts(self.acts).near(among, c, half * 1.7320508076, [2.0 * self.grid.cell; 2], &mut steps);
+        self.steps += steps;
+        self.cost += steps;
         if span.0 > 0.0 || span.1 < -1e-3 * self.grid.cell {
             return Ok(());
         }
         if self.cost > self.most {
-            return Err(TOO_MUCH.into());
+            return Err(format!("it takes too much work with triangles as long as {}{}; make `detail` larger, or work on fewer places at once", self.grid.cell, costliest(self.said, &self.costs)));
         }
         let level = (0..=FINEST).find(|l| wide(*l) == wide_);
         if let Some(level) = level
             && (level == FINEST || finest(self.acts, &list, self.grid.cell, self.seams) <= level)
         {
-            self.cost += SAMPLES * (1 + weight(self.acts, &list));
+            let costs = &mut self.costs;
+            let spared = forms(self.acts, &list).saturating_sub(CROWD) / 2;
+            self.cost += SAMPLES * (1 + weight(self.acts, &list, 0, 1, &mut |edit, w| costs[edit as usize] += SAMPLES * w) - spared);
             self.leaves.push(Leaf { lo, level, list });
             if self.leaves.len() * ROOM > self.room {
                 return Err(format!("it comes to more than {MOST_TRIANGLES} triangles; make `detail` larger than {}, or say it only on the edits that need it", self.grid.cell));
@@ -190,21 +236,41 @@ impl Search<'_> {
     }
 }
 
-pub const TOO_MUCH: &str = "too many edits overlap at this `detail`; make `detail` larger, or work on fewer places at once";
+/// Such as ", most of it for edit 3 `hair` (60%) and edit 7 `skin` (20%)".
+pub fn costliest(said: &[(String, u64)], costs: &[u64]) -> String {
+    let all: u64 = costs.iter().sum::<u64>().max(1);
+    let mut order: Vec<u32> = (0..costs.len() as u32).filter(|i| costs[*i as usize] > 0).collect();
+    crate::fast::sort_ids(&mut order, &mut |a, b| costs[b as usize].cmp(&costs[a as usize]).then(a.cmp(&b)));
+    let share = |i: u32| costs[i as usize] * 100 / all;
+    let names: Vec<String> = order.iter().take(3).filter(|i| share(**i) >= 10).map(|i| format!("{} ({}%)", said[*i as usize].0, share(*i))).collect();
+    match (order.len(), &names[..]) {
+        (0, _) => String::new(),
+        (n, []) => format!(", spread over {n} edits"),
+        (_, names) => format!(", most of it for {}", names.join(" and ")),
+    }
+}
+
 /// Nanoseconds, roughly, for a step of the search.
-const STEP: u64 = 3;
+const STEP: u64 = 2;
+/// Of those steps, for a plain form at one point.
+pub const LOOK: u64 = 14;
 /// What all points of a block take of a plain form, in those steps.
 const SAMPLES: u64 = 5_500;
 
-/// Of all that a block is made from.
+/// Of all that a block is made from. Of a group that is what is near of it, not all that it holds.
 fn key(acts: &[Act], list: &List, h: &mut Fnv) {
-    h.word(list.solid as u32);
+    h.word(list.solid.map_or(0, |p| p as u32 + 1));
     h.word(list.live.len() as u32);
+    h.number(list.steep);
     for Live { act, range, inner, .. } in &list.live {
         let act = &acts[*act as usize];
-        h.0 = on(on(h.0, act.hash), (range.0 as u32 | (range.1 as u32) << 16) as u128);
-        if let (What::Group { acts, .. }, Some(inner)) = (&act.what, inner) {
-            key(acts, inner, h);
+        let range = (range.0 as u32 | (range.1 as u32) << 16) as u128;
+        match (&act.what, inner) {
+            (What::Group { acts, .. }, Some(inner)) => {
+                h.0 = on(on(h.0, act.own), range);
+                key(acts, inner, h);
+            }
+            _ => h.0 = on(on(h.0, act.hash), range),
         }
     }
 }
@@ -359,18 +425,22 @@ impl Blocks {
     }
 }
 
+/// What there is left to do in all, in steps of the search.
+pub fn steps(limits: &Limits) -> u64 {
+    limits.work * 6 / STEP
+}
+
 /// Makes the mesh, for a cost of at most `most`. All that can be wrong with it would be right with larger cells.
-pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, most: u64) -> Result<Made, String> {
-    let Placed { acts, parts, cell, bounds, mut notes, cost } = placed;
+pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, (usual, most): (u64, u64)) -> Result<Made, String> {
+    let Placed { acts, parts, cell, bounds, mut notes, cost, said, .. } = placed;
     if bounds.is_empty() || acts.is_empty() {
-        return Ok(Made { mesh: Corners::default(), parts, notes, short: false });
+        return Ok(Made { mesh: Corners::default(), parts, notes, short: false, most: String::new() });
     }
     let grid = Grid { cell };
-    let most = most.min(limits.work * 6 / STEP);
-    if cost > most {
-        return Err(TOO_MUCH.into());
-    }
-    let mut search = Search { acts: &acts, grid, leaves: Vec::new(), cost, most, room: limits.room, seams: 2 };
+    let most = most.min(steps(limits));
+    let usual = usual.min(most);
+    let laid: Vec<u64> = said.iter().map(|s| s.1).collect();
+    let mut search = Search { acts: &acts, said: &said, grid, leaves: Vec::new(), cost, steps: 0, costs: laid.clone(), most: usual, room: limits.room, seams: 2 };
     let root = wide(0);
     // From a cube that everything is in, with corners on the grid of blocks.
     let first = bounds.lo.map(|v| ((v / cell - 1.0) / CELLS as f64).floor());
@@ -387,15 +457,20 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, most: u64) -> 
     loop {
         let made = search.cube(None, first.map(|v| v as i32 * root), blocks * root);
         if search.seams == 0 || made.is_ok() && search.leaves.len() <= SEAMED {
+            // What came to nothing took its time too.
+            limits.work = limits.work.saturating_sub(if made.is_err() { search.steps * STEP / 6 } else { 0 });
             made?;
             break;
         }
         short |= made.is_err();
         search.seams -= 1;
+        search.most = if search.seams == 0 { most } else { usual };
         search.leaves.clear();
         search.cost = cost;
+        search.costs.clone_from(&laid);
     }
-    let Search { leaves, cost, .. } = search;
+    let Search { leaves, cost, costs, .. } = search;
+    let who = costliest(&said, &costs);
     limits.work = limits.work.saturating_sub(cost * STEP / 6);
     limits.room = limits.room.saturating_sub(leaves.len() * ROOM);
     let mut at: FastMap<(u8, I3), u32> = FastMap::with_room(leaves.len());
@@ -450,18 +525,23 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, most: u64) -> 
         }
     }
     kept.settle();
-    let (verts, tris) = join(&all, &grid, &pieces);
+    let (verts, mut tris) = join(&all, &grid, &pieces);
     if tris.len() > MOST_TRIANGLES {
         return Err(format!("it comes to {} triangles, and the most is {MOST_TRIANGLES}; make `detail` larger than {cell}", tris.len()));
     }
     if tris.is_empty() {
         notes.push("nothing is left of it; check what its edits carve away or keep".into());
     }
-    Ok(Made { mesh: laid(&verts, &tris, parts.len()), parts, notes, short })
+    if let Some((all, small, size, at)) = crumbs(&verts, &mut tris, 0.3 * cell) {
+        let (list, _) = Acts(&acts).near(None, at, cell, [cell; 2], &mut 0);
+        let from = breaker(&acts, &list).map_or(String::new(), |edit| format!(", such as one near [{}], which comes with {}", at.map(rough).map(|v| v.to_string()).join(", "), said[edit as usize].0));
+        notes.push(format!("it is in {all} pieces, {small} of them crumbs of {} or less{from}; let them touch the rest, or have what breaks them off do less", rough(size)));
+    }
+    Ok(Made { mesh: by_part(&verts, &tris, parts.len()), parts, notes, short, most: who })
 }
 
 /// All blocks as one, with the polygons between them.
-fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<[u32; 3]>) {
+fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<Tri>) {
     let mut starts = Vec::with_capacity(all.blocks.len());
     let (mut n, mut t) = (0, 0);
     for b in &all.blocks {
@@ -473,7 +553,7 @@ fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<[u32; 3]>
     let mut tris = Vec::with_capacity(t * 3 / 2);
     for (b, start) in all.blocks.iter().zip(&starts) {
         verts.extend_from_slice(&b.verts);
-        tris.extend(b.tris.iter().map(|t| t.map(|v| v + start)));
+        tris.extend(b.tris.iter().map(|t| (t.0.map(|v| v + start), t.1)));
     }
     let mut edges: Vec<Edge> = Vec::new();
     let mut passed: FastMap<Face, Passed> = FastMap::default();
@@ -557,7 +637,7 @@ fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<[u32; 3]>
                 let p = blind.get_mut(&(cell.leaf, cell.c)).unwrap();
                 *p.vert.get_or_insert_with(|| {
                     let mean = mul(p.on.iter().fold([0.0; 3], |s, x| add(s, x.at)), 1.0 / p.on.len() as f64);
-                    verts.push(vert_of(within(mean, lo, size), &p.on.iter().map(|x| (x.normal, x.part)).collect::<Vec<_>>(), p.on[0].part));
+                    verts.push(vert_of(within(mean, lo, size), &p.on.iter().map(|x| x.normal).collect::<Vec<_>>()));
                     verts.len() as u32 - 1
                 })
             } else {
@@ -616,13 +696,75 @@ fn half(block: &Block, across: usize, first: [usize; 3], axis: usize, own: I3, l
 }
 
 /// Its triangles by part, with the normals and UVs of their corners.
-fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Corners {
+/// How many pieces it is in, and how many of them are far smaller than the largest: how large those are at most, and a
+/// place on the largest of them. What is no larger than `dust`, of a few triangles, is what a thin edge comes to that they can't show, and is left out.
+fn crumbs(verts: &[Vert], tris: &mut Vec<Tri>, dust: f64) -> Option<(usize, usize, f64, D3)> {
+    fn root(to: &mut [u32], mut i: u32) -> u32 {
+        while to[i as usize] != i {
+            to[i as usize] = to[to[i as usize] as usize];
+            i = to[i as usize];
+        }
+        i
+    }
+    let mut to: Vec<u32> = (0..verts.len() as u32).collect();
+    for (t, _) in tris.iter() {
+        for k in 0..2 {
+            let (a, b) = (root(&mut to, t[k]), root(&mut to, t[k + 1]));
+            to[a.max(b) as usize] = a.min(b);
+        }
+    }
+    let mut of: FastMap<u32, u32> = FastMap::default();
+    let mut boxes: Vec<(Bounds, D3, u32)> = Vec::new();
+    // Below 0 for a hollow inside.
+    let mut volumes: Vec<f64> = Vec::new();
+    for (t, _) in tris.iter() {
+        let i = *of.entry(root(&mut to, t[0])).or_insert_with(|| {
+            boxes.push((Bounds::EMPTY, verts[t[0] as usize].at, 0));
+            volumes.push(0.0);
+            boxes.len() as u32 - 1
+        });
+        boxes[i as usize].2 += 1;
+        let [a, b, c] = t.map(|v| sub(verts[v as usize].at, boxes[i as usize].1));
+        volumes[i as usize] += dot(a, cross(b, c));
+        t.iter().for_each(|v| boxes[i as usize].0.add(verts[*v as usize].at));
+    }
+    let long = |b: &Bounds| (0..3).map(|k| b.hi[k] - b.lo[k]).fold(0.0, f64::max);
+    let most = boxes.iter().map(|b| long(&b.0)).fold(0.0, f64::max);
+    if boxes.len() == 1 {
+        return None;
+    }
+    let is_dust = |b: &(Bounds, D3, u32)| b.2 < 40 && long(&b.0) <= dust.min(0.1 * most);
+    tris.retain(|(t, _)| !is_dust(&boxes[of[&root(&mut to, t[0])] as usize]));
+    let boxes: Vec<_> = boxes.into_iter().zip(volumes).filter(|(b, v)| !is_dust(b) && *v > 0.0).map(|b| b.0).collect();
+    let (mut count, mut largest) = (0, (0.0, [0.0; 3]));
+    for (size, at) in boxes.iter().map(|b| (long(&b.0), b.1)).filter(|b| b.0 < 0.05 * most) {
+        count += 1;
+        if size > largest.0 {
+            largest = (size, at);
+        }
+    }
+    (count > 0).then_some((boxes.len(), count, largest.0, largest.1))
+}
+
+/// The last edit in a list that can break something off.
+fn breaker(acts: &[Act], list: &List) -> Option<u32> {
+    list.live.iter().rev().find_map(|l| {
+        let act = &acts[l.act as usize];
+        match (&act.what, &l.inner) {
+            (What::Group { acts, .. }, Some(inner)) => breaker(acts, inner).or(Some(act.edit)),
+            (What::Paint { .. } | What::Smooth { .. }, _) => None,
+            _ => Some(act.edit),
+        }
+    })
+}
+
+fn by_part(verts: &[Vert], tris: &[Tri], parts: usize) -> Corners {
     let mut out = Corners::default();
     // Per vert, the last corner made for it, and per corner the one before.
     let mut last = vec![NONE; verts.len()];
     let mut before: Vec<(u32, u8)> = Vec::new();
     let mut by: Vec<Vec<u32>> = vec![Vec::new(); parts];
-    for t in tris {
+    for (t, part) in tris {
         let v = t.map(|v| &verts[v as usize]);
         let n = cross(sub(v[1].at, v[0].at), sub(v[2].at, v[0].at));
         let a = n.map(f64::abs);
@@ -631,8 +773,6 @@ fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Corners {
         let face = 2 * axis + (n[axis] < 0.0) as usize;
         let near = |m: &[f32; 3]| m[0] as f64 * n[0] + m[1] as f64 * n[1] + m[2] as f64 * n[2];
         let sides = v.map(|v| (1..v.sides as usize).fold(0, |s, i| if near(&v.normals[i]) > near(&v.normals[s]) { i } else { s }));
-        let of: [u16; 3] = std::array::from_fn(|k| v[k].parts[sides[k]]);
-        let part = if of[1] == of[2] { of[1] } else { of[0] };
         for (k, v) in v.iter().enumerate() {
             let side = sides[k];
             let look = (6 * side + face) as u8;
@@ -649,7 +789,7 @@ fn laid(verts: &[Vert], tris: &[[u32; 3]], parts: usize) -> Corners {
                 before.push((last[t[k] as usize], look));
                 last[t[k] as usize] = c;
             }
-            by[part as usize].push(c);
+            by[*part as usize].push(c);
         }
     }
     for (part, tris) in by.iter().enumerate().filter(|b| !b.1.is_empty()) {

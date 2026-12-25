@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { component3d, Graphics3D, Solid } from '@motionscript/core/sdk';
+import { reviewStage3D } from '@motionscript/runtime';
 import { createServerEngine, type MotionScriptServerEngine } from '../index.js';
 import { BOOT_TIMEOUT_MS, decodePng } from './server.fixtures.js';
 
@@ -187,6 +188,17 @@ describe('withStage3D', () => {
         expect(first.issues).toHaveLength(1);
         expect(first.issues[0]).toMatchObject({ kind: 'data', nodeId: 'view-model', message: expect.stringMatching(/^A solid is left out: subtract > cut 3: knob \(torus\), segments: `segments`/) });
         expect(second.issues).toEqual([]);
+    });
+
+    it('says of a model that could not be made that it was not, not that it has no size', async () => {
+        const mesh = (step: object) => ({ type: 'mesh3d', props: { geometry: { type: 'solid', v: 1, root: 'a', nodes: { a: step } } } });
+        const review = (child: { type: string; props: object }) => engine.withStage3D({ document: document(['view'], child) }, (stage) => reviewStage3D(stage));
+        await expect(review(mesh({ op: 'box', width: -1 }))).rejects.toThrow('the solid of "view-model" could not be made from its steps');
+        await expect(review(mesh({ op: 'torus', radius: 1, segments: 'many' }))).rejects.toThrow('could not be made');
+        // One of its two solids is there, and the picture is framed by that one.
+        const { report, text } = await review({ type: 'arch', props: {} });
+        expect(report.size).toEqual({ width: 3, height: 1.5, depth: 0.5 });
+        expect(text.join('\n')).toContain('Not drawn: the solid of "view-model" could not be made from its steps.');
     });
 
     it('has what only shows once the GPU draws in a layout and in a still', async () => {

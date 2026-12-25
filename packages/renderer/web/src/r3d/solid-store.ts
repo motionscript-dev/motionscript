@@ -65,9 +65,9 @@ const sizeOf = (m: SolidMesh) => [m.position, m.normal, m.uv, m.index].reduce((n
 /** Bytes of meshes kept for the page. */
 const MOST = 256 << 20;
 const cache = new SolidCache(MOST);
-const ahead = new AheadOfTime(async () => (await loadModeler()).module, (key) => cache.has(key), (key, raw) => {
+const ahead = new AheadOfTime(async () => (await loadModeler()).module, (key) => cache.has(key), (key, raw, ms) => {
     // The frame that draws it may have been first, and its mesh is on the GPU.
-    if (!cache.has(key)) cache.put(key, madeSolid(key, raw));
+    if (!cache.has(key)) cache.put(key, { ...madeSolid(key, raw), ms });
 });
 
 /** Letters as closed lines, none crossing another, by the host's shaper. */
@@ -85,14 +85,22 @@ export interface SolidHost {
     letters(): LetterShaper | null;
     /** Playback, which says when it can't keep up; an export takes the time it takes. */
     playing(): boolean;
+    /** A preview, which may show what an edit changes a moment later. What is awaited or exported may not. */
+    live?(): boolean;
     /** A host's own modeler; without one it is the WASM file. */
     build?: BuildSolid;
+    /** Where solids are built away from the page; without one it is the page's, for the WASM file. */
+    ahead?: Pick<AheadOfTime, "ask" | "want">;
     now?(): number;
 }
 
 /** A solid that is drawn again and again with another recipe. */
 interface Moving {
     solid: Solid;
+    /** What was drawn last, by its key in the cache. */
+    shown: string;
+    /** What the worker was asked for since. */
+    asked: string | null;
     /** Frames in a row that built it anew, and what they took. */
     builds: number;
     ms: number;
@@ -106,20 +114,26 @@ const SLOW_MS = 16;
 const SLOW_BUILDS = 5;
 /** Frames with one recipe after which a tween is over. */
 const STILL = 60;
+/** What changes in every frame of playback is a tween, and an older mesh would lag behind it. */
+const EDITED = 3;
 /** Drawn places watched at once. */
 const WATCHED = 4096;
 
 /** One storage adapter's solids: what its scenes draw, out of the page's meshes. */
 export class SolidStore {
     private build: BuildSolid | null;
+    private readonly ahead: SolidHost["ahead"] | null;
     private failed = false;
     private moving = new Map<string, Moving>();
     private nth = new Map<string, number>();
     private shaped = new Map<string, unknown[]>();
     private shapedWith = -1;
+    /** What the last frame showed an older mesh for. */
+    private waiting = new Set<Promise<void>>();
 
     constructor(private readonly host: SolidHost) {
         this.build = host.build ?? null;
+        this.ahead = host.ahead ?? (host.build ? null : ahead);
     }
 
     /** Has the modeler here; rejects with why not. */
@@ -137,15 +151,22 @@ export class SolidStore {
 
     /** A solid some later frame draws, at `slot`. */
     prepare(solid: Solid, slot = ""): void {
-        if (!this.host.build && solid.texts.length === 0) ahead.ask(solid.key, slot);
+        if (solid.texts.length === 0) this.ahead?.ask(solid.key, slot);
     }
 
     /** A frame begins. */
     begin(): void {
         this.nth.clear();
+        this.waiting.clear();
     }
 
-    /** Its mesh, now, whatever that takes. What is to be said about it goes to `issues`. */
+    /** Settles once all is built that the last frame showed an older mesh for; null if there was none. */
+    pending(): Promise<void> | null {
+        return this.waiting.size === 0 ? null : Promise.all(this.waiting).then(() => {});
+    }
+
+    /** Its mesh, whatever that takes; in a preview, the one drawn there before while an edited one takes long. What is to
+     *  be said about it goes to `issues`. */
     mesh(solid: Solid, node: string, issues: RenderIssue[]): SolidMesh | null {
         const n = this.nth.get(node) ?? 0;
         this.nth.set(node, n + 1);
@@ -155,14 +176,16 @@ export class SolidStore {
             if (!this.failed) tell({ kind: "missing", feature: "3d:modeler", message: "A solid that is more than a plain shape is left out, since the modeler is not loaded yet." });
             return null;
         }
-        const key = this.keyOf(solid);
+        const key = this.keyOf(solid), slot = `${node}|${n}`;
         let made = cache.get(key), ms = 0;
         if (!made) {
+            const before = node === "" ? null : this.before(slot, key);
+            if (before) return before;
             const now = this.host.now ?? (() => performance.now());
             const from = now();
-            made = madeSolid(key, this.build(key));
+            const raw = this.build(key);
             ms = now() - from;
-            cache.put(key, made);
+            cache.put(key, (made = { ...madeSolid(key, raw), ms }));
         }
         const unset = this.unset(solid);
         for (const issue of unset) tell(issue);
@@ -170,9 +193,23 @@ export class SolidStore {
         for (const [notes, of] of [[made.issues, "wrong"], [unset.length > 0 ? [] : made.notes, "note"]] as const) {
             for (const note of notes) tell(stepIssue(note, flat, of));
         }
-        const slow = this.watch(`${node}|${n}`, solid, this.host.playing() ? ms : 0);
+        const slow = this.watch(slot, solid, key, this.host.playing() ? ms : 0);
         if (slow) tell(slow);
         return made.mesh;
+    }
+
+    /** The mesh to show while the worker builds the one of `key`. Null if it is to be built now. */
+    private before(slot: string, key: string): SolidMesh | null {
+        const m = this.moving.get(slot);
+        if (!m || !this.ahead || !this.host.live?.()) return null;
+        if (this.host.playing() && (m.still < EDITED || (m.asked !== null && m.asked !== key))) return null;
+        const shown = cache.get(m.shown);
+        if (!shown?.mesh || !(shown.ms !== undefined && shown.ms > SLOW_MS)) return null;
+        const done = this.ahead.want(key, slot);
+        if (!done) return null;
+        this.waiting.add(done);
+        m.asked = key;
+        return shown.mesh;
     }
 
     /** The recipe with its letters as lines. */
@@ -230,10 +267,11 @@ export class SolidStore {
         return made;
     }
 
-    private watch(slot: string, solid: Solid, ms: number): RenderIssue | null {
+    private watch(slot: string, solid: Solid, key: string, ms: number): RenderIssue | null {
         if (this.moving.size >= WATCHED && !this.moving.has(slot)) this.moving.clear();
         let m = this.moving.get(slot);
-        if (!m) this.moving.set(slot, (m = { solid, builds: 0, ms: 0, still: 0, slow: null }));
+        if (!m) this.moving.set(slot, (m = { solid, shown: key, asked: null, builds: 0, ms: 0, still: 0, slow: null }));
+        [m.shown, m.asked] = [key, null];
         if (m.solid === solid || m.solid.key === solid.key) {
             if (++m.still >= STILL) [m.builds, m.ms, m.slow] = [0, 0, null];
             return m.slow;
@@ -253,13 +291,15 @@ export class SolidStore {
 /** What was wrong with, or is worth knowing about, a step of a solid, in the words its author built it with. */
 export function stepIssue({ step, message }: StepNote, flat: ReturnType<Solid["flattened"]>, of: "wrong" | "note"): RenderIssue {
     const at = step === null ? "" : flat.path(step);
-    const fields = step === null ? {} : flat.recipe.nodes?.[step] ?? {};
+    const fields: Readonly<Record<string, unknown>> = step === null ? {} : flat.recipe.nodes?.[step] ?? {};
     const field = [...message.matchAll(/`([^`]+)`/g)].map((m) => m[1]).find((f) => f in fields);
     const where = [at, field].filter(Boolean).join(", ");
     const said = /[.?!]$/.test(message) ? message : `${message}.`;
+    // All edits of a sculpture are one step, so what is said about one mustn't hide the next. Without its numbers, or a tween would say it anew each frame.
+    const about = fields.op === "sculpt" ? `:${message.replace(/(edit )?-?\d[\d.e-]*/g, (m, edit?: string) => (edit ? m : "#")).slice(0, 80)}` : "";
     return {
         kind: "data",
-        feature: `3d:solid:${where || message}`,
+        feature: `3d:solid:${where ? where + about : message}`,
         message: of === "wrong" ? `A solid is left out${where ? `: ${where}` : ""}: ${said}` : `In a solid${where ? `, ${where}` : ""}: ${said}`,
     };
 }

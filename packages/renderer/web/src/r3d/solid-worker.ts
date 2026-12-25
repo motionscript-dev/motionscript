@@ -1,7 +1,7 @@
-// Solids built ahead of the frame that draws them, in a worker, so that one which takes a second doesn't stop playback
-// when it comes into view. Only ever a head start: what isn't done in time is built where it is drawn.
+// Solids built in a worker, so that one which takes a second doesn't stop the page: ahead of the frame that draws them,
+// or after an edit, while a preview still shows the one before. What the worker can't do is built where it is drawn.
 
-import { connect, type RawSolid } from "./modeler";
+import { connect, type ModelerExports, type RawSolid } from "./modeler";
 
 /** The worker is let go when it had nothing to do for this long. */
 const IDLE_MS = 20_000;
@@ -9,16 +9,24 @@ const IDLE_MS = 20_000;
 const ALIKE = 3;
 /** Waiting at once; a later one than that is dropped. */
 const MOST = 512;
+/** An instance whose memory grew past this is replaced, since WASM never gives any back. */
+const MOST_MEMORY = 512 << 20;
+
+/** What the worker sends: a solid, and how long it took. */
+type Sent = RawSolid & { ms: number };
 /** So many workers that died before they made anything, and no more are started. */
 const SILENT = 3;
 
 /** Runs in the worker, with `connect` beside it. */
-function work(connectTo: typeof connect): void {
-    let build: ((recipe: string) => RawSolid) | null = null;
+function work(connectTo: typeof connect, mostMemory: number): void {
+    let module: WebAssembly.Module, modeler: ModelerExports | null = null, build: (recipe: string) => RawSolid;
     onmessage = ({ data }: MessageEvent<{ module?: WebAssembly.Module; recipe?: string }>) => {
-        if (data.module) build = connectTo(new WebAssembly.Instance(data.module, {}).exports as never);
+        if (data.module) module = data.module;
         if (data.recipe === undefined) return;
-        const made = build!(data.recipe);
+        if (!modeler) build = connectTo((modeler = new WebAssembly.Instance(module, {}).exports as unknown as ModelerExports));
+        const from = performance.now();
+        const made = { ...build(data.recipe), ms: performance.now() - from };
+        if (modeler.memory.buffer.byteLength > mostMemory) modeler = null;
         const of = [made.positions, made.normals, made.uvs, made.indices, made.groups].map((a) => a.buffer as ArrayBuffer);
         (postMessage as (m: unknown, t: Transferable[]) => void)(made, of);
     };
@@ -26,7 +34,7 @@ function work(connectTo: typeof connect): void {
 
 function start(module: WebAssembly.Module): Worker {
     // `__name` is what esbuild's `keepNames` wraps functions in, out of the worker's sight.
-    const url = URL.createObjectURL(new Blob([`const __name = (f) => f; (${work.toString()})(${connect.toString()});`], { type: "text/javascript" }));
+    const url = URL.createObjectURL(new Blob([`const __name = (f) => f; (${work.toString()})(${connect.toString()}, ${MOST_MEMORY});`], { type: "text/javascript" }));
     try {
         const worker = new Worker(url);
         worker.postMessage({ module });
@@ -47,6 +55,8 @@ export class AheadOfTime {
     private forms = new Map<string, Set<string>>();
     /** What a worker died of. */
     private bad = new Set<string>();
+    /** Those a preview shows something older for, by slot: only the last one asked for is still wanted. */
+    private wanted = new Map<string, { key: string; done: Promise<void>; end: () => void }>();
     /** Workers in a row that never answered. */
     private silent = 0;
     private idle: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +68,7 @@ export class AheadOfTime {
     constructor(
         private readonly module: () => Promise<WebAssembly.Module>,
         private readonly has: (key: string) => boolean,
-        private readonly done: (key: string, made: RawSolid) => void,
+        private readonly done: (key: string, made: RawSolid, ms: number) => void,
     ) {}
 
     /** The recipe is its own key; `slot` is where it is drawn, and what is drawn there in turn is a tween. */
@@ -76,6 +86,27 @@ export class AheadOfTime {
         if (this.building === key || this.waiting.some((w) => w.key === key)) return;
         if (this.waiting.length < MOST) this.waiting.push({ key, form: f });
         void this.next();
+    }
+
+    /** Before all others. Settles once it is there or never will be; null where only the page itself can build it. */
+    want(key: string, slot: string): Promise<void> | null {
+        const before = this.wanted.get(slot);
+        if (before?.key === key) return before.done;
+        if (typeof Worker === "undefined" || typeof Blob === "undefined" || this.refused || this.bad.has(key)) return null;
+        let end!: () => void;
+        const done = new Promise<void>((resolve) => (end = resolve));
+        this.wanted.set(slot, { key, done, end });
+        before?.end();
+        if (this.building !== key) void this.next();
+        return done;
+    }
+
+    private settle(key: string | null): void {
+        for (const [slot, w] of this.wanted) {
+            if (key !== null && w.key !== key) continue;
+            this.wanted.delete(slot);
+            w.end();
+        }
     }
 
     /** The file is here: whatever stood in the way may be gone. */
@@ -96,9 +127,13 @@ export class AheadOfTime {
             await new Promise((resolve) => setTimeout(resolve, 0));
             if (run !== this.run) return;
             clearTimeout(this.idle);
-            let key: string | undefined;
-            do key = this.waiting.shift()?.key;
-            while (key !== undefined && this.has(key));
+            const wanted = [...this.wanted.values()].map((w) => w.key);
+            for (const k of wanted) if (this.has(k)) this.settle(k);
+            let key = wanted.find((k) => !this.has(k));
+            if (key === undefined) {
+                do key = this.waiting.shift()?.key;
+                while (key !== undefined && this.has(key));
+            }
             if (key === undefined) {
                 this.building = null;
                 this.idle = setTimeout(() => this.stop(), IDLE_MS);
@@ -106,10 +141,11 @@ export class AheadOfTime {
             }
             this.building = key;
             const worker = (this.worker ??= start(module));
-            worker.onmessage = ({ data }: MessageEvent<RawSolid>) => {
+            worker.onmessage = ({ data }: MessageEvent<Sent>) => {
                 this.building = null;
                 this.silent = 0;
-                this.done(key, data);
+                this.done(key, data, data.ms);
+                this.settle(key);
                 void this.next();
             };
             worker.onerror = (e) => {
@@ -126,13 +162,15 @@ export class AheadOfTime {
     private died(key: string): void {
         this.bad.add(key);
         this.letGo();
-        if (++this.silent >= SILENT) this.refused = true;
+        this.settle(key);
+        if (++this.silent >= SILENT) this.refuse();
         void this.next();
     }
 
     private refuse(): void {
         this.refused = true;
         this.letGo();
+        this.settle(null);
     }
 
     private letGo(): void {
@@ -145,6 +183,7 @@ export class AheadOfTime {
 
     stop(): void {
         this.letGo();
+        this.settle(null);
         this.waiting = [];
         this.forms.clear();
     }
