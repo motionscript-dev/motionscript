@@ -5,26 +5,45 @@
 use super::near::Near;
 use super::refine::split;
 use super::simplify::Web;
-use super::surface::{Corner, Corners};
-use crate::boolean::Limits;
 use crate::fast::FastMap;
 use crate::math::*;
 use crate::mesh::{Group, Level, Mesh};
 
-/// How many triangles it may add.
-const MOST: usize = 150_000;
+/// How many triangles it may add, if no one says less.
+pub const MOST: usize = 150_000;
 /// What a clean edge or groove of 90 degrees comes to.
 const SQUARE: f64 = 0.16;
 const GROOVE: f64 = 0.2415;
+/// The cosine of 20 degrees. What bends less, as the sides of a round thing do, hardly wears, and needs no triangles.
+const BENDS: f64 = 0.94;
 
-/// Corners at one place as one point.
-fn weld(m: &Mesh) -> (Vec<D3>, Vec<u32>) {
+/// What `wear` finds out about a mesh. The mesh's own corners stay as they are, under their own numbers, and what is new comes after them.
+#[derive(Default)]
+pub struct Worn {
+    /// Per new corner where it is, the three of the mesh's own it lies between, and how much of it is each of theirs.
+    pub added: Vec<[f32; 3]>,
+    pub between: Vec<[u32; 3]>,
+    pub shares: Vec<[f32; 3]>,
+    /// The mesh's triangles in their order, each as those it was cut into.
+    pub indices: Vec<u32>,
+    /// Per triangle of the mesh, how many there are now up to it and with it.
+    pub ends: Vec<u32>,
+    /// Per corner, the new ones too: how sharply the surface bends out there and in.
+    pub wear: Vec<[f32; 2]>,
+    /// False if there was no room or time for triangles as fine as it wants.
+    pub full: bool,
+}
+
+/// Corners at one place as one point. What isn't a number is none.
+fn weld(positions: &[[f32; 3]]) -> (Vec<D3>, Vec<u32>) {
     let mut seen: FastMap<[u32; 3], u32> = FastMap::default();
     let mut points = Vec::new();
-    let point = m
-        .positions
+    let point = positions
         .iter()
         .map(|p| {
+            if !p.iter().all(|v| v.is_finite()) {
+                return u32::MAX;
+            }
             *seen.entry(p.map(|v| (v + 0.0).to_bits())).or_insert_with(|| {
                 points.push(p.map(|v| v as f64));
                 points.len() as u32 - 1
@@ -73,7 +92,7 @@ impl Ways {
     fn bends(&mut self, c: &[D3], reach: f64, own: D3) -> bool {
         self.0.iter_mut().any(|(near, faces, around)| {
             let least: f64 = (0..3).map(|k| (around.lo[k] * own[k]).min(around.hi[k] * own[k])).sum();
-            least < 0.97 && near.any(c, reach, |o| dot(faces[o as usize], own) < 0.97)
+            least < BENDS && near.any(c, reach, |o| dot(faces[o as usize], own) < BENDS)
         })
     }
 
@@ -82,125 +101,169 @@ impl Ways {
     }
 }
 
-/// What there is for it in any case, some second, however much the steps before it took.
-pub const OWN: u64 = 150_000_000;
+/// Work there is for it, some second, and how much of it a triangle takes at the least.
+const WORK: u64 = 150_000_000;
+const EACH: u64 = 110;
 
-/// False if there was no room or time for triangles as fine as it wants.
-pub fn wear(m: &mut Mesh, radius: f64, limits: &mut Limits) -> bool {
-    let (points, point) = weld(m);
-    let old: Vec<[u32; 3]> = triangles(m).collect();
-    let at = |t: &[u32; 3], points: &[D3]| t.map(|c| points[point[c as usize] as usize]);
-    let corners: Vec<[D3; 3]> = old.iter().map(|t| at(t, &points)).collect();
-    let normals: Vec<D3> = corners.iter().map(|[a, b, c]| unit(cross(sub(*b, *a), sub(*c, *a)))).collect();
-    let mut ways = Ways::of(&corners, &normals, 0.25 * radius);
-    // How long all the bends are together.
-    let mut long = 0.0;
-    let mut sides: FastMap<(u32, u32), u32> = FastMap::default();
-    for (i, t) in old.iter().enumerate() {
-        let v = t.map(|c| point[c as usize]);
-        for (a, b) in [(v[0], v[1]), (v[1], v[2]), (v[2], v[0])] {
-            if let Some(o) = sides.insert((a.min(b), a.max(b)), i as u32)
-                && dot(normals[o as usize], normals[i]) < 0.97
-            {
-                long += len(sub(points[a as usize], points[b as usize]));
-            }
+/// Points, triangles of them, and which of the mesh's own each is of.
+type Cut = (Vec<D3>, Vec<[u32; 3]>, Vec<u32>);
+
+/// How a mesh wears within each of the two radii: out in the first and in in the second. A radius of 0 asks for nothing.
+/// `most`: how many triangles it may add. None if there are too many to begin with.
+pub fn wear(positions: &[[f32; 3]], normals: &[[f32; 3]], indices: &[u32], radii: [f64; 2], most: usize) -> Option<Worn> {
+    let mut work = WORK.checked_sub(indices.len() as u64 / 3 * EACH)?;
+    let (points, point) = weld(positions);
+    let whole: Vec<[u32; 3]> = indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+    let at = |t: &[u32; 3]| t.map(|c| points[point[c as usize] as usize]);
+    // Those that are nothing, or name a corner there isn't, are left as they are.
+    let sound = |t: &[u32; 3]| t.iter().all(|c| point.get(*c as usize).is_some_and(|p| *p != u32::MAX)) && {
+        let [a, b, c] = at(t);
+        len(cross(sub(b, a), sub(c, a))) > 0.0
+    };
+    let old: Vec<u32> = (0..whole.len() as u32).filter(|t| sound(&whole[*t as usize])).collect();
+    let corners: Vec<[D3; 3]> = old.iter().map(|t| at(&whole[*t as usize])).collect();
+    let faces: Vec<D3> = corners.iter().map(|[a, b, c]| unit(cross(sub(*b, *a), sub(*c, *a)))).collect();
+    let start: Cut = (points.clone(), old.iter().map(|t| whole[*t as usize].map(|c| point[c as usize])).collect(), (0..old.len() as u32).collect());
+    let mut fine = start.clone();
+    let mut places: [Option<Places>; 2] = [None, None];
+    let mut full = true;
+    // The work is shared out among the cuts and what comes after.
+    let mut parts = 1 + 2 * radii.iter().filter(|r| **r > 0.0).count() as u64;
+    for (i, radius) in radii.into_iter().enumerate().filter(|r| r.1 > 0.0) {
+        let mut asked = Asked { ways: Ways::of(&corners, &faces, 0.25 * radius), faces: &faces, long: 0.0, widest: 0.0, work };
+        asked.measure(&start);
+        let ((p, tris, of), _) = asked.cut(&start, 0.4 * radius, 2.0 * radius, 2 * MOST, parts);
+        places[i] = Some(Places::of(&p, &tris, &of, &faces, radius));
+        if most > 0 {
+            let (next, fits) = asked.cut(&fine, 0.5 * radius, 0.5 * radius, old.len() + most - fine.1.len(), parts - 1);
+            (fine, full) = (next, full && fits);
+        }
+        work = asked.work;
+        parts -= 2;
+    }
+
+    let (p, tris, of) = fine;
+    let mut out = Worn { full, ..Default::default() };
+    let mut known: FastMap<[u32; 3], u32> = FastMap::default();
+    let mut cut: Vec<Vec<u32>> = vec![Vec::new(); whole.len()];
+    for (tri, t) in tris.iter().zip(&of) {
+        let own = whole[old[*t as usize] as usize];
+        let [a, b, c] = at(&own);
+        let n = cross(sub(b, a), sub(c, a));
+        let all = dot(n, n);
+        for &v in tri {
+            let id = if let Some(k) = (0..3).find(|k| point[own[*k] as usize] == v) {
+                own[k]
+            } else {
+                let q = sub(p[v as usize], a);
+                let (y, z) = (dot(cross(q, sub(c, a)), n) / all, dot(cross(sub(b, a), q), n) / all);
+                let share = [1.0 - y - z, y, z].map(|s| if s.abs() < 1e-9 { 0.0 } else { s });
+                // On a side it is one with what lies there beyond it, if that has the same corners.
+                let ends = match (0..3).find(|k| share[*k] == 0.0) {
+                    Some(k) => [own[(k + 1) % 3], own[(k + 2) % 3]],
+                    None => [u32::MAX, old[*t as usize]],
+                };
+                *known.entry([v, ends[0].min(ends[1]), ends[0].max(ends[1])]).or_insert_with(|| {
+                    out.added.push(p[v as usize].map(|v| v as f32));
+                    out.between.push(own);
+                    out.shares.push(share.map(|s| s as f32));
+                    (positions.len() + out.added.len()) as u32 - 1
+                })
+            };
+            cut[old[*t as usize] as usize].push(id);
         }
     }
-    let widest = corners.iter().flatten().fold(0.0f64, |m, p| m.max(len(*p)));
-    // Cut where it bends within `reach`, to sides of `fine` or as much longer as there is room for.
-    let mut cut = |fine: f64, reach: f64, most: usize, share: u64| {
-        let enough = limits.work / share;
-        let mut to = |fine: f64, (p, tris, of): &mut (Vec<D3>, Vec<[u32; 3]>, Vec<u32>)| {
-            let (mut asked, ask) = (0, 4 * (1 + ways.0.len() as u64));
-            let time = limits.work.saturating_sub(enough);
-            let fits = split(p, tris, of, old.len() + most, &mut |c, t| {
-                let long = (0..3).any(|k| len(sub(c[(k + 1) % 3], c[k])) > fine);
-                asked += if long { ask } else { 0 };
-                long && asked < time && ways.bends(&c, reach, normals[t as usize])
-            }) && asked < time;
-            let work = ways.work() + 20 * tris.len() as u64;
-            limits.work = limits.work.saturating_sub(work);
-            fits && limits.work >= enough
+    for (own, cut) in whole.iter().zip(&cut) {
+        out.indices.extend_from_slice(if cut.is_empty() { own } else { cut });
+        out.ends.push(out.indices.len() as u32 / 3);
+    }
+
+    let wide = |n: &[f32; 3]| n.map(|v| v as f64);
+    let blank = [0.0; 3];
+    let normal = |i: usize| wide(normals.get(i).unwrap_or(&blank));
+    let mut seen: Vec<(D3, f64, D3)> = Vec::new();
+    for i in 0..positions.len() + out.added.len() {
+        let (at, own) = match i.checked_sub(positions.len()) {
+            None => (wide(&positions[i]), normal(i)),
+            Some(k) => {
+                let (of, share) = (out.between[k], out.shares[k]);
+                (wide(&out.added[k]), unit((0..3).fold([0.0; 3], |a, k| add(a, mul(normal(of[k] as usize), share[k] as f64)))))
+            }
         };
-        let whole = (points.clone(), old.iter().map(|t| t.map(|c| point[c as usize])).collect::<Vec<_>>(), (0..old.len() as u32).collect::<Vec<_>>());
+        let mut wear = [0.0; 2];
+        for (k, places) in places.iter().enumerate() {
+            if let Some(places) = places.as_ref().filter(|_| at.iter().all(|v| v.is_finite())) {
+                wear[k] = places.bend(mul(at, 1.0 / radii[k]), own, &mut seen)[k];
+            }
+        }
+        out.wear.push(wear);
+    }
+    Some(out)
+}
+
+/// Cuts triangles where the surface bends, for as long as there is work left.
+struct Asked<'a> {
+    ways: Ways,
+    faces: &'a [D3],
+    /// How long all the bends are together, and how far out the mesh reaches.
+    long: f64,
+    widest: f64,
+    work: u64,
+}
+
+impl Asked<'_> {
+    fn measure(&mut self, (points, tris, _): &Cut) {
+        let mut sides: FastMap<(u32, u32), u32> = FastMap::default();
+        for (i, v) in tris.iter().enumerate() {
+            for (a, b) in [(v[0], v[1]), (v[1], v[2]), (v[2], v[0])] {
+                if let Some(o) = sides.insert((a.min(b), a.max(b)), i as u32)
+                    && dot(self.faces[o as usize], self.faces[i]) < BENDS
+                {
+                    self.long += len(sub(points[a as usize], points[b as usize]));
+                }
+            }
+        }
+        self.widest = points.iter().fold(0.0f64, |m, p| m.max(len(*p)));
+    }
+
+    fn to(&mut self, fine: f64, reach: f64, most: usize, enough: u64, (p, tris, of): &mut Cut) -> bool {
+        let (mut asked, ask) = (0, 4 * (1 + self.ways.0.len() as u64));
+        let time = self.work.saturating_sub(enough);
+        let before = tris.len();
+        let fits = split(p, tris, of, before + most, &mut |c, t| {
+            let long = (0..3).any(|k| len(sub(c[(k + 1) % 3], c[k])) > fine);
+            asked += if long { ask } else { 0 };
+            long && asked < time && self.ways.bends(&c, reach, self.faces[t as usize])
+        }) && asked < time;
+        let work = self.ways.work() + 20 * tris.len() as u64;
+        self.work = self.work.saturating_sub(work);
+        fits && self.work >= enough
+    }
+
+    /// Cut where it bends within `reach`, to sides of `fine` or as much longer as there is room for, with one of so many
+    /// parts of the work that is left.
+    fn cut(&mut self, whole: &Cut, fine: f64, reach: f64, most: usize, parts: u64) -> (Cut, bool) {
+        let enough = self.work / parts * (parts - 1);
         // Along the bends alone there are so many, and some more: what surely is too many needn't be tried.
-        if long / fine * (reach / fine).max(1.0) < 2.0 * most as f64 {
+        if self.long / fine * (reach / fine).max(1.0) < 2.0 * most as f64 {
             let mut all = whole.clone();
-            if to(fine, &mut all) {
+            if self.to(fine, reach, most, enough, &mut all) {
                 return (all, true);
             }
         }
         // Finer and finer from what is coarse, up to the last that fits.
-        let mut best = whole;
-        let steps = (1..).take_while(|k| fine * (1..*k).fold(1.0, |f, _| f * 1.6) < 2.0 * widest).count();
+        let mut best = whole.clone();
+        let steps = (1..).take_while(|k| fine * (1..*k).fold(1.0, |f, _| f * 1.6) < 2.0 * self.widest).count();
         for k in (1..=steps).rev() {
             let mut next = best.clone();
-            if !to(fine * (0..k).fold(1.0, |f, _| f * 1.6), &mut next) {
+            let left = most.saturating_sub(next.1.len() - whole.1.len());
+            if !self.to(fine * (0..k).fold(1.0, |f, _| f * 1.6), reach, left, enough, &mut next) {
                 break;
             }
             best = next;
         }
         (best, false)
-    };
-    let places = {
-        let ((p, tris, of), _) = cut(0.4 * radius, 2.0 * radius, 2 * MOST, 2);
-        Places::of(&p, &tris, &of, &normals, radius)
-    };
-    let ((p, tris, of), full) = cut(0.5 * radius, radius, MOST, 4);
-    if tris.len() > old.len() {
-        let mut corners = Corners::new(p.len());
-        let mut parts: Vec<Vec<u32>> = vec![Vec::new(); m.groups.len()];
-        let part = |t: u32| m.groups.partition_point(|g| g.start <= 3 * t) - 1;
-        for (tri, t) in tris.iter().zip(&of) {
-            let c = old[*t as usize];
-            let [a, b, d] = at(&c, &points);
-            let n = cross(sub(b, a), sub(d, a));
-            let all = dot(n, n).max(1e-300);
-            for &v in tri {
-                let q = sub(p[v as usize], a);
-                let (y, z) = (dot(cross(q, sub(d, a)), n) / all, dot(cross(sub(b, a), q), n) / all);
-                let w = [1.0 - y - z, y, z];
-                let mix = |f: &dyn Fn(usize) -> f64| (0..3).map(|k| w[k] * f(c[k] as usize)).sum::<f64>();
-                let look = if let Some(k) = (0..3).find(|k| point[c[*k] as usize] == v) {
-                    let i = c[k] as usize;
-                    Corner { at: p[v as usize], normal: m.normals[i].map(|v| v as f64), uv: m.uvs[i].map(|v| v as f64) }
-                } else {
-                    let normal = unit_or(std::array::from_fn(|i| mix(&|c| m.normals[c][i] as f64)), n);
-                    Corner { at: p[v as usize], normal, uv: std::array::from_fn(|i| mix(&|c| m.uvs[c][i] as f64)) }
-                };
-                parts[part(*t)].push(corners.id(v, look));
-            }
-        }
-        m.positions = corners.list.iter().map(|c| c.at.map(|v| v as f32)).collect();
-        m.normals = corners.list.iter().map(|c| c.normal.map(|v| v as f32)).collect();
-        m.uvs = corners.list.iter().map(|c| c.uv.map(|v| v as f32)).collect();
-        m.indices.clear();
-        for (g, part) in m.groups.iter_mut().zip(parts) {
-            *g = Group { start: m.indices.len() as u32, count: part.len() as u32, ..*g };
-            m.indices.extend(part);
-        }
     }
-    let mut seen: Vec<(D3, f64, D3)> = Vec::new();
-    m.wear = (0..m.positions.len())
-        .map(|i| {
-            let (p, own) = (m.positions[i].map(|v| v as f64), m.normals[i].map(|v| v as f64));
-            seen.clear();
-            places.around(mul(p, 1.0 / radius), &mut seen);
-            if seen.iter().all(|s| dot(s.2, own) > 0.9999) {
-                return [0.0; 2];
-            }
-            // The way the whole place faces, so that both sides of an edge agree.
-            let faces = seen.iter().fold([0.0; 3], |a, (_, w, n)| add(a, mul(*n, w * (0.2 + dot(*n, own)).clamp(0.0, 1.0))));
-            let (n, mut out, mut into) = (unit(faces), 0.0, 0.0);
-            for (q, w, o) in &seen {
-                let h = dot(*q, n);
-                if h < 0.0 { out -= h * w * (1.0 + dot(n, *o)) / 2.0 } else { into += h * w }
-            }
-            // A small rest is the triangles', not the form's.
-            [out / SQUARE, into / GROOVE].map(|v| ((v - 0.02) / 0.98).clamp(0.0, 1.0) as f32)
-        })
-        .collect();
-    full
 }
 
 /// A surface as patches much smaller than the radius: where, how large, and facing where. The radius is their 1.
@@ -234,6 +297,24 @@ impl Places {
         Places(out)
     }
 
+    /// How much it bends at `p`, a corner that faces `own`: out and in.
+    fn bend(&self, p: D3, own: D3, seen: &mut Vec<(D3, f64, D3)>) -> [f32; 2] {
+        seen.clear();
+        self.around(p, seen);
+        if seen.iter().all(|s| dot(s.2, own) > 0.9999) {
+            return [0.0; 2];
+        }
+        // The way the whole place faces, so that both sides of an edge agree.
+        let faces = seen.iter().fold([0.0; 3], |a, (_, w, n)| add(a, mul(*n, w * (0.2 + dot(*n, own)).clamp(0.0, 1.0))));
+        let (n, mut out, mut into) = (unit(faces), 0.0, 0.0);
+        for (q, w, o) in seen {
+            let h = dot(*q, n);
+            if h < 0.0 { out -= h * *w * (1.0 + dot(n, *o)) / 2.0 } else { into += h * *w }
+        }
+        // A small rest is the triangles', not the form's.
+        [out / SQUARE, into / GROOVE].map(|v| ((v - 0.02) / 0.98).clamp(0.0, 1.0) as f32)
+    }
+
     /// Each patch within reach from `p`, and how much it counts there: more the nearer it is.
     fn around(&self, p: D3, out: &mut Vec<(D3, f64, D3)>) {
         let cell = p.map(|v| v.floor() as i32);
@@ -252,7 +333,7 @@ impl Places {
 
 /// The same vertices with fewer triangles, once per share of them.
 pub fn levels(m: &mut Mesh, shares: &[f64]) {
-    let (points, point) = weld(m);
+    let (points, point) = weld(&m.positions);
     let ids: Vec<[u32; 3]> = triangles(m).collect();
     let part: Vec<u32> = m.groups.iter().enumerate().flat_map(|(i, g)| std::iter::repeat_n(i as u32, g.count as usize / 3)).collect();
     let normals: Vec<D3> = m.normals.iter().map(|n| n.map(|v| v as f64)).collect();

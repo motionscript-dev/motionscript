@@ -3,6 +3,7 @@
 //! `reserve(n)`, write the recipe there, `build(at, n)`, then `buffers(built, out)` for where everything is, and
 //! `release(built)`. Built or not, there is a result to read and release.
 
+use crate::detail::wear::Worn;
 use crate::{Built, Issue};
 
 pub struct Outcome {
@@ -59,14 +60,50 @@ pub unsafe extern "C" fn buffers(o: *const Outcome, out: *mut usize) {
     unsafe { std::slice::from_raw_parts_mut(out, 12) }.copy_from_slice(&words);
 }
 
-/// Address and length, in numbers, of `Mesh::wear`. Nothing if the recipe doesn't ask for it.
+/// How a mesh wears (`detail::wear::wear`): of so many corners the positions, then the normals, then the indices of all
+/// triangles, at `at`, which it frees. Null if there are too many.
 ///
 /// # Safety
-/// `build` returned `o`, and `out` has room for two words.
+/// `reserve(24 * corners + 4 * indices)` returned `at`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wear(o: *const Outcome, out: *mut usize) {
-    let w = unsafe { &*o }.built.as_ref().map_or(&[][..], |b| &b.mesh.wear);
-    unsafe { std::slice::from_raw_parts_mut(out, 2) }.copy_from_slice(&[w.as_ptr() as usize, w.len() * 2]);
+pub unsafe extern "C" fn wear(at: *mut u8, corners: usize, indices: usize, out: f64, into: f64, most: usize) -> *mut Worn {
+    let words = unsafe { std::slice::from_raw_parts(at as *const u32, 6 * corners + indices) };
+    let (floats, words) = words.split_at(6 * corners);
+    // Bits are bits, and the memory behind a page's is aligned for all of them.
+    let floats = unsafe { std::slice::from_raw_parts(floats.as_ptr() as *const [f32; 3], 2 * corners) };
+    let worn = crate::detail::wear::wear(&floats[..corners], &floats[corners..], words, [out, into], most);
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(at, 24 * corners + 4 * indices)) });
+    worn.map_or(std::ptr::null_mut(), |w| Box::into_raw(Box::new(w)))
+}
+
+/// Fills `out` with where the arrays of `Worn` are and how many numbers they have: `added`, `between` and `shares`, all as
+/// long, `indices`, `ends`, one per triangle there was, and `wear`; and whether it is `full`.
+///
+/// # Safety
+/// `wear` returned `o`, and `out` has room for ten words.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn worn(o: *const Worn, out: *mut usize) {
+    let w = unsafe { &*o };
+    let words = [
+        w.added.as_ptr() as usize,
+        w.between.as_ptr() as usize,
+        w.shares.as_ptr() as usize,
+        w.added.len() * 3,
+        w.indices.as_ptr() as usize,
+        w.indices.len(),
+        w.ends.as_ptr() as usize,
+        w.wear.as_ptr() as usize,
+        w.wear.len() * 2,
+        w.full as usize,
+    ];
+    unsafe { std::slice::from_raw_parts_mut(out, 10) }.copy_from_slice(&words);
+}
+
+/// # Safety
+/// `wear` returned `o`, and it is not used again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn release_worn(o: *mut Worn) {
+    drop(unsafe { Box::from_raw(o) });
 }
 
 /// Level `i` of `Mesh::levels`: address and length of its indices and of its groups. Gives how far it moved the

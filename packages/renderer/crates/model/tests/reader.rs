@@ -19,7 +19,7 @@ fn a_recipe_as_a_whole() {
     let nodes = r#""nodes":{"wall":{"op":"box","width":1,"height":1,"depth":1}}"#;
     assert_eq!(of(&format!(r#""v":2,"root":"wall",{nodes}"#)), r#"a recipe needs `"v": 1`, the version of its format"#);
     assert_eq!(of(&format!(r#""v":1,"root":"wal",{nodes}"#)), r#"`root` is "wal", but there is no such step; did you mean `wall`?"#);
-    assert!(of(r#""v":1,"root":"a","steps":{}"#).contains("has no `steps`; it takes `v`, `root`, `nodes`, `wear` and `levels`"));
+    assert!(of(r#""v":1,"root":"a","steps":{}"#).contains("has no `steps`; it takes `v`, `root`, `nodes` and `levels`"));
     assert!(told("[1]").contains("a recipe is an object with"));
     assert!(told("{\n\"v\":1,\n}").contains("(line 3, near"));
     assert!(told(r#"{"v":1,"v":1}"#).contains("\"v\" is given twice"));
@@ -183,7 +183,6 @@ fn a_detail() {
     assert_eq!(told(flat), "`a`: it needs a solid, and `b` is none: it is flat, so it has no inside; use a thin box or cylinder, or `solidify` it first");
     let whole = |rest: &str| told(&format!(r#"{{"v":1,"root":"b",{rest},"nodes":{{"b":{{"op":"box","width":1,"height":1,"depth":1}}}}}}"#));
     assert_eq!(whole(r#""levels":[0.2,0.5]"#), "`levels` must be a list of 1 to 4 shares of the triangles between 0 and 1, each smaller than the one before, such as [0.5, 0.2, 0.05]");
-    assert_eq!(whole(r#""wear":0"#), "`wear` must be a number between 0.000001 and 1000000, but it is 0");
 }
 
 #[test]

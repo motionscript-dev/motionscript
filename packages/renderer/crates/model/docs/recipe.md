@@ -234,7 +234,6 @@ Beside `root`:
 
 | Field | Meaning |
 | --- | --- |
-| `wear` | a radius. Each corner gets how much its surroundings within it bend out (edges, which wear) and in (creases, where dirt gathers), from 0 to 1. A clean edge of 90 degrees is about 0.75, a corner 1. It doesn't depend on how fine the triangles are. Around 0.02 for furniture, 0.1 for a building |
 | `levels` | up to four shares of the triangles, each smaller, such as `[0.4, 0.1, 0.03]`: simpler versions for farther away, each with how far its surface moved. They share the corners of the full one |
 
 ## Limits

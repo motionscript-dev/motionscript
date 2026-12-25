@@ -7,7 +7,7 @@
 3. **Cut** (`solid.rs`, `boolean.rs`, `exact.rs`, `triangulate.rs`). A whole tree of unions and cuts is one pass, in the frame of its first solid. Corners are integers, planes exact, and cut corners fractions that are rounded once, at the end. So there is no tolerance, and what comes out is closed.
 4. **Mesh** (`mesh.rs`). Normals, UVs and parts are worked out last. Each triangle carries a surface number: its shape, and the facet of it. The shape's own surface is asked for the normal and UV there, so a cut never blurs either. A cutter without a part of its own has a leaf for every part it could cut into, and the boolean asks `Cutters` which one a piece belongs to.
 
-5. **Finish** (`mesh::finish`). `wear` and `levels`, if the recipe asks for them.
+5. **Finish** (`mesh::finish`). `levels`, if the recipe asks for them.
 
 A shape that nothing cuts skips 3 and is drawn with the vertices the renderer always gave it.
 
@@ -21,7 +21,7 @@ A shape that nothing cuts skips 3 and is drawn with the vertices the renderer al
 - **`refine.rs`** cuts triangles for the rest: across an axis for `deform.rs`, or the longest side first until all are short, for `displace.rs` and `wear.rs`. Both sides of an edge are cut at the same point, so there are no cracks.
 - **`deform.rs` and `displace.rs`** work out normals from the function that moves the points and not from the triangles, which is why coarse ones still shade smoothly. Where faces meet, `displace` moves a corner so that each face there goes out by its own share (none, where `slope` leaves one out), and the corners beside it slide along, or the edge would pass them and fold the face over. The ends that `bend`, `twist` and `taper` go by are those of the finished pieces: bounds before a cut are too long.
 - **`simplify.rs`** moves a corner onto a neighbour, the one that costs least first (quadrics, and how much normals change). Nothing gets new coordinates, so UVs, seams and parts stay right and the levels share one list of corners. How far it is off is measured from the surface there was at first, both ways, since many small steps add up: along the way at points on each new triangle, and at the end more finely, from the worst points on to where it is worse still. If that is more than `error`, it starts over with less.
-- **`wear.rs`** takes, per corner, the area within the radius by how far it lies above or below the plane there. That is an integral over the surface, so it doesn't matter how it is cut into triangles. It is first tried on coarse ones, then on ever finer ones for as long as the budget lets it.
+- **`wear.rs`** isn't a step but works on any mesh of triangles, a model file's too, for a material that has `edges` or `creases`. For each corner it takes the area within a radius by how far that lies above or below the plane there, which is an integral over the surface, so it doesn't matter how it is cut into triangles. A clean edge of 90 degrees is about 0.75, a corner 1, and from an edge it falls in a straight line to 0.2 at half the radius. A large flat face has no corners near its edges, so triangles are cut there first, to sides of half the radius: new corners come after the mesh's own, each said by the three it lies between. It is tried on coarse triangles first, then on ever finer ones for as long as the budget lets it.
 
 ## Sculpting
 
@@ -58,7 +58,7 @@ A few lines of JSON can ask for a thousand solids in one place, so what is spent
 
 - Reading counts shapes and triangles, and builds none: copies stay a rule until they are laid out, and which faces a shape has is found on a coarse one.
 - `Room` in `model.rs` counts what laying out makes and compares, over all steps.
-- `Limits` in `boolean.rs`: `work` is shared by all booleans and detail steps of the model, with `wear` and `levels`, and `room` is an estimate of the bytes that one of them holds. A detail step asks for both before it begins, by its triangles (`apply` in `detail/mod.rs`, from measurements), and what it leaves is taken off `room` for good. Work that only shows as it goes, such as looking for what is near (`Near::work`), is paid for as it is done (`Job::spend`).
+- `Limits` in `boolean.rs`: `work` is shared by all booleans and detail steps of the model, with `levels`, and `room` is an estimate of the bytes that one of them holds. A detail step asks for both before it begins, by its triangles (`apply` in `detail/mod.rs`, from measurements), and what it leaves is taken off `room` for good. Work that only shows as it goes, such as looking for what is near (`Near::work`), is paid for as it is done (`Job::spend`).
 - The finished pieces have 8 million triangles at most.
 
 ## The same everywhere
