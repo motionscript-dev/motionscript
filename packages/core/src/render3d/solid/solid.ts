@@ -371,11 +371,14 @@ function tapered(tube: Record<string, unknown>, name: string | undefined): Solid
     // The modeler has the words for what is wrong.
     if (more.length > 0 || typeof from !== "number" || typeof to !== "number" || !(from >= 0 && to >= 0)) return new Solid("tube", tube, name);
     const [along, around] = Array.isArray(segments) ? segments as (number | undefined)[] : [];
+    const sides = typeof around === "number" && around >= 3 ? around : AROUND;
     // A sweep starts at its full size, so a point there is only nearly one.
     const start = Math.max(from, to / 1000);
     return new Solid("sweep", {
         ...own, smooth: true, path: { circle: start, segments: around ?? AROUND }, endScale: start === 0 ? 1 : to / start,
         ...(along !== undefined && { segments: along }),
+        // A sweep turns hard edges where few sides meet, and a tube is round however few it has.
+        ...(sides < 16 && own.crease === undefined && { crease: Math.min(80, 360 / sides + 10) }),
     }, name ?? "tube");
 }
 /** As many as a tube of one radius has. */
