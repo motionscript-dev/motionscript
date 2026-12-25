@@ -1,7 +1,7 @@
 import { Env, Graphics3D, Mat, Scene3D, type Material3D, type Subframe } from "@motionscript/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { NativeRenderer } from "../index.js";
-import { adapter, grey, lab, linear, most, sunAt, type Rgb } from "./lab.js";
+import { adapter, grey, lab, linear, most, picture, sunAt, type Rgb } from "./lab.js";
 
 /** What stands near a surface takes from its light and sends back, against rays traced through the same boxes. */
 
@@ -374,6 +374,21 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
                 expect(on[i]!, `metalness ${metalness}, row ${y}, channel ${c}: ${off[i]}`).toBeLessThanOrEqual(off[i]! - (y === 158 && c === 1 ? 3 : 0));
             }
         }
+        one.free();
+    });
+
+    it("leaves dark what an occlusion picture hides, whatever stands near", async () => {
+        const one = lab(240);
+        const hides = picture(4, () => [0, 0, 0]);
+        // A wall of metal, and a bright board that stands out of it.
+        const scene = (indirect: boolean, occlusion?: typeof hides) => all(new Scene3D().perspective({ position: [0.6, 0.4, 5], target: [0, 0, 0], fov: 30 }).tone({ mapping: "none" }))
+            .indirect(indirect)
+            .draw(new Graphics3D().box({ width: 6, height: 4, depth: 0.2, position: [0, 0, -0.1], material: Mat.lit({ fill: "#d9b36a", metalness: 1, roughness: 0.6, maps: { occlusion } }) })
+                .box({ width: 4, height: 0.1, depth: 1, position: [0, 0, 0.5], material: Mat.lit({ fill: "#ffffff", shading: "unlit" }) }));
+        const above = (100 * 240 + 120) * 4;
+        const added = async (occlusion?: typeof hides) => (await one.draw(scene(true, occlusion)))[above]! - (await one.draw(scene(false, occlusion)))[above]!;
+        expect(await added()).toBeGreaterThan(20);
+        expect(Math.abs(await added(hides))).toBeLessThanOrEqual(1);
         one.free();
     });
 

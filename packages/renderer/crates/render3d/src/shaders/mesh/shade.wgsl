@@ -236,9 +236,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         }
         let indirect = indirect_light(in.clip.xy, in.fog_depth, view_n);
         let visibility = occlusion * indirect.visibility;
+        // What a picture hides is hidden by the surface itself, and nothing near lights it there.
+        let bounce = indirect.bounce * occlusion;
         if (kind == 5u) {
             // The environment has no direction to make bands of, but for a studio's panels.
-            outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + toon_surroundings(n, environment, visibility, in, shadows_on) + indirect.bounce) * diffuse.rgb + direct_specular + base_emission;
+            outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + toon_surroundings(n, environment, visibility, in, shadows_on) + bounce) * diffuse.rgb + direct_specular + base_emission;
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), 1.0);
         }
 
@@ -286,7 +288,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             }
         }
         // What hides the rest is lit as what lights the surface from there is.
-        let nearby = indirect.bounce / max(1.0 - indirect.visibility, 0.02);
+        let nearby = bounce / max(1.0 - visibility, 0.02);
         var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen, nearby) * single + multi * mix(nearby, cos_w, specular_seen);
         var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * cos_w;
         // What a sheen leaves of the light for the layers under it.
@@ -300,10 +302,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             indirect_specular = indirect_specular * under_sheen;
         }
         // @end
-        indirect_diffuse = indirect_diffuse * visibility + indirect.bounce * m.diffuse_contribution * (1.0 - total_d) * under_sheen;
+        indirect_diffuse = indirect_diffuse * visibility + bounce * m.diffuse_contribution * (1.0 - total_d) * under_sheen;
         // @maps
         if (LAYERED && feat(G_SHEEN)) {
-            g_sheen_ambient = g_sheen_ambient * visibility + indirect.bounce * draw.sheen.rgb * ibl_sheen(n, v, draw.sheen.w);
+            g_sheen_ambient = g_sheen_ambient * visibility + bounce * draw.sheen.rgb * ibl_sheen(n, v, draw.sheen.w);
         }
         // @end
 
