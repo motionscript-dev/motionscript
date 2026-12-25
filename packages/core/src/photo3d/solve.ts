@@ -115,13 +115,28 @@ export function badnessIn(problem: Problem, story: Story): number {
     return badness(problem, factsWith(problem, story), story.p) + droppingAll(story.wrong.size, story.marks.length) + story.swapped.length * SWAP;
 }
 
+const STORIES = new WeakMap<Begun, Story>();
+
 /** Leaves out or exchanges back marks the others speak against, one after another, at most two. */
-export function doubted({ problem, fits }: Begun): Story {
+export function doubted(begun: Begun): Story {
+    const story = STORIES.get(begun) ?? doubt(begun);
+    STORIES.set(begun, story);
+    return story;
+}
+
+/** Whether one or two marks that are wrong are all there is to explain. */
+export function explainsAll(problem: Problem, story: Story): boolean {
+    return story.wrong.size + story.swapped.length > 0 && costOf(sumOf(problem, factsWith(problem, story), problem.free, SOLVING), story.p) < GOOD * (story.marks.length - story.wrong.size);
+}
+
+/** What a mark costs on average in a fit with nothing left to explain. */
+const GOOD = 1.6;
+
+function doubt({ problem, fits }: Begun): Story {
     let story = told({ problem, fits });
     for (let round = 0; round < 2; round++) {
         const sum = sumOf(problem, factsWith(problem, story), problem.free, SOLVING);
-        // A good fit has nothing to explain.
-        if (costOf(sum, story.p) < 1.6 * (story.marks.length - story.wrong.size)) break;
+        if (costOf(sum, story.p) < GOOD * (story.marks.length - story.wrong.size)) break;
         const spread = spreadAt(sum, story.p), used = usedBy(sum, story.p, spread);
         let best: Story | null = null, least = badnessOf(problem, sum.terms as readonly Fact[], story.p, used);
         // A wrong mark can have led to the wrong view as well.

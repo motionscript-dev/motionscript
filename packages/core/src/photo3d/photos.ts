@@ -3,7 +3,7 @@ import { costOf } from "./least-squares";
 import { axesOf, FIRM, longOf, MARK_ERROR, refuse, wholeOf } from "./problem";
 import { report, type Found } from "./report";
 import { falseSaying, narrowed } from "./sayings";
-import { badness, badnessIn, begin, doubted, dropping, finish, solve, SWAP, underFloor, type Begun, type Solved } from "./solve";
+import { badness, badnessIn, begin, doubted, dropping, explainsAll, finish, solve, SWAP, underFloor, type Begun, type Solved } from "./solve";
 import { SOLVING } from "./start";
 import type { Photo3D, PhotoInput3D, PhotoPixel3D, PhotoSolution3D } from "./types";
 import { DEG, dot, elevationOf } from "./view";
@@ -92,7 +92,7 @@ function flippedIn(input: PhotoInput3D, begun: Begun | null): FlippedPhoto | nul
         const shared = (a: number, b: number) => points.filter(({ pixels }) => pixels[photos[a].name] && pixels[photos[b].name]).length;
         const through = cameras.some((a, i) => cameras.some((b, j) => i < j && shared(i, j) >= SHARED && dot(axesOf(p, a)[2], axesOf(p, b)[2]) < Math.cos(OPPOSITE)));
         const off = costOf({ terms: facts.filter((fact) => fact.about === "mark"), weights: SOLVING }, p);
-        if (!through && off < 2 * marks.length) return null;
+        if (!through && (off < 2 * marks.length || explainsAll(begun.problem, doubted(begun)))) return null;
     }
     const told = begun ? badness(begun.problem, begun.problem.facts, begun.fits[0].p) : Infinity;
     const tried = photos.flatMap(({ name }) => {
