@@ -179,6 +179,17 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         }
     });
 
+    it("exchanges two marks of one photo back where the other three agree", () => {
+        for (const [i, [a, b]] of ([["heel left", "side right"], ["foot left", "heel right"], ["nose", "side left"]] as const).entries()) {
+            const r = random(4200 + i), { input, points } = marked(r, creature(r), around(r, 4), { px: 2 });
+            const at = (name: string) => points.find((point) => point.name === name)!.pixels["photo 1"];
+            const wrong = points.map((point) => (point.name !== a && point.name !== b ? point : { ...point, pixels: { ...point.pixels, "photo 1": at(point.name === a ? b : a) } }));
+            const answer = solvePhotos3D({ ...input, points: wrong });
+            expect(answer.swapped.map(({ photo, names }) => [photo, ...[...names].sort()])).toEqual([["photo 1", a, b]]);
+            expect(answer.points.some((point) => point.marks.some((mark) => mark.wrong)) || answer.leftOut.length > 0).toBe(false);
+        }
+    });
+
     it("uses upright edges, a level rim and the whole picture of a crop", () => {
         const r = random(41), photo = view({ azimuth: 40, elevation: 22, fov: 34, roll: 3, middle: [0, 0.4, 0] }), thing = creature(r);
         const guesses = guess(r, thing.spots, 0.08);

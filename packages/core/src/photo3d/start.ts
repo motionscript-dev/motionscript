@@ -93,19 +93,24 @@ function posesOf(problem: Problem, p: Float64Array, k: number, placed: readonly 
     return fits.map((fit) => fit.p);
 }
 
-/** Views of one photo that fit all but two of its marks, and which two (least trimmed squares): a wrong pair can pull every ordinary fit far away. */
-export function trimmedPoses(problem: Problem): { p: Float64Array; out: [number, number] }[] {
-    const placed = problem.given.map((axes) => axes.every(Boolean));
-    const marks = problem.marks.map((mark, i) => ({ mark, i })).filter(({ mark }) => placed[mark.point]);
-    if (problem.photos.length > 1 || marks.length < 7) return [];
-    const c = problem.cameras[0], lens = problem.lenses[0];
-    const camera = problem.facts.filter((fact) => fact.about === "camera");
-    const facts = marks.map(({ mark }) => problem.facts.find((fact) => fact.about === "mark" && fact.points[0] === mark.point)!);
+/** A view of one photo that fits all but two of its marks, and which two. */
+export interface TrimmedPose {
+    p: Float64Array;
+    out: [number, number];
+}
+
+/** Views of photo `k` that fit all but two of its marks of the points `placed` in `start` (least trimmed squares): a wrong pair can pull every ordinary fit far away. */
+export function trimmedPoses(problem: Problem, k: number, start: Float64Array, placed: readonly boolean[]): TrimmedPose[] {
+    const marks = problem.marks.map((mark, i) => ({ mark, i })).filter(({ mark }) => mark.photo === k && placed[mark.point]);
+    if (marks.length < 7) return [];
+    const c = problem.cameras[k], lens = problem.lenses[k];
+    const camera = problem.facts.filter((fact) => fact.about === "camera" && (fact.photo === k || fact.photo < 0));
+    const facts = marks.map(({ mark }) => problem.facts.find((fact) => fact.about === "mark" && fact.photo === k && fact.points[0] === mark.point)!);
     const free = [0, 1, 2, 3, 4, 5].map((i) => c + i);
-    if (problem.free.includes(lens)) free.push(lens);
-    const place = ({ point }: { point: number }): Row => { const at = problem.points[point]; return [problem.start[at], problem.start[at + 1], problem.start[at + 2]]; };
+    if (lens === c + LOG_F && problem.free.includes(lens)) free.push(lens);
+    const place = ({ point }: { point: number }): Row => { const at = problem.points[point]; return [start[at], start[at + 1], start[at + 2]]; };
     const fits = viewsAt([-10, 15, 45]).flatMap((axes) => {
-        const p = problem.start.slice();
+        const p = start.slice();
         if (!faceTo(p, c, lens, axes, marks.map(({ mark }) => place(mark)), marks.map(({ mark }) => mark))) return [];
         let order = facts.map((_, i) => i), cost = Infinity;
         for (let round = 0; round < 4; round++) {

@@ -1,6 +1,6 @@
 import { costOf, descend, hatOf, leverageOf, spreadAt, type Spread, type Sum } from "./least-squares";
 import { axesOf, eyeAt, FIRM, GUESSES, markFact, MARKS, problemOf, type Fact, type Mark, type Problem } from "./problem";
-import { apart, beginnings, distinct, LOOKING, SOLVING, sumOf, trimmedPoses, type Fit } from "./start";
+import { apart, beginnings, distinct, LOOKING, SOLVING, sumOf, trimmedPoses, type Fit, type TrimmedPose } from "./start";
 import type { PhotoInput3D } from "./types";
 import { DEG, elevationOf } from "./view";
 
@@ -143,7 +143,8 @@ function doubt({ problem, fits, seeds }: Begun): Story {
         // A wrong mark can have led to the wrong view as well.
         const usual = [story.p, ...fits.slice(1, 3).map((fit) => fit.p)];
         const without = round === 0 ? pointsWithout(problem, [...usual, ...seeds]) : [];
-        for (const { change, needed, starts } of suspicions(problem, story, sum, spread, round === 0 ? trimmedPoses(problem) : [], without)) {
+        const trimmed = round === 0 && without.length === 0 ? trimmedIn(problem, [...usual, ...seeds]) : [];
+        for (const { change, needed, starts } of suspicions(problem, story, sum, spread, trimmed, without)) {
             const facts = factsWith(problem, change);
             for (const from of starts ?? usual) {
                 const p = from.slice();
@@ -158,23 +159,39 @@ function doubt({ problem, fits, seeds }: Begun): Story {
     return story.wrong.size > 1 ? cleared(problem, story) : story;
 }
 
+/** How everything lies from one of `starts` with only the marks that `kept` takes, if those agree. */
+function agreed(problem: Problem, starts: readonly Float64Array[], kept: (mark: Mark) => boolean): Fit | null {
+    const rest = problem.facts.filter((fact) => fact.about !== "mark" || kept({ photo: fact.photo, point: fact.points[0] } as Mark));
+    const looking = sumOf(problem, rest, problem.free, LOOKING), sum = sumOf(problem, rest, problem.free, SOLVING);
+    for (const start of starts) {
+        const p = start.slice();
+        descend(looking, p, 8);
+        const cost = descend(sum, p, 25);
+        if (cost < GOOD * problem.marks.filter(kept).length) return { p, cost };
+    }
+    return null;
+}
+
 /** The points without which all the rest agrees, and how it then lies: a mark far off bends the view it would have to be seen from. */
 function pointsWithout(problem: Problem, starts: readonly Float64Array[]): { point: number; p: Float64Array }[] {
-    const { photos, points, marks, facts } = problem;
+    const { photos, points, marks } = problem;
     if (photos.length === 1) return [];
     return points.flatMap((_, point) => {
-        const count = marks.filter((mark) => mark.point === point).length;
-        if (count < 2) return [];
-        const rest = facts.filter((fact) => fact.about !== "mark" || fact.points[0] !== point);
-        const looking = sumOf(problem, rest, problem.free, LOOKING), sum = sumOf(problem, rest, problem.free, SOLVING);
-        for (const start of starts) {
-            const p = start.slice();
-            descend(looking, p, 8);
-            const cost = descend(sum, p, 25);
-            if (cost < GOOD * (marks.length - count)) return [{ point, p, cost }];
-        }
-        return [];
+        if (marks.filter((mark) => mark.point === point).length < 2) return [];
+        const fit = agreed(problem, starts, (mark) => mark.point !== point);
+        return fit ? [{ point, ...fit }] : [];
     }).sort((a, b) => a.cost - b.cost).slice(0, 2);
+}
+
+/** The two marks of a photo that all the others speak against, with that photo's view by the rest of its marks. */
+function trimmedIn(problem: Problem, starts: readonly Float64Array[]): TrimmedPose[] {
+    const { photos, points, marks, given, start } = problem;
+    if (photos.length === 1) return trimmedPoses(problem, 0, start, given.map((axes) => axes.every(Boolean)));
+    if (photos.length === 2) return [];
+    return photos.flatMap((_, k) => {
+        const fit = agreed(problem, starts, (mark) => mark.photo !== k);
+        return fit ? trimmedPoses(problem, k, fit.p, points.map((_, point) => marks.filter((mark) => mark.point === point && mark.photo !== k).length > 1)).slice(0, 2) : [];
+    });
 }
 
 /** Takes back what was left out before the mark really wrong was found. */
@@ -199,7 +216,7 @@ interface Suspicion {
 }
 
 /** Each mark that may be wrong and each two that may be exchanged. Of several photos, only those a linear look finds worth solving for. */
-function suspicions(problem: Problem, story: Story, sum: Sum, spread: Spread | null, trimmed: readonly { p: Float64Array; out: [number, number] }[], without: readonly { point: number; p: Float64Array }[]): Suspicion[] {
+function suspicions(problem: Problem, story: Story, sum: Sum, spread: Spread | null, trimmed: readonly TrimmedPose[], without: readonly { point: number; p: Float64Array }[]): Suspicion[] {
     const left = story.marks.flatMap((_, i) => (story.wrong.has(i) ? [] : [i]));
     const drop = (i: number): Suspicion => ({ change: { ...story, wrong: new Set([...story.wrong, i]) }, needed: droppingAll(story.wrong.size + 1, story.marks.length) - droppingAll(story.wrong.size, story.marks.length) });
     const swap = (i: number, j: number): Suspicion => {
@@ -209,12 +226,10 @@ function suspicions(problem: Problem, story: Story, sum: Sum, spread: Spread | n
         return { change: { ...story, marks, swapped: [...story.swapped, [i, j]] }, needed: SWAP };
     };
     const pairs = left.flatMap((i) => left.flatMap((j) => (i < j && story.marks[i].photo === story.marks[j].photo ? [[i, j]] : [])));
-    if (problem.photos.length === 1) return [
-        ...left.map(drop), ...pairs.map(([i, j]) => swap(i, j)),
-        ...trimmed.flatMap(({ p, out: [i, j] }) => [drop(i), drop(j), swap(Math.min(i, j), Math.max(i, j))].map((suspicion) => ({ ...suspicion, starts: [p] }))),
-    ];
+    const odd = trimmed.flatMap(({ p, out: [i, j] }) => [drop(i), drop(j), swap(Math.min(i, j), Math.max(i, j))].map((suspicion) => ({ ...suspicion, starts: [p] })));
+    if (problem.photos.length === 1) return [...left.map(drop), ...pairs.map(([i, j]) => swap(i, j)), ...odd];
     const far = without.flatMap(({ point, p }) => left.filter((i) => story.marks[i].point === point).map((i) => ({ ...drop(i), starts: [p] })));
-    if (!spread) return far;
+    if (!spread) return [...far, ...odd];
     const { residual: r, hat, width } = hatOf(sum, story.p, (sum.terms as readonly Fact[]).filter((fact) => fact.about === "mark"), spread);
     const h = (a: number, b: number) => hat[a * width + b];
     const won = left.map((mark, n) => {
@@ -230,6 +245,7 @@ function suspicions(problem: Problem, story: Story, sum: Sum, spread: Spread | n
     });
     return [
         ...far,
+        ...odd,
         ...won.sort((a, b) => b.by - a.by).slice(0, 5).map(({ mark }) => drop(mark)),
         ...lost.sort((a, b) => a.by - b.by).slice(0, 4).map(({ i, j }) => swap(i, j)),
     ];
