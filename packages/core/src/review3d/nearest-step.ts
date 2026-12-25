@@ -21,18 +21,19 @@ export interface SolidStepAt {
 /**
  * The step of `solid`, or the edit of a sculpture, whose surface is nearest `point` in the solid's own space. By the
  * recipe's numbers and not the built mesh, so of steps that bend or repeat what they are given it says what they work on.
+ * Where the material at `point` is known, only the steps that can have it are asked.
  */
-export function nearestStep3D(solid: Solid, point: Vector3): SolidStepAt | null {
+export function nearestStep3D(solid: Solid, point: Vector3, material?: MaterialAt3D): SolidStepAt | null {
     let best: { at: SolidStepAt; off: number } | null = null;
-    const visit = (step: Solid, from: Vector3, called: string | undefined) => {
+    const visit = (step: Solid, from: Vector3, called: string | undefined, outer: string | undefined) => {
         const f = step.fields;
         const p = inside(f, from);
         if (!p) return;
-        const name = (f.name as string | undefined) ?? step.label ?? called;
+        const name = (f.name as string | undefined) ?? step.label ?? called, part = (f.part as string | undefined) ?? outer;
         if (step.op === "sculpt") {
             const edits = (f.edits ?? []) as readonly Fields[];
             edits.forEach((edit, i) => {
-                if (!edit || !FORMS.has(String(edit.op))) return;
+                if (!edit || !FORMS.has(String(edit.op)) || !couldBe(material, (edit.part as string | undefined) ?? part)) return;
                 const off = offEdit(f, i, p);
                 const at = { op: String(edit.op), ...(name && { step: name }), edit: i, ...(typeof edit.name === "string" && { name: edit.name }) };
                 if (off < (best?.off ?? Infinity)) best = { at, off };
@@ -41,13 +42,26 @@ export function nearestStep3D(solid: Solid, point: Vector3): SolidStepAt | null 
         }
         const inner = [f.of, f.from, f.cut].flatMap((v) => (Array.isArray(v) ? v : v === undefined ? [] : [v])) as Solid[];
         // A step that only works on another is that one's surface, moved a little.
-        for (const solid of inner) visit(solid, p, inner.length === 1 ? name : undefined);
-        if (inner.length > 0) return;
+        for (const solid of inner) visit(solid, p, inner.length === 1 ? name : undefined, part);
+        if (inner.length > 0 || !couldBe(material, part, part === undefined || f.faces !== undefined ? step.partNames : [])) return;
         const off = offBox(step.op, withoutPlace(f), step, p);
         if (off < (best?.off ?? Infinity)) best = { at: { op: step.op, ...(name && { step: name }) }, off };
     };
-    visit(solid, point, undefined);
+    visit(solid, point, undefined, undefined);
+    if (best === null && material) return nearestStep3D(solid, point);
     return (best as { at: SolidStepAt } | null)?.at ?? null;
+}
+
+/** Which of a drawable's materials shows at a place: that of the part `name`, or its own (`undefined`), and the `names` that have one of theirs. */
+export interface MaterialAt3D {
+    name: string | undefined;
+    names: readonly string[];
+}
+
+function couldBe(material: MaterialAt3D | undefined, part: string | undefined, faces: readonly string[] = []): boolean {
+    if (!material) return true;
+    const own = part === undefined ? faces : [part, ...faces];
+    return material.name === undefined ? own.length === 0 || own.some((name) => !material.names.includes(name)) : own.includes(material.name);
 }
 
 /** The edits that make a surface; the others work on what is there. */

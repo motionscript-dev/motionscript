@@ -31,8 +31,10 @@ export interface GivenCamera3D {
     size: PictureSize3D | null;
     /** Of a photo cut off centre: the whole picture `camera` draws, and where in it the photo is. */
     frame?: PhotoFrame3D;
-    /** How far off it may be, 9 times in 10: its view in degrees and its distance as a share. A comparison moves it no farther than fits that. */
+    /** Of a camera solved from marks: how far off it may be, 9 times in 10, its view in degrees and its distance as a share. A comparison does not move such a camera. */
     within?: { direction: number; distance: number };
+    /** The marks it was solved from, and how far off they are on average, in pixels. */
+    marks?: { count: number; error: number };
     /** What to doubt in it. */
     notes?: string[];
 }
@@ -48,15 +50,46 @@ const MANY = '{ "photos": [{ "name": "front", "file": "front.jpg" }, { "name": "
  * by photo). `at` is a guess unless `within` is 0, which may be said for all points at once.
  */
 export async function solveStagePhotos3D(json: Readonly<Record<string, unknown>>, options: StagePhotoOptions3D = {}): Promise<StagePhotoSolution3D> {
-    const { input, entries } = readPhotos(json, options);
+    if (Array.isArray(json)) throw new Stage3DError("That is a list, and not the photos with what was marked in them.", "INVALID_POINT", `Put it in an object: ${ONE}`);
+    const { input, entries } = readPhotos(json, options), unread = unreadKeys(json);
     // Only who solves a camera loads the solver.
     const { solvePhotos3D } = await import("@motionscript/core/photo3d");
     try {
-        return { photos: entries, ...solvePhotos3D(input) };
+        const solution = solvePhotos3D(input);
+        return { photos: entries, ...solution, warnings: [...unread, ...solution.warnings] };
     } catch (error) {
         const { name, message, code } = error as { name?: string; message: string; code: string };
         throw name === "PhotoSolveError" ? new Stage3DError(message, code) : error;
     }
+}
+
+/** What was marked in one photo of the JSON {@link solveStagePhotos3D} reads, or answers, to draw over it. */
+export function photoMarks3D(json: Readonly<Record<string, unknown>>, photo?: string): { name: string; pixel: [number, number] }[] {
+    return (Array.isArray(json.points) ? json.points : []).filter(isRecord).flatMap((point, i) => {
+        const solved = Array.isArray(point.marks) ? (point.marks as { photo: string; pixel: unknown }[]).find((mark) => photo === undefined || mark.photo === photo) : undefined;
+        const pixel = solved ? solved.pixel : json.photos === undefined ? point.pixel : isRecord(point.pixels) && photo !== undefined ? point.pixels[photo] : undefined;
+        const name = typeof point.name === "string" ? point.name : `point ${i + 1}`;
+        return pixel === undefined || pixel === null ? [] : [{ name, pixel: pair(pixel, `"${name}" needs \`pixel\``) }];
+    });
+}
+
+const PHOTO_KEYS = ["name", "file", "size", "width", "height", "fov", "crop", "from", "lines", "circles", "outline", "mask"];
+const KEYS = {
+    file: ["photos", "points", "relations", "measure", "within", "level", "sameLens", "turntable", ...PHOTO_KEYS],
+    photo: PHOTO_KEYS,
+    point: ["name", "pixel", "pixels", "at", "within"],
+};
+
+/** What was written under a name nothing reads, which would else be left out without a word. */
+function unreadKeys(json: Readonly<Record<string, unknown>>): string[] {
+    const found = new Map<string, readonly string[]>();
+    const look = (entry: unknown, known: readonly string[], where: string) => {
+        if (isRecord(entry)) for (const key of Object.keys(entry)) if (!known.includes(key) && !/^(_|\$|notes?$|comments?$)/.test(key)) found.set(`\`${key}\` ${where}`, known);
+    };
+    look(json, KEYS.file, "in the file");
+    if (Array.isArray(json.photos)) json.photos.forEach((photo) => look(photo, KEYS.photo, "of a photo"));
+    if (Array.isArray(json.points)) json.points.forEach((point) => look(point, KEYS.point, "of a point"));
+    return [...found].map(([key, known]) => `${key} is not read. What is: ${known.map((name) => `\`${name}\``).join(", ")}.`);
 }
 
 function readPhotos(json: Readonly<Record<string, unknown>>, { sizeOf, fov, level }: StagePhotoOptions3D): { input: PhotoInput3D; entries: StagePhotoEntry3D[] } {
@@ -130,7 +163,7 @@ export function describePhotos3D(solution: StagePhotoSolution3D): string[] {
  * (it has a `type`), or a 3D stage's props (`orbit`, `elevation`, `distance`, `target`, and `lens` or `fov`).
  */
 export function givenCamera3D(json: Record<string, unknown>, photo?: string): GivenCamera3D {
-    if (Array.isArray(json.cameras)) return solvedCamera(json.cameras as PhotoSolution3D["cameras"], photo);
+    if (Array.isArray(json.cameras)) return solvedCamera(json as unknown as Pick<PhotoSolution3D, "cameras" | "flipped">, photo);
     const size = sizeIn(json.size);
     const from = (json.camera ?? json) as Record<string, unknown>;
     const numbers = ["orbit", "elevation", "distance", "fov", "lens"].filter((key) => from[key] !== undefined && !Number.isFinite(from[key]));
@@ -149,13 +182,17 @@ export function givenCamera3D(json: Record<string, unknown>, photo?: string): Gi
 
 const STAGE = 'Give what `camera` wrote, or a 3D stage\'s props: { "orbit": 60, "elevation": 20, "distance": 12, "target": [0, 1, 0], "lens": 50 }.';
 
-function solvedCamera(cameras: PhotoSolution3D["cameras"], photo: string | undefined): GivenCamera3D {
+function solvedCamera({ cameras, flipped }: { cameras: PhotoSolution3D["cameras"]; flipped?: string[] }, photo: string | undefined): GivenCamera3D {
     const found = photo === undefined && cameras.length === 1 ? cameras[0] : cameras.find((camera) => camera.photo === photo);
     if (!found) throw new Stage3DError(photo === undefined ? "Those are the cameras of several photos." : `There is no camera of a photo "${photo}".`, "INVALID_CAMERA", `Name one of ${cameras.map((camera) => `"${camera.photo}"`).join(", ")}.`);
-    const { camera, size, frame, within, stage } = found;
+    const { camera, size, frame, within, stage, marks, error } = found as typeof found & { error?: { mean: number } };
     return {
         camera, size, ...(frame && { frame }),
         within: { direction: within.direction ?? 20, distance: within.distance === null ? 0.3 : within.distance / stage.distance },
+        // Of an answer someone cut down to the camera itself there is none.
+        ...(error && { marks: { count: marks, error: error.mean } }),
+        // Of two photos either may be the flipped one, and the first was turned.
+        ...(flipped?.[0] === found.photo && { notes: ["The photo was found to be flipped left to right, and this is the camera of the photo flipped back. Flip the picture and its mask, and mark it again, before you go by this comparison."] }),
     };
 }
 

@@ -1,5 +1,6 @@
 import type { SubjectMask } from "@motionscript/core";
 import type { GivenCamera3D, PictureSize3D } from "./camera";
+import { edgeOf, overlapOf, signedDistances, solveLinear } from "./mask-geometry";
 import { along, dot, viewOf, type PhotoView, type Triple } from "./photo-view";
 
 /** How a comparison moved the camera so that the model covers the subject better. */
@@ -39,7 +40,7 @@ export async function fitCamera(given: GivenCamera3D, photo: PictureSize3D, want
     const from = viewOf(given, photo);
     if (from.camera.type !== "perspective") return null;
     const depth = dot([middle[0] - from.eye[0], middle[1] - from.eye[1], middle[2] - from.eye[2]], from.forward);
-    const points = outlinePoints(wanted);
+    const points = edgeOf(wanted, 400);
     if (!(depth > 0) || points.length < 8) return null;
     const size = Math.sqrt(wanted.data.reduce((sum, v) => sum + (v ? 1 : 0), 0));
     // The size of the subject at the model's depth, in the model's units.
@@ -50,7 +51,7 @@ export async function fitCamera(given: GivenCamera3D, photo: PictureSize3D, want
     const viewAt = (q: readonly number[]) => moved(from, middle, depth, span, q);
     const look = async (q: readonly number[], reach: number) => {
         const mask = await draw(viewOf(viewAt(q), photo));
-        const off = signedDistances(mask);
+        const { at: off } = signedDistances(mask);
         const r = points.map(([x, y]) => off(x, y) / size / NEAR / reach);
         // Geman and McClure's loss: a residual past a few deviations counts, and hardly pulls.
         const cost = (r.reduce((sum, v) => sum + (v * v) / (1 + (v * v) / 9), 0) / points.length) * WORTH + q.reduce((sum, v, i) => sum + (v / sigma[i]) ** 2, 0);
@@ -73,7 +74,7 @@ export async function fitCamera(given: GivenCamera3D, photo: PictureSize3D, want
         const weight = now.r.map((v) => WORTH / points.length / (1 + (v * v) / 9) ** 2);
         const A = q.map((_, i) => q.map((__, k) => slopes[i].reduce((sum, v, n) => sum + v * slopes[k][n] * weight[n], 0) + (i === k ? 1 / sigma[i] ** 2 : 0)));
         const b = q.map((v, i) => -slopes[i].reduce((sum, s, n) => sum + s * now.r[n] * weight[n], 0) - v / sigma[i] ** 2);
-        const by = solved(A, b);
+        const by = solveLinear(A, b);
         if (!by) break;
         let better = false;
         for (const share of [1, 0.5, 0.25]) {
@@ -131,64 +132,4 @@ function quaternionOf([a, b, c]: Triple, [d, e, f]: Triple, [g, h, i]: Triple): 
     if (top === x) return { x, w: (f - h) / (4 * x), y: (b + d) / (4 * x), z: (g + c) / (4 * x) };
     if (top === y) return { y, w: (g - c) / (4 * y), x: (b + d) / (4 * y), z: (f + h) / (4 * y) };
     return { z, w: (b - d) / (4 * z), x: (g + c) / (4 * z), y: (f + h) / (4 * z) };
-}
-
-/** Pixels on the edge of a mask, a few hundred spread along it; where the picture cuts the subject off is no edge of it. */
-function outlinePoints({ width, height, data }: SubjectMask): [number, number][] {
-    const all: [number, number][] = [];
-    for (let y = 1; y < height - 1; y++) {
-        for (let x = 1; x < width - 1; x++) {
-            const i = y * width + x;
-            if (data[i] && (!data[i - 1] || !data[i + 1] || !data[i - width] || !data[i + width])) all.push([x, y]);
-        }
-    }
-    const step = Math.max(1, Math.floor(all.length / 400));
-    return all.filter((_, i) => i % step === 0);
-}
-
-/** How far outside a mask a pixel is, below 0 inside, by a two-pass chamfer. */
-function signedDistances({ width, height, data }: SubjectMask): (x: number, y: number) => number {
-    const passes = (inside: boolean) => {
-        const out = new Float32Array(width * height);
-        for (let i = 0; i < out.length; i++) out[i] = Boolean(data[i]) === inside ? 0 : 1e6;
-        const relax = (i: number, j: number, by: number) => { if (out[j] + by < out[i]) out[i] = out[j] + by; };
-        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-            const i = y * width + x;
-            if (x > 0) relax(i, i - 1, 1);
-            if (y > 0) { relax(i, i - width, 1); if (x > 0) relax(i, i - width - 1, Math.SQRT2); if (x < width - 1) relax(i, i - width + 1, Math.SQRT2); }
-        }
-        for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) {
-            const i = y * width + x;
-            if (x < width - 1) relax(i, i + 1, 1);
-            if (y < height - 1) { relax(i, i + width, 1); if (x < width - 1) relax(i, i + width + 1, Math.SQRT2); if (x > 0) relax(i, i + width - 1, Math.SQRT2); }
-        }
-        return out;
-    };
-    const outside = passes(true), inside = passes(false);
-    return (x, y) => { const i = y * width + x; return outside[i] > 0 ? outside[i] - 0.5 : 0.5 - inside[i]; };
-}
-
-export function overlapOf(a: SubjectMask, b: SubjectMask): number {
-    let both = 0, either = 0;
-    for (let i = 0; i < a.data.length; i++) {
-        if (a.data[i] && b.data[i]) both++;
-        if (a.data[i] || b.data[i]) either++;
-    }
-    return either === 0 ? 0 : both / either;
-}
-
-function solved(A: number[][], b: number[]): number[] | null {
-    const n = b.length, m = A.map((row, i) => [...row, b[i]]);
-    for (let i = 0; i < n; i++) {
-        const pivot = m.slice(i).reduce((best, row, k) => (Math.abs(row[i]) > Math.abs(m[best][i]) ? k + i : best), i);
-        if (Math.abs(m[pivot][i]) < 1e-12) return null;
-        [m[i], m[pivot]] = [m[pivot], m[i]];
-        for (let k = i + 1; k < n; k++) {
-            const by = m[k][i] / m[i][i];
-            for (let c = i; c <= n; c++) m[k][c] -= by * m[i][c];
-        }
-    }
-    const x = new Array<number>(n).fill(0);
-    for (let i = n - 1; i >= 0; i--) x[i] = (m[i][n] - m[i].slice(i + 1, n).reduce((sum, v, k) => sum + v * x[i + 1 + k], 0)) / m[i][i];
-    return x;
 }
