@@ -175,6 +175,8 @@ pub struct Renderer3D {
     bloom: Option<Vec<(wgpu::Texture, wgpu::TextureView, wgpu::Texture, wgpu::TextureView)>>,
     /// What the last frame's user shaders could not do, for the host.
     pub issues: Vec<String>,
+    /// The same, of pipelines made while the passes are written.
+    refusals: RefCell<Vec<String>>,
     /// Geometry of the last frame that can't be drawn, or not as asked: the def, and why.
     pub shape_errors: Vec<(u32, String)>,
     geoms: HashMap<u64, GpuGeom>,
@@ -326,6 +328,7 @@ impl Renderer3D {
             deformed: HashMap::new(),
             bloom: None,
             issues: Vec::new(),
+            refusals: Default::default(),
             shape_errors: Vec::new(),
             geoms: HashMap::new(),
             spare: Vec::new(),
@@ -400,6 +403,7 @@ impl Renderer3D {
         let mut stats = Stats::default();
         self.shape_errors.clear();
         self.issues.clear();
+        self.refusals.get_mut().clear();
         self.stacks.staged.clear();
         let gone = self.stacks.retire(self.frame_no, None, &mut self.textures);
         self.forget_textures(&gone);
@@ -543,6 +547,7 @@ impl Renderer3D {
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);
         }
 
+        self.issues.append(self.refusals.get_mut());
         self.sweep();
         stats.geometries = self.geoms.len() as u32;
         stats.pipelines = self.shared.compiled() as u32;

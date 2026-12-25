@@ -172,6 +172,13 @@ fn square(v: D3, n: D3) -> D3 {
     unit_or(sub(v, mul(n, dot(v, n))), [1.0, 0.0, 0.0])
 }
 
+/// Which way a line goes there, and which way its flat side faces, square to that.
+fn facing_across(along: D3, facing: D3) -> (D3, D3) {
+    let x = unit_or(along, [1.0, 0.0, 0.0]);
+    let z = sub(facing, mul(x, dot(facing, x)));
+    (x, if dot(z, z) > 1e-6 { unit(z) } else { unit(cross(x, if x[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] })) })
+}
+
 impl Piece {
     fn along(&self, t: f64) -> D3 {
         std::array::from_fn(|k| self.b[k] + 2.0 * t * self.c[k])
@@ -351,17 +358,50 @@ impl Line {
         ([dot(near.away, u), dot(near.away, v), long + self.pieces[i].long(t)], [u, v, along])
     }
 
-    /// Among some of the pieces.
-    pub fn nearest(&self, p: D3, (from, to): (u16, u16)) -> Near {
-        let mut best = (f64::MAX, 0, 0.0);
-        for (i, piece) in self.pieces[from as usize..to as usize].iter().enumerate() {
-            let (least, guess) = piece.least(p);
+    /// Among some of the pieces, as the line's `side` faces.
+    pub fn nearest(&self, p: D3, (from, to): (u16, u16), side: usize) -> Near {
+        let mut best = (f64::MAX, from as usize, 0.0);
+        for i in from as usize..to as usize {
+            let (least, guess) = self.pieces[i].least(p);
             if least < best.0 {
-                let (f, t) = piece.nearest(p, guess);
+                let (f, t) = self.on(p, i, guess, side, best.0);
                 best = if f < best.0 { (f, i, t) } else { best };
             }
         }
-        self.about(p, from as usize + best.1, best.2)
+        self.about(p, best.1, best.2)
+    }
+
+    /// Where a piece comes nearest, and by how much (`gap`), if that may be below `most`. For a flat one that isn't where
+    /// its ball does: by balls the place would leap along the line where its surface is no nearer there, and leave a step.
+    fn on(&self, p: D3, i: usize, guess: f64, side: usize, most: f64) -> (f64, f64) {
+        if self.facing.is_none() {
+            return self.pieces[i].nearest(p, guess);
+        }
+        const H: f64 = 1e-3;
+        let (mut best, mut t) = ((f64::MAX, guess), guess);
+        for _ in 0..8 {
+            let [f, a, b] = [t, t - H, t + H].map(|t| self.gap(&self.about(p, i, t), side));
+            best = if f < best.0 { (f, t) } else { best };
+            // As if it were a parabola there.
+            let (rise, bend) = ((b - a) / (2.0 * H), ((a - 2.0 * f + b) / (H * H)).max(1e-9));
+            let next = (t - rise / bend).max(0.0).min(1.0);
+            let by = next - t;
+            if by.abs() < 1e-4 || f + 2.0 * by * (rise + bend * by / 2.0) > most {
+                break;
+            }
+            t = next;
+        }
+        best
+    }
+
+    /// How far it is to the line's surface there, straight away from the line.
+    fn gap(&self, near: &Near, side: usize) -> f64 {
+        let Some(facing) = self.facing else { return near.long - near.radius };
+        let up = dot(near.away, facing_across(near.along, facing[side]).1).abs().min(near.long);
+        let (r, h) = (near.radius.max(1e-12), near.thickness.max(1e-12));
+        let flat = (near.long * near.long - up * up).sqrt() / r;
+        let share = (flat * flat + up * up / (h * h)).sqrt();
+        if share > 1e-9 { near.long - near.long / share } else { -r.min(h) }
     }
 
     /// Of that place on it.
@@ -385,14 +425,14 @@ impl Line {
     /// Which way it faces, by all its places that are nearly as near as the nearest: inside of a bend that one leaps
     /// from one side to the other.
     pub fn faces(&self, p: D3, (from, to): (u16, u16), best: &Near, n: D3, side: usize, turn: f64) -> D3 {
-        let least = best.long - best.radius;
+        let least = self.gap(best, side);
         let (mut sum, mut all) = (n, 1.0);
         for i in (from as usize..to as usize).filter(|i| *i != best.at.0) {
             let (low, guess) = self.pieces[i].least(p);
             if low >= least + turn {
                 continue;
             }
-            let (f, t) = self.pieces[i].nearest(p, guess);
+            let (f, t) = self.on(p, i, guess, side, least + turn);
             let w = (1.0 - (f - least).max(0.0) / turn).max(0.0);
             if w > 0.0 {
                 sum = add(sum, mul(self.far(&self.about(p, i, t), side).1, w * w));
@@ -408,9 +448,7 @@ impl Line {
             let out = if near.long > 0.0 { mul(near.away, 1.0 / near.long) } else { [0.0, 1.0, 0.0] };
             return (near.long - near.radius, out);
         };
-        let x = unit_or(near.along, [1.0, 0.0, 0.0]);
-        let z = sub(facing, mul(x, dot(facing, x)));
-        let z = if dot(z, z) > 1e-6 { unit(z) } else { unit(cross(x, if x[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] })) };
+        let (x, z) = facing_across(near.along, facing);
         let y = cross(z, x);
         let least = 1e-6 * near.radius.max(near.thickness) + 1e-12;
         let (d, n) = ellipsoid([dot(near.away, x), dot(near.away, y), dot(near.away, z)], [near.radius.max(least), near.radius.max(least), near.thickness.max(least)]);
@@ -522,7 +560,7 @@ impl Form {
                 }
                 if d > z { (d, [n[0], n[1], 0.0]) } else { (z, [0.0, 0.0, sign]) }
             }
-            Form::Line(l) => l.far(&l.nearest(p, l.all()), 0),
+            Form::Line(l) => l.far(&l.nearest(p, l.all(), 0), 0),
         };
         (far, outline)
     }
@@ -659,4 +697,36 @@ fn middle(points: impl Iterator<Item = D3>, reach: impl FnOnce(D3) -> f64) -> (D
     points.for_each(|p| b.add(p));
     let c = lerp(b.lo, b.hi, 0.5);
     (c, reach(c))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flat_line_that_bends_and_changes_width_has_no_step() {
+        // A knee: sections closer together than the line is wide, and thicker than wide.
+        let knee = [
+            [0.177, 0.569, -0.105, 0.073, 0.071],
+            [0.184, 0.532, -0.107, 0.066, 0.074],
+            [0.189, 0.495, -0.099, 0.060, 0.072],
+            [0.196, 0.458, -0.095, 0.057, 0.065],
+            [0.203, 0.421, -0.124, 0.052, 0.066],
+            [0.206, 0.384, -0.151, 0.056, 0.069],
+            [0.204, 0.347, -0.168, 0.060, 0.070],
+        ];
+        let line = Line::through(&knee, false, Some([0.0, 0.0, 1.0]));
+        let far = |p: D3| line.far(&line.nearest(p, line.all(), 0), 0).0;
+        let step = 0.0005;
+        for turn in 0..60 {
+            for out in 2..10 {
+                let (s, c) = crate::math::sin_cos(turn as f64 * 0.105);
+                let at = |k: usize| [0.195 + 0.01 * out as f64 * c, 0.36 + step * k as f64, -0.12 + 0.01 * out as f64 * s];
+                for k in 0..400 {
+                    let (a, b) = (far(at(k)), far(at(k + 1)));
+                    assert!((a - b).abs() < 1.05 * step, "{a} to {b} at {:?}", at(k));
+                }
+            }
+        }
+    }
 }

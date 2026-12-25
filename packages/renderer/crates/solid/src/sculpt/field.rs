@@ -156,7 +156,7 @@ impl Grain {
             }
             Grain::Along([across, along], starts) => {
                 let Some(Shape { form: Form::Line(l), .. }) = &region.shape else { unreachable!() };
-                let (q, axes) = l.within_grain(&l.nearest(p, range), starts);
+                let (q, axes) = l.within_grain(&l.nearest(p, range, 0), starts);
                 let by = [*across, *across, *along];
                 (std::array::from_fn(|k| q[k] * by[k]), std::array::from_fn(|k| mul(axes[k], by[k])))
             }
@@ -383,7 +383,7 @@ impl Region {
                 let Some(range) = line_range(l, i, sides, range).filter(|r| !l.is_past(p, *r, sides > 1)) else {
                     return Spot { out: 3.0, slope: [0.0; 3], away: [0.0; 3], along: None, full: (0.0, [0.0; 3]) };
                 };
-                let Near { away, long, radius, widens, along, thickness, thickens, .. } = l.nearest(p, range);
+                let Near { away, long, radius, widens, along, thickness, thickens, .. } = l.nearest(p, range, 0);
                 let radius = radius.max(1e-9);
                 let slope = if long > 0.0 { sub(mul(away, 1.0 / (long * radius)), mul(widens, long / (radius * radius))) } else { [0.0; 3] };
                 Spot { out: long / radius, slope, away, along: Some(unit(along)), full: (thickness / self.most, mul(thickens, 1.0 / self.most)) }
@@ -508,7 +508,7 @@ impl Shape {
                 Form::Line(l) => match line_range(l, i, self.places.len(), range) {
                     None => ((FAR, [0.0; 3]), blend[0].min(blend[1])),
                     Some(r) => {
-                        let near = l.nearest(p, r);
+                        let near = l.nearest(p, r, i);
                         let one = l.pieces.len() as f64 / self.places.len() as f64;
                         let along = (((near.at.0 as f64 + near.at.1) - i as f64 * one) / one).clamp(0.0, 1.0);
                         let (far, k) = (l.far(&near, i), blend[0] + (blend[1] - blend[0]) * along);

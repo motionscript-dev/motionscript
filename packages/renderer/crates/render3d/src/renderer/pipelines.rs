@@ -1,6 +1,7 @@
 //! Render pipelines, by what a draw needs of one.
 
 use super::*;
+use crate::programs::Program3D;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PipeKey {
@@ -152,7 +153,7 @@ impl Renderer3D {
 impl Shared3D {
     pub(super) fn pipeline(&self, key: PipeKey) -> wgpu::RenderPipeline {
         let mut cache = self.pipelines.lock().unwrap();
-        cache.entry(key).or_insert_with(|| self.make_pipeline(key, &self.pipe_layout, &self.module, "")).clone()
+        cache.entry(key).or_insert_with(|| self.make_pipeline(key, &self.pipe_layout, None)).clone()
     }
 
     pub(super) fn shadow_pipeline(&self, shape: VertexShape) -> wgpu::RenderPipeline {
@@ -160,8 +161,9 @@ impl Shared3D {
         cache.entry(shape).or_insert_with(|| self.make_shadow_pipeline(shape)).clone()
     }
 
-    /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
-    pub(super) fn make_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, prefix: &str) -> wgpu::RenderPipeline {
+    /// With `program`'s shader, or the renderer's own.
+    pub(super) fn make_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> wgpu::RenderPipeline {
+        let prefix = if program.is_some() { "ms_" } else { "" };
         let layouts = user::vertex_layouts(key.shape);
         let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background { &[] } else { &layouts };
         let target = |format, blend| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
@@ -176,13 +178,14 @@ impl Shared3D {
         };
         let told = key.switches().told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
+        let (module, told) = self.stage(program, &told);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
-                module,
+                module: &module,
                 entry_point: Some(&format!("{prefix}{}", if key.background { "vs_background" } else { "vs_main" })),
-                compilation_options: wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() },
+                compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() },
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
@@ -206,9 +209,9 @@ impl Shared3D {
             }),
             multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
-                module,
+                module: &module,
                 entry_point: Some(&format!("{prefix}{entry}")),
-                compilation_options: wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() },
+                compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() },
                 targets: &targets,
             }),
             multiview_mask: None,
@@ -216,15 +219,22 @@ impl Shared3D {
         })
     }
 
+    /// What a pipeline is made of (`Program3D::told`): `program`'s module, or the renderer's own.
+    fn stage<'a>(&self, program: Option<&Program3D>, told: &'a [(&'a str, f64)]) -> (wgpu::ShaderModule, &'a [(&'a str, f64)]) {
+        program.map_or_else(|| (self.module.clone(), told), |p| p.told(&self.device, told))
+    }
+
     /// What draws `key` into the object ids: opaque, unsampled.
-    pub(super) fn make_id_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &str, fs: &str) -> wgpu::RenderPipeline {
+    pub(super) fn make_id_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Result<&Program3D, &wgpu::ShaderModule>) -> wgpu::RenderPipeline {
         let layouts = user::vertex_layouts(key.shape);
-        let told = Switches::colour(key.shape).told(vs.strip_suffix("vs_main").unwrap_or(""));
+        let (prefix, vs, fs) = if program.is_ok() { ("ms_", "ms_vs_main", "ms_fs_id") } else { ("", "vs_main", "fs_id") };
+        let told = Switches::colour(key.shape).told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
+        let (module, told) = program.map_or_else(|own| (own.clone(), &told[..]), |p| p.told(&self.device, &told));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-ids"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() }, buffers: &layouts },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() }, buffers: &layouts },
             primitive: wgpu::PrimitiveState {
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
                 cull_mode: match key.cull {
@@ -243,9 +253,9 @@ impl Shared3D {
             }),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
-                module,
+                module: &module,
                 entry_point: Some(fs),
-                compilation_options: wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() },
+                compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() },
                 targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R32Float, blend: None, write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
@@ -260,7 +270,7 @@ impl Shared3D {
         self.id_pipelines
             .borrow_mut()
             .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, mapped: false, layered: false, stacked: false, worn: false, broken: false, scatter: false, cuts: false, ..key })
-            .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, module, "vs_main", "fs_id"))
+            .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, Err(module)))
             .clone()
     }
 

@@ -275,12 +275,12 @@ export const Duck = component3d({
 });
 ```
 
-On the sculpture: `symmetry` makes every edit on the other side too (but for `noise` over everything), `blend` is how softly forms join where an edit doesn't say, and `detail` is how long the side of a triangle is. Leave `detail` out: it goes by the size of the whole, and small forms and narrow folds get finer triangles by themselves.
+On the sculpture: `symmetry` makes every edit on the other side too (but for `noise` over everything), `blend` is how softly forms join where an edit doesn't say, and `detail` is how long the side of a triangle is. Leave `detail` out: it goes by the size of the whole, and small forms and narrow folds get finer triangles by themselves. That has an end: one sculpture of hundreds of edits gets longer triangles, and hair on a whole figure is lost in them. Then you are told how wide the smallest form is that is still drawn right. Make several sculptures in a `Solid.group`, one for the head, one for the body, and each gets triangles for its own size.
 
 | Forms | |
 |---|---|
 | `sphere` | `radius` a number, or three for an egg or a skull |
-| `tube` | Limbs, necks, tails, lips, folds: a smooth line through `points`, with one `radius` for all or one for each. `thickness` makes it flat, `facing` says which way |
+| `tube` | Limbs, necks, tails, lips, folds: a smooth line through `points`, with one `radius` for all or one for each. `thickness` makes it flat, `facing` says which way. Put the points about as far apart as the tube is wide: closer together, with radii that jump, they make creases |
 | `box` `cylinder` `capsule` `torus` `lathe` `extrude` | As the shapes above. `extrude` goes half its `depth` to each side |
 | `group` | `edits` of its own, made by themselves and then placed as one form: a head that turns, a hand |
 

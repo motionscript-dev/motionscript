@@ -308,7 +308,7 @@ impl Shared3D {
         for program in making {
             match program {
                 Program::Draw(key) => {
-                    let made = self.make_pipeline(key, &self.pipe_layout, &self.module, "");
+                    let made = self.make_pipeline(key, &self.pipe_layout, None);
                     if keep {
                         self.pipelines.lock().unwrap().entry(key).or_insert(made);
                     }
