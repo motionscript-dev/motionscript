@@ -314,7 +314,11 @@ Every scene then goes through the same passes, in linear light until the last.
   three, and fades in with that width, so none appears at once. How near the picture
   begins is taken over its nearest twentieth (`Frustum::front`), so a leaf by the
   camera moves nobody else's shadow. A mirror or a
-  host's view adds one over the whole scene.
+  host's view adds one over the whole scene. None reaches past where something can
+  shade something (`shaded`): all is lit there without a map, so a floor that goes on
+  takes no texels from what stands on it. A box or a level sheet (`Body::solid`)
+  only shades what is behind it; anything else may shade itself, all over. Nor is a
+  texel ever finer than a pixel.
 - **A lamp's maps** begin just before the nearest thing that casts into them,
   however far its light goes, and end at the farthest that takes a shadow. What is
   nearer than that is cut off by the hardware: only a sun's vertices are moved to

@@ -125,7 +125,7 @@ pub(super) struct Extent {
 /// One draw's geometry and where its copies stand.
 pub(super) struct Placed {
     pub(super) draw: usize,
-    geom: u64,
+    pub(super) geom: u64,
     laid: Option<u64>,
     pub(super) instances: Vec<Mat4>,
     /// The box one copy is inside, in its own space, and the one all are inside.

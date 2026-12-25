@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Mat, Scene3D, subframeSamples, type LightData3D, type Subframe } from "@motionscript/core";
+import { Geo, Graphics3D, Mat, Scene3D, subframeSamples, type LightData3D, type Subframe } from "@motionscript/core";
 import { adapter, lab, linear, most, sunAt } from "./lab.js";
 
 /** Shadows against what the same scene's light does by calculation, and how still they hold. */
@@ -153,6 +153,31 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         one.free();
     });
 
+    it("end in a straight line on a wall the sun grazes, however far the floor goes on", async () => {
+        const one = lab(600);
+        const box = (width: number, height: number, depth: number, x: number, y: number, z: number) => ({ width, height, depth, position: [x, y, z] as [number, number, number], material: white });
+        const floor = { width: 40, height: 40, rotation: flat, material: white };
+        const corners = Float32Array.from({ length: 24 }, (_, i) => [((i / 3) & 1) * 40 - 20, (((i / 3) >> 1) & 1) * 0.1 - 0.1, ((i / 3) >> 2) * 40 - 20][i % 3]!);
+        const slab = Geo.buffer({ position: corners, normal: Float32Array.from({ length: 24 }, (_, i) => (i % 3 === 1 ? 1 : 0)), index: [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]].flatMap(([a, b, c, d]) => [a!, b!, c!, a!, c!, d!]) });
+        const floors: Record<string, (g: Graphics3D) => Graphics3D> = {
+            "a sheet": (g) => g.plane(floor),
+            "a box": (g) => g.box(box(40, 0.1, 40, 0, -0.05, 0)),
+            "a box that came as a mesh": (g) => g.mesh(slab, white, {}),
+        };
+        for (const [name, lay] of Object.entries(floors)) {
+            const scene = (shadow: boolean) => new Scene3D().orthographic({ position: [0, 0.3, 5], target: [0, 0.3, 0], frustumHeight: 0.5 }).tone({ mapping: "none" }).shadows()
+                .light({ type: "sun", orbit: 40, elevation: 48, intensity: 0.64, shadow })
+                // A wall with a board over it that stands out a little.
+                .draw(lay(new Graphics3D()).box(box(1, 0.6, 0.4, 0, 0.3, 0)).box(box(1, 0.1, 0.05, 0, 0.55, 0.225)));
+            const share = shares(await one.draw(scene(true)), await one.draw(scene(false)), 600);
+            const dark = Array.from({ length: 300 }, (_, x) => { let sum = 0; for (let y = 100; y < 560; y++) sum += 1 - share[y * 600 + x + 150]!; return sum; });
+            const middle = dark.reduce((a, b) => a + b) / dark.length;
+            expect(middle, name).toBeGreaterThan(20);
+            expect(Math.max(...dark.map((v) => Math.abs(v - middle))), name).toBeLessThan(0.7);
+        }
+        one.free();
+    });
+
     it("leave a round shape clean up to where it turns from the light", async () => {
         const one = lab(N);
         for (const { light } of Object.values(LIGHTS)) for (const at of [[4, 0.6, 1], [4, 4, 4], [0.5, 6, -3]] as V3[]) {
@@ -249,12 +274,12 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         return Number(much) * { KB: 1 / 1024, MB: 1, GB: 1024 }[unit as "MB"];
     };
 
-    /** A ground so large that a sun takes three maps where `near`, and one from far above. */
+    /** A ground so large, with things so far apart on it, that a sun takes three maps where `near`, and one from far above. */
     const large = (near: boolean, size = 2) => new Scene3D()
         .perspective(near ? { position: [0, 2, 8], target: [0, 0.5, 0], fov: 45 } : { position: [0, 900, 1], target: [0, 0, 0], fov: 45 })
         .tone({ mapping: "none" }).shadows()
         .light({ type: "sun", intensity: 0.64, size, shadow: true, ...sunAt([3, 4, 2]) })
-        .draw(new Graphics3D().plane({ width: 600, height: 600, rotation: flat, material: white }).box({ position: [0, 0.5, 0], material: white }));
+        .draw(new Graphics3D().plane({ width: 600, height: 600, rotation: flat, material: white }).box({ position: [0, 0.5, 0], material: white }).box({ position: [280, 0.5, -280], material: white }).box({ position: [-280, 0.5, -280], material: white }));
 
     it("take as many maps as a scene needs, and let go of the others", async () => {
         const one = lab(N);
@@ -274,6 +299,8 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         expect(await maps(ends(4))).toBe(6);
         expect(await maps(large(true))).toBe(3);
         expect(await maps(large(false))).toBe(1);
+        // The ground alone takes none: past what stands on it all is lit.
+        expect(await maps(new Scene3D().perspective({ position: [0, 2, 8], target: [0, 0.5, 0], fov: 45 }).shadows().light({ type: "sun", shadow: true, ...sunAt([3, 4, 2]) }).draw(new Graphics3D().plane({ width: 600, height: 600, rotation: flat, material: white }).box({ position: [0, 0.5, 0], material: white })))).toBe(1);
         // Kept, these would come to 5 GiB.
         const before = held();
         for (let i = 0; i < 40; i++) await maps(large(i % 2 === 0));

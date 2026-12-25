@@ -157,7 +157,7 @@ impl Renderer3D {
                     // Light comes through it, but nothing is seen there.
                     Stops::Outside => m.scatters(false) && !glows(m) && !m.transparent && m.glass.amount == 0.0,
                     Stops::Nothing => false,
-                }) && self.fills(d, &r.instances[0]);
+                }) && self.fills(d, r.geom, &r.instances[0]);
                 out.push(Body { lo, hi, casts, receives, spares: 0, solid });
                 continue;
             }
@@ -186,20 +186,20 @@ impl Renderer3D {
             .filter(|p| scene.draws[p.draw].materials.iter().any(stands))
             .filter_map(|p| {
                 let d = &scene.draws[p.draw];
-                let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, &p.instances[0]);
+                let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, p.geom, &p.instances[0]);
                 p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid })
             })
             .collect()
     }
 
     /// Whether it is a box that stands straight, or a level or upright sheet: all of the box around it.
-    fn fills(&self, d: &Draw, world: &Mat4) -> bool {
+    fn fills(&self, d: &Draw, geom: u64, world: &Mat4) -> bool {
         let shape = match &d.geometry {
             GeometryDesc::Ref(id) => self.defs.get(id),
             g => Some(g),
         };
         let straight = |v: Vec4| v.truncate().abs().max_element() >= v.truncate().length() * 0.99999;
-        matches!(shape, Some(GeometryDesc::Shape(s)) if s.place.is_none() && matches!(s.shape, Shape::Box { .. } | Shape::Plane { .. }))
+        (self.geoms.get(&geom).is_some_and(|g| g.is_box) || matches!(shape, Some(GeometryDesc::Shape(s)) if s.place.is_none() && matches!(s.shape, Shape::Box { .. } | Shape::Plane { .. })))
             && d.deform.is_none()
             && !d.materials.iter().any(MaterialDesc::cut_out)
             && [world.x_axis, world.y_axis, world.z_axis].into_iter().all(straight)
