@@ -92,13 +92,12 @@ describe('canvas3D fill', () => {
 
     it('declares the scene\'s textures', () => {
         const g3 = scene((s) => s.box({ fill: '/wood.png' }).sphere({ fill: '/metal.png' }));
-        const image = vi.fn();
-        const assets = { image, loader: vi.fn(), subtree: vi.fn() } as unknown as AssetScope;
+        const loader = vi.fn();
+        const assets = { loader, subtree: vi.fn() } as unknown as AssetScope;
 
         declareFill(fill(g3), assets);
 
-        expect(image).toHaveBeenCalledWith('/wood.png');
-        expect(image).toHaveBeenCalledWith('/metal.png');
+        expect(loader.mock.calls.map(([key]) => key)).toEqual(expect.arrayContaining(['3d:image:/wood.png', '3d:image:/metal.png']));
     });
 });
 

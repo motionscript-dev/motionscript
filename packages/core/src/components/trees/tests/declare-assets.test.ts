@@ -90,7 +90,7 @@ const fixtures: Record<string, { build: () => Node; expected: Record<string, str
         build: () => new Ellipse({
             fill: Fills.canvas3D(new Scene3D().draw(new Graphics3D().box({ width: 1, fill: "crate.png" }))),
         }),
-        expected: { "crate.png": "image" },
+        expected: { "3d:image:crate.png": "loader" },
     },
     "Text: a family plus a run's face and paint": {
         build: () => new Text({
@@ -119,8 +119,8 @@ const fixtures: Record<string, { build: () => Node; expected: Record<string, str
         }),
         expected: {
             "photo.png": "image",
-            "wood.png": "image",
-            "normal.png": "image",
+            "3d:image:wood.png": "loader",
+            "3d:image:normal.png": "loader",
             "3d:gltf:robot.glb": "loader",
             "3d:hdr:sky.hdr": "loader",
             "3d:exr:px.exr": "loader",
@@ -130,11 +130,11 @@ const fixtures: Record<string, { build: () => Node; expected: Record<string, str
     },
     "A viewport building a part into its scene: the part's, beside its children's": {
         build: () => new OrbitingGlobe({ children: [new Box3D({ fill: "crate.png" })] }),
-        expected: { "3d:gltf:globe.glb": "loader", "crate.png": "image" },
+        expected: { "3d:gltf:globe.glb": "loader", "3d:image:crate.png": "loader" },
     },
     "A viewport drawing into its scene itself: what it draws, beside its children's": {
         build: () => new FurnishedView({ children: [new Box3D({ fill: "crate.png" })] }),
-        expected: { "plinth.png": "image", "3d:gltf:stand.glb": "loader", "crate.png": "image" },
+        expected: { "3d:image:plinth.png": "loader", "3d:gltf:stand.glb": "loader", "3d:image:crate.png": "loader" },
     },
 };
 

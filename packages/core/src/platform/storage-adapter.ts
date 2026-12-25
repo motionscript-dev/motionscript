@@ -92,7 +92,7 @@ export abstract class StorageAdapter {
         };
     }
 
-    /** Loads a 3D scene's panorama or model, resolving what frees it. A backend without 3D keeps the default, which loads nothing. */
+    /** Loads a 3D scene's panorama or model, resolving what frees it; rejects with why not. A backend without 3D keeps the default, which loads nothing. */
     async loadResource3D(_kind: Canvas3DResourceKind, _src: string): Promise<Disposer | void> { }
 
     /** Has what makes solids that are more than a plain shape here; rejects with why not. A backend that draws none keeps the default. */

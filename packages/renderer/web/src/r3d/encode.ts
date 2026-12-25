@@ -13,7 +13,7 @@ import {
     cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, NO_DOF, resolveCameraPlacement, sunPlace3D, TWO_LENSES,
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Solid,
-    studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
+    resolveTexture3D, studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
 } from "@motionscript/core";
 import type { ModelFile, ModelGeometry } from "./gltf";
 import { lowestAtRest } from "./ground";
@@ -22,7 +22,7 @@ import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 import { namesHave, partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
 import type { SkySun } from "./sun";
-import { colorTexels, gpuSampler, isPicture3D, writePicture, type TextureTable } from "./textures";
+import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
 export const VERSION = 16;
@@ -448,14 +448,23 @@ export interface SceneHost {
     pixelRatio?: number;
     /** A model file, once it is loaded. */
     model?(src: string): ModelFile | null;
+    /** Whether the picture at `src` is loaded. A material is drawn as if it hadn't one that isn't. */
+    picture?(src: string): boolean;
     /** The mesh of a solid that is more than a plain shape. Null where there is none; why is the host's to say. */
     solid?(solid: Solid, node: string): SolidMesh | null;
+}
+
+function isHere(texture: Picture3D, host: SceneHost | undefined): boolean {
+    const t = resolveTexture3D(texture);
+    return !host?.picture || !("src" in t) || host.picture(t.src);
 }
 
 interface Surroundings {
     of: EnvironmentData3D;
     weight: number;
     picture?: { id: number; sun?: SkySun };
+    /** It stands in for a sky that isn't there, to light the scene and not to be seen. */
+    lost?: boolean;
 }
 
 /** An environment the renderer can draw, or nothing and why. */
@@ -467,8 +476,9 @@ function writable(of: EnvironmentData3D, weight: number, host: SceneHost | undef
     if (files === undefined) return of.studio ? [{ of, weight }] : [];
     const picture = host?.panorama?.(of);
     if (!picture) {
-        report.unsupported.add(`environment:${files}`);
-        return [];
+        // Why is the loader's to say. Something has to light what has no lights of its own.
+        report.unsupported.add("environment-not-loaded");
+        return [{ of: { studio: studioData3D(), intensity: of.intensity }, weight, lost: true }];
     }
     if (of.sun && !picture.sun) {
         report.issues?.push({ kind: "missing", feature: `environment:sun:${files}`, message: `The sky "${files}" has no clear sun to make a light of, small and far brighter than all around it (it may be overcast, or hidden): it lights the scene as it is, and casts no shadow. Add a sun light, or leave out \`sun\`.` });
@@ -553,15 +563,16 @@ export function encodeScene3D(
     textures?.begin();
     programs?.table.begin();
     const shaders = new ShaderWriter(w, programs?.host, programs?.table, (t) => {
-        const bound = textures !== undefined && isPicture3D(t);
-        if (!bound) report.unsupported.add("texture:map");
+        const picture = isPicture3D(t);
+        const bound = textures !== undefined && picture && isHere(t, host);
+        if (!textures || !picture) report.unsupported.add("texture:map");
         w.u(bound ? 1 : 0);
         if (bound) writePicture(w, t, colorTexels(t), textures);
     }, gpuSampler, report);
     const glass: NonNullable<MaterialContext["glass"]> = { any: false };
     const root: ShaderScope3D = { node: "", time: scene.elapsed ?? 0 };
     const at: ShaderScope3D[] = [root];
-    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, report, glass });
+    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, report, glass, here: (t) => isHere(t, host) });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
     let within: NodeScope = { node: "", above: null, names: new Set(), solid: false, unknown: false };
@@ -578,7 +589,7 @@ export function encodeScene3D(
     };
     const loaded = (src: string): ModelFile | null => {
         const file = host?.model?.(src) ?? null;
-        if (!file) report.unsupported.add(`model:${src}`);
+        if (!file) report.unsupported.add("model-not-loaded");
         for (const what of file?.unread ?? []) report.unsupported.add(`model:${src}:${what}`);
         return file;
     };
@@ -636,7 +647,7 @@ export function encodeScene3D(
         w.u(list.length);
         for (const [name, part] of list) {
             writeText(w, name);
-            writeMaterial(w, partMaterial3D(material, part), ctx());
+            writeMaterial(w, partMaterial3D(material, part), ctx(), { name, mesh: material });
         }
     };
     const misfit = (parts: Readonly<Record<string, unknown>> = {}) => {
@@ -645,6 +656,7 @@ export function encodeScene3D(
             materialIssue(report, ctx().at.node, `parts.${name}`, `\`parts.${name}\` is ${JSON.stringify(given)}, which is no material, and is left out.${instead}`);
         }
     };
+    if (scene.issues.length > 0) (report.issues ??= []).push(...scene.issues);
     w.u(MAGIC);
     w.u(VERSION);
 
@@ -662,10 +674,10 @@ export function encodeScene3D(
     w.f(fog?.far ?? haze.far);
     w.f(fog?.density);
     const env = scene.environmentDescriptor();
-    w.u(env?.background ? 1 : 0);
-    w.f(env?.blur);
     const surroundings = (env?.blend ? [[env.blend.from, 1 - env.blend.amount], [env, env.blend.amount]] as const : env ? [[env, 1]] as const : [])
         .flatMap(([e, weight]) => writable(e, weight, host, report));
+    w.u(env?.background && !surroundings.some((s) => s.lost) ? 1 : 0);
+    w.f(env?.blur);
     w.u(surroundings.length);
     for (const { of, weight, picture } of surroundings) {
         w.u(of.shader ? 2 : picture ? 1 : 0);
