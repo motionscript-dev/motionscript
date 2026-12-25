@@ -107,7 +107,7 @@ impl Renderer3D {
             let Some((lo, hi)) = r.within.filter(|_| !r.lost) else { continue };
             let Some(own) = own else {
                 if d.copies.is_some() {
-                    out.push(Body { lo, hi, casts, receives, spares: 0 });
+                    out.push(Body { lo, hi, casts, receives, spares: 0, solid: false });
                 }
                 continue;
             };
@@ -167,7 +167,7 @@ impl Renderer3D {
             .filter(|p| scene.draws[p.draw].materials.iter().any(stands))
             .filter_map(|p| {
                 let d = &scene.draws[p.draw];
-                let solid = p.instances.len() == 1 && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, &p.instances[0]);
+                let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, &p.instances[0]);
                 p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid })
             })
             .collect()
