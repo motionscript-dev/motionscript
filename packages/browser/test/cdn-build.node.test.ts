@@ -110,6 +110,8 @@ describe("dist/browser", () => {
 
         expect(externalsOf(chunks)).toEqual([
             "@motionscript/core",
+            // The solver of photos' cameras, asked for only when one is solved.
+            "@motionscript/core/photo3d",
             "@motionscript/core/sdk",
         ]);
     });

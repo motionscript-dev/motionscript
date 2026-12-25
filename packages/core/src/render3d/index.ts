@@ -36,6 +36,8 @@ export type {
 /** @internal */ export { simSteps3D, simUniforms3D } from "./sims";
 export type { Sim3D, SimTrack3D } from "./sims";
 
+export { WRAP_MAP, WRAP_TILE, wrapNumber, wrapNumberRead } from "./wrapped";
+export type { WrappedOptions3D } from "./wrapped";
 export type { ShaderInputs3D, ShaderOptions3D, ShaderSource3D, ShaderUniforms3D } from "./shader";
 
 export { resolveFill3D, looksLikeAssetPath } from "./fill3d";
