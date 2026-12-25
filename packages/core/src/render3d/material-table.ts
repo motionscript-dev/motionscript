@@ -1,5 +1,5 @@
 import type { PropertyEditor } from "@/attributes/properties/decorator";
-import type { Brushed3D, Coat3D, Film3D, Glass3D, MaterialBasics3D, MaterialCommon3D, MaterialMaps3D, MaterialOptions3D, Mirror3D, Relief3D, Sheen3D } from "./material";
+import type { Brushed3D, Coat3D, Film3D, Glass3D, MaterialBasics3D, MaterialCommon3D, MaterialMaps3D, MaterialOptions3D, Mirror3D, Relief3D, Sheen3D, Subsurface3D } from "./material";
 
 /** What one value of a material is: what it may be, what it is unless said, and what a host edits it with. The checks, the tween and the editor all read this table. */
 export type MaterialField =
@@ -47,6 +47,11 @@ export const COMMON_FIELDS: Fields<MaterialCommon3D> = {
 
 const coat: Fields<Coat3D> = { amount: share(1), roughness: share(0) };
 const sheen: Fields<Sheen3D> = { amount: share(1), color: { kind: "color", default: "#ffffff" }, roughness: share(1) };
+const subsurface: Fields<Subsurface3D> = {
+    amount: share(1),
+    color: { kind: "color", default: "#ffffff" },
+    radius: { kind: "number", default: 0.1, min: 0, step: 0.005, unit: "m" },
+};
 const glass: Fields<Glass3D> = {
     amount: share(1),
     thickness: { kind: "number", default: 0, min: 0, step: 0.01, unit: "m" },
@@ -85,7 +90,7 @@ const maps: Fields<MaterialMaps3D> = {
     sharpness: { kind: "number", default: 4, min: 1, step: 0.5 },
 };
 
-export const MATERIAL_GROUPS = { maps, relief, coat, sheen, glass, brushed, film, mirror } as const satisfies { readonly [group: string]: Readonly<Record<string, MaterialField>> };
+export const MATERIAL_GROUPS = { maps, relief, coat, sheen, subsurface, glass, brushed, film, mirror } as const satisfies { readonly [group: string]: Readonly<Record<string, MaterialField>> };
 export type MaterialGroup = keyof typeof MATERIAL_GROUPS;
 export const GROUP_NAMES = Object.keys(MATERIAL_GROUPS) as MaterialGroup[];
 
@@ -169,6 +174,9 @@ const SAID_DIFFERENTLY: Readonly<Record<string, string>> = {
     shininess: "a tight highlight is a low `roughness`",
     specular: "how much a surface reflects is its `ior`, and the colour of a metal's reflections its `fill`",
     specularIntensity: "how much a surface reflects is its `ior`",
+    translucency: "light that comes through is `subsurface: { color, radius }`",
+    subsurfaceColor: "it is `subsurface: { color }`",
+    subsurfaceRadius: "it is `subsurface: { radius }`",
     specularColor: "the colour of a metal's reflections is its `fill`",
 };
 

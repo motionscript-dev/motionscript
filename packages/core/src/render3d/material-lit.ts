@@ -210,6 +210,7 @@ export interface ResolvedLitMaterial3D {
     readonly relief: { readonly normal: number; readonly occlusion: number; readonly height: number; readonly level: number };
     readonly coat: { readonly amount: number; readonly roughness: number };
     readonly sheen: { readonly amount: number; readonly color: Color; readonly roughness: number };
+    readonly subsurface: { readonly amount: number; readonly color: Color; readonly radius: number };
     readonly glass: { readonly amount: number; readonly thickness: number; readonly tint: Color | undefined; readonly tintDepth: number };
     readonly brushed: { readonly amount: number; readonly angle: number; readonly map?: Texture3D };
     readonly film: { readonly amount: number; readonly thickness: readonly [number, number]; readonly ior: number; readonly map?: Texture3D };
@@ -238,7 +239,7 @@ export function resolveLitMaterial3D(material: LitMaterial3D): ResolvedLitMateri
 const OWN_PLACE = ["repeat", "offset", "rotation", "center"] as const;
 const SHARED_PLACE = ["size", "repeat", "offset", "rotation", "projection", "sharpness"] as const;
 /** What only a lit surface has. */
-const LIT_ONLY = ["coat", "sheen", "glass", "brushed", "film", "mirror", "layers", "roughness", "metalness", "environment", "ior", "maps.roughness", "maps.metalness"] as const;
+const LIT_ONLY = ["coat", "sheen", "subsurface", "glass", "brushed", "film", "mirror", "layers", "roughness", "metalness", "environment", "ior", "maps.roughness", "maps.metalness"] as const;
 /** What a surface that isn't lit doesn't draw. */
 const UNDRAWN = {
     toon: LIT_ONLY,
@@ -293,8 +294,9 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
     if (reliefs) for (const key of Object.keys(relief) as (keyof typeof relief)[]) relief[key] = number("relief", reliefs, key);
     if (relief.height !== 0 && !height) issue("relief.height", "`relief.height` moves the surface by a picture of heights, and there is none: give `maps: { height: … }`, a picture or a noise.");
 
-    const coats = group("coat"), sheens = group("sheen"), glasses = group("glass"), brushes = group("brushed"), films = group("film"), mirrors = group("mirror");
+    const coats = group("coat"), sheens = group("sheen"), depths = group("subsurface"), glasses = group("glass"), brushes = group("brushed"), films = group("film"), mirrors = group("mirror");
     if (glasses && typeof m.metalness === "number" && m.metalness > 0.5) issue("glass", `No light goes through metal, and \`metalness\` is ${m.metalness}: leave \`metalness\` out of glass.`);
+    if (depths && typeof m.metalness === "number" && m.metalness > 0.5) issue("subsurface", `No light gets into metal, and \`metalness\` is ${m.metalness}: leave \`subsurface\` or \`metalness\` out.`);
     const thickness = glasses ? number("glass", glasses, "thickness") : 0;
     const tintDepth = glasses?.tintDepth === undefined ? thickness : number("glass", glasses, "tintDepth");
     if (glasses?.tint !== undefined && glasses.tintDepth !== undefined) {
@@ -342,6 +344,11 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         relief,
         coat: { amount: coats ? number("coat", coats, "amount") : 0, roughness: coats ? number("coat", coats, "roughness") : 0 },
         sheen: { amount: sheens ? number("sheen", sheens, "amount") : 0, color: color3("sheen.color", sheens?.color) ?? "#ffffff", roughness: sheens ? number("sheen", sheens, "roughness") : 1 },
+        subsurface: {
+            amount: depths ? number("subsurface", depths, "amount") : 0,
+            color: color3("subsurface.color", depths?.color) ?? "#ffffff",
+            radius: depths ? number("subsurface", depths, "radius") : 0,
+        },
         glass: { amount: glasses ? number("glass", glasses, "amount") : 0, thickness, tint: color3("glass.tint", glasses?.tint), tintDepth },
         brushed: { amount: brushes ? number("brushed", brushes, "amount") : 0, angle: brushes ? number("brushed", brushes, "angle") : 0, map: brushes && picture("brushed.map", brushes.map, "data") },
         film: {

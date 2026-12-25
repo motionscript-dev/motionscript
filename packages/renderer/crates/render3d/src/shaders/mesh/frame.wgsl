@@ -124,6 +124,10 @@ struct DrawU {
     noise_hi: vec4<f32>,
     // how many metres a unit of the mesh's own space is, along each axis; 1 where it is shaded round, 0 where flat
     unit: vec4<f32>,
+    // inside it: how far red, green and blue light goes, and how much gets in
+    within: vec4<f32>,
+    // the tint of what comes through (linear), and how far a lamp it lets out is from its box
+    through: vec4<f32>,
     // Of scattered copies, `Field::uniform` (renderer/copies.rs): rows of what puts their set in the world; then
     // (3) the mesh's lowest point, how high it reaches, how far they have grown, whether they are tall; (4) how wide the finest
     // of it is and how high it is in the world, the time, the lines of a shadow map; (5) the wind's way, its strength, how many gusts have
@@ -177,6 +181,10 @@ const G_FILM_MAP: u32 = 16u;
 const G_HEIGHT: u32 = 32u;
 // Noise, shifted by what it is of (colour 0, roughness 1, normal 2, height 3).
 const G_NOISE: u32 = 256u;
+// No shadow map has it in it.
+const G_CASTS_NONE: u32 = 4096u;
+// Its lights' places, shifted: lamps in it or as good as in it, whose maps leave it out.
+const G_LETS_OUT: u32 = 65536u;
 
 // A picture's slot: its bindings are twice this and the next, in group 2, and its bit in `draw.flags.z` says it is flipped.
 const S_COLOR: u32 = 0u;
@@ -192,6 +200,8 @@ const S_HEIGHT: u32 = 6u;
 override MAPPED: bool = true;
 // A coat, a sheen, glass, brushing, a film or layers.
 override LAYERED: bool = true;
+// Light inside it (`subsurface.wgsl`).
+override SCATTER: bool = true;
 // A cutout, dashes, or a mirror's clip plane. A shader that may discard keeps a GPU from telling what is in front before it shades.
 override CUTS: bool = true;
 // It is drawn for scattered copies: `VsIn` holds a set's (`stood`).
@@ -211,6 +221,8 @@ override COPIES: bool = false;
 @group(0) @binding(9) var sky_sampler: sampler;
 // The wide view: `packed_shape`, then the indirect light there.
 @group(0) @binding(10) var wide_tex: texture_2d_array<f32>;
+// Depths as they are.
+@group(0) @binding(11) var depth_sampler: sampler;
 @group(1) @binding(0) var<uniform> draw: DrawU;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;
 @group(2) @binding(1) var map_sampler: sampler;

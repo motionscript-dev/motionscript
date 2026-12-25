@@ -31,6 +31,7 @@ Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, material: { sheen: { colo
 | [`relief`](#relief) | How strongly those pictures shape it | `normal`, `occlusion`, `height`, `level` |
 | [`coat`](#coat) | Lacquer, car paint, varnish, a wet surface | `amount`, `roughness` |
 | [`sheen`](#sheen) | Velvet, felt, brushed cotton, dust | `amount`, `color`, `roughness` |
+| [`subsurface`](#subsurface) | Skin, wax, marble, milk, jade, leaves, paper | `amount`, `color`, `radius` |
 | [`glass`](#glass) | Light passes through: a window, a bottle, water | `amount`, `thickness`, `tint`, `tintDepth` |
 | [`brushed`](#brushed) | Brushed steel, a turned knob, hair, satin | `amount`, `angle`, `map` |
 | [`film`](#film) | A soap bubble, oil on water, a beetle's shell | `amount`, `thickness`, `ior`, `map` |
@@ -153,6 +154,27 @@ Fibres that catch light at grazing angles. `roughness` runs from a tight rim at 
 ```ts
 Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, material: { sheen: { color: '#ff9ab8', roughness: 0.35 } } })
 ```
+
+## Subsurface
+
+Light gets in, spreads and comes out somewhere else. The edge of the shade goes soft and takes on `color`, fine relief blurs, and thin parts glow with a light behind them. `radius` is how far light gets, in metres, so it is the one value to change with the size of the thing: a bust three times life size wants three times the radius. A `color` that is not grey goes far in what is strongest in it, as red does in skin.
+
+```ts
+Sphere3D({ radius: 0.05, fill: '#e9e4da', roughness: 0.35, material: { subsurface: { color: '#fff0dc', radius: 0.02 } } })
+```
+
+| At life size | `fill` | `roughness` | `subsurface` |
+|---|---|---|---|
+| Marble | `#e9e4da` | `0.35` | `{ color: '#fff0dc', radius: 0.02 }` |
+| Skin | `#e0b196` | `0.5` | `{ color: '#ff7a55', radius: 0.008 }` |
+| Candle wax | `#f3e7c9` | `0.42` | `{ color: '#ffeed2', radius: 0.03 }` |
+| Jade | `#5fae83` | `0.2` | `{ color: '#b5ffc0', radius: 0.012 }` |
+| Milk | `#fbf8f0` | `0.2` | `{ color: '#fff1dc', radius: 0.015 }` |
+| A leaf, with `faces: 'both'` | `#4f8f3a` | `0.55` | `{ color: '#d8f06a', radius: 0.002 }` |
+
+A mesh with `faces: 'both'` that isn't closed is a sheet: a leaf, a page, a lampshade. All others are taken as solid. How thick a part is comes from the light's shadow, so it glows best with `shadows` on; without, the shape's own thickness is used. A lamp inside such a material, or within a `radius` of it, shines out of it and lights what stands around: a flame in a candle.
+
+Bare metal lets no light in, so `subsurface` does nothing with `metalness: 1`.
 
 ## Glass
 

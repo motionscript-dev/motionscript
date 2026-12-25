@@ -106,7 +106,7 @@ function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color
 
 function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialContext): void {
     const lit = m.shading === "lit";
-    const { relief, coat, sheen, glass, brushed, film, mirror, ramp } = m;
+    const { relief, coat, sheen, subsurface, glass, brushed, film, mirror, ramp } = m;
     const maps: Pictures = lit ? { ...m.maps, brushed: brushed.amount !== 0 ? brushed.map : undefined, film: film.amount > 0 ? film.map : undefined } : m.maps;
     const layers = lit ? m.layers : [];
     const toon = m.shading === "toon" && isPicture3D(ramp) && ctx.textures !== undefined && (ctx.here?.(ramp) ?? true);
@@ -121,6 +121,7 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
         mirror: lit && mirror.amount > 0,
         layers: layers.length > 0,
         ramp: toon,
+        subsurface: lit && subsurface.amount > 0 && subsurface.radius > 0,
     };
     w.f(m.roughness);
     w.f(m.metalness);
@@ -139,6 +140,7 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
     if (groups.mirror) { w.f(mirror.amount); w.f(mirror.fade); }
     if (groups.layers) writeLayers(w, layers, ctx);
     if (toon) writePicture(w, ramp, "data", ctx.textures);
+    if (groups.subsurface) { w.f(subsurface.amount); w.color(subsurface.color); w.f(subsurface.radius); }
 }
 
 /** Where the pictures of `material` lie on uvs: whether it needs any, and whether it measures them. */
