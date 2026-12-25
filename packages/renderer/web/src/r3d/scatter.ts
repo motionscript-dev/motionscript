@@ -7,13 +7,18 @@
 
 import {
     hash3D, MOST_SCATTERED, parseColor, turned3D,
-    type BufferGeometry3D, type Color, type Matrix4, type ScatterMask3D, type ScatterPlan3D, type Vector3Input,
+    type Color, type Matrix4, type ScatterMask3D, type ScatterPlan3D, type Vector3Input,
 } from "@motionscript/core";
+import { distanceToSegment2, Grid, nearEdges, nearestOn, spread, upIn, type Surface } from "./scatter-surface";
 
 /** A thing as placing sees it: the box around it at its own size. */
 export interface Footprint {
     min: readonly [number, number, number];
     max: readonly [number, number, number];
+    /** How far it is from its middle to its farthest side: its box's corner if it isn't given. */
+    wide?: number;
+    /** Points that reach as far as any of it in all ways, or nearly: the box's corners if they aren't given. */
+    points?: Float32Array;
 }
 
 /** Copies of one thing: twelve numbers each (position, size, a quaternion, a linear colour, a rank), in cells of near ones. */
@@ -22,6 +27,9 @@ export interface CopySet {
     data: Float32Array;
     /** First and how many, then the box each cell's copies are inside. */
     cells: { first: number; count: number; min: readonly [number, number, number]; max: readonly [number, number, number] }[];
+    /** The box around them all as they stand, without the room the cells' have. */
+    min: readonly [number, number, number];
+    max: readonly [number, number, number];
     /** Their mean size. */
     size: number;
 }
@@ -30,9 +38,12 @@ export interface Scattered {
     /** By thing. */
     sets: CopySet[];
     count: number;
-    /** What was asked for and could not be: how many copies that would have been, or that fewer fit than were counted. */
+    /** What was asked for and could not be: how many copies that would have been, that fewer fit than were counted, or that hardly any find room. */
     over?: number;
     short?: number;
+    crowded?: number;
+    /** The surface has no area. */
+    bare?: boolean;
 }
 
 /** Gray values, 0 to 1, the first row at -z. */
@@ -42,160 +53,19 @@ export interface MaskPicture {
     at(x: number, y: number): number;
 }
 
-export interface SurfaceMesh {
-    mesh: BufferGeometry3D;
-    at: Matrix4 | null;
-}
-
 const TURN = 4294967296;
 /** Cells of the widest lattice, in metres. */
 const WIDEST = 1024;
 /** Points looked at, at the most. */
 const MOST_POINTS = 6_000_000;
-/** Above this angle between two faces the edge they share is one to stay away from. */
-const SHARP = 0.6;
-
-// ─── Surfaces ───────────────────────────────────────────────────────────────
-
-/** Triangles in the scatter's space: three corners and three normals each, and the way each faces. */
-export interface Surface {
-    n: number;
-    corner: Float64Array;
-    normal: Float64Array;
-    face: Float64Array;
-    area: number;
-    min: [number, number, number];
-    max: [number, number, number];
-}
-
-export function surfaceOf(meshes: readonly SurfaceMesh[], part = ""): Surface {
-    let most = 0;
-    for (const { mesh } of meshes) most += (mesh.index?.length ?? mesh.position.length / 3) / 3;
-    const corner = new Float64Array(Math.ceil(most) * 9), normal = new Float64Array(corner.length), face = new Float64Array(Math.ceil(most) * 3);
-    const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-    let n = 0, area = 0;
-    const p = new Float64Array(9), q = new Float64Array(9);
-    for (const { mesh, at } of meshes) {
-        const { position, index, parts } = mesh, own = mesh.computeNormals ? undefined : mesh.normal;
-        const m = at ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-        // What turns a normal along: the matrix's cofactors.
-        const c = [
-            m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8],
-            m[2] * m[9] - m[1] * m[10], m[0] * m[10] - m[2] * m[8], m[1] * m[8] - m[0] * m[9],
-            m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4],
-        ];
-        const mirrored = m[0] * c[0] + m[1] * c[1] + m[2] * c[2] < 0 ? -1 : 1;
-        const vertices = index?.length ?? position.length / 3;
-        const runs = part === "" ? [{ start: 0, count: vertices }] : (parts ?? []).filter((r) => r.name === part);
-        for (const run of runs) for (let t = run.start; t + 2 < Math.min(run.start + run.count, vertices); t += 3) {
-            for (let k = 0; k < 3; k++) {
-                const v = (index ? index[t + k] : t + k) * 3, x = position[v], y = position[v + 1], z = position[v + 2];
-                p[k * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
-                p[k * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-                p[k * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-                if (own) {
-                    const a = own[v], b = own[v + 1], d = own[v + 2];
-                    q[k * 3] = (c[0] * a + c[3] * b + c[6] * d) * mirrored;
-                    q[k * 3 + 1] = (c[1] * a + c[4] * b + c[7] * d) * mirrored;
-                    q[k * 3 + 2] = (c[2] * a + c[5] * b + c[8] * d) * mirrored;
-                }
-            }
-            const ax = p[3] - p[0], ay = p[4] - p[1], az = p[5] - p[2], bx = p[6] - p[0], by = p[7] - p[1], bz = p[8] - p[2];
-            const nx = (ay * bz - az * by) * mirrored, ny = (az * bx - ax * bz) * mirrored, nz = (ax * by - ay * bx) * mirrored;
-            const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
-            if (!(l > 1e-18) || l === Infinity) continue;
-            corner.set(p, n * 9);
-            face[n * 3] = nx / l; face[n * 3 + 1] = ny / l; face[n * 3 + 2] = nz / l;
-            for (let k = 0; k < 9; k++) normal[n * 9 + k] = own ? q[k] : face[n * 3 + k % 3];
-            for (let k = 0; k < 9; k++) { min[k % 3] = Math.min(min[k % 3], p[k]); max[k % 3] = Math.max(max[k % 3], p[k]); }
-            area += l / 2;
-            n++;
-        }
-    }
-    return { n, corner, normal, face, area, min, max };
-}
-
-/** Pairs of numbers for each edge copies stay away from: its two ends. */
-function edgesOf(s: Surface): Float64Array {
-    const grain = Math.max(s.max[0] - s.min[0], s.max[1] - s.min[1], s.max[2] - s.min[2], 1e-9) * 1e-6;
-    const ids = new Map<string, number>();
-    const id = (at: number) => {
-        const key = `${Math.round(s.corner[at] / grain)},${Math.round(s.corner[at + 1] / grain)},${Math.round(s.corner[at + 2] / grain)}`;
-        let known = ids.get(key);
-        if (known === undefined) ids.set(key, (known = ids.size));
-        return known;
-    };
-    const edges = new Map<number, { a: number; b: number; face: number; sharp: boolean; faces: number }>();
-    for (let t = 0; t < s.n; t++) {
-        const corners = [0, 3, 6].map((k) => t * 9 + k), names = corners.map(id);
-        for (let k = 0; k < 3; k++) {
-            const a = names[k], b = names[(k + 1) % 3];
-            if (a === b) continue;
-            const key = Math.min(a, b) * 67108864 + Math.max(a, b), known = edges.get(key);
-            if (!known) { edges.set(key, { a: corners[k], b: corners[(k + 1) % 3], face: t, sharp: false, faces: 1 }); continue; }
-            known.faces++;
-            const f = known.face * 3, g = t * 3;
-            if (s.face[f] * s.face[g] + s.face[f + 1] * s.face[g + 1] + s.face[f + 2] * s.face[g + 2] < SHARP) known.sharp = true;
-        }
-    }
-    const out: number[] = [];
-    for (const e of edges.values()) if (e.faces === 1 || e.sharp) for (const at of [e.a, e.b]) out.push(s.corner[at], s.corner[at + 1], s.corner[at + 2]);
-    return Float64Array.from(out);
-}
-
-/** Things by the cells of a grid they touch. */
-class Grid {
-    private readonly cells = new Map<number, number[]>();
-    constructor(private readonly side: number) { }
-    private static key(x: number, y: number, z: number): number { return hash3D(x, y, z, 5) * 1048576 + ((x & 127) << 13 | (y & 63) << 7 | (z & 127)); }
-    cell(v: number): number { return Math.floor(v / this.side); }
-    add(x: number, y: number, z: number, what: number): void {
-        const key = Grid.key(x, y, z), list = this.cells.get(key);
-        if (list) list.push(what);
-        else this.cells.set(key, [what]);
-    }
-    /** Whether any `what` in the cells within `reach` of a point is one `found` says yes to. */
-    some(x: number, y: number, z: number, reach: number, found: (what: number) => boolean): boolean {
-        for (let i = this.cell(x - reach); i <= this.cell(x + reach); i++) for (let j = this.cell(y - reach); j <= this.cell(y + reach); j++) for (let k = this.cell(z - reach); k <= this.cell(z + reach); k++) {
-            const list = this.cells.get(Grid.key(i, j, k));
-            if (list) for (const what of list) if (found(what)) return true;
-        }
-        return false;
-    }
-}
-
-/** Whether a point is nearer than `edge` to one of the surface's edges. */
-function nearEdges(s: Surface, edge: number): (x: number, y: number, z: number) => boolean {
-    const ends = edgesOf(s), long = ends.length / 6;
-    if (long === 0) return () => false;
-    // Long edges touch many cells, so these are no smaller than what makes a few thousand of them.
-    const side = Math.max(edge, (s.max[0] - s.min[0] + s.max[1] - s.min[1] + s.max[2] - s.min[2]) / 200), grid = new Grid(side);
-    // An edge may cut a cell's corner between the points it is followed by.
-    const reach = edge + side / 2;
-    for (let e = 0; e < long; e++) {
-        const o = e * 6, steps = [0, 1, 2].reduce((most, k) => Math.max(most, Math.abs(grid.cell(ends[o + k]) - grid.cell(ends[o + 3 + k]))), 0) * 2 + 1;
-        let last = "";
-        for (let i = 0; i <= steps; i++) {
-            const at = [0, 1, 2].map((k) => grid.cell(ends[o + k] + (ends[o + 3 + k] - ends[o + k]) * (i / steps)));
-            const key = at.join();
-            if (key !== last) grid.add(at[0], at[1], at[2], e);
-            last = key;
-        }
-    }
-    return (x, y, z) => grid.some(x, y, z, reach, (e) => distanceToSegment2(ends, e * 6, x, y, z) < edge * edge);
-}
-
-function distanceToSegment2(p: ArrayLike<number>, o: number, x: number, y: number, z: number): number {
-    const dx = p[o + 3] - p[o], dy = p[o + 4] - p[o + 1], dz = p[o + 5] - p[o + 2];
-    const l = dx * dx + dy * dy + dz * dz;
-    const t = l > 0 ? Math.min(Math.max(((x - p[o]) * dx + (y - p[o + 1]) * dy + (z - p[o + 2]) * dz) / l, 0), 1) : 0;
-    const ex = x - p[o] - dx * t, ey = y - p[o + 1] - dy * t, ez = z - p[o + 2] - dz * t;
-    return ex * ex + ey * ey + ez * ez;
-}
 
 // ─── Masks ──────────────────────────────────────────────────────────────────
 
-type Weight = (x: number, y: number, z: number) => number;
+/** How much of what could stand at a point does: where that is around the scatter, and where on the surface. */
+type Weight = (x: number, y: number, z: number, a: number, b: number, c: number) => number;
+/** Whether that is 0 (-1) or 1 (1) all over a ball, as far as is known (0). */
+type Known = (x: number, y: number, z: number, r: number) => number;
+interface Mask { weight: Weight; known: Known | null }
 
 /** Not `Math.hypot`, which rounds as each engine likes. */
 const length = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
@@ -217,46 +87,57 @@ function noise(x: number, y: number, z: number, seed: number): number {
 const inside = (d: number, soft: number) => (soft > 0 ? smooth(d / soft + 0.5) : d >= 0 ? 1 : 0);
 const both = (v: number | readonly [number, number]): readonly [number, number] => (typeof v === "number" ? [v, v] : v);
 
-function weightOf(mask: ScatterMask3D, s: { min: readonly number[]; max: readonly number[] }, seed: number, picture: (mask: ScatterMask3D) => MaskPicture | null): Weight {
-    const turned = (w: Weight): Weight => (mask.outside === true ? (x, y, z) => 1 - w(x, y, z) : w);
+function maskOf(mask: ScatterMask3D, extent: () => { min: readonly number[]; max: readonly number[] }, seed: number, picture: (mask: ScatterMask3D) => MaskPicture | null): Mask {
+    const turned = ({ weight, known }: Mask): Mask => (mask.outside === true ? { weight: (x, y, z, a, b, c) => 1 - weight(x, y, z, a, b, c), known: known && ((x, y, z, r) => -known(x, y, z, r)) } : { weight, known });
     if ("any" in mask) {
-        const all = mask.any.map((m) => weightOf(m, s, seed, picture));
-        return turned((x, y, z) => all.reduce((most, w) => Math.max(most, w(x, y, z)), 0));
+        const all = mask.any.map((m) => maskOf(m, extent, seed, picture)), known = all.map((m) => m.known).filter((k) => k !== null);
+        return turned({
+            weight: (x, y, z, a, b, c) => all.reduce((most, m) => Math.max(most, m.weight(x, y, z, a, b, c)), 0),
+            known: known.length < all.length ? null : (x, y, z, r) => known.reduce((most, k) => Math.max(most, k(x, y, z, r)), -1),
+        });
     }
     if ("picture" in mask) {
         const of = picture(mask);
-        if (!of) return () => 1;
+        if (!of) return { weight: () => 1, known: () => 1 };
+        const s = mask.size === undefined ? extent() : { min: [0, 0, 0], max: [0, 0, 0] };
         const [w, d] = mask.size !== undefined ? both(mask.size) : [s.max[0] - s.min[0], s.max[2] - s.min[2]];
-        const [cx, cz] = mask.center ?? (mask.size !== undefined ? [0, 0] : [(s.min[0] + s.max[0]) / 2, (s.min[2] + s.max[2]) / 2]);
-        return turned((x, _, z) => {
+        const [cx, cz] = mask.center ?? [(s.min[0] + s.max[0]) / 2, (s.min[2] + s.max[2]) / 2];
+        const weight: Weight = (x, _, z) => {
             const u = ((x - cx) / Math.max(w, 1e-9) + 0.5) * of.width - 0.5, v = ((z - cz) / Math.max(d, 1e-9) + 0.5) * of.height - 0.5;
             if (u < -0.5 || v < -0.5 || u > of.width - 0.5 || v > of.height - 0.5) return 0;
             const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
             const at = (x: number, y: number) => of.at(Math.min(Math.max(x, 0), of.width - 1), Math.min(Math.max(y, 0), of.height - 1));
             return clamp01((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b);
-        });
+        };
+        return turned({ weight, known: (x, _, z, r) => (Math.max(Math.abs(x - cx) - w / 2, Math.abs(z - cz) - d / 2) > r + 1e-9 ? -1 : 0) });
     }
     if ("noise" in mask) {
         const { noise: across, amount = 0.5, soft = across * 0.1 } = mask, own = Math.trunc((mask.seed ?? 0) * 7919 + seed) ^ 0x51ed;
-        const steep = Math.max(soft / across * 2, 1e-6);
-        if (amount <= 0 || amount >= 1) return turned(() => (amount <= 0 ? 0 : 1));
-        return turned((x, y, z) => smooth((amount - noise(x / across * 2, y / across * 2, z / across * 2, own)) / steep + 0.5));
+        const steep = Math.max(soft / across * 2, 1e-6), all = amount <= 0 ? 0 : 1;
+        if (amount <= 0 || amount >= 1) return turned({ weight: () => all, known: () => all * 2 - 1 });
+        // On the surface, which it moves with.
+        return turned({ weight: (_x, _y, _z, a, b, c) => smooth((amount - noise(a / across * 2, b / across * 2, c / across * 2, own)) / steep + 0.5), known: null });
     }
     const soft = mask.soft ?? 0;
-    if ("circle" in mask) return turned((x, _, z) => inside(mask.radius - length(x - mask.circle[0], 0, z - mask.circle[1]), soft));
+    // `into`: how far in a point is, which no two points differ by more in than they are apart.
+    const shape = (into: (x: number, y: number, z: number) => number) => turned({
+        weight: (x, y, z) => inside(into(x, y, z), soft),
+        known: (x, y, z, r) => { const d = into(x, y, z), by = r + soft / 2 + 1e-9; return d > by ? 1 : d < -by ? -1 : 0; },
+    });
+    if ("circle" in mask) return shape((x, _, z) => mask.radius - length(x - mask.circle[0], 0, z - mask.circle[1]));
     if ("sphere" in mask) {
         const [a, b, c] = xyz(mask.sphere);
-        return turned((x, y, z) => inside(mask.radius - length(x - a, y - b, z - c), soft));
+        return shape((x, y, z) => mask.radius - length(x - a, y - b, z - c));
     }
     if ("box" in mask) {
         const [w, d] = both(mask.size), [cx, cz] = mask.box;
-        return turned((x, _, z) => inside(Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)), soft));
+        return shape((x, _, z) => Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)));
     }
     const line = Float64Array.from(mask.path.flatMap(([x, z]) => [x, 0, z]));
-    return turned((x, _, z) => {
+    return shape((x, _, z) => {
         let near = Infinity;
         for (let o = 0; o + 5 < line.length; o += 3) near = Math.min(near, distanceToSegment2(line, o, x, 0, z));
-        return inside(mask.width / 2 - Math.sqrt(near), soft);
+        return mask.width / 2 - Math.sqrt(near);
     });
 }
 
@@ -276,19 +157,79 @@ export function rowsPicture(rows: readonly (string | readonly number[])[]): Mask
 /** The cosine of an angle in degrees. */
 const cosine = (degrees: number) => turned3D(degrees / 360)[0];
 
-/** How much of what could stand at a point does: masks, clumps, heights and slopes. */
-function allowed(plan: ScatterPlan3D, s: { min: readonly number[]; max: readonly number[] }, picture: (mask: ScatterMask3D) => MaskPicture | null): (x: number, y: number, z: number, up: number) => number {
-    const masks = plan.masks.map((m) => weightOf(m, s, plan.seed, picture)), { slope, height, clumps } = plan;
+/** What a plan says of where copies stand, asked in the surface's space. */
+interface Allowed {
+    /** How much of what could stand at a point does, by the way the surface faces there: masks, clumps, heights and slopes. */
+    at(x: number, y: number, z: number, nx: number, ny: number, nz: number): number;
+    /** Whether surely nothing stands within `r` of a point; `null` where masks and heights keep nothing away. */
+    none: ((x: number, y: number, z: number, r: number) => boolean) | null;
+}
+
+function allowed(plan: ScatterPlan3D, frame: Matrix4 | null, extent: () => { min: readonly number[]; max: readonly number[] }, picture: (mask: ScatterMask3D) => MaskPicture | null): Allowed {
+    const masks = plan.masks.map((m) => maskOf(m, extent, plan.seed, picture)), { slope, height, clumps } = plan;
     // The steepest has the least cosine; a hair more, as a level floor is at 0.
     const low = slope ? cosine(slope[1]) - 1e-9 : -2, high = slope ? cosine(slope[0]) + 1e-9 : 2;
-    const tufts = Math.trunc(plan.seed) ^ 0x2c1b;
-    return (x, y, z, up) => {
-        if (up < low || up > high || (height && (y < height[0] || y > height[1]))) return 0;
-        let w = 1;
-        for (const mask of masks) { w *= mask(x, y, z); if (w <= 0) return 0; }
-        if (clumps) w *= 1 - clumps.amount * (1 - smooth((noise(x / clumps.size, y / clumps.size, z / clumps.size, tufts) - 0.45) * 4));
-        return w;
+    const tufts = Math.trunc(plan.seed) ^ 0x2c1b, [ux, uy, uz] = upIn(frame), f = frame ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const known = masks.map((m) => m.known).filter((k) => k !== null);
+    return {
+        at: (x, y, z, nx, ny, nz) => {
+            const up = nx * ux + ny * uy + nz * uz;
+            if (up < low || up > high) return 0;
+            let w = 1;
+            if (height || masks.length > 0) {
+                const px = f[0] * x + f[4] * y + f[8] * z + f[12], py = f[1] * x + f[5] * y + f[9] * z + f[13], pz = f[2] * x + f[6] * y + f[10] * z + f[14];
+                if (height && (py < height[0] || py > height[1])) return 0;
+                for (const { weight } of masks) { w *= weight(px, py, pz, x, y, z); if (w <= 0) return 0; }
+            }
+            if (clumps) w *= 1 - clumps.amount * (1 - smooth((noise(x / clumps.size, y / clumps.size, z / clumps.size, tufts) - 0.45) * 4));
+            return w;
+        },
+        none: height || known.length > 0 ? (x, y, z, r) => {
+            const px = f[0] * x + f[4] * y + f[8] * z + f[12], py = f[1] * x + f[5] * y + f[9] * z + f[13], pz = f[2] * x + f[6] * y + f[10] * z + f[14];
+            return (height !== undefined && (py + r < height[0] || py - r > height[1])) || known.some((k) => k(px, py, pz, r) < 0);
+        } : null,
     };
+}
+
+/** The box around a surface, around the scatter. */
+function extentOf({ frame, corner: c }: Pick<Surface, "frame" | "corner">): { min: readonly number[]; max: readonly number[] } {
+    const f = frame ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (let o = 0; o < c.length; o += 3) for (let k = 0; k < 3; k++) {
+        const v = f[k] * c[o] + f[4 + k] * c[o + 1] + f[8 + k] * c[o + 2] + f[12 + k];
+        if (v < min[k]) min[k] = v;
+        if (v > max[k]) max[k] = v;
+    }
+    return { min, max };
+}
+
+/** How much of the surface has points `none` doesn't keep away, a little too much rather than too little: what is large against that is looked at by its parts. */
+function reached(s: Surface, none: NonNullable<Allowed["none"]>): number {
+    let area = 0;
+    let parts: { p: number[]; area: number }[] = [];
+    const see = (p: number[], of: number) => {
+        const x = (p[0] + p[3] + p[6]) / 3, y = (p[1] + p[4] + p[7]) / 3, z = (p[2] + p[5] + p[8]) / 3;
+        const r = Math.max(length(p[0] - x, p[1] - y, p[2] - z), length(p[3] - x, p[4] - y, p[5] - z), length(p[6] - x, p[7] - y, p[8] - z));
+        if (none(x, y, z, r)) return;
+        parts.push({ p, area: of });
+        area += of;
+    };
+    for (let t = 0; t < s.n; t++) {
+        const p = Array.from(s.corner.subarray(t * 9, t * 9 + 9)), x = (p[4] - p[1]) * (p[8] - p[2]) - (p[5] - p[2]) * (p[7] - p[1]), y = (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2]), z = (p[3] - p[0]) * (p[7] - p[1]) - (p[4] - p[1]) * (p[6] - p[0]);
+        see(p, length(x, y, z) / 2);
+    }
+    for (let round = 0; round < 32; round++) {
+        const most = area / 512, now = parts;
+        if (!now.some((t) => t.area > most) || now.length > s.n + 8192) break;
+        parts = [];
+        area = 0;
+        for (const { p, area: of } of now) {
+            if (of <= most) { parts.push({ p, area: of }); area += of; continue; }
+            const m = [0, 1, 2].map((k) => [0, 1, 2].map((c) => (p[k * 3 + c] + p[(k + 1) % 3 * 3 + c]) / 2)), [a, b, c] = [p.slice(0, 3), p.slice(3, 6), p.slice(6, 9)];
+            for (const q of [[a, m[0], m[2]], [m[0], b, m[1]], [m[2], m[1], c], m]) see(q.flat(), of / 4);
+        }
+    }
+    return area;
 }
 
 // ─── Points over a surface ──────────────────────────────────────────────────
@@ -334,7 +275,7 @@ interface Coarse {
 }
 
 /** Every point of `s` there is at a `density`, but for what `allow` keeps away. */
-function pointsOn(s: Surface, density: number, seed: number, allow: (x: number, y: number, z: number, up: number) => number, near: ((x: number, y: number, z: number) => boolean) | null): Points {
+function pointsOn(s: Surface, density: number, seed: number, allow: Allowed, near: ((x: number, y: number, z: number) => boolean) | null): Points {
     const out = new Collected();
     if (!(density > 0) || s.n === 0) return out;
     // A slope is seen narrower than it is, by up to the root of three, and needs as many more.
@@ -372,37 +313,66 @@ function pointsOn(s: Surface, density: number, seed: number, allow: (x: number, 
         return (each[way] = { u0, v0, side, across, down, starts, points, own: names });
     };
 
-    const { corner, normal, face } = s;
+    const { corner, normal, face } = s, { none } = allow;
+    // The triangle looked at, seen along `W`: its corners there, twice its area, and how the surface goes through a point of it.
+    let o = 0, W = 0, U = 0, V = 0, way = 0, cos = 1, au = 0, av = 0, bu = 0, bv = 0, cu = 0, cv = 0, double = 0, most = 0, du = 0, dv = 0;
+    // On an edge two triangles share, a point is of one of them.
+    const left = (pu: number, pv: number, qu: number, qv: number, u: number, v: number): boolean => {
+        const swap = qu < pu || (qu === pu && qv < pv);
+        const e = swap ? (pu - qu) * (v - qv) - (pv - qv) * (u - qu) : (qu - pu) * (v - pv) - (qv - pv) * (u - pu);
+        return swap ? e < 0 : e >= 0;
+    };
+    const holds = (u: number, v: number) => (double > 0
+        ? left(au, av, bu, bv, u, v) && left(bu, bv, cu, cv, u, v) && left(cu, cv, au, av, u, v)
+        : left(bu, bv, au, av, u, v) && left(au, av, cu, cv, u, v) && left(cu, cv, bu, bv, u, v));
+    const take = (u: number, v: number, from: number, own: number) => {
+        if (from >= most || !holds(u, v)) return;
+        const wb = ((u - au) * (cv - av) - (v - av) * (cu - au)) / double, wc = ((bu - au) * (v - av) - (bv - av) * (u - au)) / double, wa = 1 - wb - wc;
+        const x = corner[o] * wa + corner[o + 3] * wb + corner[o + 6] * wc, y = corner[o + 1] * wa + corner[o + 4] * wb + corner[o + 7] * wc, z = corner[o + 2] * wa + corner[o + 5] * wb + corner[o + 8] * wc;
+        let nx = normal[o] * wa + normal[o + 3] * wb + normal[o + 6] * wc, ny = normal[o + 1] * wa + normal[o + 4] * wb + normal[o + 7] * wc, nz = normal[o + 2] * wa + normal[o + 5] * wb + normal[o + 8] * wc;
+        const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (l > 1e-12) { nx /= l; ny /= l; nz /= l; } else { nx = face[o / 3]; ny = face[o / 3 + 1]; nz = face[o / 3 + 2]; }
+        const weight = allow.at(x, y, z, nx, ny, nz), at = from * cos / weight;
+        if (!(at < density) || near?.(x, y, z)) return;
+        out.add(x, y, z, nx, ny, nz, at, own);
+    };
+    // Whether nothing stands on so much of the triangle's plane around a point.
+    const bare = none && ((u: number, v: number, r: number) => {
+        const w = corner[o + W] + (u - au) * du + (v - av) * dv;
+        return none(W === 0 ? w : u, W === 1 ? w : W === 0 ? u : v, W === 2 ? w : v, r / cos);
+    });
+    // Whether a rectangle lies beyond one of the triangle's sides.
+    const past = (pu: number, pv: number, qu: number, qv: number, u: number, v: number, w: number, h: number) => {
+        const eu = qu - pu, ev = qv - pv, e = eu * (v - pv) - ev * (u - pu);
+        return (double > 0 ? e : -e) < -(Math.abs(eu) * h + Math.abs(ev) * w) * (1 + 1e-9);
+    };
+    let level = 0, side = 1, below = 0, more = 0;
+    // Cells by halves, without those that lie beside the triangle or where nothing stands.
+    const cells = (i0: number, i1: number, j0: number, j1: number): void => {
+        const across = i1 - i0 + 1, down = j1 - j0 + 1;
+        if (across * down <= 16) {
+            for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+                const a = point(i, j, level, way), from = below + more * (hash3D(a, i, j, 17) / TURN);
+                if (from < most) take((i + hash3D(a, i, j, 11) / TURN) * side, (j + hash3D(a, i, j, 13) / TURN) * side, from, a);
+            }
+            return;
+        }
+        const u = (i0 + i1 + 1) / 2 * side, v = (j0 + j1 + 1) / 2 * side, w = across / 2 * side, h = down / 2 * side;
+        if (past(au, av, bu, bv, u, v, w, h) || past(bu, bv, cu, cv, u, v, w, h) || past(cu, cv, au, av, u, v, w, h) || bare?.(u, v, length(w, h, 0))) return;
+        if (across >= down) { const at = (i0 + i1) >> 1; cells(i0, at, j0, j1); cells(at + 1, i1, j0, j1); }
+        else { const at = (j0 + j1) >> 1; cells(i0, i1, j0, at); cells(i0, i1, at + 1, j1); }
+    };
     for (let t = 0; t < s.n; t++) {
         const fx = Math.abs(face[t * 3]), fy = Math.abs(face[t * 3 + 1]), fz = Math.abs(face[t * 3 + 2]);
-        const W = fy >= fx && fy >= fz ? 1 : fx >= fz ? 0 : 2, U = W === 0 ? 1 : 0, V = W === 2 ? 1 : 2;
-        const along = face[t * 3 + W], cos = Math.abs(along), way = W * 2 + (along < 0 ? 1 : 0), o = t * 9;
-        const au = corner[o + U], av = corner[o + V], bu = corner[o + 3 + U], bv = corner[o + 3 + V], cu = corner[o + 6 + U], cv = corner[o + 6 + V];
-        const double = (bu - au) * (cv - av) - (bv - av) * (cu - au);
+        W = fy >= fx && fy >= fz ? 1 : fx >= fz ? 0 : 2; U = W === 0 ? 1 : 0; V = W === 2 ? 1 : 2;
+        const along = face[t * 3 + W];
+        cos = Math.abs(along); way = W * 2 + (along < 0 ? 1 : 0); o = t * 9;
+        au = corner[o + U]; av = corner[o + V]; bu = corner[o + 3 + U]; bv = corner[o + 3 + V]; cu = corner[o + 6 + U]; cv = corner[o + 6 + V];
+        double = (bu - au) * (cv - av) - (bv - av) * (cu - au);
         if (double === 0) continue;
+        most = density / cos; du = -face[t * 3 + U] / along; dv = -face[t * 3 + V] / along;
         const u0 = Math.min(au, bu, cu), u1 = Math.max(au, bu, cu), v0 = Math.min(av, bv, cv), v1 = Math.max(av, bv, cv);
-        const most = density / cos;
-        // On an edge two triangles share, a point is of one of them.
-        const ccw = double > 0;
-        const left = (pu: number, pv: number, qu: number, qv: number, u: number, v: number): boolean => {
-            const swap = qu < pu || (qu === pu && qv < pv);
-            const e = swap ? (pu - qu) * (v - qv) - (pv - qv) * (u - qu) : (qu - pu) * (v - pv) - (qv - pv) * (u - pu);
-            return swap ? e < 0 : e >= 0;
-        };
-        const holds = (u: number, v: number) => (ccw
-            ? left(au, av, bu, bv, u, v) && left(bu, bv, cu, cv, u, v) && left(cu, cv, au, av, u, v)
-            : left(bu, bv, au, av, u, v) && left(au, av, cu, cv, u, v) && left(cu, cv, bu, bv, u, v));
-        const take = (u: number, v: number, from: number, own: number) => {
-            if (from >= most || !holds(u, v)) return;
-            const wb = ((u - au) * (cv - av) - (v - av) * (cu - au)) / double, wc = ((bu - au) * (v - av) - (bv - av) * (u - au)) / double, wa = 1 - wb - wc;
-            const x = corner[o] * wa + corner[o + 3] * wb + corner[o + 6] * wc, y = corner[o + 1] * wa + corner[o + 4] * wb + corner[o + 7] * wc, z = corner[o + 2] * wa + corner[o + 5] * wb + corner[o + 8] * wc;
-            let nx = normal[o] * wa + normal[o + 3] * wb + normal[o + 6] * wc, ny = normal[o + 1] * wa + normal[o + 4] * wb + normal[o + 7] * wc, nz = normal[o + 2] * wa + normal[o + 5] * wb + normal[o + 8] * wc;
-            const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
-            if (l > 1e-12) { nx /= l; ny /= l; nz /= l; } else { nx = face[t * 3]; ny = face[t * 3 + 1]; nz = face[t * 3 + 2]; }
-            const weight = allow(x, y, z, ny), at = from * cos / weight;
-            if (!(at < density) || near?.(x, y, z)) return;
-            out.add(x, y, z, nx, ny, nz, at, own);
-        };
+        if (bare?.((u0 + u1) / 2, (v0 + v1) / 2, length(u1 - u0, v1 - v0, 0) / 2)) continue;
         if (first > 0) {
             const c = coarse(way, U, V);
             const bin = (v: number, from: number, n: number) => Math.min(Math.max(Math.floor((v - from) / c.side), 0), n - 1);
@@ -411,14 +381,10 @@ function pointsOn(s: Surface, density: number, seed: number, allow: (x: number, 
                 for (let i = c.starts[row + bin(u0, c.u0, c.across)], end = c.starts[row + bin(u1, c.u0, c.across) + 1]; i < end; i++) take(c.points[i * 3], c.points[i * 3 + 1], c.points[i * 3 + 2], c.own[i]);
             }
         }
-        for (let k = first; k <= last; k++) {
-            const side = WIDEST / 2 ** k, below = upTo(k - 1), more = upTo(k) - below;
+        for (level = first; level <= last; level++) {
+            side = WIDEST / 2 ** level; below = upTo(level - 1); more = upTo(level) - below;
             if (below >= most) break;
-            for (let j = Math.floor(v0 / side), jn = Math.floor(v1 / side); j <= jn; j++) for (let i = Math.floor(u0 / side), im = Math.floor(u1 / side); i <= im; i++) {
-                const a = point(i, j, k, way), from = below + more * (hash3D(a, i, j, 17) / TURN);
-                if (from >= most) continue;
-                take((i + hash3D(a, i, j, 11) / TURN) * side, (j + hash3D(a, i, j, 13) / TURN) * side, from, a);
-            }
+            cells(Math.floor(u0 / side), Math.floor(u1 / side), Math.floor(v0 / side), Math.floor(v1 / side));
         }
     }
     return out;
@@ -427,6 +393,7 @@ function pointsOn(s: Surface, density: number, seed: number, allow: (x: number, 
 // ─── Copies ─────────────────────────────────────────────────────────────────
 
 const random = (own: number, what: number) => hash3D(own, what, 101, 7) / TURN;
+type Vec = readonly [number, number, number];
 const SIZE = 1, TURNED = 2, LEAN = 3, LEANS = 4, COLOR = 5, SHADE = 6, RANK = 7, THING = 8, KEPT = 9;
 
 /** Copies as they are found, thing by thing. */
@@ -440,7 +407,7 @@ class Copies {
     }
 
     /** One of thing `i`, on a point, its own y up along `up` and its x along `ahead` where that is given. */
-    add(i: number, own: number, x: number, y: number, z: number, up: readonly [number, number, number], ahead: readonly [number, number, number] | null, size: number): void {
+    add(i: number, own: number, x: number, y: number, z: number, up: Vec, ahead: Vec | null, size: number): void {
         const t = this.plan.things[i];
         let q = ahead ? facing(ahead, up) : standing(up);
         if (t.tilt > 0) {
@@ -474,14 +441,21 @@ class Copies {
         return from + (to - from) * random(own, SIZE);
     }
 
-    /** How far a copy of `i` reaches to its sides. */
+    /** How far a copy of `i` reaches to its sides, whichever way it is turned. */
     wide(i: number): number {
-        const { min, max } = this.feet[i], x = Math.max(-min[0], max[0]), z = Math.max(-min[2], max[2]);
-        return Math.max(x, z);
+        const { min, max, wide } = this.feet[i], x = Math.max(-min[0], max[0]), z = Math.max(-min[2], max[2]);
+        return wide ?? Math.sqrt(x * x + z * z);
+    }
+
+    high(i: number): number {
+        return this.feet[i].max[1] - this.feet[i].min[1];
     }
 
     sets(): CopySet[] {
-        return this.things.map(({ numbers, reach }) => inCells(Float32Array.from(numbers), reach));
+        return this.things.map(({ numbers, reach }, i) => {
+            const data = Float32Array.from(numbers);
+            return { ...inCells(data, reach), ...around(data, this.feet[i], reach) };
+        });
     }
 }
 
@@ -501,7 +475,7 @@ const times = (a: Quat, b: Quat): Quat => [
 ];
 
 /** The shortest way from y to `up`. */
-function standing(up: readonly [number, number, number]): Quat {
+function standing(up: Vec): Quat {
     const w = 1 + up[1];
     if (w < 1e-9) return [1, 0, 0, 0];
     const l = Math.sqrt(up[2] * up[2] + up[0] * up[0] + w * w);
@@ -509,7 +483,7 @@ function standing(up: readonly [number, number, number]): Quat {
 }
 
 /** x along `ahead`, as near as y along `up` lets it. */
-function facing(ahead: readonly [number, number, number], up: readonly [number, number, number]): Quat {
+function facing(ahead: Vec, up: Vec): Quat {
     let zx = ahead[1] * up[2] - ahead[2] * up[1], zy = ahead[2] * up[0] - ahead[0] * up[2], zz = ahead[0] * up[1] - ahead[1] * up[0];
     const l = Math.sqrt(zx * zx + zy * zy + zz * zz);
     if (l < 1e-9) return standing(up);
@@ -525,17 +499,28 @@ function facing(ahead: readonly [number, number, number], up: readonly [number, 
     return [q[0] / m, q[1] / m, q[2] / m, q[3] / m];
 }
 
-/** Every third bit of ten. */
-function spread(v: number): number {
-    let x = v & 1023;
-    x = (x | (x << 16)) & 0x030000ff;
-    x = (x | (x << 8)) & 0x0300f00f;
-    x = (x | (x << 4)) & 0x030c30c3;
-    return (x | (x << 2)) & 0x09249249;
+/** The box around copies of what has this foot, each as it stands. */
+function around(all: Float32Array, foot: Footprint, reach: number): { min: Vec; max: Vec } {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], { min, max } = foot;
+    const points = foot.points ?? Float32Array.from([0, 1, 2, 3, 4, 5, 6, 7].flatMap((c) => [c & 1 ? max[0] : min[0], c & 2 ? max[1] : min[1], c & 4 ? max[2] : min[2]]));
+    for (let o = 0; o < all.length; o += 12) {
+        const size = all[o + 3], by = reach * size;
+        let further = false;
+        for (let k = 0; k < 3; k++) if (all[o + k] - by < lo[k] || all[o + k] + by > hi[k]) further = true;
+        if (!further) continue;
+        const x = all[o + 4], y = all[o + 5], z = all[o + 6], w = all[o + 7];
+        for (let p = 0; p < points.length; p += 3) {
+            const a = points[p] * size, b = (points[p + 1] - min[1]) * size, c = points[p + 2] * size;
+            const tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a);
+            const at = [all[o] + a + w * tx + y * tz - z * ty, all[o + 1] + b + w * ty + z * tx - x * tz, all[o + 2] + c + w * tz + x * ty - y * tx];
+            for (let k = 0; k < 3; k++) { if (at[k] < lo[k]) lo[k] = at[k]; if (at[k] > hi[k]) hi[k] = at[k]; }
+        }
+    }
+    return { min: lo as never, max: hi as never };
 }
 
 /** Copies as near ones follow each other, in cells no view tells apart, by rank within each. */
-function inCells(all: Float32Array, reach: number): CopySet {
+function inCells(all: Float32Array, reach: number): Omit<CopySet, "min" | "max"> {
     const n = all.length / 12, data = new Float32Array(all.length), cells: CopySet["cells"] = [];
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     let size = 0;
@@ -565,111 +550,112 @@ function inCells(all: Float32Array, reach: number): CopySet {
     return { count: n, data, cells, size: n > 0 ? size / n : 1 };
 }
 
-/** Whether a copy fits between those there are, which it then joins. */
+/**
+ * Whether a copy fits between those there are, which it then joins: as balls where both stand as the surface does, and else as
+ * what goes up around the way they stand, as crowns on a slope meet that are farther apart along it.
+ */
 class Room {
     private readonly grid: Grid;
     private readonly taken: number[] = [];
-    constructor(private readonly gap: number, private readonly widest: number) {
-        this.grid = new Grid(Math.max(widest * 2 + gap, 1e-6));
+    private readonly reach: number;
+    /** Two ways across `up`, by which to look for others where all stand along it. */
+    private readonly across: readonly [Vec, Vec] | null;
+    constructor(private readonly gap: number, widest: number, highest: number, uprights: readonly number[], up: Vec) {
+        const wide = Math.max(widest * 2 + gap, 0), high = highest + Math.max(gap, 0);
+        const straight = uprights.every((u) => u >= 1);
+        this.reach = straight || uprights.every((u) => u <= 0) ? wide : Math.sqrt(wide * wide + high * high);
+        const [x, y, z] = up, l = Math.sqrt(Math.abs(y) > 0.5 ? x * x + y * y : x * x + z * z);
+        const one: Vec = Math.abs(y) > 0.5 ? [y / l, -x / l, 0] : [z / l, 0, -x / l];
+        this.across = straight ? [one, [one[1] * z - one[2] * y, one[2] * x - one[0] * z, one[0] * y - one[1] * x]] : null;
+        this.grid = new Grid(Math.max(this.reach, 1e-6));
     }
-    take(x: number, y: number, z: number, wide: number): boolean {
-        const { taken, gap } = this;
+    take(x: number, y: number, z: number, up: Vec, upright: boolean, wide: number, high: number): boolean {
+        const { taken, gap, across, grid } = this;
         const meets = (i: number) => {
-            const dx = taken[i] - x, dy = taken[i + 1] - y, dz = taken[i + 2] - z, apart = Math.max(taken[i + 3] + wide + gap, 0);
-            return dx * dx + dy * dy + dz * dz < apart * apart;
+            const dx = x - taken[i], dy = y - taken[i + 1], dz = z - taken[i + 2], apart = Math.max(taken[i + 6] + wide + gap, 0), far2 = dx * dx + dy * dy + dz * dz;
+            if (!upright && taken[i + 8] === 0) return far2 < apart * apart;
+            const ux = up[0] + taken[i + 3], uy = up[1] + taken[i + 4], uz = up[2] + taken[i + 5], l = Math.sqrt(ux * ux + uy * uy + uz * uz);
+            if (l < 0.1) return far2 < apart * apart;
+            const over = (dx * ux + dy * uy + dz * uz) / l;
+            return far2 - over * over < apart * apart && Math.abs(over) <= (over > 0 ? taken[i + 7] : high) + Math.max(gap, 0);
         };
-        if (this.grid.some(x, y, z, Math.max(wide + this.widest + gap, 0), meets)) return false;
-        this.grid.add(this.grid.cell(x), this.grid.cell(y), this.grid.cell(z), taken.length);
-        taken.push(x, y, z, wide);
+        const [a, b, c] = across ? [x * across[0][0] + y * across[0][1] + z * across[0][2], x * across[1][0] + y * across[1][1] + z * across[1][2], 0] : [x, y, z];
+        if (grid.some(a, b, c, this.reach, meets)) return false;
+        grid.add(grid.cell(a), grid.cell(b), grid.cell(c), taken.length);
+        taken.push(x, y, z, up[0], up[1], up[2], wide, high, upright ? 1 : 0);
         return true;
     }
 }
 
-const toward = (n: readonly [number, number, number], upright: number): readonly [number, number, number] => {
+/** Between the way the surface faces and straight up. */
+const toward = (n: Vec, upright: number, up: Vec): Vec => {
     if (upright <= 0) return n;
-    const x = n[0] * (1 - upright), y = n[1] * (1 - upright) + upright, z = n[2] * (1 - upright), l = Math.sqrt(x * x + y * y + z * z);
-    return l > 1e-9 ? [x / l, y / l, z / l] : [0, 1, 0];
+    const x = n[0] * (1 - upright) + up[0] * upright, y = n[1] * (1 - upright) + up[1] * upright, z = n[2] * (1 - upright) + up[2] * upright, l = Math.sqrt(x * x + y * y + z * z);
+    return l > 1e-9 ? [x / l, y / l, z / l] : up;
 };
 
-/** Where copies of things with these `feet` stand on `surface` (or along the plan's own line). */
-export function place(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface | null, picture: (mask: ScatterMask3D) => MaskPicture | null = () => null): Scattered {
+/** Where copies of things with these `feet` stand on `surface` (or along the plan's own line), in the space it is in. `frame` is where the line's own is, where there is no surface. */
+export function place(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface | null, picture: (mask: ScatterMask3D) => MaskPicture | null = () => null, frame: Matrix4 | null = null): Scattered {
     if (plan.things.length === 0) return { sets: [], count: 0 };
-    return plan.along ? alongLine(plan, feet, surface, picture) : surface ? over(plan, feet, surface, picture) : { sets: new Copies(plan, feet).sets(), count: 0 };
+    if (plan.along) return alongLine(plan, feet, surface, picture, surface?.frame ?? frame);
+    if (surface && surface.n > 0) return over(plan, feet, surface, picture);
+    return { sets: new Copies(plan, feet).sets(), count: 0, bare: true };
 }
 
+/** With so many points for every copy there could be room for, the rest find none. */
+const FULL = 64;
+
 function over(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface, picture: (mask: ScatterMask3D) => MaskPicture | null): Scattered {
-    const { count, spacing } = plan, seed = Math.trunc(plan.seed);
-    const allow = allowed(plan, surface, picture), near = plan.edge > 0 ? nearEdges(surface, plan.edge) : null;
-    const wanted = Math.min(count ?? Infinity, MOST_SCATTERED);
-    const asked = plan.density ?? (surface.area > 0 ? Math.max(count!, 1) / surface.area * 1.25 : 0);
-    const limit = surface.area > 0 ? MOST_POINTS / surface.area : 0;
+    const { count, spacing } = plan, seed = Math.trunc(plan.seed), up = upIn(surface.frame);
+    const allow = allowed(plan, surface.frame, () => extentOf(surface), picture), near = plan.edge > 0 ? nearEdges(surface, plan.edge, plan.slope) : null;
+    const area = Math.max(allow.none ? reached(surface, allow.none) : surface.area, 1e-9);
+    const wanted = Math.min(count ?? Infinity, MOST_SCATTERED), asked = plan.density ?? Math.max(count!, 1) / area * 1.25;
+    let copies = new Copies(plan, feet), taken = 0, before = -1, limit = MOST_POINTS / area;
+    if (spacing !== undefined) {
+        const least = plan.things.reduce((r, t, i) => Math.min(r, copies.wide(i) * t.size[0] + spacing / 2), Infinity);
+        if (least > 0) limit = Math.min(limit, FULL / (Math.PI * least * least));
+    }
     // Only as many points as it takes: the first are the same ones of any number.
-    let room: Room | null = null, density = Math.min(asked, limit, MOST_SCATTERED * 1.2 / Math.max(surface.area, 1e-9)), copies!: Copies, taken = 0, before = -1;
     const most = count === undefined ? Math.min(asked, limit) : limit;
+    let density = Math.min(asked, limit, MOST_SCATTERED * 1.2 / area), points: Points;
     for (;;) {
         copies = new Copies(plan, feet);
-        const points = pointsOn(surface, density, seed, allow, near);
-        if (points.n > 0 && points.n < wanted && density < most) {
-            density = Math.min(density * Math.min(Math.max(wanted / points.n * 1.1, 1.2), 2), most);
+        points = pointsOn(surface, density, seed, allow, near);
+        const { n, from, own: names, at } = points;
+        if (n > 0 && n < wanted && density < most) {
+            density = Math.min(density * Math.min(Math.max(wanted / n * 1.1, 1.2), 2), most);
             continue;
         }
-        const order = Array.from({ length: points.n }, (_, i) => i).sort((a, b) => points.from[a] - points.from[b] || points.own[a] - points.own[b]);
-        const widest = plan.things.reduce((most, t, i) => Math.max(most, copies.wide(i) * t.size[1]), 0);
-        room = spacing === undefined ? null : new Room(spacing, widest);
+        const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => from[a] - from[b] || names[a] - names[b]);
+        const largest = (of: (i: number) => number) => plan.things.reduce((most, t, i) => Math.max(most, of(i) * t.size[1]), 0);
+        const room = spacing === undefined ? null : new Room(spacing, largest((i) => copies.wide(i)), largest((i) => copies.high(i)), plan.things.map((t) => t.upright), up);
         taken = 0;
         for (const p of order) {
             if (taken >= wanted) break;
-            const o = p * 6, { at } = points, own = hash3D(points.own[p], seed, 3, 1), i = copies.pick(own), size = copies.size(i, own);
-            if (room && !room.take(at[o], at[o + 1], at[o + 2], copies.wide(i) * size)) continue;
-            copies.add(i, own, at[o], at[o + 1], at[o + 2], toward([at[o + 3], at[o + 4], at[o + 5]], plan.things[i].upright), null, size);
+            const o = p * 6, own = hash3D(names[p], seed, 3, 1), i = copies.pick(own), size = copies.size(i, own), { upright } = plan.things[i];
+            const stands = toward([at[o + 3], at[o + 4], at[o + 5]], upright, up);
+            if (room && !room.take(at[o], at[o + 1], at[o + 2], stands, upright > 0, copies.wide(i) * size, copies.high(i) * size)) continue;
+            copies.add(i, own, at[o], at[o + 1], at[o + 2], stands, null, size);
             taken++;
         }
         // So many of them, however little of the surface lets them stand: from more points, whose first are the same.
-        if (taken >= wanted || density >= most || (room && points.n > 4 * wanted && taken <= before * 1.02) || points.n > 40 * wanted) break;
-        if (points.n === 0 && density * surface.area > 1e5) break;
+        if (taken >= wanted || density >= most || (room && n > 4 * wanted && taken <= before * 1.02) || n > 40 * wanted) break;
+        if (n === 0 && density * area > 1e5) break;
         before = taken;
         density = Math.min(density * 2, most);
     }
-    const all = plan.density !== undefined ? plan.density * surface.area : count!;
+    // As many as would stand if there were no most, and room for each.
+    const all = plan.density === undefined ? count! : plan.masks.length > 0 || plan.height || plan.slope || plan.clumps || near ? points.n * (asked / density) : asked * area;
     return {
         sets: copies.sets(),
         count: taken,
-        ...((taken >= MOST_SCATTERED && all > MOST_SCATTERED) || (count === undefined && !room && density < asked) ? { over: all } : count !== undefined && taken < Math.floor(count) ? { short: Math.floor(count) } : {}),
+        ...((taken >= MOST_SCATTERED && all > MOST_SCATTERED * (1 + 1e-9)) || (count === undefined && spacing === undefined && density < asked) ? { over: all }
+            : count !== undefined && taken < Math.floor(count) ? { short: Math.floor(count) }
+                : count === undefined && spacing !== undefined && all > taken * 20 ? { crowded: all } : {}),
     };
 }
 
-/** The point of `s` nearest to one, and the way up there. */
-function nearest(s: Surface, x: number, y: number, z: number): { at: [number, number, number]; up: [number, number, number] } | null {
-    let best = Infinity, found: ReturnType<typeof nearest> = null;
-    const { corner: c, normal: n } = s;
-    for (let t = 0; t < s.n; t++) {
-        const o = t * 9;
-        // Ericson, Real-Time Collision Detection, 5.1.5.
-        const abx = c[o + 3] - c[o], aby = c[o + 4] - c[o + 1], abz = c[o + 5] - c[o + 2], acx = c[o + 6] - c[o], acy = c[o + 7] - c[o + 1], acz = c[o + 8] - c[o + 2];
-        const apx = x - c[o], apy = y - c[o + 1], apz = z - c[o + 2];
-        const d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz;
-        const bpx = x - c[o + 3], bpy = y - c[o + 4], bpz = z - c[o + 5], d3 = abx * bpx + aby * bpy + abz * bpz, d4 = acx * bpx + acy * bpy + acz * bpz;
-        const cpx = x - c[o + 6], cpy = y - c[o + 7], cpz = z - c[o + 8], d5 = abx * cpx + aby * cpy + abz * cpz, d6 = acx * cpx + acy * cpy + acz * cpz;
-        const va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2;
-        let v: number, w: number;
-        if (d1 <= 0 && d2 <= 0) { v = 0; w = 0; }
-        else if (d3 >= 0 && d4 <= d3) { v = 1; w = 0; }
-        else if (vc <= 0 && d1 >= 0 && d3 <= 0) { v = d1 / (d1 - d3); w = 0; }
-        else if (d6 >= 0 && d5 <= d6) { v = 0; w = 1; }
-        else if (vb <= 0 && d2 >= 0 && d6 <= 0) { v = 0; w = d2 / (d2 - d6); }
-        else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { w = (d4 - d3) / (d4 - d3 + (d5 - d6)); v = 1 - w; }
-        else { const all = 1 / (va + vb + vc); v = vb * all; w = vc * all; }
-        const px = c[o] + abx * v + acx * w, py = c[o + 1] + aby * v + acy * w, pz = c[o + 2] + abz * v + acz * w;
-        const d = (px - x) * (px - x) + (py - y) * (py - y) + (pz - z) * (pz - z);
-        if (!(d < best)) continue;
-        best = d;
-        const u = 1 - v - w, nx = n[o] * u + n[o + 3] * v + n[o + 6] * w, ny = n[o + 1] * u + n[o + 4] * v + n[o + 7] * w, nz = n[o + 2] * u + n[o + 5] * v + n[o + 8] * w, l = Math.sqrt(nx * nx + ny * ny + nz * nz);
-        found = { at: [px, py, pz], up: l > 1e-12 ? [nx / l, ny / l, nz / l] : [s.face[t * 3], s.face[t * 3 + 1], s.face[t * 3 + 2]] };
-    }
-    return found;
-}
-
-function alongLine(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface | null, picture: (mask: ScatterMask3D) => MaskPicture | null): Scattered {
+function alongLine(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface | null, picture: (mask: ScatterMask3D) => MaskPicture | null, frame: Matrix4 | null): Scattered {
     const line = plan.along!, seed = Math.trunc(plan.seed), copies = new Copies(plan, feet);
     const lengths = [0];
     for (let i = 1; i < line.length; i++) {
@@ -677,21 +663,19 @@ function alongLine(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Sur
         lengths.push(lengths[i - 1] + length(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
     }
     const long = lengths[lengths.length - 1];
-    const box = surface ?? {
-        min: [0, 1, 2].map((k) => Math.min(...line.map((p) => p[k]))),
-        max: [0, 1, 2].map((k) => Math.max(...line.map((p) => p[k]))),
-    };
-    const allow = allowed(plan, box, picture), near = surface && plan.edge > 0 ? nearEdges(surface, plan.edge) : null;
+    const extent = () => extentOf(surface ?? { frame, corner: Float64Array.from(line.flat()) });
+    const allow = allowed(plan, frame, extent, picture), near = surface && plan.edge > 0 ? nearEdges(surface, plan.edge, plan.slope) : null;
+    const nearest = surface && nearestOn(surface), straight = upIn(frame);
     let taken = 0, k = 0;
     const put = (s: number, own: number, i: number, size: number, shift: number): void => {
         while (k > 0 && lengths[k] > s) k--;
         while (k < line.length - 2 && lengths[k + 1] < s) k++;
         const a = line[k], b = line[Math.min(k + 1, line.length - 1)], span = lengths[k + 1] - lengths[k];
         const t = span > 0 ? (s - lengths[k]) / span : 0, way = [0, 1, 2].map((c) => (span > 0 ? (b[c] - a[c]) / span : c === 0 ? 1 : 0)) as [number, number, number];
-        let at: [number, number, number] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], up: readonly [number, number, number] = [0, 1, 0];
-        if (surface) ({ at, up } = nearest(surface, ...at) ?? { at, up: [0, 1, 0] });
-        if (random(own, KEPT) >= allow(at[0], at[1], at[2], up[1]) || near?.(...at)) return;
-        up = toward(up, plan.things[i].upright);
+        let at: [number, number, number] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], up: Vec = [0, 1, 0];
+        if (nearest) ({ at, up } = nearest(...at) ?? { at, up });
+        if (random(own, KEPT) >= allow.at(...at, ...up) || near?.(...at)) return;
+        up = toward(up, plan.things[i].upright, straight);
         // Across the line rather than up it, where it climbs.
         copies.add(i, own, at[0] + way[0] * shift, at[1] + way[1] * shift, at[2] + way[2] * shift, up, way, size);
         taken++;

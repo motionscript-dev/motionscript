@@ -17,7 +17,8 @@ const BAND: f32 = 1.25;
 
 pub(super) struct GpuSet {
     pub(super) buf: wgpu::Buffer,
-    pub(super) bounds: Option<(Vec3, Vec3)>,
+    /// The box around its copies as they stand; the cells' are larger, and only for telling what a view sees.
+    bounds: (Vec3, Vec3),
     cells: Cells,
 }
 
@@ -93,7 +94,7 @@ impl Field {
             rows.x_axis.to_array(),
             rows.y_axis.to_array(),
             rows.z_axis.to_array(),
-            [d.base, d.height, d.grow, if d.tall { 1.0 } else { 0.0 }],
+            [d.base, d.height, d.grow, if d.tall { 1.0 + d.blades } else { 0.0 }],
             [d.fine * self.scale, d.high * self.scale, w.time, lines as f32],
             // Folded, or a long clip's last gusts would come in steps.
             [w.way.to_radians(), w.strength, turns(w.time as f64 * w.speed as f64 / w.gust.max(1e-3) as f64), w.gust.max(1e-3)],
@@ -157,13 +158,9 @@ impl Renderer3D {
     /// Takes in what copies `scene` brings, and lets go of those it no longer draws.
     pub(super) fn take_sets(&mut self, scene: &mut Scene) {
         for (id, set) in scene.copy_sets.drain(..) {
-            let CopySetDesc { data, cells } = set;
+            let CopySetDesc { data, cells, bounds } = set;
             let buf = init_buffer(&self.device, &self.queue, "r3d-copies", bytemuck::cast_slice(&data), wgpu::BufferUsages::VERTEX);
             let cells: Vec<Cell> = cells.iter().map(|c| Cell { first: c.first, count: c.count, middle: (c.lo + c.hi) * 0.5, half: (c.hi - c.lo) * 0.5 }).collect();
-            let bounds = cells.iter().fold(None, |all: Option<(Vec3, Vec3)>, c| {
-                let (lo, hi) = (c.middle - c.half, c.middle + c.half);
-                Some(all.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))))
-            });
             let ranks = data.chunks_exact(12).map(|c| c[11]).collect();
             if let Some(old) = self.sets.insert(id, GpuSet { buf, bounds, cells: Cells { all: cells, ranks } }) {
                 old.buf.destroy();
@@ -177,6 +174,14 @@ impl Renderer3D {
             }
             kept
         });
+    }
+
+    /// The box around the copies `d` draws, in their own space: as far aside as the wind bends them, and no lower.
+    pub(super) fn copies_box(&self, d: &CopiesDesc, world: &Mat4) -> Option<(Vec3, Vec3)> {
+        let (lo, hi) = self.sets.get(&d.set)?.bounds;
+        let up = Mat3::from_mat4(*world).transpose().y_axis.normalize_or_zero();
+        let aside = (Vec3::ONE - up * up).max(Vec3::ZERO).map(f32::sqrt) * (d.wind.strength * d.high);
+        (lo.cmple(hi).all()).then_some((lo - aside, hi + aside))
     }
 
     pub(super) fn set_of(&self, field: &Field) -> Option<&GpuSet> {
@@ -221,7 +226,7 @@ mod tests {
     use crate::scene::WindDesc;
 
     fn field(error: f32, simpler: f32) -> Field {
-        let desc = CopiesDesc { set: 1, error, simpler, base: 0.0, height: 0.1, high: 0.1, fine: 0.01, tall: true, grow: 1.0, wind: WindDesc { way: 0.0, strength: 0.0, speed: 1.0, gust: 1.0, time: 0.0 } };
+        let desc = CopiesDesc { set: 1, error, simpler, base: 0.0, height: 0.1, high: 0.1, fine: 0.01, tall: true, blades: 0.0, grow: 1.0, wind: WindDesc { way: 0.0, strength: 0.0, speed: 1.0, gust: 1.0, time: 0.0 } };
         Field::new(&desc, Mat4::IDENTITY)
     }
 

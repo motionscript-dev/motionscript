@@ -238,7 +238,7 @@ impl Renderer3D {
                 _ => None,
             };
             let own = match &d.copies {
-                Some(c) => self.sets.get(&c.set).and_then(|s| s.bounds),
+                Some(c) => self.copies_box(c, &d.world),
                 None => moved.or(stated).or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - reach, hi + reach)),
             };
             let mut within: Option<(Vec3, Vec3)> = None;

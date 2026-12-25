@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Geo, Graphics3D, Mat, Scene3D, type ScatterOptions3D, type ScatterThing3D } from "@motionscript/core";
+import { Geo, Graphics3D, Mat, Scene3D, Solid, type ScatterOptions3D, type ScatterThing3D } from "@motionscript/core";
 import { adapter, boards, lab, linear } from "./lab.js";
 
 const SIZE = 192;
@@ -120,6 +120,43 @@ describe.skipIf(!adapter)("scattered copies", () => {
         one.free();
     });
 
+    it("leave the ground where it is, under what they stand on", async () => {
+        const one = lab(SIZE), plate = Solid.cylinder({ radius: 2, height: 0.3 }), tree = { geometry: Solid.cone({ radius: 0.3, height: 1.4 }), fill: "#3f5a30" };
+        const shot = async (options?: ScatterOptions3D) => {
+            const g = new Graphics3D().shape(plate, { fill: "#6c7a45" });
+            if (options) g.scatter({ on: plate, things: tree, ...options });
+            return one.draw(new Scene3D().perspective({ position: [0, 3, 9], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).light({ type: "sky", intensity: 0.4 }).light({ type: "sun", orbit: 40, elevation: 30, shadow: true }).shadows(true).draw(g));
+        };
+        // Hardly grown, they show nothing, and have their full room.
+        const bare = await shot(), with_ = await shot({ count: 14, slope: 5, edge: 0.3, grow: 1e-4 });
+        expect(one.stats().copies3d).toBeGreaterThan(0);
+        expect(apart(with_, bare)).toBeLessThan(0.05);
+        one.free();
+    });
+
+    it("go with a surface that turns, and aren't sent again", async () => {
+        const one = lab(SIZE), ball = Solid.sphere({ radius: 1 });
+        const at = (turn: number, options: ScatterOptions3D = {}) => one.draw(new Scene3D().perspective({ position: [0, 2, 6], target: [0, 0, 0], fov: 40 }).draw(new Graphics3D().shape(ball, { fill: "#888", rotation: [0, turn, 0] }).scatter({ on: ball, rotation: [0, turn, 0], density: 400, things: { geometry: Solid.sphere({ radius: 0.02 }), fill: "red" }, ...options })));
+        await at(0);
+        await at(1);
+        expect(one.stats().scene3dWords).toBeLessThan(1000);
+        await at(40);
+        expect(one.stats().copies3d).toBeGreaterThan(1000);
+        expect(one.stats().scene3dWords).toBeLessThan(1000);
+        one.free();
+    });
+
+    it("take the names a plain shape's faces have", async () => {
+        const one = lab(SIZE);
+        for (const [on, part] of [[Solid.box(), "top"], [Solid.box().move([0, 1, 0]), "front"], [Solid.cylinder({ radius: 1, height: 1 }), "side"]] as const) {
+            await one.draw(new Scene3D().perspective({ position: [0, 6, 8], target: [0, 0, 0], fov: 40 }).draw(new Graphics3D().shape(on, { fill: "#888" }).scatter({ on, part, count: 20, things: { geometry: Solid.sphere({ radius: 0.05 }) } })));
+            expect([one.stats().copies3d, one.issues()]).toEqual([20, []]);
+        }
+        await one.draw(new Scene3D().perspective({ position: [0, 6, 8], target: [0, 0, 0], fov: 40 }).draw(new Graphics3D().scatter({ on: Solid.box(), part: "roof", count: 20, things: { geometry: Solid.box() } })));
+        expect(one.issues()[0]!.message).toMatch(/It has .*"top".*"right"/);
+        one.free();
+    });
+
     it("say what is wrong with them", async () => {
         const one = lab(SIZE);
         const said = async (options: ScatterOptions3D, things: ScatterThing3D | ScatterThing3D[] = grass) => { await one.draw(lawn({ options, things })); return one.issues().map((i) => i.message).join("\n"); };
@@ -128,7 +165,12 @@ describe.skipIf(!adapter)("scattered copies", () => {
         expect(await said({ density: 10, slope: [120, 180] })).toContain("No copy finds a place");
         expect(await said({ count: 9000, spacing: 0.1 })).toMatch(/asks for 9,000 copies, and only [\d,]+ find a place that far apart/);
         expect(await said({ density: "many" as never })).toContain("`density`");
-        expect(await said({ density: 10 }, [])).toContain("`things` has none");
+        expect(await said({ density: 10 }, [])).toMatch(/^Nothing is scattered: `things` has none.*$/);
+        for (const mask of ["noise", true, { any: ["x"] }]) expect(await said({ density: 10, mask: mask as never })).toContain("has to have one of `picture`");
+        expect(await said({ count: 0 })).toBe("");
+        expect(await said({ density: 1e6, spacing: 0 })).toContain("find room `spacing` apart");
+        await one.draw(new Scene3D().perspective({ position: [0, 2, 7], target: [0, 0, 0], fov: 40 }).draw(new Graphics3D().scatter({ on: ground, scale: 0, things: grass })));
+        expect(one.issues().map((i) => i.message)).toEqual([expect.stringContaining("has no area")]);
         one.free();
     });
 });

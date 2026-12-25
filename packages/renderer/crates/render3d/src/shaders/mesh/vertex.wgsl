@@ -165,6 +165,22 @@ fn turned_by(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
+// How much of a blade's width shows on average, whichever way it is turned: 2 / pi.
+const SHOWN: f32 = 0.6366;
+// A tuft whose blades stand for `n` of them is n to the power of the first times as wide, and its blades to that of the second:
+// more than n, as they then lie over each other. Drawn at random, that covers as much of the ground within a tenth or so.
+const TUFT_WIDER: f32 = 0.3333;
+const BLADES_WIDER: f32 = 1.3;
+
+// The way across a blade of grass, in x and z, out of how it is shaded: by so much away from the way it leans, and by so much
+// to its sides (`grassGeometry3D`). `side`: 0 or 1, as its uv.
+fn blade_across(normal: vec3<f32>, side: f32) -> vec2<f32> {
+    let n = normal.xz / max(normal.y, 1e-3);
+    let round = (side - 0.5) * 0.9;
+    let back = sqrt(max(dot(n, n) - round * round, 0.0));
+    return round * n - back * vec2<f32>(-n.y, n.x);
+}
+
 // A copy where it stands, seen by `view` onto that many lines. A set's copy comes as its position and size, a quaternion, its
 // colour and its rank, which is as good as a number drawn at random.
 fn stood_in(raw: VsIn, view: mat4x4<f32>, lines: f32) -> VsIn {
@@ -192,7 +208,9 @@ fn stood_in(raw: VsIn, view: mat4x4<f32>, lines: f32) -> VsIn {
     // Round ones are larger, tall ones wider to whoever sees them, from above as from the side.
     let scale = select(size / fine, size, tall);
     let aside = normalize(seen[0].xyz);
-    let wider = select(0.0, 1.0 / fine - 1.0, tall);
+    let grass = draw.copies[3].w - 1.0;
+    let spread = select(1.0 / fine, pow(1.0 / fine, TUFT_WIDER), grass > 0.0);
+    let wider = select(0.0, spread - 1.0, tall);
 
     var out = raw;
     // Bent by the wind, more the higher up, and no longer for it.
@@ -219,6 +237,13 @@ fn stood_in(raw: VsIn, view: mat4x4<f32>, lines: f32) -> VsIn {
     out.m1 = vec4<f32>(y + aside * dot(aside, y) * wider, 0.0);
     out.m2 = vec4<f32>(z + aside * dot(aside, z) * wider, 0.0);
     out.m3 = vec4<f32>(foot - (y + aside * dot(aside, y) * wider) * base, 1.0);
+    // Of grass each blade gets wider about its own middle, and the tuft only a little, so that it keeps its shape.
+    if (grass > 0.0 && fine < 1.0) {
+        let foot_width = grass * high * length(x);
+        let along = dot(x * blade_across(raw.normal, raw.uv.x).x + z * blade_across(raw.normal, raw.uv.x).y, aside);
+        let way = select(-1.0, 1.0, along >= 0.0);
+        out.m3 += vec4<f32>(aside * (way * (raw.uv.x - 0.5) * foot_width * (1.0 - 0.7 * raw.uv.y * raw.uv.y) * SHOWN * (pow(1.0 / fine, BLADES_WIDER) - spread)), 0.0);
+    }
     // The inverse, transposed, but for its length: lit as it was before it was made wider.
     let room = dot(x, cross(y, z));
     let by = select(0.0, 1.0 / room, abs(room) > 1e-30) * scale;

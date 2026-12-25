@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { resolveScatter3D, transformMatrix4, type BufferGeometry3D, type Matrix4, type ScatterOptions3D, type ScatterThing3D } from "@motionscript/core";
-import { place, rowsPicture, surfaceOf, type Footprint, type Scattered, type Surface } from "../scatter";
+import { resolveScatter3D, transformMatrix4, type BufferGeometry3D, type Matrix4, type ScatterMask3D, type ScatterOptions3D, type ScatterThing3D, type Transform3D } from "@motionscript/core";
+import { place, rowsPicture, type Footprint, type Scattered } from "../scatter";
+import { framed, nearestOn, surfaceOf, type Surface } from "../scatter-surface";
 
 const FOOT: Footprint = { min: [-0.1, 0, -0.1], max: [0.1, 0.2, 0.1] };
 
@@ -44,7 +45,7 @@ describe("where scattered copies stand", () => {
         near(scatter(on(sphere(2)), { density: 100 }), 5026);
         near(scatter(on(floor(2), transformMatrix4({ scale: [5, 1, 3] }, null)), { density: 40 }), 2400);
         // Every way it slopes has as many on a square metre.
-        for (const rotation of [{ x: 0.6, y: 0, z: 0 }, { x: 0, y: 0, z: 1.2 }, { x: 0.7, y: 0.4, z: 0.7 }]) near(scatter(on(floor(10), transformMatrix4({ rotation }, null)), { density: 40 }), 4000);
+        for (const rotation of [{ x: 35, y: 0, z: 0 }, { x: 0, y: 0, z: 70 }, { x: 40, y: 25, z: 40 }, { x: 0, y: 0, z: 180 }]) near(scatter(on(floor(10), transformMatrix4({ rotation }, null)), { density: 40 }), 4000);
         const s = copies(scatter(on(sphere(2)), { density: 200 })), band = s.filter((c) => c.y > 1).length;
         near({ count: band, sets: [] }, 200 * 2 * Math.PI * 2 * 1);
     });
@@ -92,7 +93,7 @@ describe("where scattered copies stand", () => {
         expect(hash(scatter(surface, options))).toBe(hash(scatter(on(sphere(2)), options)));
         // The very same on every machine: on a surface of whole numbers, so that no sine has a say in it.
         const cube = Array.from({ length: 6 }, (_, side) => { const axis = side >> 1, sign = side & 1 ? 1 : -1; return [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => { const p = [0, 0, 0]; p[axis] = sign; p[(axis + 1) % 3] = a * sign; p[(axis + 2) % 3] = b; return p; }); }).flat();
-        expect(hash(scatter(on({ type: "buffer", position: cube, computeNormals: true }), options))).toBe("582ff671");
+        expect(hash(scatter(on({ type: "buffer", position: cube, computeNormals: true }), options))).toBe("6713197f");
         const one = names(scatter(surface, options)), two = names(scatter(surface, { ...options, seed: 2 }));
         expect([...one].filter((c) => two.has(c))).toEqual([]);
     });
@@ -101,9 +102,99 @@ describe("where scattered copies stand", () => {
         const s = copies(scatter(on(floor(4)), { density: 200, spacing: 0.02, size: [0.5, 1.5] }));
         expect(s.length).toBeGreaterThan(80);
         for (let i = 0; i < s.length; i++) for (let j = 0; j < i; j++) expect(apart(s[i], s[j])).toBeGreaterThanOrEqual((s[i].size + s[j].size) * 0.1 + 0.02 - 1e-5);
-        const full = scatter(on(floor(1)), { count: 500, spacing: 0 });
+        // Round ones as near as they can be, and not as their boxes' corners would have it.
+        const full = scatter(on(floor(1)), { count: 500, spacing: 0 }, [{}], [{ ...FOOT, wide: 0.1 }]);
         expect(full.short).toBe(500);
-        expect(full.count).toBeGreaterThan(12);
+        expect(full.count).toBeGreaterThan(14);
+        expect(scatter(on(floor(4)), { density: 1e6, spacing: 0 }).crowded).toBeGreaterThan(1e7);
+    });
+
+    it("lets no outline into another, turned any way and on any slope", () => {
+        /** Whether two squares of these half widths, turned, share a point. */
+        const meet = (a: Copy, b: Copy, half: number) => {
+            const way = (c: Copy): [number, number] => { const [x, y, z, w] = c.q, l = Math.hypot(1 - 2 * (y * y + z * z), 2 * (x * z - w * y)); return [(1 - 2 * (y * y + z * z)) / l, 2 * (x * z - w * y) / l]; };
+            const [ax, az] = way(a), [bx, bz] = way(b), dx = b.x - a.x, dz = b.z - a.z;
+            return [[ax, az], [-az, ax], [bx, bz], [-bz, bx]].every(([x, z]) => Math.abs(dx * x + dz * z) < half * a.size * (Math.abs(ax * x + az * z) + Math.abs(-az * x + ax * z)) + half * b.size * (Math.abs(bx * x + bz * z) + Math.abs(-bz * x + bx * z)) - 1e-6);
+        };
+        const cubes = copies(scatter(on(floor(3)), { count: 600, spacing: 0, size: [0.7, 1.3] }));
+        expect(cubes.length).toBeGreaterThan(80);
+        for (let i = 0; i < cubes.length; i++) for (let j = 0; j < i; j++) expect(meet(cubes[i], cubes[j], 0.1)).toBe(false);
+        for (const slope of [0, 30, 60]) {
+            const hill = on(floor(12), transformMatrix4({ rotation: [slope, 0, 0] }, null));
+            for (const [upright, high] of [[1, 9], [0, 1.4]]) {
+                const cones = copies(scatter(hill, { count: 400, spacing: 0, upright }, [{}], [{ min: [-0.5, 0, -0.5], max: [0.5, high, 0.5], wide: 0.5 }]));
+                expect(cones.length).toBeGreaterThan(30);
+                // Upright ones from above, those that stand on the slope along it.
+                for (let i = 0; i < cones.length; i++) for (let j = 0; j < i; j++) expect(upright ? Math.hypot(cones[i].x - cones[j].x, cones[i].z - cones[j].z) : apart(cones[i], cones[j])).toBeGreaterThan(1 - 1e-6);
+            }
+        }
+    });
+
+    it("keeps away from edges that are eased, and sees none on what is round", () => {
+        /** A slab whose top goes over into its sides by an arc of `r` in `n` steps. */
+        const slab = (r: number, n: number): BufferGeometry3D => {
+            const rings: number[][][] = [];
+            for (let i = 0; i <= n; i++) {
+                const a = i / n * Math.PI / 2, out = r * (1 - Math.sin(a)), down = r * (1 - Math.cos(a));
+                rings.push([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => [x * (1 - out), -down, z * (0.6 - out)]));
+            }
+            rings.push(rings[n].map(([x, , z]) => [x, -0.1, z]));
+            const position: number[] = [], quad = (a: number[], b: number[], c: number[], d: number[]) => position.push(...a, ...c, ...b, ...a, ...d, ...c);
+            quad(rings[0][0], rings[0][1], rings[0][2], rings[0][3]);
+            for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k < 4; k++) quad(rings[i][k], rings[i + 1][k], rings[i + 1][(k + 1) % 4], rings[i][(k + 1) % 4]);
+            return { type: "buffer", position, computeNormals: true };
+        };
+        for (const [r, n] of [[0, 1], [0.02, 1], [0.02, 6], [0.005, 3]]) for (const slope of [5, undefined]) {
+            const tops = copies(scatter(on(slab(r, n)), { count: 400, slope, edge: 0.15, height: [-1e-4, 1] }));
+            expect(tops.length).toBe(400);
+            expect(Math.min(...tops.map((c) => Math.min(1 - Math.abs(c.x), 0.6 - Math.abs(c.z)))), `${r} in ${n}`).toBeGreaterThanOrEqual(0.15 - r - 1e-6);
+        }
+        for (const [n, edge] of [[48, 0.5], [24, 1.5], [10, 0.4], [10, 3]]) {
+            const ball = on(sphere(1, n)), options = { density: 60 };
+            expect(scatter(ball, { ...options, edge }).count, `${n} ${edge}`).toBe(scatter(ball, options).count);
+        }
+        // The border of what a slope leaves is one, on whatever.
+        for (const c of copies(scatter(on(sphere(2, 96)), { density: 40, slope: 40, edge: 0.3 }))) expect(Math.acos(c.y / 2) * 180 / Math.PI).toBeLessThan(40 - 0.3 / 2 * 180 / Math.PI + 1.5);
+    });
+
+    it("puts the same copies into a small patch of any ground, in no time", () => {
+        const grounds = [20, 100, 1000].map((w) => {
+            const surface = on(floor(w)), from = performance.now(), s = scatter(surface, { density: 200, mask: { circle: [0, 0], radius: 5 } });
+            return { s, took: performance.now() - from };
+        });
+        const first = names(grounds[0].s);
+        for (const { s, took } of grounds) {
+            expect([s.count, s.over]).toEqual([first.size, undefined]);
+            expect(took).toBeLessThan(400);
+        }
+        for (const options of [{ circle: [3, 1], radius: 1 }, { box: [3, 1], size: 2, soft: 0.5 }, { sphere: [3, 0, 1], radius: 1 }, { path: [[0, 0], [4, 1]], width: 0.4 }, { picture: ["9"], size: 2, center: [3, 1] }, { any: [{ circle: [3, 1], radius: 1 }, { circle: [-300, 1], radius: 1 }] }] as ScatterMask3D[]) {
+            expect(scatter(on(floor(2000)), { count: 50, mask: options }).count, JSON.stringify(options)).toBe(50);
+        }
+        // What would stand there if there were no most, not on all of the ground.
+        const over = scatter(on(floor(400)), { density: 20_000, mask: { circle: [0, 0], radius: 5 } }).over!;
+        expect(over / (20_000 * Math.PI * 25)).toBeCloseTo(1, 1);
+        const cable = on(floor(20, 0.02), transformMatrix4({ rotation: [0, 45, 0] }, null)), from = performance.now();
+        expect(scatter(cable, { count: 5000 }).count).toBe(5000);
+        expect(performance.now() - from).toBeLessThan(600);
+    });
+
+    it("carries copies along with a surface that moves and turns", () => {
+        const ball = sphere(1), at = (t: Transform3D) => { const { frame, meshes } = framed([{ mesh: ball, at: transformMatrix4(t, null) }]); return surfaceOf(meshes, "", frame); };
+        const options: ScatterOptions3D = { density: 60, tilt: 10, clumps: 0.5, mask: { noise: 0.5 }, size: [0.5, 1] };
+        const one = scatter(at({ scale: [1, 2, 1] }), options), two = scatter(at({ scale: [1, 2, 1], rotation: [10, 40, 0], position: [1, 2, 3] }), options);
+        expect(names(two)).toEqual(names(one));
+        // Slopes, heights and masks are around it, and up is up.
+        const turned = at({ rotation: [0, 0, 180], position: [0, 5, 0] });
+        for (const c of copies(scatter(turned, { density: 60, slope: 30, height: [5.5, 7], upright: 1 }))) { expect(c.y).toBeLessThan(-0.8); expect(up(c)[1]).toBeLessThan(-0.999); }
+        for (const c of copies(scatter(turned, { density: 60, mask: { box: [2, 0], size: [4, 4] } }))) expect(c.x).toBeLessThan(1e-9);
+    });
+
+    it("knows the box around them as they stand", () => {
+        const s = scatter(on(floor(4)), { count: 30, edge: 0.5 }, [{}], [{ min: [-0.1, -0.5, -0.1], max: [0.1, 1, 0.1] }]).sets[0];
+        expect([s.min[1], s.max[1]]).toEqual([0, 1.5]);
+        expect(s.max[0]).toBeLessThan(1.65);
+        const under = scatter(on(floor(4), transformMatrix4({ rotation: [180, 0, 0] }, null)), { count: 30 }).sets[0];
+        expect([under.min[1], under.max[1]].map((v) => +v.toFixed(4) + 0)).toEqual([-0.2, 0]);
     });
 
     it("keeps to slopes, heights, masks, edges and a part", () => {
@@ -144,6 +235,15 @@ describe("where scattered copies stand", () => {
         for (let i = 1; i < books.length; i++) expect(books[i].x - books[i - 1].x).toBeCloseTo((books[i].size + books[i - 1].size) * 0.1, 4);
         // On the surface nearest to it.
         for (const c of copies(scatter(on(sphere(2, 96)), { along: [[-1, 3, 0], [1, 3, 0]], count: 7 }))) expect(Math.hypot(c.x, c.y, c.z)).toBeCloseTo(2, 2);
+        const hill = floor(4, 4, 60, (x, z) => Math.sin(x * 3) * Math.cos(z * 2)), find = nearestOn(on(hill)), corners = hill.position;
+        for (let i = 0; i < 40; i++) {
+            const p = [i * 0.17 % 5 - 2.5, i * 0.31 % 3 - 1, i * 0.23 % 5 - 2.5] as const, found = find(...p)!.at;
+            let least = Infinity;
+            for (let c = 0; c < corners.length; c += 3) least = Math.min(least, Math.hypot(corners[c] - p[0], corners[c + 1] - p[1], corners[c + 2] - p[2]));
+            const d = Math.hypot(found[0] - p[0], found[1] - p[1], found[2] - p[2]);
+            expect(d).toBeLessThanOrEqual(least + 1e-9);
+            expect(d).toBeGreaterThan(least - 0.12);
+        }
     });
 
     it("draws the first two hundred thousand of what asks for more, and says so", () => {

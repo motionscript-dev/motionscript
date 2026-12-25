@@ -431,12 +431,13 @@ fn copies_come_with_the_first_draw_of_their_set() {
     w.u(scene::MAGIC).u(scene::VERSION);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     let copies = |w: &mut W, brings: bool, grown: f32| {
-        w.u(13).u(3).f(0.0).f(0.02).f(-0.5).f(1.0).f(1.1).f(0.3).u(0).f(grown);
+        w.u(13).u(3).f(0.0).f(0.02).f(-0.5).f(1.0).f(1.1).f(0.3).f(1.25).f(grown);
         for v in [30.0, 0.4, 2.0, 6.0, 1.5] {
             w.f(v);
         }
         w.u(brings as u32);
         if brings {
+            w.f(0.0).f(0.0).f(0.0).f(0.5).f(0.5).f(0.5);
             w.u(2);
             (0..24).for_each(|i| { w.f(i as f32); });
             w.u(1).u(0).u(2).f(-1.0).f(-1.0).f(-1.0).f(1.0).f(1.0).f(1.0);
@@ -454,6 +455,8 @@ fn copies_come_with_the_first_draw_of_their_set() {
     assert_eq!((s.draws.len(), s.copy_refs.as_slice()), (2, &[3, 3, 3][..]));
     let [(3, set)] = &s.copy_sets[..] else { panic!("{} sets", s.copy_sets.len()) };
     assert_eq!((set.data.len(), set.cells[0].count, set.cells[0].hi), (24, 2, Vec3::ONE));
+    assert_eq!(set.bounds, (Vec3::ZERO, Vec3::splat(0.5)));
     let c = s.draws[1].copies.as_ref().unwrap();
     assert_eq!((c.simpler, c.base, c.height, c.wind.gust, c.wind.time), (0.02, -0.5, 1.0, 6.0, 1.5));
+    assert_eq!((c.tall, c.blades), (true, 0.25));
 }
