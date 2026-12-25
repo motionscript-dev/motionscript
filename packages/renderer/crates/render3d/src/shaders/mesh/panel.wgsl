@@ -98,16 +98,16 @@ fn hides_at(p: Panel, aside: vec2<f32>) -> f32 {
     return select(0.0, nearer * p.blur, hides);
 }
 
-// Points all over the panel, −1…1, and how far along a step each begins. The four pixels drawn together share a grid of them, each
-// point in a row and a column of its own; the next four have theirs somewhere else within the same rows and columns, so what steps
-// are left between one point hidden and two are broken up, and the map is read in nearly the same places all over. `turn` moves them all.
-fn panel_point(frag: vec2<f32>, i: i32, turn: vec2<f32>) -> vec3<f32> {
+// Where the looks are, −1…1, and how far along a step each begins. The four pixels drawn together share a grid of them, each point in
+// a row and a column of its own; the next four have theirs somewhere else within the same rows and columns, so the map is read in
+// nearly the same places all over. Moved by grain, they would find the edge of a faint shadow here and there, as specks.
+fn panel_point(frag: vec2<f32>, i: i32) -> vec3<f32> {
     let at = vec2<i32>(frag);
     let quad = vec2<i32>(at.x >> 1u, at.y >> 1u) & vec2<i32>(1);
     let nth = (at.x & 1) + 2 * (at.y & 1) + 4 * i;
     let column = f32(nth) + 0.125 + 0.25 * f32(quad.x + 2 * quad.y);
     let row = f32(reverseBits(u32(nth)) >> 27u) + 0.125 + 0.25 * f32(quad.y + 2 * (quad.x ^ quad.y));
-    return vec3<f32>(2.0 * fract(vec2<f32>(column, row) / 32.0 + turn) - 1.0, fract(0.5 + f32(nth) * 0.6180340));
+    return vec3<f32>(vec2<f32>(column, row) / 16.0 - 1.0, fract(0.5 + f32(nth) * 0.6180340));
 }
 
 // Two numbers that differ from four pixels drawn together to the next four, as evenly as grain can.
@@ -129,8 +129,7 @@ fn panel_looks(p: Panel, frag: vec2<f32>) -> vec3<f32> {
     var out = vec3<f32>(0.0, -32.0, 0.0);
     var w = p.most;
     for (var i = 0; i < GLANCES; i = i + 1) {
-        // Moved a little by grain, or the shadow would end in a rim where they stop finding anything.
-        let o = panel_point(frag, i, 0.1 * (quad_noise(frag) - 0.5));
+        let o = panel_point(frag, i);
         let far = w * pow(GLANCE, -o.z);
         let hides = hides_at(p, p.shape * o.xy * far);
         if (hides > 0.0 && hides >= max(abs(o.x), abs(o.y)) * far) {

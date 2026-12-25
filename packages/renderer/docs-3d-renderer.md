@@ -324,8 +324,8 @@ Every scene then goes through the same passes, in linear light until the last.
   middle is under a surface, lights it and is hidden by what stands on it as it should be. Five looks at five distances and one
   straight at the face come first and are shared by four pixels: where none finds anything it is lit, where all do it is dark, and
   the rays go only as far as they found something. The four pixels' rays share one lattice, and every four turn it by noise of their own:
-  without that, a shadow comes out combed into rows, or in blocks. The looks move by a tenth of it, as reading the map at places far
-  apart is what costs: twice that was 0.4 ms more in a room at 1080p, and none left a hard rim where they stop finding anything. A preview's map is 2048 texels wide at most, in the second level of a larger texture.
+  without that, a shadow comes out combed into rows, or in blocks. The looks don't turn: they would find
+  the edge of a faint shadow here and there, as specks, and reading the map at places far apart is what costs. A preview's map is 2048 texels wide at most, in the second level of a larger texture.
 - **To a panel's side** the map reaches 74 degrees in a preview and 82 in an export. What casts farther out is looked for at the map's
   edge, moved along the panel's axis: roughly placed, but a wall there is a wall.
 - **A soft box in an export.** Each sample's map is seen from its own point of the panel, and what is around that point (`part`: one
