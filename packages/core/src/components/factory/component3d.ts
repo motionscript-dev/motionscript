@@ -108,7 +108,11 @@ export function component3d<
             if (this._isCamera === undefined) {
                 const c = this._ctx3d;
                 c.camera3D = false;
-                if (s.render) s.render(c, this._view as never);
+                try {
+                    s.render?.(c, this._view as never);
+                } catch {
+                    return false; // Said where it draws.
+                }
                 this._isCamera = c.camera3D;
             }
             return this._isCamera;

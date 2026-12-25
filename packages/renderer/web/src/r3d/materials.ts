@@ -7,7 +7,7 @@ import {
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ShaderScope3D, ShaderWriter, WordWriter } from "./programs";
-import { colorTexels, greenIsUp, isPicture3D, writePicture, type Texels, type TextureTable } from "./textures";
+import { colorTexels, greenIsUp, isPicture3D, writePicture, type Picture3D, type Texels, type TextureTable } from "./textures";
 
 type AnyMaterial = Material3D | VolumeMaterial3D;
 type Kind = NonNullable<AnyMaterial["type"]>;
@@ -21,6 +21,8 @@ export interface MaterialContext {
     readonly shaders: ShaderWriter;
     readonly at: ShaderScope3D;
     readonly textures: TextureTable | undefined;
+    /** Whether a picture is loaded. */
+    readonly here?: (texture: Picture3D) => boolean;
     readonly report: { unsupported: Set<string>; issues?: RenderIssue[] };
     /** What of the scene is glass, noted as it is written. */
     readonly glass?: { any: boolean; /** The node of the first that colours what is seen through it. */ tinted?: string };
@@ -41,8 +43,15 @@ function isWhite(color: Color | undefined): boolean {
     return color === undefined || (typeof color === "string" ? parseColor(color) : color).slice(0, 3).every((c) => c >= 1);
 }
 
-export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: MaterialContext): void {
-    const issue = (at: string, message: string) => materialIssue(ctx.report, ctx.at.node, at, message);
+/** `part`: which part of a mesh it is what of. */
+export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: MaterialContext, part?: { name: string; mesh: Material3D }): void {
+    // A part is made of what its mesh is, mistakes and all, and those are the mesh's.
+    const known = part && isLitMaterial3D(part.mesh) ? resolveLitMaterial3D(part.mesh).issues : [];
+    const issue = (at: string, message: string) => {
+        if (known.some((said) => said.at === at && said.message === message)) return;
+        if (part) materialIssue(ctx.report, ctx.at.node, `parts.${part.name}.${at}`, `In the part \`${part.name}\`: ${message}`);
+        else materialIssue(ctx.report, ctx.at.node, at, message);
+    };
     const unknown = materialKindIssue3D(material.type);
     if (unknown) issue("type", unknown);
     if (unknown || isLitMaterial3D(material as Material3D)) {
@@ -100,7 +109,7 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
     const { relief, coat, sheen, glass, brushed, film, mirror, ramp } = m;
     const maps: Pictures = lit ? { ...m.maps, brushed: brushed.amount !== 0 ? brushed.map : undefined, film: film.amount > 0 ? film.map : undefined } : m.maps;
     const layers = lit ? m.layers : [];
-    const toon = m.shading === "toon" && isPicture3D(ramp) && ctx.textures !== undefined;
+    const toon = m.shading === "toon" && isPicture3D(ramp) && ctx.textures !== undefined && (ctx.here?.(ramp) ?? true);
     const groups = {
         maps: PICTURES.some((k) => maps[k] !== undefined),
         relief: maps.normal !== undefined || maps.occlusion !== undefined || maps.height !== undefined,
@@ -152,11 +161,11 @@ function texelsOf(key: (typeof PICTURES)[number], texture: Exclude<Texture3D, No
 }
 
 /** Where the pictures lie, those there are, and what is noise. */
-function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D, wrap: "clamp" | "repeat", { textures, report }: MaterialContext): void {
+function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D, wrap: "clamp" | "repeat", { textures, report, here = () => true }: MaterialContext): void {
     w.u(PROJECTION[place.projection] | (place.size && place.projection === "uv" ? 16 : 0));
     placementRows(place).forEach((v) => w.f(v));
     w.f(place.sharpness);
-    const given = PICTURES.map((key) => (isPicture3D(maps[key]) ? { key, texture: maps[key] } : undefined));
+    const given = PICTURES.map((key) => (isPicture3D(maps[key]) && here(maps[key]) ? { key, texture: maps[key] } : undefined));
     if (!textures && given.some(Boolean)) report.unsupported.add("texture:map");
     w.u(textures ? bits(...given.map(Boolean)) : 0);
     if (textures) for (const p of given) if (p) writePicture(w, p.texture, texelsOf(p.key, p.texture), textures, wrap);
@@ -194,7 +203,7 @@ function writeOwnPicture(w: MaterialWriter, map: Texture3D | undefined, ctx: Mat
 }
 
 /** Bottom first: where and pattern, strength, spread, scale, seed, the picture and its place, the colour change, roughness, metal. */
-function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D[], { textures, report }: MaterialContext): void {
+function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D[], { textures, report, here = () => true }: MaterialContext): void {
     w.u(layers.length);
     for (const l of layers) {
         w.u(WHERE[l.where] | (PATTERN[l.pattern] << 4));
@@ -202,7 +211,7 @@ function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D
         w.f(l.spread);
         w.f(l.scale);
         w.f(l.seed);
-        const picture = isPicture3D(l.picture) ? l.picture : undefined;
+        const picture = isPicture3D(l.picture) && here(l.picture) ? l.picture : undefined;
         if (picture && !textures) report.unsupported.add("texture:map");
         w.u(picture && textures ? 1 : 0);
         if (picture && textures) {

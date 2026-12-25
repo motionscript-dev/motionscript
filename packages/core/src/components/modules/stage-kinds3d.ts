@@ -118,6 +118,7 @@ const notOf = (types: readonly string[], instead: string) => (value: unknown): s
 export const STAGE_REMOVED: Readonly<Record<string, Removed>> = {
     ...Object.fromEntries(Object.entries(ENTRY_FITS).map(([key, fit]) => [key, wrongEntry(fit)])),
     zoom: "how far off the camera is, in metres, is `distance`; a longer `lens` sees less.",
+    aperture: "it is `fStop`, as a lens says it: 1.4 blurs all but the subject, 16 hardly anything.",
     ambientIntensity: "it is the `intensity` of an `ambient` light in `lights`: `{ type: \"ambient\", intensity: 0.15 }`.",
     ambientColor: "it is the `color` of an `ambient` light in `lights`.",
     keyIntensity: "it is the `intensity` of a `sun` in `lights`: `{ type: \"sun\", intensity: 0.8 }`.",

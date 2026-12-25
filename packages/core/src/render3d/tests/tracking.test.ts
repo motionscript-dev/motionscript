@@ -28,7 +28,10 @@ function recordingScope(): { scope: AssetScope; recorded: Recorded } {
     const scope = {
         image: (src: string) => { recorded.images.push(src); },
         subtree: (node: unknown) => { recorded.subtrees.push(node); },
-        loader: (key: string, load: LoaderFn) => { if (!key.startsWith('look3d:')) recorded.loaders.push({ key, load }); },
+        loader: (key: string, load: LoaderFn) => {
+            if (key.startsWith('3d:image:')) recorded.images.push(key.slice('3d:image:'.length));
+            else if (!key.startsWith('look3d:')) recorded.loaders.push({ key, load });
+        },
         font: (family: string) => { (recorded.fonts ??= []).push(family); },
         video: (src: string) => { (recorded.videos ??= []).push(src); },
         fill: (fills: FillResolved | readonly FillResolved[]) => {
@@ -233,6 +236,30 @@ describe('declare3DResources: loaders', () => {
         declare3DResources(new Graphics3D().box(), scope);
 
         expect(recorded.loaders).toEqual([]);
+    });
+});
+
+describe('a file that does not load', () => {
+    const scoped = (g3: Graphics3D | Scene3D) => {
+        const loads: LoaderFn[] = [];
+        declare3DResources(g3, {
+                loader: (key: string, load: LoaderFn) => { if (!key.startsWith('look3d:')) loads.push(load); },
+        } as unknown as AssetScope);
+        return loads;
+    };
+    const offline = {
+        loadAsset: async () => { throw new Error('Failed to fetch'); },
+        loadResource3D: async () => { throw new Error('HTTP 404'); },
+    } as never;
+
+    it.each([
+        ['a picture', new Graphics3D().box({ material: { maps: { normal: '/n.png' } } }), '3d:image:/n.png', 'The picture "/n.png" could not be loaded (Failed to fetch), so what it is on is drawn without it.'],
+        ['a sky', new Scene3D().environment({ src: '/s.hdr' }), '3d:sky:/s.hdr', 'The sky "/s.hdr" could not be loaded (HTTP 404), so a studio lights the scene in its place.'],
+        ['a model', new Graphics3D().model({ src: '/m.glb' }), '3d:model:/m.glb', 'The model "/m.glb" could not be loaded (HTTP 404), so it is left out.'],
+    ])('leaves the frame without %s, and says why', async (_, drawn, feature, message) => {
+        const report = vi.fn();
+        for (const load of scoped(drawn)) await load(offline, report);
+        expect(report.mock.calls).toEqual([[{ feature, message }]]);
     });
 });
 

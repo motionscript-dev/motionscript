@@ -23,7 +23,6 @@ const opsOf = (node: Node3D<never> | Node3D): readonly Scene3DOp[] => sceneOf(no
 function recordingScope() {
     const declared: string[] = [];
     const scope = {
-        image: (src: string) => declared.push(`image:${src}`),
         subtree: () => declared.push('subtree'),
         // What there is to compile is `looks.test.ts`'s.
         loader: (key: string) => key.startsWith('look3d:') || declared.push(`loader:${key}`),
@@ -144,7 +143,7 @@ describe('Node3D declareAssets', () => {
             new Box3D({ fill: '/wood.png', position }).declareAssets(scope);
             return declared;
         };
-        expect(at([0, 0, 0])).toEqual(['image:/wood.png']);
+        expect(at([0, 0, 0])).toEqual(['loader:3d:image:/wood.png']);
         expect(at([9, 9, 9])).toEqual(at([0, 0, 0]));
     });
 

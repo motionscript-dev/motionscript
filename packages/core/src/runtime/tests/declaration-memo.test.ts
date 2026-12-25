@@ -90,7 +90,7 @@ describe("DeclarationMemo", () => {
         declared.length = 0;
         const store = discovered(project([track("a", scene())]));
         expect(declared.length).toBeGreaterThan(20);
-        expect(windowsOf(store.trackAssets("a")!)["a.png"]).toEqual([10, 29]);
+        expect(windowsOf(store.trackAssets("a")!)["3d:image:a.png"]).toEqual([10, 29]);
         store.dispose();
     });
 

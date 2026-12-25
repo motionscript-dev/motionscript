@@ -204,7 +204,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
             else for (const nodeId of nodes) add({ ...issue, nodeId });
         }
         for (const type of backend?.missing ?? []) add({ kind: "missing", feature: `effect:${type}`, message: missingMessage(`effect:${type}`) });
-        for (const what of backend?.missing3d ?? []) add({ kind: "missing", feature: `3d:${what}`, message: missingMessage(`3d:${what}`) });
+        for (const what of backend?.missing3d ?? []) if (!TRANSIENT.test(what)) add({ kind: "missing", feature: `3d:${what}`, message: missingMessage(`3d:${what}`) });
         for (const issue of backend?.shaderIssues3d() ?? []) add(issue);
         return [...out.values()];
     }

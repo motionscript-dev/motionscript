@@ -291,6 +291,6 @@ describe("a model in a scene", () => {
     it("says when its file isn't there, and what of it isn't drawn", async () => {
         const report = { unsupported: new Set<string>() };
         encodeScene3D(new Scene3D().draw(new Graphics3D().model({ src: "gone.glb" })), report);
-        expect([...report.unsupported]).toEqual(["model:gone.glb"]);
+        expect([...report.unsupported]).toEqual(["model-not-loaded"]);
     });
 });

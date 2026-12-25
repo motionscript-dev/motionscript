@@ -25,7 +25,7 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope,
             return;
         }
         const src = texture3DSource(value);
-        if (src !== null) assets.image(src);
+        if (src !== null) declarePicture(src, assets);
     });
 
     let nth = 0;
@@ -70,13 +70,47 @@ export function declareEnvironment(
     if (environment.blend) declareEnvironment(environment.blend.from, assets);
 }
 
+const because = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
 // By key, so that a file declared again hands the scope the same function.
 const fileLoads = new Map<string, LoaderFn>();
+
+/** A picture a mesh can be drawn without: one that doesn't load costs its own surface, where a 2D image, which is all its node draws, fails the frame. */
+function declarePicture(src: string, assets: AssetScope): void {
+    if (!src) return;
+    const key = `3d:image:${src}`;
+    let fn = fileLoads.get(key);
+    if (!fn) {
+        fileLoads.set(key, (fn = async (storage, report) => {
+            try {
+                await storage?.loadAsset(src, { type: "image", src, startFrame: 0, endFrame: 0 });
+            } catch (cause) {
+                report?.({ feature: key, message: `The picture "${src}" could not be loaded (${because(cause)}), so what it is on is drawn without it.` });
+            }
+        }));
+    }
+    assets.loader(key, fn);
+}
+
+const LOST: Record<Canvas3DResourceKind, readonly [string, string]> = {
+    gltf: ["model", "it is left out"],
+    hdr: ["sky", "a studio lights the scene in its place"],
+    exr: ["sky", "a studio lights the scene in its place"],
+};
 
 function declareLoader(kind: Canvas3DResourceKind, src: string, assets: AssetScope): void {
     const key = canvas3DResourceKey(kind, src);
     let fn = fileLoads.get(key);
-    if (!fn) fileLoads.set(key, (fn = async (storage) => storage?.loadResource3D(kind, src)));
+    if (!fn) {
+        const [what, instead] = LOST[kind];
+        fileLoads.set(key, (fn = async (storage, report) => {
+            try {
+                return await storage?.loadResource3D(kind, src);
+            } catch (cause) {
+                report?.({ feature: `3d:${what}:${src}`, message: `The ${what} "${src}" could not be loaded (${because(cause)}), so ${instead}.` });
+            }
+        }));
+    }
     assets.loader(key, fn);
 }
 
@@ -86,7 +120,7 @@ const loadModeler: LoaderFn = async (storage, report) => {
     try {
         await storage?.loadModeler?.();
     } catch (cause) {
-        report?.({ feature: "3d:modeler", message: `Solids that are more than a plain shape are left out: the modeler did not load (${cause instanceof Error ? cause.message : String(cause)}).` });
+        report?.({ feature: "3d:modeler", message: `Solids that are more than a plain shape are left out: the modeler did not load (${because(cause)}).` });
     }
 };
 // By key, so that a solid declared again hands the scope the same function.
@@ -122,8 +156,9 @@ function hdrKind(src: string): Canvas3DResourceKind {
     return "hdr";
 }
 
-/** The pictures and fonts a recorded `Graphics2D` paints with, declared as a 2D entry's would be. */
-function declarePaints(graphics: Graphics2D, assets: AssetScope): void {
+/** The pictures and fonts a recorded `Graphics2D` paints with, declared as a 2D entry's would be, but for what a missing image costs. */
+function declarePaints(graphics: Graphics2D, scope: AssetScope): void {
+    const assets: AssetScope = Object.create(scope, { image: { value: (src: string) => declarePicture(src, scope) } });
     for (const op of graphics.ops()) {
         if (op.kind === "fill") assets.fill(fillOps.resolve(op.fills));
         else if (op.kind === "stroke") for (const stroke of strokeOps.resolve(op.strokes)) assets.fill(stroke.fill);

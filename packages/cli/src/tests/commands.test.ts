@@ -386,6 +386,18 @@ describe('motionscript', () => {
         }
     });
 
+    it('says what of the document is drawn without, as `check` does, and opens it', async () => {
+        const editor = await serveEditors([], () => [200, { projectId: 'p' }], { dev: { id: 'w', name: 'Workspace' } });
+        const cwd = path.join(root, 'demo');
+        withNodes(cwd, 'warned.json', [{ id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 0, props: { aperture: 2 } }]);
+        try {
+            const opened = await run(['open', 'warned.json', '--editor', 'dev', '--cwd', cwd]);
+            expect(opened).toMatchObject({ code: 0, json: { projectId: 'p', warnings: [{ severity: 'warning', message: expect.stringContaining('it is `fStop`') }] } });
+        } finally {
+            await editor.close();
+        }
+    });
+
     it('imports only into an editor with the --workspace asked for open, and names what is open otherwise', async () => {
         const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
         const workspaces: Record<string, unknown> = { dev: { id: 'w-home', name: 'Home' }, rel: { id: 'w-channel', name: 'Workspace' } };

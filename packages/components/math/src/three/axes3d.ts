@@ -110,6 +110,7 @@ export const Axes3d = component2d({
         /** Animate the window of values the axes show; everything drawn in them follows. */
         rangeTo: { args: ["xRange", "yRange", "zRange"] },
     },
+    removed: View3D.removed,
     allowedChildren: ["2d", "3d"],
     load: (loader, s) => {
         View3D.load(loader, furnish(s), s);
