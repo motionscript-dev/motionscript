@@ -95,8 +95,7 @@ impl Renderer3D {
 impl Shared3D {
     fn felt(&self) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
         self.felt.get_or_init(|| {
-            let source = concat!(include_str!("../shaders/mesh/folds.wgsl"), include_str!("../shaders/felt.wgsl"));
-            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-felt"), source: wgpu::ShaderSource::Wgsl(source.into()) });
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-felt"), source: wgpu::ShaderSource::Wgsl(crate::hooks::FELT_WGSL.into()) });
             let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::COMPUTE,

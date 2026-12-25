@@ -28,6 +28,9 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/panels.wgsl"),
 );
 
+/// What works out the folds at each vertex (`renderer/felt.rs`).
+pub const FELT_WGSL: &str = concat!(include_str!("shaders/mesh/folds.wgsl"), include_str!("shaders/felt.wgsl"));
+
 /// The tone curves the mesh module has, and what puts a frame on its canvas with them.
 pub const PRESENT_WGSL: &str = concat!(include_str!("shaders/mesh/tone.wgsl"), include_str!("shaders/present.part.txt"));
 
