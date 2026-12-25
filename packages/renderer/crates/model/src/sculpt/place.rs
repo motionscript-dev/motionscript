@@ -81,9 +81,13 @@ impl Laying {
 }
 
 pub fn place(s: &Sculpt, cell: f64, laying: &mut Laying, kept: &mut Kept) -> Result<Placed, String> {
-    let mut p = Placer { kept, parts: vec![None], notes: Vec::new(), coarse: Vec::new(), thin: Vec::new(), asked: Vec::new(), lumps: Vec::new(), said: Vec::new(), now: 0, under: None, cost: laying.cost(), next: 0, laying, cell };
+    let mut p = Placer { kept, parts: vec![None], notes: Vec::new(), told: [0; 6], coarse: Vec::new(), thin: Vec::new(), asked: Vec::new(), lumps: Vec::new(), said: Vec::new(), now: 0, under: None, cost: laying.cost(), next: 0, laying, cell };
     let (acts, bounds) = p.list(&s.edits, s.symmetry)?;
-    let Placer { parts, mut notes, coarse, thin, lumps, asked, cost, said, laying, .. } = p;
+    let Placer { parts, notes, told, coarse, thin, lumps, asked, cost, said, laying, .. } = p;
+    let mut notes: Vec<String> = notes
+        .into_iter()
+        .map(|(kind, nth, note)| if nth == TOLD && told[kind] > TOLD { format!("{note} ({} more like it)", told[kind] - TOLD) } else { note })
+        .collect();
     // One note for all that are alike.
     let worst = |all: &[(usize, f64)]| {
         let least = all.iter().min_by(|a, b| a.1.total_cmp(&b.1))?;
@@ -107,6 +111,9 @@ pub fn place(s: &Sculpt, cell: f64, laying: &mut Laying, kept: &mut Kept) -> Res
     let lost = asked.len() + lumps.len() + thin.len() + coarse.len();
     Ok(Placed { acts, parts, cell, bounds, notes, cost, lost, said: said.into_iter().zip(laying.costs.iter().copied()).collect() })
 }
+
+/// Notes of a kind, before the rest are only counted.
+const TOLD: usize = 3;
 
 /// Where its solids are, roughly, as written. Those laid on others only if there is nothing else.
 fn extent(edits: &[Edit], symmetry: Option<usize>, laid: bool) -> Bounds {
@@ -139,7 +146,10 @@ fn mirror(axis: usize) -> Affine {
 struct Placer<'a> {
     kept: &'a mut Kept,
     parts: Vec<Option<String>>,
-    notes: Vec<String>,
+    /// Of which kind, which one of that kind, and what it says.
+    notes: Vec<(usize, usize, String)>,
+    /// How many there would be of each kind.
+    told: [usize; 6],
     /// Edits that ask for finer triangles than there are, and how fine. And forms that are too thin for them, and how
     /// thin.
     coarse: Vec<(usize, f64)>,
@@ -339,7 +349,7 @@ impl Placer<'_> {
                 // Wider than this it would swell all that there is, and nobody means that.
                 let widest = 8.0 * self.reach_of(solid, &place);
                 if let Some(b) = blend.map(|b| b[0].max(b[1])).filter(|b| *b > widest) {
-                    self.notes.push(format!("{}: its `blend` of {} is taken as {}, as it is only {} wide itself; most forms want less than half of that", e.said, short(b), short(widest), short(widest / 4.0)));
+                    self.note(0, e, || format!("its `blend` of {} is taken as {}, as it is only {} wide itself; most forms want less than half of that", short(b), short(widest), short(widest / 4.0)));
                 }
                 let cell = self.cell;
                 let blend_for = |thin: f64, level: u8| {
@@ -358,7 +368,7 @@ impl Placer<'_> {
                         if acts.is_empty() || b.is_empty() {
                             // Unless a slider brought what it holds to 0.
                             if !edits.iter().any(|e| matches!(e.what, Said::Inflate { amount: 0.0, .. })) {
-                                self.notes.push(format!("{}: it holds nothing that adds a form, so it is left out", e.said));
+                                self.note(1, e, || format!("it holds nothing that adds a form, so it is left out"));
                             }
                             return Ok(None);
                         }
@@ -509,7 +519,7 @@ impl Placer<'_> {
             Said::Smooth { at, amount } => {
                 let edge = self.cell / (1u32 << level) as f64;
                 if *amount < edge {
-                    self.notes.push(format!("{}: an `amount` of {} is less than a triangle there, which is {}, so it smooths nothing; raise it", e.said, short(*amount), short(edge)));
+                    self.note(2, e, || format!("an `amount` of {} is less than a triangle there, which is {}, so it smooths nothing; raise it", short(*amount), short(edge)));
                 }
                 What::Smooth { at: self.region(e, at, base, m.as_ref(), false, &mut around, &mut level, &mut h)?, amount: *amount }
             }
@@ -637,6 +647,13 @@ impl Placer<'_> {
         Ok(out)
     }
 
+    fn note(&mut self, kind: usize, e: &Edit, text: impl FnOnce() -> String) {
+        self.told[kind] += 1;
+        if self.told[kind] <= TOLD {
+            self.notes.push((kind, self.told[kind], format!("{}: {}", e.said, text())));
+        }
+    }
+
     /// Says so if work in balls around these points, so wide, doesn't get to the surface or only just does.
     fn reaches(&mut self, e: &Edit, base: &Base, points: &[(D3, f64)]) -> Result<(), String> {
         let mut best = f64::MAX;
@@ -661,9 +678,9 @@ impl Placer<'_> {
         }
         let how = if e.onto.is_some() { "with `onto` that number says how far it stands out of the surface, and is mostly near 0" } else { "move it, or lay it on with `onto`" };
         if best >= 1.0 && best < f64::MAX {
-            self.notes.push(format!("{}: it does nothing, as the surface is {} from its middle and its `radius` {}; {how}", e.said, short(at.0), short(at.1)));
+            self.note(3, e, || format!("it does nothing, as the surface is {} from its middle and its `radius` {}; {how}", short(at.0), short(at.1)));
         } else if best > 0.8 && best < 1.0 && matches!(e.what, Said::Inflate { .. } | Said::Groove { .. } | Said::Pinch { .. }) {
-            self.notes.push(format!("{}: only its edge touches the surface, which is {} from its middle where its `radius` is {}, and that leaves a ragged mark; {how}", e.said, short(at.0), short(at.1)));
+            self.note(4, e, || format!("only its edge touches the surface, which is {} from its middle where its `radius` is {}, and that leaves a ragged mark; {how}", short(at.0), short(at.1)));
         }
         Ok(())
     }
@@ -749,7 +766,7 @@ impl Placer<'_> {
             let how = if e.of.is_some() { "draw it as two lines" } else { "name the form it lies on with `of` and its `name`, or draw it as two lines" };
             let gaps = points.len() - !closed as usize;
             let from = i * gaps / line.pieces.len();
-            self.notes.push(format!("{}: between its points {} and {} it leaps by {} from one form to another that stands in front of it; {how}", e.said, from + 1, (from + 1) % points.len() + 1, rough(by)));
+            self.note(5, e, || format!("between its points {} and {} it leaps by {} from one form to another that stands in front of it; {how}", from + 1, (from + 1) % points.len() + 1, rough(by)));
         }
         out.dedup_by(|a, b| len(sub(place_of(a), place_of(b))) < 1e-9);
         if out.len() < 2 {

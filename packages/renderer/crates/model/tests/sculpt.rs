@@ -416,6 +416,12 @@ fn too_much_is_told_in_time() {
         format!(r#",{{"op":"stamp","position":[{},{},0],"width":1.2,"height":1.2,"depth":0.04,"onto":"front","picture":[{}]}}"#, r.unit() - 0.5, r.unit() - 0.5, rows.join(","))
     };
     let stamps: String = (0..60).map(&mut stamp).collect();
+    let mut bump = |_| {
+        let p = [r.unit(), r.unit(), r.unit()].map(|v| v - 0.5);
+        let far = dot(p, p).sqrt() * r.range(0.9, 1.1);
+        format!(r#",{{"op":"inflate","position":[{},{},{}],"radius":0.03,"amount":0.01}}"#, p[0] / far, p[1] / far, p[2] / far)
+    };
+    let bumps: String = (0..19_000).map(&mut bump).collect();
     let mut spheres = |n: u32| {
         let mut sphere = |_| {
             let p = [r.unit(), r.unit(), r.unit()].map(|v| v - 0.5);
@@ -426,6 +432,7 @@ fn too_much_is_told_in_time() {
     };
     for (detail, edits) in [
         (0.0, ball.to_string() + &stamps),
+        (0.0, ball.to_string() + &bumps),
         (1e-6, r#"{"op":"sphere","radius":1}"#.to_string()),
         (1e-3, r#"{"op":"sphere","radius":1000000}"#.into()),
         (0.004, r#"{"op":"box","width":3,"height":3,"depth":3}"#.into()),
@@ -443,6 +450,7 @@ fn too_much_is_told_in_time() {
         let t = std::time::Instant::now();
         let text = figure(detail, &edits);
         let m = made(&if detail > 0.0 { text } else { text.replace(r#""detail":0,"#, "") });
+        assert!(m.as_ref().is_ok_and(|m| m.notes.len() < 12) || m.is_err());
         println!("{detail} {}: {:?} in {:?}", &edits[..60.min(edits.len())], m.map(|m| m.source.indices.len() / 3), t.elapsed());
         // Some three times what it takes on a machine with nothing else to do.
         assert!(t.elapsed().as_secs() < 10, "{}", &edits[..200.min(edits.len())]);

@@ -527,6 +527,15 @@ impl Form {
         (far, outline)
     }
 
+    /// Of its outline, all of which each distance goes through.
+    pub fn corners(&self) -> usize {
+        match self {
+            Form::Turned(points, _) => points.len(),
+            Form::Flat { rings, .. } => rings.iter().map(Vec::len).sum(),
+            _ => 0,
+        }
+    }
+
     /// Which way it faces as seen from there, without a leap: where two of its sides are as near, both have a say.
     /// `turn` is by how much nearer one is that is alone.
     pub fn faces(&self, p: D3, soft: f64, turn: f64, n: D3, outline: (f64, D2)) -> D3 {
