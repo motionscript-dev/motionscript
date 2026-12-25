@@ -136,7 +136,7 @@ extension.
   `{ bytes, frame, totalFrames }`. `frame` is a frame index, `'first'` or
   `'last'` (the default). `format` is `'png'` (the default) or `'jpeg'`.
   `sampling` is `renderVideo`'s. Without `samples`, a frame with a `softBox` that casts a
-  shadow averages 16 draws of that shadow; `samples: 1` draws once, with a grainy one.
+  shadow averages 16 draws of that shadow; `samples: 1` draws once, with a less exact one.
 - `engine.renderImages({ document?, frames, scale?, format?, sampling? })` returns one
   image per frame index, in order, drawn from one session.
 - `engine.timeline({ document? })` returns `{ fps, width, height, totalFrames,

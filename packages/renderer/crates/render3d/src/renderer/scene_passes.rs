@@ -152,8 +152,9 @@ impl Renderer3D {
         }
     }
 
-    /// The wide view: what is there, with a bounce the light it sends, and how far back it goes.
-    pub(super) fn draw_wide(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, lit: bool) {
+    /// The wide view: what is there, and for indirect light how far back it goes, and with a bounce (`indirect`) the light it sends.
+    pub(super) fn draw_wide(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, indirect: Option<bool>) {
+        let lit = indirect == Some(true);
         let t = self.wide.as_ref().unwrap();
         let far = wgpu::Color { r: 0.0, g: 0.0, b: WIDE_FAR, a: 0.0 };
         let depth = wgpu::RenderPassDepthStencilAttachment {
@@ -169,6 +170,11 @@ impl Renderer3D {
             self.draw_item(&mut pass, f, it, how, false);
         }
         drop(pass);
+        if indirect.is_none() {
+            // Nothing hides anything from its surroundings.
+            encoder.render("r3d-open", &[cleared(&t.layers[2], wgpu::Color::BLACK)], None);
+            return;
+        }
         let depth = wgpu::RenderPassDepthStencilAttachment {
             view: &t.depth,
             depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),

@@ -4,7 +4,11 @@ use super::*;
 use crate::scene::AirDesc;
 
 pub(super) struct Plan<'a> {
+    /// The opaque scene at half size, for indirect light and the soft boxes' pictures.
+    pub(super) wide: Option<WideView>,
     pub(super) indirect: Option<Indirect>,
+    /// The soft boxes' shadows have pictures of their own (`panels.rs`).
+    pub(super) panels: bool,
     /// Screen-space reflections: reach, thickness, strength.
     pub(super) ssr: Option<[f32; 3]>,
     pub(super) mirror: Option<Mirror>,
@@ -31,8 +35,8 @@ pub(super) struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, areas: bool, span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
-        let indirect = settings.indirect.as_ref().and_then(|asked| Indirect::new(asked, eye, looks, (w, h)));
+    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, (areas, panels): (bool, bool), span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
+        let indirect = settings.indirect.as_ref().and_then(|asked| Indirect::new(asked, eye, looks));
         let ssr = settings.post.iter().find_map(|p| match p {
             PostDesc::Ssr { strength, reach, thickness } if *strength > 0.0 => {
                 let reach = if reach.is_nan() { span.unwrap_or(looks) } else { *reach };
@@ -67,7 +71,9 @@ impl<'a> Plan<'a> {
         };
         let (mirrored, capture) = (layer(mirror.is_some()), layer(captures));
         Plan {
+            wide: (indirect.is_some() || panels).then(|| WideView::new(w, h)),
             indirect,
+            panels,
             ssr,
             mirror,
             air,
@@ -107,7 +113,7 @@ impl<'a> Plan<'a> {
     /// `FrameU.places`.
     pub(super) fn places(&self, studio: usize) -> [f32; 4] {
         let at = |l: Option<u32>| l.map_or(-1.0, |l| l as f32);
-        [-1.0, at(self.mirrored), at(self.capture), studio as f32]
+        [if self.panels { panels::LAYER as f32 } else { -1.0 }, at(self.mirrored), at(self.capture), studio as f32]
     }
 }
 
