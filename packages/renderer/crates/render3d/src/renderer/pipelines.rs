@@ -25,13 +25,62 @@ pub(super) struct PipeKey {
     pub(super) shadows: bool,
     /// The scene has soft boxes; off, `AREA` compiles them out.
     pub(super) areas: bool,
-    /// What its materials have, compiled out where they don't: `MAPPED`, `LAYERED` and `SCATTER` in `mesh/frame.wgsl`.
+    /// What its materials have, compiled out where they don't: `MAPPED`, `LAYERED`, `STACKED`, `WORN`, `BROKEN` and `SCATTER` in `mesh/frame.wgsl`.
     pub(super) mapped: bool,
     pub(super) layered: bool,
+    pub(super) stacked: bool,
+    pub(super) worn: bool,
+    pub(super) broken: bool,
     pub(super) scatter: bool,
     /// Some of what it covers may not be drawn: a cutout, a dash, the far side of a mirror. Off, `CUTS` compiles that out, and a GPU
     /// can tell before it shades which surface is in front.
     pub(super) cuts: bool,
+}
+
+/// What the mesh module's `override`s are told, in every pipeline made of it and in both stages: they have no defaults, and a
+/// switch added here is one that each of them must name.
+pub(super) struct Switches {
+    pub reflections: bool,
+    pub shadows: bool,
+    pub areas: bool,
+    pub mapped: bool,
+    pub layered: bool,
+    pub stacked: bool,
+    pub worn: bool,
+    pub broken: bool,
+    pub scatter: bool,
+    pub cuts: bool,
+    pub copies: bool,
+}
+
+impl Switches {
+    /// For what is drawn for its place alone, or for where its colour lets light through (`base_color`), whichever material it has.
+    pub fn colour(shape: VertexShape) -> Switches {
+        Switches { reflections: false, shadows: false, areas: false, mapped: true, layered: false, stacked: false, worn: false, broken: true, scatter: false, cuts: true, copies: shape.copies }
+    }
+
+    /// For an author's pass over the picture, which may light what it likes.
+    pub fn all() -> Switches {
+        Switches { reflections: true, shadows: true, areas: true, mapped: true, layered: true, stacked: true, worn: true, broken: true, scatter: true, cuts: true, copies: false }
+    }
+
+    /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
+    pub fn told(&self, prefix: &str) -> [(String, f64); 11] {
+        [
+            ("REFLECTIONS", self.reflections),
+            ("SHADOWS", self.shadows),
+            ("AREA", self.areas),
+            ("MAPPED", self.mapped),
+            ("LAYERED", self.layered),
+            ("STACKED", self.stacked),
+            ("WORN", self.worn),
+            ("BROKEN", self.broken),
+            ("SCATTER", self.scatter),
+            ("CUTS", self.cuts),
+            ("COPIES", self.copies),
+        ]
+        .map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64))
+    }
 }
 
 /// The pass a pipeline draws in.
@@ -73,20 +122,25 @@ fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
 }
 
 impl PipeKey {
+    fn switches(self) -> Switches {
+        let PipeKey { reflections, shadows, areas, mapped, layered, stacked, worn, broken, scatter, cuts, shape, .. } = self;
+        Switches { reflections, shadows, areas, mapped, layered, stacked, worn, broken, scatter, cuts, copies: shape.copies }
+    }
+
     /// What draws it in the wide view, where all is opaque.
     pub(super) fn wide(self, lit: bool) -> PipeKey {
         let into = if lit { Into::WideLit } else { Into::Wide };
-        PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, layered: self.layered && lit, scatter: self.scatter && lit, ..self }
+        PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, layered: self.layered && lit, stacked: self.stacked && lit, worn: self.worn && lit, scatter: self.scatter && lit, ..self }
     }
 
     /// What draws the side of it that is turned away from the wide view.
     pub(super) fn far_sides(self) -> PipeKey {
-        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, bias: (0, 0), ..self }
+        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, stacked: false, worn: false, bias: (0, 0), ..self }
     }
 
     /// What draws it in the pass of what is seen though it left no depth.
     pub(super) fn through(self) -> PipeKey {
-        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, scatter: false, ..self }
+        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, stacked: false, worn: false, scatter: false, ..self }
     }
 }
 
@@ -122,17 +176,14 @@ impl Shared3D {
             Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
             Into::Through => ("fs_through", Vec::new()),
         };
-        let switches = [("REFLECTIONS", key.reflections), ("SHADOWS", key.shadows), ("AREA", key.areas), ("MAPPED", key.mapped), ("LAYERED", key.layered), ("SCATTER", key.scatter), ("CUTS", key.cuts)].map(|(name, on)| (format!("{prefix}{name}"), on as u32 as f64));
-        let told = key.shape.constants(prefix);
+        let told = key.switches().told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let constants = switches.each_ref().map(|(name, on)| (name.as_str(), *on));
-        let (vertex, told) = self.stage(program, &told);
-        let (fragment, constants) = self.stage(program, &constants);
+        let (module, told) = self.stage(program, &told);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &vertex,
+                module: &module,
                 entry_point: Some(&format!("{prefix}{}", if key.background { "vs_background" } else { "vs_main" })),
                 compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() },
                 buffers,
@@ -158,9 +209,9 @@ impl Shared3D {
             }),
             multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
-                module: &fragment,
+                module: &module,
                 entry_point: Some(&format!("{prefix}{entry}")),
-                compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
+                compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() },
                 targets: &targets,
             }),
             multiview_mask: None,
@@ -168,7 +219,7 @@ impl Shared3D {
         })
     }
 
-    /// What a stage of a pipeline is made of (`Program3D::told`): `program`'s module, or the renderer's own.
+    /// What a pipeline is made of (`Program3D::told`): `program`'s module, or the renderer's own.
     fn stage<'a>(&self, program: Option<&Program3D>, told: &'a [(&'a str, f64)]) -> (wgpu::ShaderModule, &'a [(&'a str, f64)]) {
         program.map_or_else(|| (self.module.clone(), told), |p| p.told(&self.device, told))
     }
@@ -177,14 +228,13 @@ impl Shared3D {
     pub(super) fn make_id_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Result<&Program3D, &wgpu::ShaderModule>) -> wgpu::RenderPipeline {
         let layouts = user::vertex_layouts(key.shape);
         let (prefix, vs, fs) = if program.is_ok() { ("ms_", "ms_vs_main", "ms_fs_id") } else { ("", "vs_main", "fs_id") };
-        let told = key.shape.constants(prefix);
+        let told = Switches::colour(key.shape).told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let (vertex, told) = program.map_or_else(|own| (own.clone(), &told[..]), |p| p.told(&self.device, &told));
-        let fragment = program.map_or_else(|own| own.clone(), |p| p.told(&self.device, &[]).0);
+        let (module, told) = program.map_or_else(|own| (own.clone(), &told[..]), |p| p.told(&self.device, &told));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-ids"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module: &vertex, entry_point: Some(vs), compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() }, buffers: &layouts },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() }, buffers: &layouts },
             primitive: wgpu::PrimitiveState {
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
                 cull_mode: match key.cull {
@@ -203,9 +253,9 @@ impl Shared3D {
             }),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
-                module: &fragment,
+                module: &module,
                 entry_point: Some(fs),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() },
                 targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R32Float, blend: None, write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
@@ -219,7 +269,7 @@ impl Shared3D {
         });
         self.id_pipelines
             .borrow_mut()
-            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, mapped: false, layered: false, scatter: false, cuts: false, ..key })
+            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, mapped: false, layered: false, stacked: false, worn: false, broken: false, scatter: false, cuts: false, ..key })
             .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, Err(module)))
             .clone()
     }
@@ -261,5 +311,21 @@ impl Shared3D {
                 cache: None,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pipeline_that_leaves_a_switch_out_is_not_made() {
+        let of = |line: &str| line.strip_prefix("override ").map(|l| l.split(':').next().unwrap().to_string());
+        let mut switches: Vec<String> = crate::hooks::MESH_WGSL.lines().filter_map(of).collect();
+        assert!(crate::hooks::MESH_WGSL.lines().filter(|l| l.starts_with("override ")).all(|l| !l.contains('=')), "one has a default");
+        let mut told = Switches::colour(MESH_SHAPE).told("").map(|t| t.0).to_vec();
+        switches.sort();
+        told.sort();
+        assert_eq!(switches, told);
     }
 }

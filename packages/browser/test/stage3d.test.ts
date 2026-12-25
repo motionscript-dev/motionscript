@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Graphics3D, Registry, Solid, type CompositionDocument, type NodeConstructor, type RenderIssue } from "@motionscript/core";
 import { component3d } from "@motionscript/core/sdk";
 import { comp, node } from "./document.fixtures";
-import { compareStage3D, createStillRenderer, givenCamera3D, reviewStage3D, solveStagePhotos3D, withStage3D, type StillRenderer } from "../src";
+import { compareStage3D, createStillRenderer, givenCamera3D, reviewStage3D, solveStagePhotos3D, withStage3D, wrapStage3D, type StillRenderer } from "../src";
 
 /** Drawn in software, a stage's first pictures take their time. */
 const SLOW = 120_000;
@@ -22,6 +22,11 @@ const registry = new Registry({ nodes: { gate: Gate, bent: Bent } as unknown as 
 
 const scene: CompositionDocument = comp([
     node("view", "canvas3d", { environment: { type: "none" }, shadows: "off", ground: false, width: 200, height: 100, orbit: 90, elevation: 0, distance: 6, fov: 45, target: [0, 1, 0] }),
+    node("model", "gate", {}, "view"),
+] as never);
+
+const lit: CompositionDocument = comp([
+    node("view", "canvas3d", { environment: { type: "none" }, lights: [{ type: "ambient", intensity: 1 }], shadows: "off", ground: false, width: 200, height: 100, orbit: 90, elevation: 0, distance: 6, fov: 45, target: [0, 1, 0] }),
     node("model", "gate", {}, "view"),
 ] as never);
 
@@ -73,6 +78,20 @@ describe("withStage3D in a page", () => {
         const { report: compared } = await withStage3D(still, scene, {}, (stage) => compareStage3D(stage, { photos: [{ reference, camera, mask: { outline } }] }));
         expect(compared.photos[0].comparison!.overlap).toBeGreaterThan(0.95);
         expect(compared.photos[0].panels.map((p) => p.name)).toEqual(["reference", "render", "outline", "difference"]);
+    }, SLOW);
+
+    it("lays a photo on a model, and draws it with it", async () => {
+        const still = await open(), reference = { width: 600, height: 400, data: new Uint8Array(600 * 400 * 4) };
+        for (let i = 0; i < 600 * 400; i++) reference.data.set(i % 600 < 300 ? [200, 60, 40, 255] : [40, 60, 200, 255], i * 4);
+        const camera = givenCamera3D({ size: { width: 600, height: 400 }, camera: { type: "perspective", position: { x: 0, y: 1, z: 6.25 }, target: { x: 0, y: 1, z: 0 }, fov: 36.87 } });
+        const outline = [[[165, 110], [435, 110], [435, 290], [345, 290], [345, 155], [255, 155], [255, 290], [165, 290]]] as [number, number][][];
+        const { sheet, tiled, report } = await withStage3D(still, lit, {}, (stage) => wrapStage3D(stage, { photos: [{ reference, camera, mask: { outline } }], light: 0 }));
+        expect(tiled!.map.width).toBe(1024);
+        expect(report).toMatchObject({ meshes: [{ node: "model", parts: [{ name: "", piece: 0 }], left: [] }] });
+        // The second of the sheet's two columns is the model from the photo's side.
+        const of = (x: number) => { const i = (Math.round(sheet.width * 0.03) * sheet.width + Math.round(sheet.width * (0.5 + x / 2))) * 4; return [...sheet.data.subarray(i, i + 3)]; };
+        expect(of(0.3)[0]).toBeGreaterThan(of(0.3)[2] * 1.5);
+        expect(of(0.7)[2]).toBeGreaterThan(of(0.7)[0] * 1.5);
     }, SLOW);
 
     it("tells which step of a solid is wrong, and refuses a stage that is not there", async () => {

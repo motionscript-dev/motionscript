@@ -888,9 +888,9 @@ export class WgpuBackend {
         return this.r.accum_begin();
     }
 
-    /** Draws the scene as last synced and adds it to the average. */
-    accumAdd() {
-        this.r.accum_add();
+    /** Draws the scene as last synced and adds it to the average. `x`, `y`: how far right and down this sample moved the picture. */
+    accumAdd(x: number, y: number) {
+        this.r.accum_add(x, y);
     }
 
     /** What is drawn from now until `accumBegin` or `accumClear` is the average; a canvas shows it at once. */

@@ -47,6 +47,9 @@ export const loaded = (size: number, [r, g, b]: Rgb): Loaded => ({
 
 export const most = (a: Uint8Array, b: Uint8Array) => a.reduce((worst, v, i) => Math.max(worst, Math.abs(v - b[i]!)), 0);
 
+/** A model file with its data in it. */
+export const model = (file: object): Promise<unknown> => readGltf(new TextEncoder().encode(JSON.stringify(file)), {});
+
 /** A model file of flat boards 2 x 2 m, side by side: each `stored` that many times as big, under a node that shrinks it back. `morph`: with a target half in, or one all in that moves it so far along z. */
 export function boards(...all: { name: string; stored?: number; uv?: boolean; morph?: boolean | number }[]): Promise<unknown> {
     const buffers: Buffer[] = [], bufferViews: object[] = [], accessors: object[] = [];
@@ -76,7 +79,7 @@ export function boards(...all: { name: string; stored?: number; uv?: boolean; mo
         nodes: all.map(({ stored = 1 }, i) => ({ mesh: i, translation: [(i - (all.length - 1) / 2) * 2, 0, 0], scale: [1 / stored, 1 / stored, 1 / stored] })),
         buffers: [{ byteLength: end, uri: `data:application/octet-stream;base64,${Buffer.concat(buffers).toString("base64")}` }],
     };
-    return readGltf(new TextEncoder().encode(JSON.stringify(file)), {});
+    return model(file);
 }
 
 /** `size`: how many pixels its square canvas is on a side. `page`: what is painted under the scene. */

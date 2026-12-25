@@ -27,11 +27,16 @@ fn octahedral(n: vec3<f32>) -> vec2<f32> {
 // Past all the wide view holds.
 const WIDE_FAR: f32 = 60000.0;
 
-// What the wide view (indirect.wgsl) says of the point at `pixel`, `distance` along the view: its four nearest texels, by how near
-// each lies to the plane through the point, and faces its way. `normal` is in view space.
-fn indirect_light(pixel: vec2<f32>, distance: f32, normal: vec3<f32>) -> Indirect {
+// Where the wide view is looked at for this pixel, how much of what it shows there is near the face, and how much faces its way too.
+var<private> wide_at: vec2<f32>;
+var<private> wide_near: f32 = 0.0;
+var<private> wide_same: f32 = 0.0;
+
+// Finds the point at `pixel`, `distance` along the view, in the wide view: among its four nearest texels, by how near each lies to the
+// plane through the point, and faces its way. `normal` is in view space.
+fn find_wide(pixel: vec2<f32>, distance: f32, normal: vec3<f32>) {
     if (frame.wide.x < 0.0) {
-        return Indirect(vec3<f32>(0.0), 1.0);
+        return;
     }
     let at = pixel * frame.wide.y + frame.wide.x;
     let corner = floor(at - 0.5) + 1.0;
@@ -49,12 +54,23 @@ fn indirect_light(pixel: vec2<f32>, distance: f32, normal: vec3<f32>) -> Indirec
     let part = at + 0.5 - corner;
     let share = vec4<f32>(1.0 - part.x, part.x, part.x, 1.0 - part.x) * vec4<f32>(part.y, part.y, 1.0 - part.y, 1.0 - part.y);
     // All of them alike where none is near. Then one look between the four, as far to each as it counts.
-    let w = share * (near * saturate(1.5 - 2.0 * turned) + 1e-3);
+    let same = near * saturate(1.5 - 2.0 * turned);
+    let w = share * (same + 1e-3);
     let to = vec2<f32>(w.y + w.z, w.x + w.y) / dot(w, vec4<f32>(1.0));
-    var c = textureSampleLevel(wide_tex, lin_sampler, (corner - 0.5 + to) * texel, 2, 0.0);
+    wide_at = (corner - 0.5 + to) * texel;
+    wide_near = dot(share, near);
+    wide_same = dot(share, same);
+}
+
+// The indirect light where `find_wide` was told.
+fn indirect_light() -> Indirect {
+    if (frame.wide.x < 0.0) {
+        return Indirect(vec3<f32>(0.0), 1.0);
+    }
+    var c = textureSampleLevel(wide_tex, lin_sampler, wide_at, 2, 0.0);
     if (!has(F_INDIRECT)) {
         // Not in the wide view itself, it goes by what it lies on.
-        c = mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), c, smoothstep(0.0, 0.05, dot(share, near)));
+        c = mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), c, smoothstep(0.0, 0.05, wide_near));
     }
     return Indirect(c.rgb, c.a);
 }

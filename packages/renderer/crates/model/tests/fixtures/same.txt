@@ -25,7 +25,7 @@ mirrored halves: 1d4ea70c399adfbf d87e88c6245aac55 a23fb1ff18c2a682
 copies along a curve: 1ddffe015acd5dc1 c2c03f853d1b1a49 bcae68188e1e456d
 steps used twice: edc304ff86d059e6 f4a713922ad4be57 b0a09a9fdcd0e23b
 looks: deb8ffd27bce1795 829b66d50ec02672 e2832c4e8835bff3
-details one after another: d9cd59a8f33ea5b4 f86b79b9f6cff1eb 9ef44d430b3ea958
+details one after another: d9cd59a8f33ea5b4 1f5792346463b503 9ef44d430b3ea958
 details inside of cuts: dcee1020efcb38eb 62aeccbdf78f7ceb 3a19c408f08c77f3
 facade-bevel edd8a23b8b002371aedf9c1871c6f85e 73a6876675a7441dde26a91d7f20d9a6
 window d148c460c662635ab62c02bee697d556 aa4ef4a108fbd0fb8886acaa5a872b37
@@ -267,5 +267,4 @@ sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","p
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","position":[0.1,0.1,0.45],"width":0.6,"height":0.5,"depth":-0.1,"soft":0.6,"align":false,"picture":[[0,0.5],[1,0.2]]}]: a004373f0e538e0958ae0290dfa3e3c6 6ee7f134a090a6bf6551c02a8588c41c
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"paint","part":"spot","position":[0,0.4,0],"radius":0.3}]: 45da7a645c48fbd6a3b071ddbf00ae2b a38e1eccc762722c2d5c555239fd1710
 sculpt "edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"paint","part":"line","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"soft":0.5,"closed":false}]: a7bba4af1d96392b02c3b24b0f1296f4 5fe61b54592bfd0b400878fe1cd07a98
-"wear":0.1: 234080d2f5eb534a73be0bb7b571dc82 8f1085b01919cd88fafced486a45be94
 "levels":[0.5,0.2]: aaf337707f37231adc111590a694ca13 3544dc241d679d98b1da9a576d2b565d

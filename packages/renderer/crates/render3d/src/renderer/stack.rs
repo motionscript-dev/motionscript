@@ -13,8 +13,71 @@ const COLUMNS: u32 = 4;
 const ATLAS_LEVELS: u32 = 6;
 /// Atlas ids, above any the host hands out.
 const ATLAS_IDS: u32 = 0xF000_0000;
-/// Vec4s of one layer in the stack buffer, after the stack's own one (the mesh's height range).
-const LAYER_VEC4S: usize = 6;
+/// Vec4s of one layer in the stack buffer, after the stack's own two.
+const LAYER_VEC4S: usize = 8;
+const OWN_VEC4S: usize = 2;
+
+/// How wide a layer on edges and in creases is where nobody says, of the thing's middle side, and at most.
+const WIDTH: f32 = 0.02;
+const MOST: [f32; 2] = [0.05, 0.5];
+/// How far beyond its width a layer looks for folds, or they would come and go at its border.
+const REACH: f32 = 1.25;
+
+/// Which of edges and creases a layer lies on.
+pub(super) fn channel(l: &StackLayer) -> Option<usize> {
+    match l.place {
+        LayerWhere::Edges => Some(0),
+        LayerWhere::Creases => Some(1),
+        _ => None,
+    }
+}
+
+/// A thing's middle side, in metres, as it is before it moves.
+fn middle(bounds: Option<(Vec3, Vec3)>, unit: Vec3) -> f32 {
+    let mut sides = bounds.map_or(Vec3::ONE, |(lo, hi)| ((hi - lo) * unit).abs()).to_array();
+    sides.sort_by(f32::total_cmp);
+    sides[1]
+}
+
+/// How wide a layer is, in metres.
+fn width(l: &StackLayer, middle: f32) -> f32 {
+    channel(l).map_or(0.0, |c| (l.width + l.sized * WIDTH * middle).min(MOST[c] * middle))
+}
+
+/// What is wrong with how large a layer is, on a thing of these bounds.
+pub(super) fn unfit(l: &StackLayer, bounds: Option<(Vec3, Vec3)>, unit: Vec3) -> Option<String> {
+    let (middle, c) = (middle(bounds, unit), channel(l)?);
+    let place = ["edges", "creases"][c];
+    if l.width > 0.5 * middle && middle > 0.0 {
+        let most = MOST[c] * middle;
+        return Some(format!("a layer on `{place}` has `width` {}, in metres, and its mesh is {} wide: it is drawn as {}", short(l.width), short(middle), short(most)));
+    }
+    let width = width(l, middle);
+    (l.height.abs() > width && width > 0.0)
+        .then(|| format!("a layer on `{place}` has `height` {}, in metres, and is {} wide: more than it is wide is no chip, and a tenth of that is much", short(l.height), short(width)))
+}
+
+fn short(v: f32) -> String {
+    let digits = (2 - v.abs().max(1e-6).log10().floor() as i32).clamp(0, 8) as usize;
+    let s = format!("{v:.digits$}");
+    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').into() } else { s }
+}
+
+/// How far around edges and creases these layers look.
+fn reach<'a>(layers: impl Iterator<Item = &'a StackLayer>, middle: f32) -> [f32; 2] {
+    layers.fold([0.0; 2], |mut most, l| {
+        if let Some(c) = channel(l) {
+            most[c] = f32::max(most[c], REACH * width(l, middle));
+        }
+        most
+    })
+}
+
+/// The folds that `materials` on a mesh of these bounds ask for.
+pub(super) fn asked(materials: &[MaterialDesc], bounds: Option<(Vec3, Vec3)>, unit: Vec3) -> Option<crate::folds::Asked> {
+    let reach = reach(materials.iter().filter(|m| m.folds(m.wireframe)).flat_map(|m| &m.layers), middle(bounds, unit));
+    (reach != [0.0; 2]).then(|| crate::folds::Asked::new(reach, unit))
+}
 
 /// Per picture: its texture and the sampler key of its wraps.
 type AtlasKey = Vec<(u32, u8)>;
@@ -81,8 +144,8 @@ fn storage(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     buffer(device, "r3d-stacks", size, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST)
 }
 
-/// The draw group: the draw uniforms at a dynamic offset, and the frame's stack blocks.
-pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, stacks: &wgpu::Buffer) -> wgpu::BindGroup {
+/// The draw group: the draw uniforms at a dynamic offset, the frame's stack blocks, and a mesh's folds.
+pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, draws: &wgpu::Buffer, stacks: &wgpu::Buffer, folds: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("r3d-draw"),
         layout,
@@ -96,6 +159,7 @@ pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, 
                 }),
             },
             wgpu::BindGroupEntry { binding: 1, resource: stacks.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: folds.as_entire_binding() },
         ],
     })
 }
@@ -180,8 +244,8 @@ impl Renderer3D {
 }
 
 /// Stages `m`'s stack for a lit draw whose mesh spans `bounds`, with its atlas in the ramp's slot of `keys`:
-/// (first vec4, layers), or (0, 0) without one.
-pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::TextureView>, m: &MaterialDesc, bounds: Option<(Vec3, Vec3)>, keys: &mut MapKey) -> (u32, u32) {
+/// (first vec4, layers), or (0, 0) without one. `unit`: how long the mesh's units are; `folds`: where it folds is known.
+pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::TextureView>, m: &MaterialDesc, bounds: Option<(Vec3, Vec3)>, unit: Vec3, folds: bool, keys: &mut MapKey) -> (u32, u32) {
         if m.layers.is_empty() {
             return (0, 0);
         }
@@ -192,8 +256,13 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
         }
         let staged = &mut stacks.staged;
         let at = staged.len() as u32;
-        let (lo, hi) = bounds.unwrap_or((Vec3::splat(-0.5), Vec3::splat(0.5)));
-        staged.push([lo.y, hi.y, 0.0, 0.0]);
+        let (lo, hi) = bounds.map_or((Vec3::splat(-0.5), Vec3::splat(0.5)), |(lo, hi)| (lo * unit, hi * unit));
+        let middle = middle(bounds, unit);
+        let one = crate::folds::even(unit).max(1e-12);
+        let bends = m.layers.iter().all(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases));
+        let [edges, creases] = reach(m.layers.iter(), middle).map(|r| if folds { r / one } else { 0.0 });
+        staged.push([lo.y, hi.y, bends as u32 as f32, 1.0 / one]);
+        staged.push([edges, creases, 0.0, 0.0]);
         let mut tile = 0;
         for l in &m.layers {
             let (color, amount) = l.color.unwrap_or((Vec3::ZERO, 0.0));
@@ -218,7 +287,16 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
                 LayerWhere::Rim => 1.0,
                 LayerWhere::Facing => 2.0,
                 LayerWhere::Bottom => 3.0,
+                LayerWhere::Top => 4.0,
+                LayerWhere::Edges => 5.0,
+                LayerWhere::Creases => 6.0,
             };
+            let width = width(l, middle);
+            // A thing too small for its layer has as much smaller chips.
+            let share = if channel(l).is_some() { width / (l.width + l.sized * WIDTH * middle).max(1e-9) } else { 1.0 };
+            if channel(l).is_some() && (width <= 0.0 || !folds) {
+                strength = 0.0;
+            }
             let pattern = match l.pattern {
                 LayerPattern::Even => 0.0,
                 LayerPattern::Noise => 1.0,
@@ -226,10 +304,13 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
             };
             staged.push(v4(color, amount));
             staged.push([l.roughness, l.metal, strength, l.spread]);
-            staged.push([place, pattern, l.scale, l.seed]);
+            let scale = if l.scale < 0.0 { 1.0 / width.max(1e-6) } else if l.pattern == LayerPattern::Picture { l.scale } else { l.scale / share.max(1e-6) };
+            staged.push([place, pattern, scale, l.seed]);
             staged.extend(picture);
+            staged.push([one / width.max(1e-9), l.softness, l.height * share, 0.0]);
+            staged.push([l.to[0], l.to[1], 0.0, 0.0]);
         }
-        debug_assert_eq!(staged.len() as u32 - at, 1 + (m.layers.len() * LAYER_VEC4S) as u32);
+        debug_assert_eq!(staged.len() as u32 - at, OWN_VEC4S as u32 + (m.layers.len() * LAYER_VEC4S) as u32);
         (at, m.layers.len() as u32)
 }
 

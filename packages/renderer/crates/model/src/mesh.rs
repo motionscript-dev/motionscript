@@ -30,8 +30,6 @@ pub struct Mesh {
     pub groups: Vec<Group>,
     /// Surfaces no step gives a part come last, under an empty name.
     pub parts: Vec<String>,
-    /// Per vertex how sharply the surface bends out and in there, each from 0 to 1. Empty unless the recipe asks.
-    pub wear: Vec<[f32; 2]>,
     /// The same vertices with ever fewer triangles, if the recipe asks.
     pub levels: Vec<Level>,
 }
@@ -51,7 +49,7 @@ impl Mesh {
         // Zero has one sign.
         let mut put = |v: &f32| h.word((v + 0.0).to_bits());
         self.positions.iter().chain(&self.normals).flatten().for_each(&mut put);
-        self.uvs.iter().chain(&self.wear).flatten().for_each(&mut put);
+        self.uvs.iter().flatten().for_each(&mut put);
         self.levels.iter().for_each(|l| put(&l.error));
         self.levels.iter().flat_map(|l| &l.indices).for_each(|v| h.word(*v));
         self.indices.iter().for_each(|v| h.word(*v));
@@ -61,30 +59,19 @@ impl Mesh {
     }
 }
 
-/// What the recipe wants to know about the finished mesh, and what there is to say about that.
+/// What the recipe wants of the finished mesh.
 #[cfg(feature = "boolean")]
-pub fn finish(m: &mut Mesh, recipe: &Recipe, limits: &mut crate::boolean::Limits) -> Result<Option<Issue>, Issue> {
-    use crate::detail::wear::{OWN, levels, wear};
+pub fn finish(m: &mut Mesh, recipe: &Recipe, limits: &mut crate::boolean::Limits) -> Result<(), Issue> {
     let tris = m.indices.len() as u64 / 3;
-    let too_much =
-        |field: &str| Issue { step: None, message: recipe.advise(None, format!("`{field}` is too much for {tris} triangles, counting the steps before it; use fewer `segments` or a larger `detail`")) };
-    limits.work = if recipe.wear.is_some() { limits.work.max(OWN) } else { limits.work };
-    let mut take = |field: &str, asked: bool, work: u64, room: u64| {
-        if !asked || limits.take(tris, work, room) {
-            return Ok(());
-        }
-        Err(too_much(field))
-    };
-    take("wear", recipe.wear.is_some(), 110, 500)?;
-    take("levels", !recipe.levels.is_empty(), 650, 930)?;
-    let full = match recipe.wear {
-        Some(r) if !m.indices.is_empty() => wear(m, r, limits),
-        _ => true,
-    };
-    if !recipe.levels.is_empty() && !m.indices.is_empty() {
-        levels(m, &recipe.levels);
+    if recipe.levels.is_empty() || tris == 0 {
+        return Ok(());
     }
-    Ok((!full).then(|| Issue { step: None, message: "`wear` is coarser than it could be, as this has many edges or triangles for so small a radius; a larger one is finer".into() }))
+    if !limits.take(tris, 650, 930) {
+        let message = format!("`levels` is too much for {tris} triangles, counting the steps before it; use fewer `segments` or a larger `detail`");
+        return Err(Issue { step: None, message: recipe.advise(None, message) });
+    }
+    crate::detail::simplify::levels(m, &recipe.levels);
+    Ok(())
 }
 
 struct Writer<'a> {

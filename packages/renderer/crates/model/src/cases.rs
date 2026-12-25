@@ -511,7 +511,6 @@ pub fn recipe(family: u32, seed: u64) -> String {
     }
     let body: Vec<String> = nodes.iter().map(|(n, b)| format!(r#""{n}":{{{b}}}"#)).collect();
     let extra = match (family, seed % 3) {
-        (7, 1) => r#""wear":0.1,"#,
         (7, 2) => r#""levels":[0.5,0.2],"#,
         _ => "",
     };
@@ -834,7 +833,7 @@ pub fn each() -> Vec<(String, String)> {
             out.push((format!("{op} {m}").trim_end().to_string(), recipe("", &format!(r#""op":"{op}",{body}"#))));
         }
     }
-    for whole in [r#""wear":0.1"#, r#""levels":[0.5,0.2]"#] {
+    for whole in [r#""levels":[0.5,0.2]"#] {
         out.push((whole.into(), recipe(&format!("{whole},"), r#""op":"union","of":["a","b"]"#)));
     }
     out

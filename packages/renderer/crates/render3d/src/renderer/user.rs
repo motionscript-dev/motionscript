@@ -46,20 +46,13 @@ pub(super) struct VertexShape {
     pub gpu: Option<(u32, u32, u32, u32)>,
     /// How its uvs lie on it comes too (`charts::Lay`).
     pub laid: bool,
-    /// How curved and how thick it is comes too (`within::Within`).
+    /// How curved and how thick it is comes too, and what it was before it moved (`within::Within`).
     pub within: bool,
     /// Its copies are a set's (`copies.rs`), not the frame's.
     pub copies: bool,
 }
 
 pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false, within: false, copies: false };
-
-impl VertexShape {
-    /// What a vertex stage of the mesh module, or one made of it, is told of it.
-    pub(super) fn constants(self, prefix: &str) -> [(String, f64); 1] {
-        [(format!("{prefix}COPIES"), self.copies as u32 as f64)]
-    }
-}
 
 /// A frame's uniforms for user shaders, staged.
 #[derive(Default)]
@@ -196,7 +189,7 @@ impl Renderer3D {
         self.accepted(program, ("shadow", shape), || {
             let layout = self.user_pipe_layout(program);
             let layouts = vertex_layouts(shape);
-            let told = shape.constants("ms_");
+            let told = Switches::colour(shape).told("ms_");
             let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
             let (module, told) = program.told(&self.device, &told);
             self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -231,7 +224,10 @@ impl Renderer3D {
     /// A fullscreen pipeline of a post pass or a sky.
     pub(super) fn full_pipeline(&self, program: &Program3D, entry: &'static str, sky: bool) -> Option<wgpu::RenderPipeline> {
         self.accepted(program, ("full", entry), || {
-            let (module, _) = program.told(&self.device, &[]);
+            let told = Switches::all().told("ms_");
+            let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
+            // A sky's module is without the meshes'.
+            let (module, told) = program.told(&self.device, if sky { &[] } else { &told });
             let layout = if sky {
                 self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-sky"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 })
             } else {
@@ -247,7 +243,7 @@ impl Renderer3D {
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
                     entry_point: Some(entry),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() },
                     targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
                 }),
                 multiview_mask: None,
@@ -378,7 +374,7 @@ pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLa
         [at(0, 4), at(16, 5), at(32, 6), at(0, 7), at(0, 8), at(0, 9), at(0, 10), at(0, 11)]
     };
     const LAY: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![12 => Float32x4, 13 => Snorm16x4];
-    const WITHIN: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![14 => Float32x2];
+    const WITHIN: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![14 => Float32x4, 15 => Float32x3];
     let vertices = match shape.gpu {
         None => wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Vertex, attributes: &GEOM },
         Some((stride, position, normal, uv)) => {

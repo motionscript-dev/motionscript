@@ -1,6 +1,6 @@
 import { cameraOrbit, orbitOf } from "@/attributes/render3d/orbit";
 import { resolveCameraPlacement, type CameraData3D, type Lens3D } from "@/render3d/camera";
-import { Graphics3D, type Graphics3DOp } from "@/render3d/graphics3d";
+import { Graphics3D, type Graphics3DOp, type MaterialParts3D } from "@/render3d/graphics3d";
 import type { LitMaterial3D, Material3D, MaterialCommon3D } from "@/render3d/material";
 import { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "@/render3d/material-lit";
 import { applyMatrix4, transformMatrix4 } from "@/render3d/matrix4";
@@ -26,6 +26,8 @@ export interface ReviewSceneOptions3D {
     /** `real` only: without the fog, the lens blur and the sky behind, which belong to the shot and not the model. */
     plain?: boolean;
     models?: ModelLookup3D;
+    /** `real` only: what a mesh is drawn in instead of its own, by its place in `scene.ops()`. */
+    materials?: ReadonlyMap<number, { material: Material3D; parts?: MaterialParts3D }>;
 }
 
 const CLAY = "#b9aea2";
@@ -83,7 +85,7 @@ export function reviewScene3D(source: Scene3D, options: ReviewSceneOptions3D): S
         // A shadow catcher is no part, and a real picture still wants its shadow.
         if (!part && !real) return;
         if (omit?.has(index) || (nodes && !(part && nodes.some((id) => part.nodes.includes(id))))) return;
-        const drawn = real ? [op] : inLook(op, look, numbers.get(index)!, models);
+        const drawn = real ? [{ ...op, ...options.materials?.get(index) } as typeof op] : inLook(op, look, numbers.get(index)!, models);
         if (drawn.length > 0) out.draw(new Recorded(drawn));
     });
     return out;

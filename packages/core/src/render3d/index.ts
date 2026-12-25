@@ -36,6 +36,8 @@ export type {
 /** @internal */ export { simSteps3D, simUniforms3D } from "./sims";
 export type { Sim3D, SimTrack3D } from "./sims";
 
+export { WRAP_MAP, WRAP_TILE, wrapNumber, wrapNumberRead } from "./wrapped";
+export type { WrappedOptions3D } from "./wrapped";
 export type { ShaderInputs3D, ShaderOptions3D, ShaderSource3D, ShaderUniforms3D } from "./shader";
 
 export { resolveFill3D, looksLikeAssetPath } from "./fill3d";
@@ -99,6 +101,7 @@ export type { MaterialIssue3D, MaterialPlacement3D, ResolvedLitMaterial3D } from
 /** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D, unknownInMaterial3D } from "./material-lit";
 /** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
 export { MAX_MATERIAL_LAYERS, checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-layers";
+/** @internal */ export { onFolds3D } from "./material-layers";
 export type {
     MaterialLayer3D, MaterialLayerChange3D, MaterialLayerWhere3D, MaterialLayerPattern3D,
     ResolvedMaterialLayer3D, CheckedMaterialLayers3D,

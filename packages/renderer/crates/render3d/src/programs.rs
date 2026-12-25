@@ -253,15 +253,17 @@ impl Program3D {
     }
 }
 
-/// `wgsl` with each override a constant: what `told` says, else what it says itself.
+/// `wgsl` with each override a constant: what `told` says, else what it says itself. One that has to be told is on until it is, for the
+/// look at a source before it is drawn with.
 fn without_overrides(wgsl: &str, told: &[(&str, f64)]) -> String {
     let mut parts = wgsl.split("override ");
     let mut out = parts.next().unwrap_or("").to_string();
     for part in parts {
         out.push_str(if out.ends_with(|c: char| c.is_alphanumeric() || c == '_') { "override " } else { "const " });
-        let value = told.iter().find(|(name, _)| part.strip_prefix(name).is_some_and(|rest| rest.starts_with(": bool = ")));
+        let value = told.iter().find(|(name, _)| part.strip_prefix(name).is_some_and(|rest| rest.starts_with(": bool")));
         match (value, part.split_once(';')) {
             (Some((name, v)), Some((_, rest))) => out.push_str(&format!("{name}: bool = {};{rest}", *v != 0.0)),
+            (None, Some((name, rest))) if name.ends_with(": bool") => out.push_str(&format!("{name} = true;{rest}")),
             _ => out.push_str(part),
         }
     }
@@ -1126,8 +1128,8 @@ mod tests {
 
     #[test]
     fn overrides_become_constants() {
-        let wgsl = "override A: bool = true;\noverride AB: bool = true;\noverride size: f32 = 2.0;\nfn no_override (x: f32) {}";
-        let told = without_overrides(wgsl, &[("A", 0.0)]);
-        assert_eq!(told, "const A: bool = false;\nconst AB: bool = true;\nconst size: f32 = 2.0;\nfn no_override (x: f32) {}");
+        let wgsl = "override A: bool = true;\noverride AB: bool = true;\noverride B: bool;\noverride C: bool;\noverride size: f32 = 2.0;\nfn no_override (x: f32) {}";
+        let told = without_overrides(wgsl, &[("A", 0.0), ("B", 0.0)]);
+        assert_eq!(told, "const A: bool = false;\nconst AB: bool = true;\nconst B: bool = false;\nconst C: bool = true;\nconst size: f32 = 2.0;\nfn no_override (x: f32) {}");
     }
 }

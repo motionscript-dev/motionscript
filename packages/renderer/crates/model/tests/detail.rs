@@ -512,43 +512,6 @@ fn inside_of_cuts() {
     mixed(8);
 }
 
-/// Along a line over a box's top, how much each corner near it wears.
-fn worn(segments: u32, radius: f64) -> Vec<(f64, [f32; 2])> {
-    let text = format!(r#"{{"v":1,"root":"a","wear":{radius},"nodes":{{"a":{{"op":"box","width":2,"height":1,"depth":2,"segments":{segments}}}}}}}"#);
-    let m = made(&text).unwrap().mesh;
-    sound(&m).unwrap();
-    assert_eq!(m.wear.len(), m.positions.len());
-    let on = |p: &[f32; 3], n: &[f32; 3]| n[1] > 0.9 && p[2].abs() < 0.5;
-    (0..m.wear.len()).filter(|i| on(&m.positions[*i], &m.normals[*i])).map(|i| (1.0 - m.positions[i][0].abs() as f64, m.wear[i])).collect()
-}
-
-#[test]
-fn wear_is_the_same_however_fine_the_triangles_are() {
-    let mean = |of: &[(f64, [f32; 2])], from: f64, to: f64| {
-        let v: Vec<f64> = of.iter().filter(|w| (from..to).contains(&w.0)).map(|w| w.1[0] as f64).collect();
-        assert!(!v.is_empty(), "no corners from {from} to {to}");
-        v.iter().sum::<f64>() / v.len() as f64
-    };
-    for radius in [0.1, 0.2] {
-        let all: Vec<_> = [1, 7, 60].map(|s| worn(s, radius)).into();
-        let edges: Vec<f64> = all.iter().map(|w| mean(w, -1e-9, 1e-6)).collect();
-        println!("radius {radius}: edges {edges:?}");
-        assert!(edges.iter().all(|e| (0.68..0.82).contains(e) && (e - edges[2]).abs() < 0.05));
-        assert!(all.iter().all(|w| w.iter().all(|(far, w)| w[1] < 0.02 && (*far < radius || w[0] == 0.0))));
-    }
-}
-
-#[test]
-fn wear_tells_edges_from_creases() {
-    let l = r#"{"v":1,"root":"a","wear":0.1,"nodes":{"a":{"op":"union","of":["b","c"]},"b":{"op":"box","width":2,"height":1,"depth":1},"c":{"op":"box","width":1,"height":2,"depth":1,"position":[-0.5,0.5,0]}}}"#;
-    let m = made(l).unwrap().mesh;
-    let near = |x: f32, y: f32| m.positions.iter().zip(&m.wear).filter(|(p, _)| (p[0] - x).abs() < 1e-3 && (p[1] - y).abs() < 1e-3 && p[2].abs() < 0.3).map(|w| *w.1).collect::<Vec<_>>();
-    let (edge, crease) = (near(1.0, 0.5), near(0.0, 0.5));
-    println!("edge {:?} crease {:?}", edge[0], crease[0]);
-    assert!(!edge.is_empty() && edge.iter().all(|w| w[0] > 0.65 && w[1] < 0.02), "{edge:?}");
-    assert!(!crease.is_empty() && crease.iter().all(|w| w[1] > 0.65 && w[0] < 0.02), "{crease:?}");
-}
-
 #[test]
 fn levels_get_simpler_and_say_how_far_they_are_off() {
     let mut text = include_str!("../examples/recipes/flange-bevel.json").to_string();
@@ -976,14 +939,11 @@ fn many_edges_take_no_longer_than_the_budget() {
     };
     let cut = r#""op":"subtract","from":"p","cut":["g"]"#;
     let after = |how: &str| format!(r#""c":{{{cut}}},"q":{{{how},"of":"c"}}}}"#);
-    let wear = |r: f64| format!(r#""q":{{{cut}}}}},"wear":{r}"#);
     let rock = r#"{"v":1,"root":"q","nodes":{"b":{"op":"sphere","radius":1,"segments":[96,64]},"a":{"op":"displace","of":"b","noise":"ridged","size":0.15,"amount":0.1,"detail":0.03},"q":{"op":"shell","of":"a","thickness":0.08}}}"#;
     let cases = [
         (true, plate(15, &after(r#""op":"inset","width":0.004,"depth":0.01,"facing":[0,1,0]"#))),
         (false, plate(30, &after(r#""op":"inset","width":0.004,"depth":0.01,"facing":[0,1,0]"#))),
         (false, plate(45, &after(r#""op":"shell","thickness":0.01"#))),
-        (true, plate(30, &wear(0.0001))),
-        (true, plate(45, &wear(0.02))),
         (false, rock.into()),
     ];
     for (i, (fits, text)) in cases.iter().enumerate() {

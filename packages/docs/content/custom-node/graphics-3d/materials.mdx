@@ -127,8 +127,21 @@ One placement moves them all:
 | `rotation` | `0` | Degrees |
 | `projection` | `'uv'` | `'object'` and `'world'` project the pictures from three sides |
 | `sharpness` | `4` | How sharply the three sides hand over |
+| `breakup`, `breakupGrid` | `false` | Hides that the pictures repeat. See [Large surfaces](#large-surfaces) |
 
 **A shape without good texture coordinates** (a scan, a soft body) takes `projection: 'object'`: the pictures are projected along the mesh's three axes and blended by which way the surface faces. `'world'` pins them to the world instead, so neighbouring pieces of a wall or a floor run on from one another; a mesh that moves then slides through its pictures. Both need a `size`.
+
+#### Large surfaces
+
+A picture of 1.2 metres of brick lies on a wall of 20 metres seventeen times side by side, and that shows. With `breakup: true` each patch of the surface shows the pictures from another place, and patches run into each other:
+
+```ts
+Box3D({ width: 20, height: 8, depth: 0.3, material: { maps: { color: 'brick.jpg', normal: 'brick-normal.jpg', size: 1.2, breakup: true, breakupGrid: [5, 7] } } })
+```
+
+`breakupGrid` is for pictures of something regular, whose joints have to meet: how many times its pattern fits into a tile, across and up. The brick above has 5 bricks across and 14 rows, every other one shifted by half a brick, so what repeats up is a pair of rows: `[5, 7]`. Leave it out for rock, rust, plaster or earth, which may be moved by any distance. Joints meet, but where two patches run into each other a brick can be half of one and half of another, which shows where bricks differ a lot in colour.
+
+Every picture is read twice, so use it on what is many tiles wide. A picture that ends at its edge instead of repeating has nothing to hide, and a layer's own picture is not broken up.
 
 From far off, where a normal picture's detail is finer than a pixel, the surface gets rougher by as much, so bumps keep their dull shine instead of sparkling.
 
@@ -231,6 +244,7 @@ Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', shading: 'unlit' })
 | Builder | Use for |
 |---|---|
 | `Mat.shader` | A surface of your own, in WGSL. See [Shaders](./shaders) |
+| `Mat.wrapped` | Photos laid on a model. See [Photos of the thing itself](#photos-of-the-thing-itself) |
 | `Mat.points` | Point clouds |
 | `Mat.lineBasic` / `Mat.lineDashed` | Lines |
 | `Mat.sprite` | Camera-facing quads |
@@ -352,14 +366,89 @@ Sphere3D({ radius: 1, fill: '#b8322a', roughness: 0.2, material: { layers: [
 
 | Field | Meaning |
 |---|---|
-| `changes` | One per slot: `{ slot: 'color', color, amount }` moves the colour toward `color`; `{ slot: 'roughness', amount }` and `{ slot: 'metal', amount }` push it toward fully rough or fully metal. `amount` is `0` to `1`, default `1`. Only a colour change takes a colour |
-| `where` | `'all'` (the default), `'rim'` (the outline the camera sees edge-on, by view angle, so a face seen at a slant counts; geometric edges are not drawn yet), `'facing'` (what faces the camera), `'bottom'` (the lower part of the mesh, by its own size) |
-| `spread` | `0` to `1`: how far that region reaches, with a soft edge. Default `0.5` |
+| `changes` | One per slot: `{ slot: 'color', color, amount }` moves the colour toward `color`; `{ slot: 'roughness', amount, to }` and `{ slot: 'metal', amount, to }` push it toward `to`, by default `1`: fully rough or fully metal. `amount` is `0` to `1`, default `1`. Only a colour change takes a colour |
+| `where` | `'all'` (the default), `'rim'` (the outline the camera sees edge-on, by view angle, so a face seen at a slant counts), `'facing'` (what faces the camera), `'bottom'` (the lower part of the mesh, by its own size), and `'top'`, `'edges'` and `'creases'`: see [Worn edges and dirt](#worn-edges-and-dirt) |
+| `spread` | `0` to `1`: how far that region reaches, with a soft edge. Default `0.5`, `0.4` on edges, `0.6` in creases |
 | `pattern` | `'even'` (the default), `'noise'` (procedural, `scale` features per unit, `seed` picks one), or `'picture'`: the `picture` image's light parts take the change and its dark parts don't. `scale` tiles the picture across the UVs |
 | `strength` | `0` to `1`, default `1`: the whole layer |
 | `name`, `hidden` | For your list; a hidden layer is kept and not drawn |
 
 How much a layer changes a point is its `strength`, times its region, times its pattern, times each change's `amount`, and layers paint from the bottom of the list up. A colour photo you want *as* the colour is the base's `fill`, not a layer: a layer's picture is a mask.
+
+### Worn edges and dirt
+
+Paint chips where a thing sticks out, dirt gathers where it goes in, and dust lies on top. Three regions find those places on any shape, with no pictures made for it:
+
+| `where` | |
+|---|---|
+| `'edges'` | Edges and corners that stick out |
+| `'creases'` | Grooves and corners that go in |
+| `'top'` | What faces up in the scene, however the thing is turned |
+
+They take three more fields:
+
+| Field | Default | |
+|---|---|---|
+| `width` | A fiftieth of the thing's middle side | `'edges'` and `'creases'`: how far from the edge the layer reaches at most, in metres. `spread` says how much of that is covered. Leave it out and one material does for a crate and a matchbox. It is never more than a twentieth of that side on `'edges'` and half of it in `'creases'`, and the scene says so when it is |
+| `softness` | `0.05`, `0.6` in creases, `0.3` on top | From a sharp border, as chipped paint has, at `0`, to one as wide as the region at `1` |
+| `height` | `0` | Metres the layer stands above the surface: a little below `0` for paint that is chipped away, above it for moss or snow. The light sees it, the outline doesn't |
+
+Their `pattern` is `'noise'` unless you say otherwise, and it moves the border instead of making holes. Chips begin at the corners and leave long stretches of an edge whole, more of them the smaller the `spread`: at `0.25` nearly all of a straight edge, at `0.4` three quarters, at `0.7` none. Dirt lies in a corner more than it hangs there: less of it is on a wall than on a floor, and less the higher up. `scale` follows `width`. Use `pattern: 'even'` for an even line.
+
+This one material does for a box, a drum, a gear or a model from a file:
+
+```ts
+const wornPaint = { fill: '#a33a24', roughness: 0.4, layers: [
+  { name: 'Grime', where: 'creases', width: 0.05, spread: 0.7, changes: [{ slot: 'color', color: '#3d342b', amount: 0.8 }, { slot: 'roughness', to: 0.95 }] },
+  { name: 'Bare steel', where: 'edges', width: 0.018, spread: 0.25, height: -0.0003,
+    changes: [{ slot: 'color', color: '#a3a29e' }, { slot: 'metal' }, { slot: 'roughness', to: 0.35 }] },
+  { name: 'Primer', where: 'edges', width: 0.022, spread: 0.32, height: -0.0002, changes: [{ slot: 'color', color: '#8f8a80' }, { slot: 'roughness', to: 0.8 }] },
+] };
+
+new Graphics3D().shape(Solid.box({ width: 1, height: 0.55, depth: 0.5 }).bevel(0.012), { material: wornPaint });
+```
+
+Old wood, rubbed pale along its edges:
+
+```ts
+const oldWood = { roughness: 0.7, maps: { color: 'oak.jpg', normal: 'oak-normal.jpg', projection: 'object', size: 0.8 }, layers: [
+  { name: 'Dirt', where: 'creases', width: 0.02, changes: [{ slot: 'color', color: '#2e2218', amount: 0.75 }, { slot: 'roughness' }] },
+  { name: 'Rubbed', where: 'edges', width: 0.014, spread: 0.4, softness: 0.8, height: -0.0005,
+    changes: [{ slot: 'color', color: '#b08a60', amount: 0.5 }, { slot: 'roughness', to: 0.85 }] },
+] };
+```
+
+Dust on a shelf and all that stands on it. Put it first in the `layers` of each material, as it lies over the rest:
+
+```ts
+const dust = [
+  { name: 'Dust', where: 'top', spread: 0.6, scale: 5, softness: 1, strength: 0.7, changes: [{ slot: 'color', color: '#b8b0a3', amount: 0.75 }, { slot: 'roughness' }] },
+  { name: 'Dust in corners', where: 'creases', width: 0.05, spread: 0.35, softness: 0.9, changes: [{ slot: 'color', color: '#a59c8d', amount: 0.8 }, { slot: 'roughness' }] },
+];
+```
+
+Stone with moss:
+
+```ts
+const mossyStone = { maps: { color: 'rock.jpg', normal: 'rock-normal.jpg', projection: 'object', size: 1.4 }, layers: [
+  { name: 'Moss', where: 'top', scale: 7, softness: 0.12, height: 0.006, changes: [{ slot: 'color', color: '#4d6124', amount: 0.92 }, { slot: 'roughness' }] },
+  { name: 'Moss in cracks', where: 'creases', width: 0.07, spread: 0.6, softness: 0.25, height: 0.004, changes: [{ slot: 'color', color: '#3f5220', amount: 0.9 }, { slot: 'roughness' }] },
+  { name: 'Damp', where: 'bottom', spread: 0.3, changes: [{ slot: 'color', color: '#2b2721', amount: 0.5 }] },
+] };
+```
+
+Things to know:
+
+- **Dirt is matter, not shade.** [Indirect light](./scene#indirect-light) darkens a corner by itself, so give dirt a mid brown or grey (`#3d342b`, not `#0a0806`) and an `amount` under `1`, or corners turn black.
+- **Widths are in the thing's own metres.** A `scale` you give the node scales its wear too, as it does its pictures. The scale a model file gives its own parts counts.
+- **Dirt goes by the thing's own up**, so it stays where it is when the thing turns. Dust on `'top'` goes by the scene's. Give a layer `pattern: 'even'` to have it the same on all sides.
+- **A curve rounder than about five widths is no edge.** On a bevel or a statue with soft folds take a larger `width`: a third to a half of the way from one fold to the next. Much wider, and the ridges beside a fold outweigh it.
+- **Edges come from the mesh itself**, the same however its triangles are cut, and its shape stays as it is. A mesh that changes its shape in every frame is looked through in every frame: a box in no time, 120,000 triangles in about 50 ms. Move, turn or bend such a mesh with bones instead: then its wear stays where it is and costs nothing.
+- It works on a `Solid`, `Geo.buffer`, models, instances and [scattered](./scattering) things, and each copy has its own chips. It doesn't on a mesh a GPU program makes (`'top'` does), nor where two separate meshes touch.
+- **Tween `spread` to let wear grow**, not `width`: the pieces are as large as the `width`, so they would swim. Give `scale` a number to hold them still.
+- A clear `coat` lies over the layers, chips too.
+
+### More about layers
 
 A layer's numbers and colours tween, so `materialTo({ layers })` with the same layers at other strengths fades them; a layer only one side of the tween has fades in or out. A `toon` or `unlit` surface has none. A layer the renderer can't draw (an unknown `where` or slot, a slot changed twice, a ninth layer) is left out and the scene reports why; `checkMaterialLayers3D(layers)` gives the same reasons without drawing.
 
@@ -384,6 +473,28 @@ new Graphics3D().sphere({ radius: 1, material: Mat.shader(RUST, { uniforms: { am
 ```
 
 Uniform values are free to animate. A change to the source recompiles, so keep it in a constant and drive it through uniforms. [Shaders](./shaders) has the rest: your own colour, moving vertices, textures, buffers, skies and particles.
+
+## Photos of the thing itself
+
+When you have photos of what you modelled, and `motionscript camera` has found where they were taken from, `motionscript wrap` lays them on the finished model:
+
+```bash
+npx motionscript wrap --component stump --camera points.camera.json
+```
+
+It writes two pictures into `public/wraps/stump/` and prints the lines to put in place of the material:
+
+```ts
+const wrap = { color: 'wraps/stump/color.jpg', map: 'wraps/stump/map.png' };
+
+new Graphics3D().shape(stump, { material: Mat.wrapped({ ...wrap, roughness: 0.9 }) });
+```
+
+`Mat.wrapped` finds each spot by where it is on the mesh, so the solid needs no UVs. It takes `roughness`, `metalness`, `brightness` (multiplies the colour) and `relief`, how much higher a light spot stands than a dark one, in the mesh's units: a few millimetres for bark or stone, nothing for paint. `piece` says which mesh it is when the model has several; the printed lines have it filled in. Small changes to the form keep the pictures; after a larger one, run `wrap` again.
+
+A `.glb` whose UVs give every spot a place of its own keeps them: `wrap` writes a copy of the file with the photos as its colour, and you change only the `src` of the `Model3D`.
+
+Give each photo its `mask` and name what stands in front of the subject as `hidden`, or it ends up on the model. Glass and polished metal keep their own material, because a photo of them shows the room. For plain painted things, a material of your own is often cleaner than a photo.
 
 ## Escape hatches, in order
 

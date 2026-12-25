@@ -74,7 +74,7 @@ export class HostRenderContext extends WgpuRenderContext {
     }
 
     override addSample(): void {
-        if (this.averaging) this.backend.accumAdd();
+        if (this.averaging) this.backend.accumAdd(this.sample?.jitterX ?? 0, this.sample?.jitterY ?? 0);
     }
 
     override endSamples(): void {

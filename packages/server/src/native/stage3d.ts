@@ -36,7 +36,7 @@ export function openStage(live: LiveFrame, context: HostRenderContext, storage: 
         setSize: (to) => { size = to; context.setSize(to); },
         read: async () => ({ ...size, data: unpremultiply(await context.readPixels()) }),
         model: (src) => modelInfo3D(src, storage),
-        solid: (solid) => solidMesh(solid, storage)?.position,
+        solid: (solid) => solidMesh(solid, storage),
     }, wanted);
     return Object.assign(stage, {
         glb: ({ omit = [] }: { omit?: readonly number[] } = {}) => themed(() => sceneGlb(scene, storage, { omit: new Set([...omit, ...own]), pictures: GLB_PICTURES })),

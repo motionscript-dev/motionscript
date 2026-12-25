@@ -190,8 +190,8 @@ impl NativeRenderer {
         self.core.accum_begin()
     }
 
-    pub fn accum_add(&mut self) {
-        self.core.accum_add();
+    pub fn accum_add(&mut self, shift: [f32; 2]) {
+        self.core.accum_add(shift);
     }
 
     /// What is drawn from now until `accum_begin` or `accum_clear` is the average.

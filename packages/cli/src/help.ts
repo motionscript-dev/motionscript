@@ -102,6 +102,21 @@ the --camera file names, or --photo a,b. --region all or x,y,w,h for a closer lo
 --component, --at, --node, --hide, --backdrop, --cols, --scale as for review; --out dir`,
         examples: ['motionscript compare scene.json --reference front.jpg --camera points.camera.json --mask front-mask.png', 'motionscript compare --component elephant --camera points.camera.json --photo front'],
     },
+    wrap: {
+        takes: '[file]',
+        does: `The photos laid on the finished model: --camera <what camera wrote>, whose photos name their
+"file", "mask" or "outline" and "hidden" (what stands in front; it lands on the model otherwise).
+Each spot takes the photo that sees it straightest and sharpest, evened out in brightness, the
+light they were taken in taken out as far as the form explains it (--light 0 leaves it in, 1
+insists); what no photo shows is made up from what is around it. Writes a picture into
+public/wraps/<--name> and prints the lines that show it, and a sheet with photo, model, the side
+photos show least and in pink what is made up. A model file with UVs of its own gets the picture
+in a copy of the file, its normal picture kept. Glass and polished metal are left out, as photos
+of them show the room; --only and --skip name parts or nodes. --size <longest side, 4096>,
+--relief <height of light over dark, for bark and stone>, --photo a,b; --stage, --component,
+--at, --node, --hide, --scale as for review; --out sheet.png`,
+        examples: ['motionscript wrap --component stump --camera points.camera.json', 'motionscript wrap scene.json --camera points.camera.json --skip window,door'],
+    },
     themes: {
         takes: '[id]',
         does: `The built-in themes (--tag calm|punchy|finance|…): colours, text styles and motion; with

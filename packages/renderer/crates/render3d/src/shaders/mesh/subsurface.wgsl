@@ -31,7 +31,7 @@ const SPOTS: f32 = 6.0;
 
 // The way the triangle faces, to the eye: a copy's far off as before it was made wider, which turns it to the eye.
 fn own_face(in: VsOut) -> vec3<f32> {
-    let p = in.world_pos - normalize(transpose(frame.proj * frame.view)[0].xyz) * in.body.z;
+    let p = in.world_pos - normalize(transpose(frame.proj * frame.view)[0].xyz) * in.place.z;
     return -normalize(cross(dpdx(p), dpdy(p)));
 }
 
@@ -176,12 +176,14 @@ fn raise_face(n: vec3<f32>, face: vec3<f32>, pixel: f32, l: vec3<f32>) -> f32 {
     let x = dot(n, l);
     let wrap = max3(body_wrap);
     let low = 0.3 * wrap - x;
+    raised = 0.0;
     if (body_twice || low <= 0.0 || x < -wrap) {
         return 0.0;
     }
+    raised = smoothstep(0.0, 0.3 * wrap, low);
     lit_normal = normalize(n + l * (2.0 * low));
     // Bit by bit, or a line shows where this begins.
-    lit_face = normalize(mix(face, lit_normal, smoothstep(0.0, 0.3 * wrap, low)));
+    lit_face = normalize(mix(face, lit_normal, raised));
     // Light that comes from the side has gone some way inside: another thing's shadow has no sharp edge there. No wider than
     // the round shape is flat, or a fold would lose its own.
     let blur = min(0.25 * max3(body_reach), 0.06 / max(body_bend, 1e-6)) * min(low / wrap, 1.0);
@@ -297,11 +299,11 @@ fn soft_normal(n: vec3<f32>, in: VsOut) -> vec3<f32> {
             let ux = flipped(S_NORMAL, spot.x);
             let uy = flipped(S_NORMAL, spot.y);
             let uz = flipped(S_NORMAL, spot.z);
-            return normalize(tilted(n, p, ux, blurred_tilt(ux, p, reach) * strength) * spot.w.x + tilted(n, p, uy, blurred_tilt(uy, p, reach) * strength) * spot.w.y
-                + tilted(n, p, uz, blurred_tilt(uz, p, reach) * strength) * spot.w.z);
+            return normalize(tilted(n, p, ux, blurred_tilt(ux, 0u, p, reach) * strength) * spot.w.x + tilted(n, p, uy, blurred_tilt(uy, 1u, p, reach) * strength) * spot.w.y
+                + tilted(n, p, uz, blurred_tilt(uz, 2u, p, reach) * strength) * spot.w.z);
         }
         let uv = flipped(S_NORMAL, spot.uv);
-        return tilted(n, p, uv, blurred_tilt(uv, p, reach) * strength);
+        return tilted(n, p, uv, blurred_tilt(uv, 0u, p, reach) * strength);
     }
     let bump = draw.noise[2].x * reach * 3.0;
     let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP / (1.0 + bump * bump));
@@ -309,13 +311,17 @@ fn soft_normal(n: vec3<f32>, in: VsOut) -> vec3<f32> {
 }
 
 // The normal map at `uv` where a texel is as wide as `reach`, or as the pixel.
-fn blurred_tilt(uv: vec2<f32>, p: vec3<f32>, reach: f32) -> vec3<f32> {
+fn blurred_tilt(uv: vec2<f32>, side: u32, p: vec3<f32>, reach: f32) -> vec3<f32> {
     let size = vec2<f32>(textureDimensions(normal_tex));
     let a = dpdx(uv) * size;
     let b = dpdy(uv) * size;
     let texels = max(abs(a.x * b.y - a.y * b.x), 1e-12);
     let area = max(length(cross(dpdx(p), dpdy(p))), 1e-20);
     let level = 0.5 * log2(max(texels, max(texels / area * reach * reach, 1.0)));
+    if (BROKEN) {
+        let moves = moved(S_NORMAL, side);
+        return mix(textureSampleLevel(normal_tex, normal_sampler, uv + moves.xy, level), textureSampleLevel(normal_tex, normal_sampler, uv + moves.zw, level), spot.mixed[side]).xyz * 2.0 - 1.0;
+    }
     return textureSampleLevel(normal_tex, normal_sampler, uv, level).xyz * 2.0 - 1.0;
 }
 

@@ -785,12 +785,8 @@ fn small_ones_among_many_have_fewer_triangles() {
 }
 
 #[test]
-fn wear_and_advice_suit_a_sculpture() {
+fn advice_suits_a_sculpture() {
     let of = |last: &str| format!(r#"{{"v":1,"root":"r",{last}"s":{{"op":"sculpt","detail":0.012,"symmetry":"x","edits":[{{"op":"box","width":1,"height":0.8,"depth":0.9,"cornerRadius":0.02}},{{"op":"noise","noise":"ridged","size":0.15,"amount":0.03}}]}}}}}}"#);
-    let worn = ms_model::build(&of(r#""wear":0.01,"nodes":{"r":{"op":"group","of":["s"]},"#)).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(worn.mesh.wear.len(), worn.mesh.positions.len());
-    let near = worn.mesh.wear.iter().filter(|w| w[0].max(w[1]) > 0.1).count();
-    assert!(near * 50 > worn.mesh.wear.len(), "{near} of {}", worn.mesh.wear.len());
     let said = format!("{:?}", ms_model::build(&of(r#""nodes":{"r":{"op":"shell","of":"s","thickness":0.02},"#)).err());
     assert!(!said.contains("segments"), "{said}");
 }

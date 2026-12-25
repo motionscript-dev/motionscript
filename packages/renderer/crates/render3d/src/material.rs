@@ -78,11 +78,13 @@ pub struct Placement {
     pub metres: bool,
     /// How sharply a projection's sides hand over.
     pub sharpness: f32,
+    /// How many places in a tile, across and up, patches of the surface are read from, so its repeat doesn't show.
+    pub breakup: Option<[u32; 2]>,
 }
 
 impl Default for Placement {
     fn default() -> Self {
-        Placement { projection: Projection::Uv, rows: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0], metres: false, sharpness: 4.0 }
+        Placement { projection: Projection::Uv, rows: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0], metres: false, sharpness: 4.0, breakup: None }
     }
 }
 
@@ -343,7 +345,27 @@ impl MaterialDesc {
     pub fn layered(&self, lines: bool) -> bool {
         self.kind == MaterialKind::Lit
             && !lines
-            && (self.sheen.color != Vec3::ZERO || self.brushed.amount != 0.0 || self.film.amount > 0.0 || self.coat.amount > 0.0 || self.glass.amount > 0.0 || !self.layers.is_empty())
+            && (self.sheen.color != Vec3::ZERO || self.brushed.amount != 0.0 || self.film.amount > 0.0 || self.coat.amount > 0.0 || self.glass.amount > 0.0)
+    }
+
+    /// Whether anything is painted over it.
+    pub fn stacked(&self, lines: bool) -> bool {
+        self.kind == MaterialKind::Lit && !lines && !self.layers.is_empty()
+    }
+
+    /// Whether something lies on its edges, in its creases or on top.
+    pub fn worn(&self, lines: bool) -> bool {
+        self.stacked(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Top | LayerWhere::Edges | LayerWhere::Creases))
+    }
+
+    /// Whether that takes the mesh's own folds.
+    pub fn folds(&self, lines: bool) -> bool {
+        self.stacked(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases))
+    }
+
+    /// Whether its pictures hide that they repeat.
+    pub fn broken(&self) -> bool {
+        self.surface.is_none() && self.place.breakup.is_some()
     }
 
     /// Whether light gets into it.
@@ -387,6 +409,11 @@ pub enum LayerWhere {
     Facing,
     /// The lower part of the mesh, by its own bounds.
     Bottom,
+    /// What faces up in the scene.
+    Top,
+    /// Where the mesh folds out, and in (`folds`).
+    Edges,
+    Creases,
 }
 
 /// How a stack layer breaks up inside its region.
@@ -408,15 +435,24 @@ pub struct StackLayer {
     /// 0–1: how far the region reaches.
     pub spread: f32,
     /// Noise: features per unit of the mesh's own space; picture: tiles across the UVs.
+    /// Below 0, features about as large as `width`.
     pub scale: f32,
     pub seed: f32,
     /// A picture, and rows of the 3x2 that place it.
     pub picture: Option<(MapDesc, [f32; 6])>,
     /// Linear colour and how far toward it; `None` leaves the colour.
     pub color: Option<(Vec3, f32)>,
-    /// How far toward fully rough and fully metal, 0 none.
+    /// How far toward `to`, 0 none.
     pub roughness: f32,
     pub metal: f32,
+    /// Edges and creases: how far from them it reaches, in metres, and how much of what suits the thing's size it does besides.
+    pub width: f32,
+    pub sized: f32,
+    /// How wide its border is, as a share of what it covers, and how far it stands above the surface, in metres.
+    pub softness: f32,
+    pub height: f32,
+    /// Roughness and metalness.
+    pub to: [f32; 2],
 }
 
 /// A picture: its texture, and its sampler's bits.
@@ -445,6 +481,9 @@ fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
         1 => LayerWhere::Rim,
         2 => LayerWhere::Facing,
         3 => LayerWhere::Bottom,
+        4 => LayerWhere::Top,
+        5 => LayerWhere::Edges,
+        6 => LayerWhere::Creases,
         k => return Err(format!("material layer region {k}")),
     };
     let pattern = match kinds >> 4 {
@@ -453,11 +492,11 @@ fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
         2 => LayerPattern::Picture,
         k => return Err(format!("material layer pattern {k}")),
     };
-    let (strength, spread, scale, seed) = (r.f()?, r.f()?, r.f()?.max(0.0), r.f()?);
+    let (strength, spread, scale, seed) = (r.f()?, r.f()?, r.f()?, r.f()?);
     let picture = if r.u()? != 0 { Some((read_picture(r)?, read_rows(r)?)) } else { None };
     let color = r.color()?;
     let amount = r.f()?;
-    Ok(StackLayer { place, pattern, strength, spread, scale, seed, picture, color: color.map(|c| (linear_rgb(c), amount)), roughness: r.f()?, metal: r.f()? })
+    Ok(StackLayer { place, pattern, strength, spread, scale, seed, picture, color: color.map(|c| (linear_rgb(c), amount)), roughness: r.f()?, metal: r.f()?, width: r.f()?, sized: r.f()?, softness: r.f()?, height: r.f()?, to: [r.f()?, r.f()?] })
 }
 
 /// What a lit material has beyond its first values, each behind its bit.
@@ -524,6 +563,7 @@ fn read_maps(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
         metres: how & 16 != 0,
         rows: read_rows(r)?,
         sharpness: r.f()?.max(1.0),
+        breakup: if how & 32 != 0 { Some([r.f()?, r.f()?].map(|n| n.clamp(1.0, 1000.0) as u32)) } else { None },
     };
     let pictures = r.u()?;
     let maps = &mut m.maps;

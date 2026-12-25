@@ -6,7 +6,8 @@ struct R {
     // 1 when the target stores encoded values, 0 when it is an sRGB format.
     encode: u32,
     pad: u32,
-    scale: vec4<f32>,
+    // One over what was summed: by row, and column, the first, the inner and the last.
+    scale: array<vec4<f32>, 3>,
 }
 
 @group(0) @binding(0) var<storage, read> sum: array<vec4<f32>>;
@@ -26,7 +27,9 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 @fragment
 fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let xy = min(vec2<u32>(p.xy), r.size - vec2<u32>(1u));
-    let v = sum[xy.y * r.size.x + xy.x] * r.scale.x;
+    let place = select(vec2<u32>(1u), vec2<u32>(2u), xy == r.size - 1u);
+    let at = select(place, vec2<u32>(0u), xy == vec2<u32>(0u));
+    let v = sum[xy.y * r.size.x + xy.x] * r.scale[at.y][at.x];
     if (v.a <= 0.0) {
         return vec4<f32>(0.0);
     }

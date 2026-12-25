@@ -4,8 +4,8 @@ import { applyMatrix4, invert4, transformMatrix4 } from "@/render3d/matrix4";
 import { corners3 } from "@/render3d/bounds3d";
 import { resolveCameraPlacement, type PerspectiveCameraData3D } from "@/render3d/camera";
 import { Scene3D } from "@/render3d/scene3d";
-import { backdropParts3D, partsBounds3D, partsOutline3D, reviewCameras3D, sceneParts3D } from "@/review3d/scene-parts";
-import { Env } from "@/render3d/builders";
+import { backdropParts3D, partsBounds3D, partsOutline3D, partGeometry3D, reviewCameras3D, sceneParts3D } from "@/review3d/scene-parts";
+import { Env, Mat } from "@/render3d/builders";
 import { reviewScene3D } from "@/review3d/review-scene";
 import { resolveVector3 } from "@/render3d/vector3";
 
@@ -154,6 +154,21 @@ describe("reviewScene3D", () => {
         expect(drawn(reviewScene3D(scene(), { look: "clay", nodes: ["model"] }))).toHaveLength(2);
         const [ground] = sceneParts3D(scene());
         expect(drawn(reviewScene3D(scene(), { look: "clay", omit: new Set([ground.op]) }))).toHaveLength(3);
+    });
+
+    it("draws a mesh in other materials where asked, in the real look", () => {
+        const source = scene(), { op } = sceneParts3D(source)[2], material = Mat.lit({ fill: "#00ff00" });
+        const drawn = reviewScene3D(source, { look: "real", materials: new Map([[op, { material }]]) }).ops().flatMap((one) => ("material" in one ? [one.material] : []));
+        expect(drawn.filter((one) => one === material)).toHaveLength(1);
+        expect(drawn.some((one) => (one as { fill?: unknown }).fill === "#ff0000")).toBe(false);
+    });
+
+    it("says where a model file's mesh stands and what its parts are in", () => {
+        const source = new Scene3D(), parts = { body: { fill: "#ff0000" } };
+        source.draw(new Graphics3D().model({ src: "a.glb", position: [1, 2, 3], parts }));
+        const [{ op }] = sceneParts3D(source), made = partGeometry3D(source, op)!;
+        expect(made).toMatchObject({ model: "a.glb", mesh: null, parts });
+        expect(applyMatrix4(made.worlds[0], { x: 0, y: 0, z: 0 })).toMatchObject({ x: 1, y: 2, z: 3 });
     });
 
     it("changes nothing of the real look but the shot when plain", () => {

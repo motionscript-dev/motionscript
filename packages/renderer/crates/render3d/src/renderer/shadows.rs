@@ -10,6 +10,15 @@ const MAX_CASCADES: usize = 3;
 const STEP: [f32; 2] = [0.2, 0.4];
 /// A finer map comes in where the last one's texels are this many pixels wide, at 1080 lines, and is there whole at the second.
 const COARSE: [f32; 2] = [3.0, 4.5];
+/// The finest a sun's texels get, in the same pixels: past that a shadow's edge steps from pixel to pixel as things move.
+const FINE: f32 = 1.0;
+/// How many texels a filter as wide as a pixel, at most 8 to each side, needs at a map's edge.
+const EDGE: f32 = 10.0;
+/// What shades less than this of the way across the largest has no say in the fit of the finer maps: something small that flies
+/// by would move everybody's shadow.
+const SMALL: f32 = 0.05;
+/// How many pairs of things `shaded` holds against each other, about as many as a third of a millisecond is enough for.
+const MOST_ASKED: usize = 1 << 16;
 /// How much of the picture, by what is nearest in it, says how near it begins: something small that comes close by the
 /// camera hardly counts.
 const FRONT: f32 = 0.05;
@@ -35,6 +44,8 @@ pub(super) struct Body {
     pub(super) spares: u32,
     /// It fills that box, and nothing is seen through it: a wall, or a level floor.
     pub(super) solid: bool,
+    /// Light gets into it, and its own map says where.
+    pub(super) scatters: bool,
 }
 
 /// How the shader takes its samples.
@@ -201,17 +212,19 @@ pub(super) fn sun(stage: &Stage, light: usize, to_light: Vec3, spread: f32) -> V
     let axes = Mat3::from_cols(x, to_light.cross(x), to_light).transpose();
     let flat = |points: &[Vec3]| around(points.iter().map(|p| axes * *p)).map(|(lo, hi)| (lo.truncate(), hi.truncate()));
     let frustum = Frustum::new(stage.shot);
-    let whole = flat(&corners(ground.0, ground.1)).unwrap();
-    let shown = flat(&frustum.seen(ground, f32::INFINITY));
-    let Some(widest) = (if stage.all { Some(whole) } else { shown }) else { return Vec::new() };
+    // Past where anything can shade something, all is lit, map or not: a floor that goes on takes none of it.
+    let Some((shaded, large, small)) = shaded(stage.bodies, to_light, flat) else { return Vec::new() };
+    let clipped = |(lo, hi): (Vec2, Vec2), to: (Vec2, Vec2)| Some((lo.max(to.0), hi.min(to.1))).filter(|(lo, hi)| lo.cmple(*hi).all());
+    let seen = flat(&frustum.seen(ground, f32::INFINITY));
+    let widest = seen.filter(|_| !stage.all).and_then(|r| clipped(r, shaded)).unwrap_or(shaded);
 
     let casters: Vec<(Vec3, Vec3)> = stage.bodies.iter().filter(|b| b.casts).map(|b| around(corners(b.lo, b.hi).map(|c| axes * c)).unwrap()).collect();
     // The farthest any shadow falls, which with the light's width is the widest it can blur.
-    let falls = stage
+    let falls = |least: f32| stage
         .bodies
         .iter()
         .zip_casters(&casters)
-        .filter(|(_, (lo, hi))| overlap((lo.truncate(), hi.truncate()), widest))
+        .filter(|(_, (lo, hi))| overlap((lo.truncate(), hi.truncate()), widest) && (*hi - *lo).truncate().max_element() >= least)
         .flat_map(|(b, _)| corners(b.lo, b.hi))
         .map(|p| {
             let out = |p: f32, way: f32, lo: f32, hi: f32| if way.abs() < 1e-6 { f32::INFINITY } else { (if way > 0.0 { hi - p } else { lo - p }) / way };
@@ -219,41 +232,116 @@ pub(super) fn sun(stage: &Stage, light: usize, to_light: Vec3, spread: f32) -> V
             out(p.x, d.x, ground.0.x, ground.1.x).min(out(p.y, d.y, ground.0.y, ground.1.y)).min(out(p.z, d.z, ground.0.z, ground.1.z)).max(0.0)
         })
         .fold(0.0, f32::max);
-    let blur = falls * spread.tan();
-    let side = |(lo, hi): (Vec2, Vec2)| (hi - lo).max_element() + 2.0 * blur;
-    let layer = |rect: (Vec2, Vec2), share: f32| sun_layer(stage, light, axes, ground, &casters, rect, blur, spread, share);
+    let [wide_blur, blur] = [0.0, small].map(|least| falls(least) * spread.tan());
+    // The blurs go on past where it would end without them.
+    let whole = (shaded.0 - wide_blur, shaded.1 + wide_blur);
+    let large = (large.0 - blur, large.1 + blur);
+    let shown = seen.and_then(|r| clipped(r, whole));
+    let most = seen.and_then(|r| clipped(r, large));
+    let (within, blur) = if most.is_some() { (large, blur) } else { (whole, wide_blur) };
+    let side = |(lo, hi): Rect, blur: f32| (hi - lo).max_element() + 2.0 * blur;
+    let front = |least: f32| {
+        let large = |b: &&Body| b.receives && flat(&corners(b.lo, b.hi)).is_some_and(|(lo, hi)| (hi - lo).max_element() >= least);
+        frustum.front(stage.bodies.iter().filter(large).map(|b| (b.lo, b.hi))).max(frustum.near)
+    };
+    let finest = |depth: f32| if depth.is_finite() { FINE * frustum.pixel(depth) * stage.size as f32 } else { 0.0 };
+    let nearest = front(0.0);
+    // Nor does something small before the camera have a say in how fine the maps for all are.
+    let least = finest(front(small));
+    let layer = |rect: Rect, blur: f32, share: f32, least: f32| sun_layer(stage, light, axes, ground, &casters, rect, least, blur, spread, share);
 
     let mut layers = Vec::new();
     if let Some(shown) = shown {
-        let nearest = frustum.front(stage.bodies.iter().filter(|b| b.receives).map(|b| (b.lo, b.hi))).max(frustum.near);
         let deepest = corners(ground.0, ground.1).iter().map(|c| frustum.depth(*c)).fold(0.0, f32::max);
-        layers.push(layer(shown, 1.0));
-        let mut width = side(shown);
+        layers.push(layer(shown, wide_blur, 1.0, least));
+        let mut width = side(shown, wide_blur);
+        if let Some(rect) = most.filter(|r| side(*r, blur) < width * 0.99) {
+            let mut most = layer(rect, blur, 1.0, least);
+            // It gives way to the widest only past all that is on it, or what moves there would show in it.
+            most.uniform.blend[0] = most.uniform.blend[1] - 0.5 * EDGE;
+            layers.push(most);
+            width = side(rect, blur);
+        }
         let coarse = |width: f32| width / stage.size as f32 / frustum.pixel(nearest);
         let step = (COARSE[0] / coarse(width)).powf(1.0 / (MAX_CASCADES - 1) as f32).clamp(STEP[0], STEP[1]);
         while layers.len() < MAX_CASCADES && nearest.is_finite() {
             let share = ((coarse(width) - COARSE[0]) / (COARSE[1] - COARSE[0])).clamp(0.0, 1.0);
             let wanted = width * step;
-            let upto = |to: f32| flat(&frustum.seen(ground, to));
+            let upto = |to: f32| flat(&frustum.seen(ground, to)).and_then(|r| clipped(r, within));
             // As deep as leaves it that wide.
             let (mut lo, mut hi) = (nearest, deepest);
-            if share <= 0.0 || upto(nearest * 1.05).is_none_or(|r| side(r) > wanted) {
+            if share <= 0.0 || upto(nearest * 1.05).is_some_and(|r| side(r, blur) > wanted) {
                 break;
             }
             for _ in 0..18 {
                 let mid = (lo.max(1e-9) * hi).sqrt();
-                if upto(mid).is_none_or(|r| side(r) <= wanted) { lo = mid } else { hi = mid }
+                if upto(mid).is_none_or(|r| side(r, blur) <= wanted) { lo = mid } else { hi = mid }
             }
             let Some(rect) = upto(lo.max(nearest * 1.05)) else { break };
-            layers.push(layer(rect, share * share * (3.0 - 2.0 * share)));
+            layers.push(layer(rect, blur, share * share * (3.0 - 2.0 * share), finest(nearest)));
             width = wanted;
         }
         layers.reverse();
     }
-    if stage.all && shown.is_none_or(|s| side(s) < side(whole)) {
-        layers.push(layer(whole, 1.0));
+    if stage.all && shown.is_none_or(|s| side(s, 0.0) < side(whole, 0.0)) {
+        layers.push(layer(whole, wide_blur, 1.0, least));
+    }
+    // Past the widest one all is lit: no sample there would find the map.
+    if let Some(last) = layers.last_mut() {
+        last.uniform.blend[1] = stage.size as f32 * 0.5 - wide_blur / last.uniform.reach[3] - EDGE + 1.0;
     }
     layers
+}
+
+type Rect = (Vec2, Vec2);
+
+/// Where on a sun's map anything shades something, by the box `flat` makes of points there, and where anything but what is `SMALL`
+/// does, and how small that is. What fills its box shades nothing but what lies behind it.
+fn shaded(bodies: &[Body], to_light: Vec3, flat: impl Fn(&[Vec3]) -> Option<Rect>) -> Option<(Rect, Rect, f32)> {
+    let holds = |a: Rect, b: Rect| a.0.cmple(b.0).all() && a.1.cmpge(b.1).all();
+    let join = |a: Option<Rect>, b: Rect| Some(a.map_or(b, |a| (a.0.min(b.0), a.1.max(b.1))));
+    let side = |r: &Rect| (r.1 - r.0).max_element();
+    let long = |b: &Body| (b.hi - b.lo).max_element();
+    // The largest first: they hide most, and most is before them.
+    let mut order: Vec<usize> = (0..bodies.len()).collect();
+    order.sort_by(|a, b| long(&bodies[*b]).total_cmp(&long(&bodies[*a])));
+    let mut asked = 0;
+    let mut all: Option<Rect> = None;
+    let mut each = Vec::new();
+    for i in order.iter().copied().filter(|i| bodies[*i].casts) {
+        let b = &bodies[i];
+        let Some(own) = flat(&corners(b.lo, b.hi)) else { continue };
+        let slack = long(b) * 1e-5;
+        let mut shades = None;
+        for j in order.iter().copied().filter(|j| bodies[*j].receives) {
+            let o = &bodies[j];
+            asked += 1;
+            // It may shade itself, or there are too many to ask them all.
+            if (i == j && (!b.solid || b.scatters) && (b.hi - b.lo).min_element() > 0.0) || asked > MOST_ASKED {
+                shades = Some(own);
+                break;
+            }
+            // It is before one of its faces: a ball on a floor.
+            if i == j || (0..3).any(|k| (to_light[k] > 0.0 && o.lo[k] >= b.hi[k] - slack) || (to_light[k] < 0.0 && o.hi[k] <= b.lo[k] + slack)) {
+                continue;
+            }
+            let lo = Vec3::select(to_light.cmplt(Vec3::ZERO), o.lo.max(b.lo), o.lo);
+            let hi = Vec3::select(to_light.cmpgt(Vec3::ZERO), o.hi.min(b.hi), o.hi);
+            if let Some(both) = flat(&corners(lo, hi)).map(|r| (r.0.max(own.0), r.1.min(own.1))).filter(|r| r.0.cmple(r.1).all()) {
+                shades = join(shades, both);
+                if shades.is_some_and(|s| holds(s, own)) {
+                    break;
+                }
+            }
+        }
+        if let Some(shades) = shades {
+            all = join(all, shades);
+            each.push(shades);
+        }
+    }
+    let largest = each.iter().map(side).fold(0.0, f32::max);
+    let large = each.into_iter().filter(|r| side(r) >= SMALL * largest).fold(None, join)?;
+    Some((all?, large, SMALL * largest))
 }
 
 trait ZipCasters<'a>: Iterator<Item = &'a Body> + Sized {
@@ -269,10 +357,10 @@ fn overlap(a: (Vec2, Vec2), b: (Vec2, Vec2)) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn sun_layer(stage: &Stage, light: usize, axes: Mat3, ground: (Vec3, Vec3), casters: &[(Vec3, Vec3)], rect: (Vec2, Vec2), blur: f32, spread: f32, share: f32) -> Layer {
+fn sun_layer(stage: &Stage, light: usize, axes: Mat3, ground: (Vec3, Vec3), casters: &[(Vec3, Vec3)], rect: (Vec2, Vec2), least: f32, blur: f32, spread: f32, share: f32) -> Layer {
     let size = stage.size as f32;
-    // Room for the blur, and for the sharpest filter at its edge.
-    let raw = ((rect.1 - rect.0).max_element() + 2.0 * blur).max(1e-6) * (1.0 + 8.0 / size);
+    // Room for the blur, and for the filter at its edge.
+    let raw = ((rect.1 - rect.0).max_element() + 2.0 * blur).max(least).max(1e-6) * (1.0 + 2.0 * EDGE / (size - 2.0 * EDGE));
     // A width out of a fixed list and a place on a fixed grid: the same texels lie on the same places while the fit
     // moves a little. The blur keeps to the width before rounding.
     let width = 2f32.powf((raw.log2() * 4.0).ceil() / 4.0);
@@ -459,7 +547,37 @@ mod tests {
     use super::*;
 
     fn body(lo: [f32; 3], hi: [f32; 3]) -> Body {
-        Body { lo: lo.into(), hi: hi.into(), casts: true, receives: true, spares: 0, solid: true }
+        Body { lo: lo.into(), hi: hi.into(), casts: true, receives: true, spares: 0, solid: true, scatters: false }
+    }
+
+    #[test]
+    fn a_sun_s_map_is_where_something_shades_something() {
+        let sun = Vec3::new(1.0, 2.0, 0.5).normalize();
+        let flat = |points: &[Vec3]| around(points.iter().copied()).map(|(lo, hi)| (Vec2::new(lo.x, lo.z), Vec2::new(hi.x, hi.z)));
+        let floor = body([-40.0, -0.1, -40.0], [40.0, 0.0, 40.0]);
+        let sheet = body([-40.0, 0.0, -40.0], [40.0, 0.0, 40.0]);
+        let ball = Body { solid: false, ..body([-1.0, 0.0, -1.0], [1.0, 2.0, 1.0]) };
+        let cube = body([2.0, 0.0, -1.0], [4.0, 2.0, 1.0]);
+        let all = |bodies: &[Body]| shaded(bodies, sun, flat).map(|r| r.0);
+        let small = |r: Option<(Vec2, Vec2)>| r.is_some_and(|(lo, hi)| lo.min_element() >= -1.0 && hi.max_element() <= 4.0);
+        for ground in [floor, sheet] {
+            assert_eq!(all(&[ground]), None);
+            assert_eq!(all(&[ground, ball]), Some((Vec2::NEG_ONE, Vec2::ONE)));
+            assert!(small(all(&[cube, ground, ball])));
+            // One that sinks a little into it is shaded by it there.
+            assert!(small(all(&[ground, Body { lo: Vec3::new(-1.0, -0.05, -1.0), ..ball }])));
+        }
+        // A block of wax asks its map how light gets through it.
+        assert_eq!(all(&[cube]), None);
+        assert_eq!(all(&[Body { scatters: true, ..cube }]), Some((Vec2::new(2.0, -1.0), Vec2::new(4.0, 1.0))));
+        // The same floor over a cellar shades all of that, and one that may have hills itself.
+        let cellar = body([-30.0, -5.0, -30.0], [30.0, -4.0, 30.0]);
+        assert!(all(&[floor, ball, cellar]).is_some_and(|(lo, hi)| (hi - lo).min_element() >= 60.0));
+        assert!(all(&[Body { solid: false, ..floor }, ball]).is_some_and(|(lo, hi)| (hi - lo).min_element() >= 80.0));
+        // A bird is on the widest map alone.
+        let bird = Body { solid: false, ..body([50.0, 5.0, 0.0], [50.05, 5.05, 0.05]) };
+        let (everything, large, _) = shaded(&[floor, ball, bird], sun, flat).unwrap();
+        assert_eq!((everything.1.x, large), (50.05, (Vec2::NEG_ONE, Vec2::ONE)));
     }
 
     #[test]

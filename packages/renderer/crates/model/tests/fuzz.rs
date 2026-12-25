@@ -26,11 +26,11 @@ const NUMBERS: [&str; 26] = [
     "359.999999", "100", "1.0000001", "0.333333333333", "null",
 ];
 
-const WORDS: [&str; 65] = [
+const WORDS: [&str; 64] = [
     "box", "sphere", "cylinder", "cone", "torus", "torusKnot", "capsule", "polyhedron", "plane", "circle", "ring", "lathe", "tube", "extrude", "sweep", "loft",
     "union", "intersect", "subtract", "group", "copy", "array", "radial", "along", "mirror", "x", "y", "z", "of", "from", "cut", "position", "rotation", "height", "scale", "segments",
     "smooth", "closed", "count", "ends", "path", "points", "part",
-    "bevel", "inset", "shell", "solidify", "subdivide", "bend", "twist", "taper", "displace", "simplify", "width", "depth", "thickness", "angle", "levels", "wear",
+    "bevel", "inset", "shell", "solidify", "subdivide", "bend", "twist", "taper", "displace", "simplify", "width", "depth", "thickness", "angle", "levels",
     "amount", "size", "on", "open", "", "é\\u0000",
 ];
 

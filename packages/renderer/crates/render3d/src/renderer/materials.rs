@@ -138,7 +138,7 @@ impl Renderer3D {
                 color: v4(m.color, m.opacity),
                 emissive: v4(m.emission, m.environment),
                 pbr: [m.roughness, metalness, m.alpha_test, if m.kind == MaterialKind::Sprite { m.turn } else { m.size }],
-                flags: [shader_kind(m.kind), flags, flips, 0],
+                flags: [shader_kind(m.kind), flags, flips, m.place.breakup.map_or(0, |[x, y]| x | y << 16)],
                 map0: [t[0], t[1], t[2], m.relief.normal],
                 map1: [t[3], t[4], t[5], m.relief.occlusion],
                 layer0: [coat.amount, coat.roughness, glass.amount, glass.thickness],
@@ -178,13 +178,13 @@ impl Shared3D {
             })
         });
         let layouts = user::vertex_layouts(shape);
-        let told = shape.constants("");
+        let told = Switches::colour(shape).told("");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let told = wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-dressed-shadow"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_dressed_shadow"), compilation_options: told, buffers: &layouts },
+            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_dressed_shadow"), compilation_options: told.clone(), buffers: &layouts },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
@@ -194,7 +194,7 @@ impl Shared3D {
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: cut.then(|| wgpu::FragmentState { module: &self.module, entry_point: Some("fs_cut_shadow"), compilation_options: Default::default(), targets: &[] }),
+            fragment: cut.then(|| wgpu::FragmentState { module: &self.module, entry_point: Some("fs_cut_shadow"), compilation_options: told, targets: &[] }),
             multiview_mask: None,
             cache: None,
         })

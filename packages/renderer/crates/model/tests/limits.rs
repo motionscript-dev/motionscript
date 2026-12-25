@@ -119,5 +119,4 @@ fn a_small_recipe_never_takes_much() {
     assert!(said.contains(room) && peak < 2, "{said}, {peak} MB");
     let whole = |field: &str| build(&format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sphere","radius":1,"segments":[1000,900]}}}},{field}}}"#)).err().unwrap()[0].message.clone();
     assert!(whole(r#""levels":[0.5]"#).starts_with("`levels` is too much for 1798000 triangles"));
-    assert!(whole(r#""wear":0.1"#).starts_with("`wear` is too much for 1798000 triangles"));
 }

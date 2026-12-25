@@ -58,6 +58,16 @@ describe("what a renderer compiles for a scene", () => {
         expect(lit({ fill: "#ff000080" })).toBe(lit({ ...base, opacity: 0.5 }));
     });
 
+    it("tells layers on edges, creases and top from the rest, and pictures that hide their repeat", () => {
+        const on = (...where: string[]) => lit({ layers: where.map((w) => ({ where: w, changes: [{ slot: "metal" }] })) } as LitMaterial3D);
+        expect(on("edges")).toBe(on("creases", "all", "top"));
+        expect(new Set([on("all"), on("top"), on("edges")]).size).toBe(3);
+        expect(on("rim", "bottom")).toBe(on("all"));
+        const wall = (maps: object) => lit({ maps: { color: "a.png", size: 1, ...maps } });
+        expect(wall({ breakup: true })).toBe(wall({ breakup: true, breakupGrid: [5, 7] }));
+        expect(wall({ breakup: true })).not.toBe(wall({}));
+    });
+
     it("is the same for basics alone and for basics beside a group that is off", () => {
         for (const basics of [{}, { fill: "red" }, { fill: "#ff000080" }, { fill: [1, 0, 0, 0.5] }, { fill: "red", opacity: 0.2, metalness: 1 }, { opacity: 2 }, { fill: "wood.png" }, { fill: "not a colour" }, { fill: { src: "wood.png" } }, { emission: "red", emissionStrength: 3 }] as LitMaterial3D[]) {
             expect(lit(basics), JSON.stringify(basics)).toBe(lit({ ...basics, coat: { amount: 0 } }));

@@ -42,7 +42,7 @@ fn onto_map(m: mat4x4<f32>, world: vec4<f32>) -> vec4<f32> {
 }
 
 // Off when the scene has no shadows: all of this is compiled out.
-override SHADOWS: bool = true;
+override SHADOWS: bool;
 
 // What the light falls on here: the plane of the triangle itself, the normal it is shaded with but for its pictures', how
 // far it lies under the round shape it stands for, and half of what the pixel covers.
@@ -384,7 +384,7 @@ fn part(t: Toward, i: i32, left: f32, size: f32, world: vec3<f32>, turned: mat2x
     let blend = frame.shadow_layers[layer].blend;
     let on_map = frame.shadow_layers[layer].matrix * vec4<f32>(world, 1.0);
     let far = from_middle(on_map, size);
-    var share = select(left, 0.0, far > 0.5 * size);
+    var share = select(left, 0.0, far > select(0.5 * size, blend.y, t.sun && i == t.count - 1));
     if (i < t.count - 1) {
         share = left * blend.z * (1.0 - smoothstep(blend.x, blend.y, far));
     }

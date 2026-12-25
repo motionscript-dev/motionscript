@@ -58,6 +58,10 @@ const OPTIONS = {
     fov: { type: 'string' },
     level: { type: 'boolean' },
     glb: { type: 'string' },
+    only: { type: 'string' },
+    skip: { type: 'string' },
+    light: { type: 'string' },
+    relief: { type: 'string' },
 } as const;
 
 export type Flags = {

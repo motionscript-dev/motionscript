@@ -30,8 +30,6 @@ pub struct Recipe {
     pub hash: u128,
     /// Things that are allowed but look like mistakes.
     pub notes: Vec<Issue>,
-    /// Within what distance to measure how the surface bends, for `Mesh::wear`.
-    pub wear: Option<f64>,
     /// Shares of the triangles, for `Mesh::levels`.
     pub levels: Vec<f64>,
 }
@@ -205,7 +203,6 @@ impl Recipe {
                 &[]
             }
         };
-        let wear = f.maybe("wear", Is::Length);
         let levels: Vec<f64> = match f.get("levels") {
             None => vec![],
             Some(Json::List(l)) => l.iter().map(|v| if let Json::Number(v) = v { *v } else { 0.0 }).collect(),
@@ -240,13 +237,13 @@ impl Recipe {
             _ => return Err(issues),
         };
         let mut out = arrange(read.into_iter().flatten().collect(), root)?;
-        if wear.is_some() || !levels.is_empty() {
+        if !levels.is_empty() {
             let mut h = Fnv::default();
             h.bytes(&out.hash.to_le_bytes());
-            wear.iter().chain(&[-1.0]).chain(&levels).for_each(|v| h.number(*v));
+            [-1.0].iter().chain(&levels).for_each(|v| h.number(*v));
             out.hash = h.0;
         }
-        Ok(Recipe { wear, levels, ..out })
+        Ok(Recipe { levels, ..out })
     }
 
     pub fn root(&self) -> &Step {
@@ -255,7 +252,7 @@ impl Recipe {
 
     /// Whether it needs more than the plain shapes: something in it is cut, joined or worked on.
     pub fn needs_modeler(&self) -> bool {
-        self.wear.is_some() || !self.levels.is_empty() || self.steps.iter().any(|s| match &s.op {
+        !self.levels.is_empty() || self.steps.iter().any(|s| match &s.op {
             Op::Union(_) | Op::Subtract(_) | Op::Intersect(_) | Op::Sculpt(_) | Op::Detail { .. } => true,
             Op::Copies { join, at, .. } => *join && at.count > 1,
             Op::Shape(shape) => matches!(shape, Shape::Sweep { .. } | Shape::Loft { .. }),
@@ -349,7 +346,7 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
     let mut hash = Fnv::default();
     hash.word(VERSION);
     hash.bytes(&out[out.len() - 1].hash.to_le_bytes());
-    Ok(Recipe { steps: out, hash: hash.0, notes, wear: None, levels: Vec::new() })
+    Ok(Recipe { steps: out, hash: hash.0, notes, levels: Vec::new() })
 }
 
 fn step(name: &str, json: &Json, all: &[(String, Json)], names: &FastMap<&str, usize>, r: &mut Reading) -> Option<Step> {

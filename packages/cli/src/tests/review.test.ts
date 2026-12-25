@@ -8,7 +8,7 @@ import { probeEnvironment } from '@motionscript/server/doctor';
 import { main } from '../cli.js';
 import { pixelOf } from './png.js';
 
-/** `review`, `camera` and `compare`, as an agent runs them. The pictures need a GPU adapter. */
+/** `review`, `camera`, `compare` and `wrap`, as an agent runs them. The pictures need a GPU adapter. */
 
 const SOFTWARE = process.platform !== 'darwin' ? ['--software'] : [];
 let dir: string;
@@ -325,5 +325,83 @@ describe('compare', () => {
         if (!canRender) context.skip();
         expect((await run('compare', '--reference', reference, '--hide', 'block,tower,ground', ...SOFTWARE)).json.error).toMatchObject({ code: 'NOTHING_TO_SHOW', message: expect.stringContaining('`hide`') });
         expect(await refusal('--reference', reference, '--at', '99s', ...SOFTWARE)).toBe('INVALID_OPTION');
+    });
+});
+
+describe('wrap', () => {
+    const camera = { type: 'perspective', position: { x: 0, y: 0, z: 12 }, target: { x: 0, y: 0, z: 0 }, fov: 30 };
+    /** `node` alone, square-on from the front, in light from everywhere. */
+    const alone = (node: object) => ({
+        kind: 'project', formatVersion: 4, name: 'w', fps: 30, viewport: { width: 400, height: 300 },
+        tracks: [{ id: 't', duration: 1, clip: { kind: 'composition', duration: 1, commands: [], nodes: [
+            { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 400, height: 300, orbit: 90, elevation: 0, distance: 12, fov: 30, lights: [{ type: 'ambient', intensity: 1 }] } },
+            { id: 'thing', parentId: 'stage', layerOrder: 0, ...node },
+        ] } }],
+    });
+    const component = (material: string) => {
+        fs.mkdirSync(path.join(dir, 'components', 'slab'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'components', 'slab', 'node.tsx'), `import { component3d, Graphics3D, Mat, Solid } from "@motionscript/sdk/v2";
+const slab = Solid.box({ width: 3, height: 2, depth: 1 });
+${material}
+export default component3d({ key: "slab", render: (ctx) => { ctx.draw(new Graphics3D().shape(slab, look)); } });
+`);
+    };
+    /** Blue on the left of its middle, yellow on the right. */
+    function photo(): void {
+        const data = new Uint8Array(400 * 300 * 4), mask = new Uint8Array(400 * 300 * 4);
+        for (let i = 0; i < 400 * 300; i++) {
+            data.set(i % 400 < 200 ? [30, 60, 200, 255] : [220, 200, 40, 255], i * 4);
+            const y = Math.floor(i / 400), on = i % 400 > 100 && i % 400 < 300 && y > 50 && y < 250 ? 255 : 0;
+            mask.set([on, on, on, 255], i * 4);
+        }
+        fs.writeFileSync(path.join(dir, 'two.png'), encodePng(data, 400, 300));
+        fs.writeFileSync(path.join(dir, 'around.png'), encodePng(mask, 400, 300));
+        write('two.camera.json', { photos: [{ name: 'front', file: 'two.png', mask: 'around.png' }], cameras: [{ photo: 'front', size: { width: 400, height: 300 }, camera, within: { direction: 0.1, distance: 0.01 }, stage: { distance: 12 } }] });
+    }
+    const isBlue = ([r, , b]: number[]) => b > r * 1.5, isYellow = ([r, , b]: number[]) => r > b * 1.5;
+
+    it('lays photos on a solid, with the lines that show them', async (context) => {
+        if (!canRender) context.skip();
+        photo();
+        component('const look = { material: Mat.lit({ fill: "#ffffff" }) };');
+        write('slab.json', alone({ type: 'slab', props: {} }));
+        const { json } = await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--light', '0', ...SOFTWARE);
+        expect(json.error).toBeUndefined();
+        expect(json.files).toEqual(['color.jpg', 'map.png'].map((file) => path.join(dir, 'public', 'wraps', 'stage', file)));
+        expect(fs.existsSync(json.sheet)).toBe(true);
+        // One of the six sides, 6 of 22.
+        expect(json.unseen).toBeGreaterThan(0.7);
+        expect(json.unseen).toBeLessThan(0.8);
+        component(`${json.lines[0]}\nconst look = { ${json.lines[1]} };`);
+        const { json: drawn } = await run('still', 'slab.json', '--at', '0s', '--scale', '1', ...SOFTWARE);
+        const file = drawn.stills[0].file;
+        expect(isBlue(pixelOf(file, 170, 150))).toBe(true);
+        expect(isYellow(pixelOf(file, 230, 150))).toBe(true);
+        expect((await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--skip', 'thing', ...SOFTWARE)).json.error.code).toBe('NOTHING_TO_SHOW');
+        expect((await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--only', 'knob', ...SOFTWARE)).json.error.code).toBe('UNKNOWN_NODE');
+    }, 60_000);
+
+    it('lays photos into the places a model file has of its own', async (context) => {
+        if (!canRender) context.skip();
+        photo();
+        write('ball.json', alone({ type: 'sphere3d', props: { radius: 1.5, fill: '#888888' } }));
+        fs.mkdirSync(path.join(dir, 'public'), { recursive: true });
+        await run('review', 'ball.json', '--glb', 'public/ball.glb', ...SOFTWARE);
+        write('model.json', alone({ type: 'model3d', props: { src: 'ball.glb' } }));
+        const { json } = await run('wrap', 'model.json', '--camera', 'two.camera.json', '--light', '0', '--name', 'ball', ...SOFTWARE);
+        expect(json.error).toBeUndefined();
+        expect(json.files).toEqual([path.join(dir, 'public', 'wraps', 'ball', 'ball.glb')]);
+        expect(json.lines).toEqual([expect.stringContaining('src: "wraps/ball/ball.glb"')]);
+        write('laid.json', alone({ type: 'model3d', props: { src: 'wraps/ball/ball.glb' } }));
+        const { json: drawn } = await run('still', 'laid.json', '--at', '0s', '--scale', '1', ...SOFTWARE);
+        const file = drawn.stills[0].file;
+        expect(isBlue(pixelOf(file, 170, 150))).toBe(true);
+        expect(isYellow(pixelOf(file, 230, 150))).toBe(true);
+    }, 60_000);
+
+    it('says what it needs', async () => {
+        expect((await run('wrap')).json.error).toMatchObject({ code: 'INVALID_OPTION', message: expect.stringContaining('cameras') });
+        photo();
+        expect((await run('wrap', '--camera', 'two.camera.json', '--light', '3')).json.error.code).toBe('INVALID_OPTION');
     });
 });
