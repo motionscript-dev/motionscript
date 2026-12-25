@@ -140,6 +140,18 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         expect(said).toBeGreaterThanOrEqual(18);
     });
 
+    it("names the one photo of four that is the other way round, and not the three it turns over", () => {
+        for (let i = 0; i < 8; i++) {
+            const r = random(1300 + i), thing = creature(r), views = around(r, 4);
+            const { input, points } = marked(r, thing, views, { px: 1 });
+            const twin = (name: string) => (name.endsWith("left") ? name.replace("left", "right") : name.replace("right", "left"));
+            const turned = points.map((point) => ({ ...point, pixels: { ...point.pixels, "photo 2": points.find((p) => p.name === twin(point.name))!.pixels["photo 2"] } }));
+            const answer = solvePhotos3D({ ...input, points: turned });
+            expect(answer.mirrored).toBe("photo 2");
+            expect(Math.max(...answer.cameras.map((camera) => awayFrom(views[camera.photo], camera)))).toBeLessThan(8);
+        }
+    });
+
     it("leaves out one bad mark in four photos, and one that nothing checks is said to be so", () => {
         const r = random(31), thing = cloud(r);
         const { input, points } = marked(r, thing, around(r, 4), { px: 1 });

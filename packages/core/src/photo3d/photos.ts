@@ -15,9 +15,23 @@ import { DEG, elevationOf } from "./view";
 export function solvePhotos3D(input: PhotoInput3D): PhotoSolution3D {
     checkInput(input);
     const solved = solve(input);
-    if (!solved) refuse("NO_CAMERA", "No camera sees all the points in front of it at these pixels. Check the pairs.");
+    if (!solved) {
+        const name = oddOneOut(input);
+        refuse("NO_CAMERA", name === null ? "No camera sees all the points in front of it at these pixels. Check that each mark is on the spot its name says." : `The marks in photo "${name}" do not go together with the others: without it there is an answer. Look for two that are exchanged or on another spot.`);
+    }
     const mirrored = mirroredIn(input, solved);
     return report(mirrored?.solved ?? solved, mirrored?.photo ?? null);
+}
+
+/** The photo without which the others agree best. */
+function oddOneOut(input: PhotoInput3D): string | null {
+    if (input.photos.length < 3) return null;
+    const answers = input.photos.flatMap(({ name }) => {
+        const points = input.points.map((point) => { const { [name]: _, ...pixels } = point.pixels; return { ...point, pixels }; });
+        const rest = solve({ ...input, photos: input.photos.filter((photo) => photo.name !== name), points }, false);
+        return rest ? [{ name, cost: costIn(rest) }] : [];
+    });
+    return answers.sort((a, b) => a.cost - b.cost)[0]?.name ?? null;
 }
 
 /** What the other way round has to win. */
@@ -40,8 +54,9 @@ function mirroredIn(input: PhotoInput3D, solved: Solved): { photo: string; solve
     if (partner.size === 0) return null;
     // Its marks exchanged, a photo of a thing alike on both sides looks taken from below (the depth reversal of a flat view).
     const strained = strainOf(solved) > 1.6 || solved.wrong.size + solved.swapped.length > 1;
-    const doubtful = photos.filter((_, k) => strained || elevationOf(axesOf(solved.p, solved.problem.cameras[k])) < -1 * DEG);
-    return doubtful.map(({ name }) => other(name, {
+    // One such photo can turn the others over instead of itself, so then each is tried.
+    if (!strained && !solved.problem.cameras.some((camera) => elevationOf(axesOf(solved.p, camera)) < -1 * DEG)) return null;
+    return photos.map(({ name }) => other(name, {
         ...input,
         points: points.map((point) => {
             const twin = points.find((o) => o.name === partner.get(point.name));
