@@ -205,6 +205,12 @@ export const MOVED_FROM_MESH: Readonly<Record<string, string>> = {
     toon: "write `material: { shading: \"toon\" }`.",
 };
 
+/** What a mesh is refused beside its `fill`, since it would only draw without it: with what to write instead. */
+export const NOT_BESIDE_FILL: Readonly<Record<string, string>> = {
+    ...Object.fromEntries([...GROUP_NAMES, ...Object.keys(OWN_FIELDS)].map((key) => [key, `write \`material: { ${key}: … }\`.`])),
+    ...MOVED_FROM_MESH,
+};
+
 /** The kinds of material there were before engine 2, with what to write instead. */
 export const MOVED_KINDS: Readonly<Record<string, string>> = {
     basic: "write `Mat.lit({ shading: \"unlit\", … })`",

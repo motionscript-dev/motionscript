@@ -600,6 +600,12 @@ describe('motionscript', () => {
         let out = '';
         await main(['still', wrong, '--at', 'last', '--scale', '0.25', '--cwd', dir, ...SOFTWARE], { out: (t) => (out += t), err: () => {} }, process.env);
         expect(out).toMatch(/NOT COMPLETE: an object is missing from the picture:\n✗ it: A solid is missing from the picture: shell/);
+
+        // Nor a component that doesn't load, nor a type there isn't.
+        writeFiles(path.join(dir, 'components'), { 'broken/node.tsx': 'import { x } from "./gone";\nimport { component3d } from "@motionscript/sdk/v2";\nexport default component3d({ key: "broken", render: () => x });' });
+        const still = async (type: string) => run(['still', project(`${type}.json`, type), '--at', 'first', '--scale', '0.25', '--force', '--cwd', dir, ...SOFTWARE]);
+        expect(await still('broken')).toMatchObject({ code: 3, json: { notDrawn: [{ nodeId: 'it', lacks: 'object', message: expect.stringMatching(/^The component "broken" does not load\. components\/broken\/node\.tsx:1:\d+: /) }] } });
+        expect(await still('towr')).toMatchObject({ code: 3, json: { notDrawn: [{ nodeId: 'it', lacks: 'object', message: 'There is no node type "towr": `motionscript nodes` lists them.' }] } });
     });
 
     it('starts a 3D component with a stage and lights around it, which draws as it is', async (context) => {

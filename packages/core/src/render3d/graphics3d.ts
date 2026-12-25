@@ -8,7 +8,7 @@ import type {
 import type { GpuBufferRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialBasics3D, VolumeMaterial3D } from "./material";
 import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
-import { MOVED_FROM_MESH } from "./material-table";
+import { NOT_BESIDE_FILL } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
 import type { ScatteredThing3D, ScatterOp3D, ScatterOptions3D, ScatterStance3D, ScatterThing3D } from "./scatter";
@@ -151,13 +151,13 @@ const SHORTHAND_KEYS: ReadonlySet<string> = new Set([...TRANSFORM_KEYS, ...BASIC
 /** What a WGSL surface keeps of the shorthand: everything else is the program's. */
 const SURFACE_KEYS = ["wireframe", "faces", "blend", "vertexColors"] as const;
 
-/** An option a mesh had before is a mistake in code, which would only draw wrong. A box's own `faces` are names. */
+/** An option a mesh had before, or that belongs in `material`, is a mistake in code, which would only draw wrong. A box's own `faces` are names. */
 function refuseMoved(options: object): void {
     for (const key in options) {
-        if (!Object.hasOwn(MOVED_FROM_MESH, key)) continue;
+        if (!Object.hasOwn(NOT_BESIDE_FILL, key)) continue;
         const value = (options as Record<string, unknown>)[key];
         if (value === undefined || (key === "faces" && typeof value === "object")) continue;
-        throw new TypeError(`Graphics3D: a mesh has no \`${key}\`: ${MOVED_FROM_MESH[key]}`);
+        throw new TypeError(`Graphics3D: a mesh has no \`${key}\`: ${NOT_BESIDE_FILL[key]}`);
     }
 }
 

@@ -85,6 +85,15 @@ describe('Graphics3D', () => {
         expect(new Graphics3D().torus({ thickness: 0.3 }).ops()[0]).toMatchObject({ geometry: Solid.torus({ thickness: 0.3 }) });
     });
 
+    it('refuses what belongs in `material`, which would only be left out', () => {
+        const solid = Solid.box();
+        for (const key of ['maps', 'relief', 'coat', 'glass', 'subsurface', 'layers', 'environment', 'flat']) {
+            expect(() => new Graphics3D().shape(solid, { fill: 'red', [key]: {} } as never)).toThrow(`a mesh has no \`${key}\`: `);
+        }
+        expect(() => new Graphics3D().shape(solid, { maps: {} } as never)).toThrow('write `material: { maps: … }`');
+        expect(new Graphics3D().shape(solid, { parts: { top: { maps: {} } }, material: { maps: {} } }).ops()).toHaveLength(1);
+    });
+
     it('records the material of each named part beside the mesh, and keeps it out of the geometry', () => {
         const parts = { top: { fill: 'red' } };
         expect(new Graphics3D().box({ width: 1, parts }).ops()[0]).toMatchObject({ geometry: Solid.box({ width: 1 }), material: { type: 'lit' }, parts });

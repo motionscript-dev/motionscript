@@ -54,6 +54,8 @@ const steel = Mat.lit({ fill: '#c9ccd4', roughness: 0.35, metalness: 1, brushed:
 const g3 = new Graphics3D().mesh(Solid.cylinder({ radius: 1, height: 0.2 }), steel);
 ```
 
+Only the everyday values (`fill`, `roughness`, `metalness`, `opacity`, `emission`, `emissionStrength`) go beside the shape, in a drawing as in a node. Everything else goes in `material`: `.shape(solid, { fill: '#8f847b', material: { maps: hide } })`. A drawing that has `maps` or `coat` beside `fill` stops and says so. A part takes them all directly.
+
 Hoist and share materials. When a node has a `material` too, what the `material` states wins over the node's own values.
 
 ## Animating

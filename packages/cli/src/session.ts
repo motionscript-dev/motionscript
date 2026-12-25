@@ -35,13 +35,29 @@ export async function withEngine<T>(ctx: Context, work: (session: EngineSession)
     if (opened.versionWarning) ctx.io.err(`warning: ${opened.versionWarning}`);
     try {
         const document = project.documentPath ? readDocument(project.documentPath) : undefined;
+        if (ctx.inv.command !== 'check') issues.push(...await unknownNodes(opened, document));
         return await work({ project, engine: opened.engine, opened, document, messages, issues });
     } catch (error) {
-        if (issues.length === 0) throw error;
+        // A document that was refused says it all itself.
+        if (issues.length === 0 || (error as { code?: string }).code === 'INVALID_DOCUMENT') throw error;
         // It may well have failed for want of what is missing.
         const { code, message, fix, ...details } = errorJson(error).error;
         throw new CliError([message, ...lackingText(issues)].join('\n'), fix, code, (error as { exitCode?: number }).exitCode ?? 1, { ...details, notDrawn: issues });
     } finally {
         await opened.engine.close();
     }
+}
+
+/** The nodes the engine leaves out since it has no such type, with what is wrong with the component that should be it. */
+async function unknownNodes({ engine, components }: OpenedEngine, document: unknown): Promise<RenderIssue[]> {
+    if (document === undefined) return [];
+    const { issues } = await engine.validate(document);
+    return issues.flatMap(({ path, message }) => {
+        const type = /^node type "(.*)" is not registered\.$/.exec(message)?.[1];
+        if (type === undefined) return [];
+        const node = path.split(/[.[\]]+/).slice(0, -1).reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], document) as { id?: string } | undefined;
+        const component = components.found.find((c) => c.key === type);
+        const why = component ? components.issues.filter((i) => i.severity === 'error' && i.path.startsWith(`${component.origin}/`)).map((i) => ` ${i.path}: ${i.message}`) : [];
+        return [{ kind: 'missing', feature: `node:${type}`, ...(node?.id && { nodeId: node.id }), lacks: 'object', message: why.length > 0 ? `The component "${type}" does not load.${why.join('')}` : `There is no node type "${type}": \`motionscript nodes\` lists them.` }];
+    });
 }
