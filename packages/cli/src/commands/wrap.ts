@@ -47,7 +47,7 @@ export async function wrap(ctx: Context): Promise<Outcome> {
         }
         return drawn(ctx, session, {
             json: { sheet: out, files: files.slice(1), lines, ...report },
-            text: [...files, ...text, 'In the model, in place of what it has there (keep a prop of the component where a number came from one):', ...lines.map((line) => `  ${line}`)].join('\n'),
+            text: [...files, ...text, ...(flags.component !== undefined && report.brightness !== 1 ? ['`brightness` was measured in the light this command shows a component in. Without --component it is measured in the light of the document.'] : []), 'In the model, in place of what it has there (keep a prop of the component where a number came from one):', ...lines.map((line) => `  ${line}`)].join('\n'),
         });
     }), { withoutDocument: flags.component !== undefined });
 }

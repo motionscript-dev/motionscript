@@ -57,7 +57,8 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
     const views = photos.map((photo) => viewOf(photo.camera!, photo.reference));
     const by = await brightnessOf(stage, subject.omit, views, photos.map(photoOf), (factor) => { brightness = factor; return materials(colours); });
     // Two parts in a hundred nobody sees.
-    brightness = by === null || Math.abs(Math.log(by)) < 0.03 ? 1 : round(by, 2);
+    brightness = by === null || by > DIM || Math.abs(Math.log(by)) < 0.03 ? 1 : round(by, 2);
+    if (by !== null && by > DIM) notes.push("This stage is much dimmer at this time than the photos, so the colours were left as they are and look dark in it. For a scene of the evening that is right; else set the lights, or take a brighter time.");
     if (brightness !== 1) for (const picture of colours.flat.values()) lighten(picture, brightness);
 
     // The first photo, and the one from the side most unlike it.
@@ -106,6 +107,9 @@ export async function wrapStage(stage: Stage3D, options: StageWrapOptions3D): Pr
     });
     return { tiled: wrap.tiled && { color: wrap.tiled.color, map: wrap.tiled.map }, models, sheet: composeSheet(frames, 2).sheet, report, text: [...linesOf(report), ...notes] };
 }
+
+/** A stage that wants the colours lighter by more than this is dark on purpose or not lit yet, and white paint would come out of making up for it. */
+const DIM = 2;
 
 /** What `brightness` makes the model as bright, in this stage's light, as the photos show it. `null` where too little of it shows. */
 async function brightnessOf(stage: Stage3D, omit: readonly number[], views: ReturnType<typeof viewOf>[], photos: readonly WrapPhoto[], materials: (brightness: number) => ReadonlyMap<number, { material: Material3D; parts?: Record<string, Material3D> }>): Promise<number | null> {

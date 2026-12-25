@@ -412,9 +412,10 @@ export default component3d({ key: "slab", render: (ctx) => { ctx.draw(new Graphi
             write('slab.json', scene);
             return (await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--light', '0', ...SOFTWARE)).json.brightness;
         };
-        const [dim, bright] = [await brightness(0.4), await brightness(0.8)];
+        const [dim, bright] = [await brightness(0.8), await brightness(1.6)];
         expect(dim / bright).toBeGreaterThan(1.8);
         expect(dim / bright).toBeLessThan(2.2);
+        expect(await brightness(0.05)).toBe(1);
     }, 90_000);
 
     it('gives photos the relief a lit material has', async (context) => {
