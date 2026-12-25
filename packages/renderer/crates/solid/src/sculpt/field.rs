@@ -512,7 +512,7 @@ impl Shape {
                         let one = l.pieces.len() as f64 / self.places.len() as f64;
                         let along = (((near.at.0 as f64 + near.at.1) - i as f64 * one) / one).clamp(0.0, 1.0);
                         let (far, k) = (l.far(&near, i), blend[0] + (blend[1] - blend[0]) * along);
-                        faced = (self.turn > 0.0 && faces(far.0, k + more)).then(|| l.faces(p, r, &near, far.1, i, self.turn));
+                        faced = (self.turn > 0.0 && faces(far.0, k + more)).then(|| l.faces(p, r, &near, far, i, self.turn));
                         (far, k)
                     }
                 },

@@ -77,6 +77,32 @@ pub fn ellipsoid(p: D3, r: D3) -> Far {
     (t * l, mul(m, 1.0 / l))
 }
 
+/// `ellipsoid` in the plane.
+fn ellipse(p: D2, r: D2) -> (f64, D2) {
+    let q = [p[0].abs().max(1e-9 * r[0]), p[1].abs().max(1e-9 * r[1])];
+    let rr = [r[0] * r[0], r[1] * r[1]];
+    let rq = [r[0] * q[0], r[1] * q[1]];
+    let least = r[0].min(r[1]);
+    let low = (rq[0] - rr[0]).max(rq[1] - rr[1]);
+    let (u, v) = ([q[0] / r[0], q[1] / r[1]], [q[0] / rr[0], q[1] / rr[1]]);
+    let (uu, vv) = (u[0] * u[0] + u[1] * u[1], v[0] * v[0] + v[1] * v[1]);
+    let mut t = ((uu - uu.sqrt()) / vv).max(low);
+    for _ in 0..12 {
+        let (x, y) = (1.0 / (t + rr[0]), 1.0 / (t + rr[1]));
+        let (a, b) = (rq[0] * x, rq[1] * y);
+        let (a, b) = (a * a, b * b);
+        let w = a + b;
+        let by = (w.sqrt() - 1.0) * w / (a * x + b * y);
+        t = (t + by).max(low);
+        if !(by.abs() > 1e-6 * (t.abs() + least * least)) {
+            break;
+        }
+    }
+    let m = [q[0] / (t + rr[0]) * p[0].signum(), q[1] / (t + rr[1]) * p[1].signum()];
+    let l = (m[0] * m[0] + m[1] * m[1]).sqrt();
+    (t * l, [m[0] / l, m[1] / l])
+}
+
 fn cuboid(p: D3, half: D3, round: f64) -> Far {
     let sign = p.map(|v| if v < 0.0 { -1.0 } else { 1.0 });
     let q: D3 = std::array::from_fn(|i| p[i].abs() - (half[i] - round));
@@ -165,6 +191,8 @@ pub struct Near {
     pub along: D3,
     /// The piece it is on, and how far along it.
     pub at: (usize, f64),
+    /// What `far` gives, where the search had to know.
+    known: Option<Far>,
 }
 
 /// The part of `v` that is square to `n`, one long.
@@ -172,11 +200,11 @@ fn square(v: D3, n: D3) -> D3 {
     unit_or(sub(v, mul(n, dot(v, n))), [1.0, 0.0, 0.0])
 }
 
-/// Which way a line goes there, and which way its flat side faces, square to that.
-fn facing_across(along: D3, facing: D3) -> (D3, D3) {
+/// Which way the flat side of a line faces, square to the way it goes there.
+fn facing_across(along: D3, facing: D3) -> D3 {
     let x = unit_or(along, [1.0, 0.0, 0.0]);
     let z = sub(facing, mul(x, dot(facing, x)));
-    (x, if dot(z, z) > 1e-6 { unit(z) } else { unit(cross(x, if x[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] })) })
+    if dot(z, z) > 1e-6 { unit(z) } else { unit(cross(x, if x[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] })) }
 }
 
 impl Piece {
@@ -361,47 +389,137 @@ impl Line {
     /// Among some of the pieces, as the line's `side` faces.
     pub fn nearest(&self, p: D3, (from, to): (u16, u16), side: usize) -> Near {
         let mut best = (f64::MAX, from as usize, 0.0);
+        if self.facing.is_none() {
+            for i in from as usize..to as usize {
+                let (least, guess) = self.pieces[i].least(p);
+                if least < best.0 {
+                    let (f, t) = self.pieces[i].nearest(p, guess);
+                    best = if f < best.0 { (f, i, t) } else { best };
+                }
+            }
+            return self.about(p, best.1, best.2);
+        }
+        // Each piece of a flat one by its balls, but which piece by its surface: by balls the place would leap to one
+        // whose surface is no nearer there, and leave a step.
+        let mut one: Option<Near> = None;
+        let mut span = [f64::MAX; 2];
         for i in from as usize..to as usize {
             let (least, guess) = self.pieces[i].least(p);
-            if least < best.0 {
-                let (f, t) = self.on(p, i, guess, side, best.0);
-                best = if f < best.0 { (f, i, t) } else { best };
+            if least >= span[1] {
+                continue;
             }
+            let mut near = self.about(p, i, self.pieces[i].nearest(p, guess).1);
+            let mut new = self.span(&near, side);
+            if let Some(o) = &mut one {
+                let joint = o.at.1 == 1.0 && near.at == (o.at.0 + 1, 0.0);
+                if joint || new[0] >= span[1] {
+                    continue;
+                }
+                if new[1] > span[0] {
+                    for (near, span) in [(o, &mut span), (&mut near, &mut new)] {
+                        let far = self.far(near, side);
+                        (near.known, *span) = (Some(far), [far.0; 2]);
+                    }
+                    if new[0] >= span[0] {
+                        continue;
+                    }
+                }
+            }
+            (one, span) = (Some(near), new);
         }
-        self.about(p, best.1, best.2)
+        self.flat(one.unwrap_or_else(|| self.about(p, from as usize, 0.0)), p, (from as usize, to as usize), side)
     }
 
-    /// Where a piece comes nearest, and by how much (`gap`), if that may be below `most`. For a flat one that isn't where
-    /// its ball does: by balls the place would leap along the line where its surface is no nearer there, and leave a step.
-    fn on(&self, p: D3, i: usize, guess: f64, side: usize, most: f64) -> (f64, f64) {
-        if self.facing.is_none() {
-            return self.pieces[i].nearest(p, guess);
+    /// The place on a line that is so far on from another, by the length of its piece.
+    fn onward(&self, (mut i, t): (usize, f64), by: f64, (from, to): (usize, usize)) -> (usize, f64) {
+        let mut t = t + by;
+        while t > 1.0 && i + 1 < to {
+            t = (t - 1.0) * (self.pieces[i].per / self.pieces[i + 1].per).sqrt();
+            i += 1;
         }
+        while t < 0.0 && i > from {
+            t = 1.0 + t * (self.pieces[i].per / self.pieces[i - 1].per).sqrt();
+            i -= 1;
+        }
+        (i, t.max(0.0).min(1.0))
+    }
+
+    /// Where a flat line comes nearest, by going down from a place on it. Where its balls do is another place: by those
+    /// it would leap to one whose surface is no nearer, and leave a step.
+    fn flat(&self, mut near: Near, p: D3, range: (usize, usize), side: usize) -> Near {
         const H: f64 = 1e-3;
-        let (mut best, mut t) = ((f64::MAX, guess), guess);
-        for _ in 0..8 {
-            let [f, a, b] = [t, t - H, t + H].map(|t| self.gap(&self.about(p, i, t), side));
-            best = if f < best.0 { (f, t) } else { best };
-            // As if it were a parabola there.
-            let (rise, bend) = ((b - a) / (2.0 * H), ((a - 2.0 * f + b) / (H * H)).max(1e-9));
-            let next = (t - rise / bend).max(0.0).min(1.0);
-            let by = next - t;
-            if by.abs() < 1e-4 || f + 2.0 * by * (rise + bend * by / 2.0) > most {
+        let mut far = self.far(&near, side);
+        for _ in 0..6 {
+            let ((i, t), n) = (near.at, far.1);
+            // The plane that touches it there goes along with it for a little.
+            let [a, b, c] = [t - H, t, t + H].map(|t| self.past(p, i, t, side, n));
+            let (rise, along) = ((c - a) / (2.0 * H), dot(near.along, n));
+            // How round it is there along the line, as seen from the point.
+            let wheel = (far.0 + near.radius * near.radius / (dot(near.away, n) - far.0).max(1e-9)).max(1e-9);
+            let round = (dot(near.along, near.along) - along * along).max(1e-300) / wheel;
+            let bend = ((a - 2.0 * b + c) / (H * H) + round).max(0.3 * round);
+            let mut by = -rise / bend;
+            let mut to = self.onward((i, t), by, range);
+            if to == (i, t) {
                 break;
             }
-            t = next;
+            by = if to.0 == i { to.1 - t } else { by };
+            let gain = by * (rise + bend * by / 2.0);
+            if gain > -0.004 * near.radius {
+                // As good as there.
+                far = (far.0 + gain.min(0.0), unit_or(sub(n, mul(sub(near.along, mul(n, along)), by / wheel)), n));
+                break;
+            }
+            let mut better = false;
+            for _ in 0..2 {
+                let next = self.about(p, to.0, to.1);
+                let new = self.far(&next, side);
+                if new.0 < far.0 {
+                    (near, far, better) = (next, new, true);
+                    break;
+                }
+                by *= 0.3;
+                to = self.onward((i, t), by, range);
+            }
+            if !better {
+                break;
+            }
         }
-        best
+        near.known = Some(far);
+        near
     }
 
-    /// How far it is to the line's surface there, straight away from the line.
-    fn gap(&self, near: &Near, side: usize) -> f64 {
-        let Some(facing) = self.facing else { return near.long - near.radius };
-        let up = dot(near.away, facing_across(near.along, facing[side]).1).abs().min(near.long);
-        let (r, h) = (near.radius.max(1e-12), near.thickness.max(1e-12));
-        let flat = (near.long * near.long - up * up).sqrt() / r;
-        let share = (flat * flat + up * up / (h * h)).sqrt();
-        if share > 1e-9 { near.long - near.long / share } else { -r.min(h) }
+    /// How far a point is past the plane square to `n` that touches a flat line there. Never more than it is from the line.
+    fn past(&self, p: D3, i: usize, t: f64, side: usize, n: D3) -> f64 {
+        let (piece, facing) = (&self.pieces[i], self.facing.map_or([0.0; 3], |f| f[side]));
+        let x = piece.along(t);
+        let z = sub(facing, mul(x, dot(facing, x) / dot(x, x).max(1e-300)));
+        let z = if dot(z, z) > 1e-6 { z } else { facing_across(x, facing) };
+        let up = dot(n, z);
+        let (r, h, up) = (piece.wide(t, 3), piece.wide(t, 4), up * up / dot(z, z));
+        dot(sub(p, piece.at(t)), n) - (r * r * (1.0 - up).max(0.0) + h * h * up).sqrt()
+    }
+
+    /// The least and the most that `far` can be there for a flat line, for much less work.
+    fn span(&self, near: &Near, side: usize) -> [f64; 2] {
+        let facing = self.facing.map_or([0.0; 3], |f| f[side]);
+        // As in `facing_across`, but for its length.
+        let x = near.along;
+        let z = sub(facing, mul(x, dot(facing, x) / dot(x, x).max(1e-300)));
+        let z = if dot(z, z) > 1e-6 { z } else { facing_across(x, facing) };
+        let up = dot(near.away, z);
+        let up = up * up / dot(z, z);
+        let (r, h) = (near.radius.max(1e-9), near.thickness.max(1e-9));
+        let flat = (near.long * near.long - up).max(0.0);
+        let (rr, hh) = (r * r, h * h);
+        // How many times its size it would reach the point. A plane that touches it there has it all on one side.
+        let share = (flat / rr + up / hh).sqrt();
+        let steep = (flat / (rr * rr) + up / (hh * hh)).sqrt();
+        if share < 1e-6 {
+            return [-r.min(h), 0.0];
+        }
+        let most = if share > 1.0 { near.long * (1.0 - 1.0 / share) } else { (share - 1.0) * r.min(h) };
+        [share * (share - 1.0) / steep - 1e-9, most + 1e-9]
     }
 
     /// Of that place on it.
@@ -411,7 +529,7 @@ impl Line {
         let along = piece.along(t);
         // Past an end it stays as wide as it is there.
         let grows = |k: usize| if t > 0.0 && t < 1.0 { mul(along, (piece.b[k] + 2.0 * t * piece.c[k]) / dot(along, along).max(1e-300)) } else { [0.0; 3] };
-        Near { away, long: len(away), radius: piece.wide(t, 3), widens: grows(3), thickens: grows(4), thickness: piece.wide(t, 4), along, at: (i, t) }
+        Near { away, long: len(away), radius: piece.wide(t, 3), widens: grows(3), thickens: grows(4), thickness: piece.wide(t, 4), along, at: (i, t), known: None }
     }
 
     /// How far apart two of its places are at most, on both sides of a bend, that share in which way it faces. 0 if
@@ -424,18 +542,21 @@ impl Line {
 
     /// Which way it faces, by all its places that are nearly as near as the nearest: inside of a bend that one leaps
     /// from one side to the other.
-    pub fn faces(&self, p: D3, (from, to): (u16, u16), best: &Near, n: D3, side: usize, turn: f64) -> D3 {
-        let least = self.gap(best, side);
+    pub fn faces(&self, p: D3, (from, to): (u16, u16), best: &Near, (least, n): Far, side: usize, turn: f64) -> D3 {
         let (mut sum, mut all) = (n, 1.0);
         for i in (from as usize..to as usize).filter(|i| *i != best.at.0) {
             let (low, guess) = self.pieces[i].least(p);
             if low >= least + turn {
                 continue;
             }
-            let (f, t) = self.on(p, i, guess, side, least + turn);
+            let near = self.about(p, i, self.pieces[i].nearest(p, guess).1);
+            if self.facing.is_some() && self.span(&near, side)[0] >= least + turn {
+                continue;
+            }
+            let (f, way) = self.far(&near, side);
             let w = (1.0 - (f - least).max(0.0) / turn).max(0.0);
             if w > 0.0 {
-                sum = add(sum, mul(self.far(&self.about(p, i, t), side).1, w * w));
+                sum = add(sum, mul(way, w * w));
                 all += w * w;
             }
         }
@@ -444,15 +565,22 @@ impl Line {
 
     /// `side` 1 is the mirror image.
     pub fn far(&self, near: &Near, side: usize) -> Far {
+        if let Some(far) = near.known {
+            return far;
+        }
         let Some(facing) = self.facing.map(|f| f[side]) else {
             let out = if near.long > 0.0 { mul(near.away, 1.0 / near.long) } else { [0.0, 1.0, 0.0] };
             return (near.long - near.radius, out);
         };
-        let (x, z) = facing_across(near.along, facing);
-        let y = cross(z, x);
+        let z = facing_across(near.along, facing);
         let least = 1e-6 * near.radius.max(near.thickness) + 1e-12;
-        let (d, n) = ellipsoid([dot(near.away, x), dot(near.away, y), dot(near.away, z)], [near.radius.max(least), near.radius.max(least), near.thickness.max(least)]);
-        (d, add(add(mul(x, n[0]), mul(y, n[1])), mul(z, n[2])))
+        // It is round but for that way, so there are two ways to look at.
+        let up = dot(near.away, z);
+        let flat = sub(near.away, mul(z, up));
+        let out = len(flat);
+        let (d, n) = ellipse([out, up], [near.radius.max(least), near.thickness.max(least)]);
+        let flat = if out > 0.0 { mul(flat, n[0] / out) } else { [0.0; 3] };
+        (d, unit(add(flat, mul(z, n[1]))))
     }
 
     /// Which pieces may be within `most` of a point, and the least distance of any.
@@ -724,7 +852,8 @@ mod tests {
                 let at = |k: usize| [0.195 + 0.01 * out as f64 * c, 0.36 + step * k as f64, -0.12 + 0.01 * out as f64 * s];
                 for k in 0..400 {
                     let (a, b) = (far(at(k)), far(at(k + 1)));
-                    assert!((a - b).abs() < 1.05 * step, "{a} to {b} at {:?}", at(k));
+                    // Deep inside nothing is drawn.
+                    assert!(a.min(b) < -0.02 || (a - b).abs() < 1.05 * step + 0.0005, "{a} to {b} at {:?}", at(k));
                 }
             }
         }

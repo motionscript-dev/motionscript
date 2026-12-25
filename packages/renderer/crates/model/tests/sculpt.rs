@@ -795,26 +795,28 @@ fn advice_suits_a_sculpture() {
 /// be found by going straight to it.
 #[test]
 fn hair_can_be_laid_on_in_rows() {
-    let mut locks = Vec::new();
-    for row in 0..5 {
-        for i in 0..14 {
-            let around = (i as f64 + 0.5 * (row % 2) as f64) / 14.0 * 360.0;
-            let points: Vec<String> = (0..4)
-                .map(|k| {
-                    let (a, down) = ((around + 6.0 * k as f64).to_radians(), (100.0 - 20.0 * row as f64 + 12.0 * k as f64 - 20.0).to_radians());
-                    let (across, up) = (turned(down), turned(down + std::f64::consts::FRAC_PI_2));
-                    format!("[{},{},{}]", across * turned(a), up, across * turned(a + std::f64::consts::FRAC_PI_2))
-                })
-                .collect();
-            locks.push(format!(r#"{{"op":"tube","name":"lock","points":[{}],"radius":[0.05,0.1,0.08,0.02],"thickness":[0.03,0.06,0.05,0.02],"onto":"nearest","blend":0.02}}"#, points.join(",")));
+    for turn in [6.0, 0.0] {
+        let mut locks = Vec::new();
+        for row in 0..5 {
+            for i in 0..14 {
+                let around = (i as f64 + 0.5 * (row % 2) as f64) / 14.0 * 360.0;
+                let points: Vec<String> = (0..4)
+                    .map(|k| {
+                        let (a, down) = ((around + turn * k as f64).to_radians(), (100.0 - 20.0 * row as f64 + 12.0 * k as f64 - 20.0).to_radians());
+                        let (across, up) = (turned(down), turned(down + std::f64::consts::FRAC_PI_2));
+                        format!("[{},{},{}]", across * turned(a), up, across * turned(a + std::f64::consts::FRAC_PI_2))
+                    })
+                    .collect();
+                locks.push(format!(r#"{{"op":"tube","name":"lock","points":[{}],"radius":[0.05,0.1,0.08,0.02],"thickness":[0.03,0.06,0.05,0.02],"onto":"nearest","blend":0.02}}"#, points.join(",")));
+            }
         }
-    }
-    for detail in ["", r#""detail":0.05,"#, r#""detail":0.08,"#] {
-        let m = made(&format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt",{detail}"edits":[{{"op":"sphere","radius":1}},{}]}}}}}}"#, locks.join(","))).unwrap_or_else(|e| panic!("{detail} {e}"));
-        let w = weld(&m);
-        assert!(edges(&w).0 == 0 && pieces(&w).len() < 3, "{detail} {:?}", m.notes);
-        let far = w.points.iter().map(|p| dot(*p, *p).sqrt()).fold(0.0, f64::max);
-        assert!(far < 1.35, "each lies on the ones below, and none flies off: {far}");
+        for detail in ["", r#""detail":0.05,"#, r#""detail":0.08,"#] {
+            let m = made(&format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt",{detail}"edits":[{{"op":"sphere","radius":1}},{}]}}}}}}"#, locks.join(","))).unwrap_or_else(|e| panic!("{detail} {e}"));
+            let w = weld(&m);
+            assert!(edges(&w).0 == 0 && pieces(&w).len() < 3, "{detail} {:?}", m.notes);
+            let far = w.points.iter().map(|p| dot(*p, *p).sqrt()).fold(0.0, f64::max);
+            assert!(far < 1.35, "each lies on the ones below, and none flies off: {far}");
+        }
     }
 }
 
