@@ -96,6 +96,7 @@ describe('arguments', () => {
         expect(parseInvocation(['review', '--target=-1,0,0']).flags.target).toBe('-1,0,0');
         expect(() => parseInvocation(['review', '--target', '--real'])).toThrow(expect.objectContaining({ code: 'INVALID_OPTION' }));
         expect(() => parseInvocation(['review', '--real', '-1'])).toThrow(expect.objectContaining({ code: 'INVALID_OPTION' }));
+        expect(parseInvocation(['form', '--detail', '-0.1,1,2,0.1,2,3', '--body']).flags).toMatchObject({ detail: '-0.1,1,2,0.1,2,3', body: true });
         expect(() => parseInvocation(['check', '--nope'])).toThrow(expect.objectContaining({ code: 'INVALID_OPTION', fix: expect.stringMatching(/--help/) }));
     });
 

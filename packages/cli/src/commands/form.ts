@@ -19,9 +19,10 @@ export async function form(ctx: Context): Promise<Outcome> {
     const source = path.resolve(cwd, flags.camera), json = readJson(source), photos = readPhotos(ctx, 'form', USAGE);
     const triangles = numberFlag(flags.triangles, 'triangles', (n) => Number.isInteger(n) && n >= 1000 && n <= 2_000_000);
     const scale = numberFlag(flags.scale, 'scale'), start = flags.start === undefined ? undefined : await startOf(ctx, flags.start);
+    const detail = flags.detail === undefined ? undefined : boxOf(flags.detail);
     const { root, publicDir } = resolveProject(cwd, undefined, true), name = fileName(flags.name ?? path.basename(source).replace(/(\.camera)?\.json$/i, '')), began = performance.now();
     const made = await formOfPhotos3D({
-        photos, start, scale, triangles, body: Boolean(flags.body), marks: marksOf(json),
+        photos, start, detail, scale, triangles, body: Boolean(flags.body), marks: marksOf(json),
         onStep: (what, done) => ctx.io.err(`form: ${String(Math.round(done * 100)).padStart(3)}% after ${Math.round((performance.now() - began) / 1000)} s: ${what}`),
     });
     const model = path.join(publicDir, 'forms', `${name}.glb`), sheet = path.resolve(cwd, flags.out ?? path.join(root, 'out', 'form', `${name}.png`)), cameras = path.join(path.dirname(source), `${name}.form.camera.json`);
@@ -38,6 +39,14 @@ export async function form(ctx: Context): Promise<Outcome> {
             `The cameras belong to it as corrected: go on with --camera ${path.relative(cwd, cameras) || cameras}, in \`compare\` and to lay the photos on it with \`wrap\`.`,
         ].join('\n'),
     };
+}
+
+/** Two opposite corners, in whichever order. */
+function boxOf(text: string): { min: [number, number, number]; max: [number, number, number] } {
+    const n = text.split(',').map((v) => (v.trim() === '' ? NaN : Number(v)));
+    if (n.length !== 6 || n.some((v) => !Number.isFinite(v)) || [0, 1, 2].some((c) => n[c] === n[c + 3])) throw new CliError(`--detail ${text} is not a box.`, 'Give two opposite corners of a box around the part, in the units of the cameras: --detail x0,y0,z0,x1,y1,z1', 'INVALID_OPTION');
+    const of = (pick: (a: number, b: number) => number) => [0, 1, 2].map((c) => pick(n[c], n[c + 3])) as [number, number, number];
+    return { min: of(Math.min), max: of(Math.max) };
 }
 
 /** A .glb file, or what a 3D component draws. */

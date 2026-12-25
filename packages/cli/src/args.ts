@@ -64,6 +64,7 @@ const OPTIONS = {
     relief: { type: 'string' },
     start: { type: 'string' },
     body: { type: 'boolean' },
+    detail: { type: 'string' },
     triangles: { type: 'string' },
 } as const;
 

@@ -1,6 +1,7 @@
 import type { StagePicture3D } from "../stage3d/stage";
 import { eachPixel } from "../photo-wrap/raster";
 import { unwrap } from "../photo-wrap/unwrap";
+import { shareIn, type Box } from "./detail";
 import { normalsOf, type Mesh } from "./mesh";
 import { simplified } from "./simplify";
 
@@ -18,13 +19,25 @@ export interface FormModel {
 /** Pixels free around each patch of the picture. */
 const GAP = 6;
 
-export function modelOf(fine: Mesh, triangles: number): FormModel {
-    const light = simplified(fine, triangles), facing = normalsOf(light), spacing = spacingOf(fine), area = areaOf(fine);
+/** Of the triangles, those of a part that is to be finer. */
+const PART = 0.4;
+
+/** `detail` gets half as many triangles again as the whole has, or as many as the fine surface has there. */
+export function modelOf(fine: Mesh, triangles: number, detail?: Box): FormModel {
+    const light = detail ? simplified(fine, triangles * 1.5, heedOf(fine, shareIn(detail, fine.at))) : simplified(fine, triangles), facing = normalsOf(light), spacing = spacingOf(fine) * (detail ? 0.5 : 1), area = areaOf(fine);
     // As fine as the surface it is taken from, and no finer.
     const size = [1024, 2048, 4096].find((side) => Math.sqrt(area / 0.6) / side <= spacing) ?? 4096;
     const { uv, index, from } = unwrap(light.at, facing, light.index, { size, gap: GAP });
     const position = Float32Array.from({ length: from.length * 3 }, (_, i) => light.at[from[Math.floor(i / 3)] * 3 + (i % 3)]), normal = Float32Array.from(position, (_, i) => facing[from[Math.floor(i / 3)] * 3 + (i % 3)]);
-    return { position, normal, uv, index, relief: baked(fine, spacing, { position, normal, uv, index }, size) };
+    return { position, normal, uv, index, relief: baked(fine, spacing, detail, { position, normal, uv, index }, size) };
+}
+
+/** How much dearer it is to leave the fine surface at each vertex, so that the part gets its triangles. */
+function heedOf(fine: Mesh, share: Float64Array): Float64Array {
+    const part = areaOf({ at: fine.at, index: fine.index.filter((_, i) => { const t = i - (i % 3); return share[fine.index[t]] > 0 && share[fine.index[t + 1]] > 0 && share[fine.index[t + 2]] > 0; }) }) / areaOf(fine);
+    // What an edge costs goes with the fourth power of its length, and triangles with one over its square.
+    const dearer = Math.max(1, (PART / (1 - PART)) * ((1 - part) / Math.max(part, 1e-4))) ** 2;
+    return share.map((v) => 1 + (dearer - 1) * v);
 }
 
 export function areaOf({ at, index }: Mesh): number {
@@ -44,8 +57,8 @@ function spacingOf({ at, index }: Mesh): number {
 }
 
 /** The fine surface's normals near each spot of the light one, in the frame a renderer makes of the places in the picture. */
-function baked(fine: Mesh, spacing: number, { position, normal, uv, index }: Omit<FormModel, "relief">, size: number): StagePicture3D {
-    const near = gridOf(fine.at, spacing * 1.6), facing = normalsOf(fine), data = new Uint8Array(size * size * 4), set = new Uint8Array(size * size), to = new Float64Array(3), reach = (spacing * 1.6) ** 2;
+function baked(fine: Mesh, spacing: number, detail: Box | undefined, { position, normal, uv, index }: Omit<FormModel, "relief">, size: number): StagePicture3D {
+    const wide = spacing * (detail ? 2 : 1) * 1.6, near = gridOf(fine.at, wide), facing = normalsOf(fine), data = new Uint8Array(size * size * 4), set = new Uint8Array(size * size), to = new Float64Array(3), share = detail && shareIn(detail, position);
     for (let t = 0; t < index.length; t += 3) {
         const [a, b, c] = [index[t], index[t + 1], index[t + 2]], U = (v: number) => uv[v * 2] * size, V = (v: number) => uv[v * 2 + 1] * size;
         const u1 = U(b) - U(a), v1 = V(b) - V(a), u2 = U(c) - U(a), v2 = V(c) - V(a), det = u1 * v2 - u2 * v1;
@@ -53,6 +66,7 @@ function baked(fine: Mesh, spacing: number, { position, normal, uv, index }: Omi
         const e1 = [0, 1, 2].map((k) => position[b * 3 + k] - position[a * 3 + k]), e2 = [0, 1, 2].map((k) => position[c * 3 + k] - position[a * 3 + k]);
         const f = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], ff = f[0] ** 2 + f[1] ** 2 + f[2] ** 2;
         if (ff === 0) continue;
+        const reach = (wide * (share && Math.min(share[a], share[b], share[c]) > 0 ? 0.5 : 1)) ** 2;
         // Which way each of the picture's axes runs on the triangle, steepest.
         const slope = (p: number, q: number) => { const g = [0, 1, 2].map((k) => (p * (e2[(k + 1) % 3] * f[(k + 2) % 3] - e2[(k + 2) % 3] * f[(k + 1) % 3]) + q * (f[(k + 1) % 3] * e1[(k + 2) % 3] - f[(k + 2) % 3] * e1[(k + 1) % 3])) / ff); return g; };
         const right = slope(u1, u2), down = slope(v1, v2), k = 1 / Math.sqrt(Math.max(right[0] ** 2 + right[1] ** 2 + right[2] ** 2, down[0] ** 2 + down[1] ** 2 + down[2] ** 2));

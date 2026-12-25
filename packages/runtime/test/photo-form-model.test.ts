@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { formOfPhotos3D } from "../src/stage3d/form";
+import { finerIn, shareIn } from "../src/photo-form/detail";
 import { formGlb, meshOfGlb } from "../src/photo-form/glb";
 import { matrixOf } from "../src/photo-form/lens";
-import { normalsOf } from "../src/photo-form/mesh";
+import { normalsOf, type Mesh } from "../src/photo-form/mesh";
 import { areaOf, modelOf } from "../src/photo-form/model";
 import { simplified } from "../src/photo-form/simplify";
 import { lensAt, offBy, photosOf, reachOfStone, shaped } from "./photo-form.fixtures";
@@ -16,17 +17,34 @@ const given = (turns: readonly number[]) => photosOf(shaped(reachOfStone), turns
     camera: { size: { width, height }, camera: { type: "perspective" as const, position: { x: lens.eye[0], y: lens.eye[1], z: lens.eye[2] }, lookAt: { x: 0, y: 0, z: 0 }, fov: (Math.atan(height / 2 / lens.focal) * 360) / Math.PI } },
 }));
 
+const isClosed = ({ index }: Mesh) => {
+    const sides = new Map<string, number>();
+    for (let i = 0; i < index.length; i++) { const a = index[i], b = index[i % 3 === 2 ? i - 2 : i + 1], key = `${Math.min(a, b)} ${Math.max(a, b)}`; sides.set(key, (sides.get(key) ?? 0) + (a < b ? 1 : -1)); }
+    return [...sides.values()].every((v) => v === 0);
+};
+
 describe("a form light enough to show", () => {
     const fine = shaped(reachOfStone, 0.02);
 
     it("has few triangles, is closed and lies where the fine one does", () => {
-        const light = simplified(fine, 4000), sides = new Map<string, number>();
+        const light = simplified(fine, 4000);
         expect(fine.index.length / 3).toBeGreaterThan(30_000);
         expect(light.index.length / 3).toBeLessThanOrEqual(4000);
-        for (let i = 0; i < light.index.length; i++) { const a = light.index[i], b = light.index[i % 3 === 2 ? i - 2 : i + 1], key = `${Math.min(a, b)} ${Math.max(a, b)}`; sides.set(key, (sides.get(key) ?? 0) + (a < b ? 1 : -1)); }
-        expect([...sides.values()].every((v) => v === 0)).toBe(true);
+        expect(isClosed(light)).toBe(true);
         expect(offBy(light, reachOfStone, 0, 0.02).most).toBeLessThan(0.15);
         expect(Math.abs(areaOf(light) / areaOf(fine) - 1)).toBeLessThan(0.01);
+    });
+
+    it("is finer in the part asked for, and stays one closed surface", () => {
+        const part = { min: [-0.25, 0.4, -0.3], max: [0.25, 0.9, 0.9] }, inPart = (at: ArrayLike<number>, index: ArrayLike<number>) => { const share = shareIn(part, at); let n = 0; for (let t = 0; t < index.length; t += 3) if (share[index[t]] === 1) n++; return n; };
+        const { mesh } = finerIn(fine, shareIn(part, fine.at));
+        expect(isClosed(mesh)).toBe(true);
+        expect(inPart(mesh.at, mesh.index) / inPart(fine.at, fine.index)).toBeCloseTo(4, 0);
+        expect(areaOf(mesh)).toBeCloseTo(areaOf(fine), 6);
+        const plain = modelOf(fine, 4000), light = modelOf(mesh, 4000, part), more = inPart(light.position, light.index);
+        expect(light.index.length / 3).toBeLessThanOrEqual(6000);
+        expect(more).toBeGreaterThan(3 * inPart(plain.position, plain.index));
+        expect(light.index.length / 3 - more).toBeGreaterThan(0.6 * (plain.index.length / 3));
     });
 
     it("has the fine one's relief in its normal picture, by the picture's own right and up", () => {
@@ -74,15 +92,26 @@ describe("a form of photos", () => {
 
     it("gives the body and says why where photos stand too far apart", async () => {
         const { report, text } = await formOfPhotos3D({ photos: given([0, 90]), triangles: 5000 });
-        expect(report).toMatchObject({ compared: false, measured: 0 });
+        expect(report).toMatchObject({ compared: false, measured: 0, depthOpen: false });
         expect(text.join("\n")).toMatch(/too far apart to compare \(p0 to p1: (89|90) degrees\)/);
         expect(report.photos.every((p) => p.overlap > 0.95)).toBe(true);
     }, 120_000);
 
+    it("says that the depth is open where all photos are from one side", async () => {
+        const { report, text } = await formOfPhotos3D({ photos: given([0, 16]), body: true, triangles: 5000 });
+        expect(report.depthOpen).toBe(true);
+        expect(text.join("\n")).toMatch(/How deep it is was not measured/);
+    }, 120_000);
+
+    it("says where the thing is when a finer part is asked for beside it", async () => {
+        await expect(formOfPhotos3D({ photos: given([0, 20]), body: true, detail: { min: [4, 4, 4], max: [5, 5, 5] } })).rejects.toMatchObject({ code: "INVALID_OPTION", fix: expect.stringMatching(/reaches from -0\.\d+/) });
+    }, 60_000);
+
     it("says what a photo lacks", async () => {
-        const [photo] = given([0]);
-        await expect(formOfPhotos3D({ photos: [{ ...photo, mask: undefined }] })).rejects.toMatchObject({ code: "INVALID_MASK" });
-        await expect(formOfPhotos3D({ photos: [{ ...photo, camera: undefined }] })).rejects.toMatchObject({ code: "INVALID_CAMERA" });
-        await expect(formOfPhotos3D({ photos: [photo], start: new Uint8Array(30) })).rejects.toMatchObject({ code: "INVALID_OPTION" });
+        const [photo, other] = given([0, 20]);
+        await expect(formOfPhotos3D({ photos: [{ ...photo, mask: undefined }, other] })).rejects.toMatchObject({ code: "INVALID_MASK" });
+        await expect(formOfPhotos3D({ photos: [{ ...photo, camera: undefined }, other] })).rejects.toMatchObject({ code: "INVALID_CAMERA" });
+        await expect(formOfPhotos3D({ photos: [photo, other], start: new Uint8Array(30) })).rejects.toMatchObject({ code: "INVALID_OPTION", message: expect.not.stringContaining("one photo") });
+        await expect(formOfPhotos3D({ photos: [photo] })).rejects.toMatchObject({ code: "INVALID_OPTION", message: "There is only one photo." });
     });
 });
