@@ -277,18 +277,20 @@ Every scene then goes through the same passes, in linear light until the last.
   read with `textureLoad`: no sampler, no texture slot. `low` takes five samples
   of one width, a sampled frame (`Sample3D`) one hard edge from a moved light.
 - **A soft box's rays** (`mesh/panel.wgsl`). A panel is wide and near, so its shadow is no blur of one picture of the scene: it is
-  looked for along eight rays to points all over the panel, over one map seen from its middle (`shadows::panel`). On that map a ray
+  looked for along six rays to points all over the panel, over one map seen from its middle (`shadows::panel`). On that map a ray
   is a line, and what is `w` texels of blur nearer to the light hides its point where the ray is there. What the last step finds,
   at any height, is looked for once more just behind it (`BEHIND`), or something narrow would shade too wide. So a low panel, whose
   middle is under a surface, lights it and is hidden by what stands on it as it should be. Five looks at five distances and one
   straight at the face come first and are shared by four pixels: where none finds anything it is lit, where all do it is dark, and
-  the rays go only as far as they found something. All pixels read nearly the same places of the map: points scattered by noise cost 2 ms
-  more at 1080p, and gave no less error. A preview's map is 2048 texels wide at most, in the second level of a larger texture.
+  the rays go only as far as they found something. The four pixels' rays share one lattice, and every four turn it by noise of their own:
+  without that, a shadow comes out combed into rows, or in blocks. The looks move by a tenth of it, as reading the map at places far
+  apart is what costs: twice that was 0.4 ms more in a room at 1080p, and none left a hard rim where they stop finding anything. A preview's map is 2048 texels wide at most, in the second level of a larger texture.
 - **To a panel's side** the map reaches 74 degrees in a preview and 82 in an export. What casts farther out is looked for at the map's
   edge, moved along the panel's axis: roughly placed, but a wall there is a wall.
 - **A soft box in an export.** Each sample's map is seen from its own point of the panel, and what is around that point (`part`: one
   over the root of the number of samples) is what it knows best. It guesses at the whole panel, and takes back what is wrong with its
-  guess by what it sees of that part, so the sum comes to the truth without the discs that 64 hard shadows leave. Points inside a
+  guess by what it sees of that part, so the sum comes to the truth without the discs that 64 hard shadows leave. The rays of all samples together are what count, so a sample
+  casts two for each of the two parts when there are 16 or more, and at most six: eight each made a frame three times as slow. Points inside a
   wall or under a floor (`shadows::walls`: boxes and sheets that stand straight) go to the other side of the panel, and where they
   are many the scene reports an issue.
 - **No ground** (`ground.rs`, `floored`) where the scene has a floor of its own: it would show only outside the walls, and cost 1 ms or two.
