@@ -34,7 +34,7 @@ export async function withStage3D<T>(
                 return { width, height, data: new Uint8Array(data.buffer) };
             },
             model: (src) => modelInfo3D(src, storage),
-            solid: (solid) => solidMesh(solid, storage)?.position,
+            solid: (solid) => solidMesh(solid, storage),
         }, wanted);
         result = { value: await work(stage) };
     });

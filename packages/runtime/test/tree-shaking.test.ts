@@ -11,7 +11,7 @@ import { rolldown } from "rolldown";
 const BARREL = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 const CONSUMER = "\0consumer";
 
-async function bundle(source: string): Promise<{ code: string; imports: string[] }> {
+async function bundle(source: string): Promise<{ code: string; entry: string; imports: string[] }> {
     const build = await rolldown({
         input: CONSUMER,
         logLevel: "silent",
@@ -26,7 +26,11 @@ async function bundle(source: string): Promise<{ code: string; imports: string[]
     try {
         const { output } = await build.generate({ format: "esm" });
         const chunks = output.flatMap((file) => (file.type === "chunk" ? [file] : []));
-        return { code: chunks.map((c) => c.code).join("\n"), imports: [...new Set(chunks.flatMap((c) => c.imports))] };
+        const own = new Set(chunks.map((c) => c.fileName));
+        return {
+            code: chunks.map((c) => c.code).join("\n"), entry: chunks.filter((c) => c.isEntry).map((c) => c.code).join("\n"),
+            imports: [...new Set(chunks.flatMap((c) => c.imports))].filter((id) => !own.has(id)),
+        };
     } finally {
         await build.close();
     }
@@ -38,6 +42,13 @@ describe("a consumer bundled with rolldown", () => {
 
         expect(imports).toContain("@motionscript/core");
         expect(imports.filter((id) => id !== "@motionscript/core" && !id.startsWith("@motionscript/core/"))).toEqual([]);
+    });
+
+    it("loads what lays photos on a model only when it is called", async () => {
+        const { code, entry } = await bundle(`export { wrapStage3D } from "@motionscript/runtime";`);
+
+        expect(code).toMatch(/wrapPhotos/);
+        expect(entry).not.toMatch(/wrapPhotos/);
     });
 
     it("keeps only the scheduler when only the scheduler is imported", async () => {

@@ -15,12 +15,13 @@ import { render } from './commands/render.js';
 import { review } from './commands/review.js';
 import { still } from './commands/still.js';
 import { themes } from './commands/themes.js';
+import { wrap } from './commands/wrap.js';
 import type { Context } from './context.js';
 import { HELP, helpOf } from './help.js';
 import { errorJson, errorText, processIo, type Io, type Outcome } from './output.js';
 import { cliVersion } from './paths.js';
 
-const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, filmstrip, render, review, camera, compare, themes, fonts, editors, open, pull };
+const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, filmstrip, render, review, camera, compare, wrap, themes, fonts, editors, open, pull };
 
 
 export async function main(argv: readonly string[], io: Io = processIo, env: NodeJS.ProcessEnv = process.env): Promise<number> {

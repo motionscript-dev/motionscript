@@ -294,19 +294,19 @@ function regionOf(wanted: "subject" | "all" | Region3D, { width, height }: Pictu
     return { x, y, width: Math.max(4, Math.min(width, Math.ceil(x1 + room)) - x), height: Math.max(4, Math.min(height, Math.ceil(y1 + room)) - y) };
 }
 
-function comparedSize({ width, height }: PictureSize3D, long: number): PictureSize3D {
+export function comparedSize({ width, height }: PictureSize3D, long: number): PictureSize3D {
     const fit = Math.min(1, long / Math.max(width, height));
     return { width: Math.max(1, Math.round(width * fit)), height: Math.max(1, Math.round(height * fit)) };
 }
 
 /** To within 1%, which a resized copy of a picture is. */
-function sameShape(a: PictureSize3D, b: PictureSize3D): boolean {
+export function sameShape(a: PictureSize3D, b: PictureSize3D): boolean {
     return Math.abs((a.width * b.height) / (a.height * b.width) - 1) < 0.01;
 }
 
 const HOW = "Give the subject white on black, or cut out on a transparent ground, or traced as closed lines of pixels.";
 
-function maskAt(from: StageMask3D, reference: PictureSize3D, size: PictureSize3D, region: Region3D = { x: 0, y: 0, width: reference.width, height: reference.height }): SubjectMask {
+export function maskAt(from: StageMask3D, reference: PictureSize3D, size: PictureSize3D, region: Region3D = { x: 0, y: 0, width: reference.width, height: reference.height }): SubjectMask {
     let mask: SubjectMask;
     if ("outline" in from) {
         if ("data" in from) throw new Stage3DError("Both a mask picture and an outline are given for one photo.", "INVALID_MASK", "Give one of the two.");

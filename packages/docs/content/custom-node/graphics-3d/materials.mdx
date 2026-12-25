@@ -229,6 +229,7 @@ Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', shading: 'unlit' })
 | Builder | Use for |
 |---|---|
 | `Mat.shader` | A surface of your own, in WGSL. See [Shaders](./shaders) |
+| `Mat.wrapped` | Photos laid on a model. See [Photos of the thing itself](#photos-of-the-thing-itself) |
 | `Mat.points` | Point clouds |
 | `Mat.lineBasic` / `Mat.lineDashed` | Lines |
 | `Mat.sprite` | Camera-facing quads |
@@ -382,6 +383,28 @@ new Graphics3D().sphere({ radius: 1, material: Mat.shader(RUST, { uniforms: { am
 ```
 
 Uniform values are free to animate. A change to the source recompiles, so keep it in a constant and drive it through uniforms. [Shaders](./shaders) has the rest: your own colour, moving vertices, textures, buffers, skies and particles.
+
+## Photos of the thing itself
+
+When you have photos of what you modelled, and `motionscript camera` has found where they were taken from, `motionscript wrap` lays them on the finished model:
+
+```bash
+npx motionscript wrap --component stump --camera points.camera.json
+```
+
+It writes two pictures into `public/wraps/stump/` and prints the lines to put in place of the material:
+
+```ts
+const wrap = { color: 'wraps/stump/color.jpg', map: 'wraps/stump/map.png' };
+
+new Graphics3D().shape(stump, { material: Mat.wrapped({ ...wrap, roughness: 0.9 }) });
+```
+
+`Mat.wrapped` finds each spot by where it is on the mesh, so the solid needs no UVs. It takes `roughness`, `metalness`, `brightness` (multiplies the colour) and `relief`, how much higher a light spot stands than a dark one, in the mesh's units: a few millimetres for bark or stone, nothing for paint. `piece` says which mesh it is when the model has several; the printed lines have it filled in. Small changes to the form keep the pictures; after a larger one, run `wrap` again.
+
+A `.glb` whose UVs give every spot a place of its own keeps them: `wrap` writes a copy of the file with the photos as its colour, and you change only the `src` of the `Model3D`.
+
+Give each photo its `mask` and name what stands in front of the subject as `hidden`, or it ends up on the model. Glass and polished metal keep their own material, because a photo of them shows the room. For plain painted things, a material of your own is often cleaner than a photo.
 
 ## Escape hatches, in order
 

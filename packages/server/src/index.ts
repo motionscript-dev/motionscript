@@ -16,7 +16,7 @@ export type {
     ServerTimeline, ServerLayoutOptions, ServerLayoutFrame, ServerAsset, ServerLayoutBox, ServerLayoutText, ServerPixelBounds,
 } from './server-engine.js';
 // Raw RGBA to PNG, for a host composing frames into one picture (a contact sheet) without a decoder of its own.
-export { encodePng } from '@motionscript/renderer-native';
+export { encodeJpeg, encodePng } from '@motionscript/renderer-native';
 // And back: a PNG, JPEG, WebP or GIF as premultiplied pixels, turned as its EXIF says, and those pixels resized.
 export { decodeImage, unpremultiply } from '@motionscript/renderer-native';
 export type { GlbFile } from '@motionscript/renderer';
