@@ -1944,6 +1944,12 @@
     "description": "Two soft boxes and nothing else: their rectangles in polished, satin and brushed metal, lacquer, glass and a glossy floor, and their shadows"
   },
   {
+    "id": "view3d-subsurface",
+    "name": "View3dSubsurface",
+    "section": "3D",
+    "description": "Light inside marble, skin, jade, a leaf and a candle beside plaster, with a sun going round behind them"
+  },
+  {
     "id": "view3d-stage-entries",
     "name": "View3dStageEntries",
     "section": "3D",

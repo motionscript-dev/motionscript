@@ -30,7 +30,7 @@ export const RealOrganic = component3d({
         g3.plane({ width: 24, height: 12, position: [0, 4, -3.6], fill: '#14171d', roughness: 1 });
 
         // Candle: a wax column with a sunken top and drips, a wick and a flame that carries a lamp.
-        const wax = Mat.lit({ fill: '#eaddba', roughness: 0.42 });
+        const wax = Mat.lit({ fill: '#f3e7c9', roughness: 0.42, subsurface: { color: '#ffeed2', radius: 0.45 } });
         g3.lathe({
             points: profile([0, 0], [0.58, 0], [0.6, 0.05], [0.57, 1.7], [0.55, 1.82], [0.5, 1.86], [0.44, 1.82], [0.3, 1.73], [0, 1.71]),
             segments: 96, position: [-0.6, 0, -0.2], material: wax,
@@ -48,7 +48,7 @@ export const RealOrganic = component3d({
         });
 
         // Leaf, standing in a small clay holder.
-        g3.mesh(BLADE, Mat.lit({ fill: '#ffffff', vertexColors: true, roughness: 0.55, faces: 'both' }), { position: [1.7, 0.45, -0.5], rotation: [0, -14, -9] });
+        g3.mesh(BLADE, Mat.lit({ fill: '#ffffff', vertexColors: true, roughness: 0.55, faces: 'both', subsurface: { color: '#d8f06a', radius: 0.02 } }), { position: [1.7, 0.45, -0.5], rotation: [0, -14, -9] });
         rod(g3, [1.66, 0.12, -0.5], [1.7, 0.5, -0.5], 0.035, Mat.lit({ fill: '#6f8a3a', roughness: 0.7 }));
         g3.cylinder({ radius: [0.24, 0.3], height: 0.24, segments: [48, 1], position: [1.66, 0.12, -0.5], fill: '#8b5a42', roughness: 0.8 });
 
@@ -67,7 +67,7 @@ export const RealOrganic = component3d({
         });
         g3.tube({ points: [{ x: 0.45, y: 0.8, z: 0.85 }, { x: 0.47, y: 0.98, z: 0.85 }, { x: 0.55, y: 1.1, z: 0.85 }], radius: 0.022, fill: '#4a3018', roughness: 0.9 });
         g3.sphere({ radius: 0.33, segments: 96, position: [-0.85, 0.3, 1.25], scale: [1.35, 0.95, 0.95], rotation: [0, 28, 0], fill: '#e9c32b', roughness: 0.38, material: { maps: { normal: { noise: 'cells', scale: 22 } } } });
-        const grape = Mat.lit({ fill: '#4b2550', roughness: 0.25, glass: { amount: 0.25, thickness: 0.2 } });
+        const grape = Mat.lit({ fill: '#6b3170', roughness: 0.25, subsurface: { color: '#ff5f7d', radius: 0.15 } });
         for (const [x, y, z] of [[0, 0, 0], [0.22, 0, 0.05], [0.11, 0, 0.21], [-0.1, 0, 0.18], [0.11, 0.17, 0.07], [0.33, 0, 0.2], [0.02, 0.16, 0.14]] as const) {
             g3.sphere({ radius: 0.125, segments: 32, position: [1.35 + x, 0.125 + y, 0.9 + z], material: grape });
         }
