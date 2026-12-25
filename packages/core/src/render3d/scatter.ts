@@ -4,7 +4,7 @@ import { COLOR, FLAG, fitting3D, misfit3D, numberFit, shown3D, TEXT, type Fit3D,
 import type { BufferGeometry3D, Geometry3D } from "./geometry";
 import type { MaterialParts3D, MaterialShorthand3D } from "./graphics3d";
 import type { Material3D } from "./material";
-import { transformMatrix4 } from "./matrix4";
+import { applyMatrix4, transformMatrix4 } from "./matrix4";
 import { solidOf, type Solid } from "./solid/solid";
 import type { Transform3D } from "./transform";
 import { resolveVector3, type Vector3Input } from "./vector3";
@@ -60,7 +60,7 @@ export type ScatterMask3D =
 
 /** Wind over copies, each bent more the higher up. */
 export interface ScatterWind3D {
-    /** 0 none, 0.3 a breeze, 1 a storm. Default 0.3. */
+    /** 0 none, 0.3 a breeze, 1 a storm and the most there is. Default 0.3. */
     strength?: number;
     /** The way it blows, around y from +x: 0 is +x, 90 is -z. Default 0. */
     direction?: number;
@@ -83,16 +83,16 @@ export interface ScatterOptions3D extends ScatterStance3D {
     height?: readonly [number, number];
     /** Only where this lets them; of a list, where each does. */
     mask?: ScatterMask3D | readonly ScatterMask3D[];
-    /** How far to stay from the surface's edges: its open ones, its sharp ones and those of the `part`. */
+    /** How far the middle of a copy stays from the surface's edges: open ones, those it turns at within this far, sharp or eased, and the border of what `part` and `slope` leave of it. */
     edge?: number;
-    /** How far apart copies are kept, from side to side: 0 lets them touch. Unset, they may overlap. */
+    /** How far apart copies are kept, whichever way they are turned: 0 lets them touch. Of one scatter; another doesn't make room for it. Unset, they may overlap. */
     spacing?: number;
     /** How much they gather in clumps, 0 to 1, or that and how far a clump reaches. */
     clumps?: number | { amount?: number; size?: number };
     /** How far they have grown, each in its own time: 0 none, 1 all. Default 1. */
     grow?: number;
     wind?: number | ScatterWind3D;
-    /** Copies along a line in place of all over: through these points, on the surface nearest to them if there is one. */
+    /** Copies along a line in place of all over: through these points, on the surface nearest to them if `on` gives one. It goes where the scatter's own `position`, `rotation` and `scale` put it. */
     along?: readonly Vector3Input[];
     /** How far apart they are along it, from middle to middle. Unset, `count` of them are spread over all of it, or without that they stand side by side, `spacing` apart. */
     every?: number;
@@ -107,6 +107,8 @@ export interface ScatteredThing3D extends ScatterStance3D {
     /** The model's materials are its own, but for `parts`. */
     parts?: MaterialParts3D;
     misfits?: Readonly<Record<string, unknown>>;
+    /** Keys it was given that a thing hasn't. */
+    unknown?: readonly string[];
 }
 
 /** Copies one scatter draws at the most: a density that asks for more gets those that come first. */
@@ -174,6 +176,8 @@ const OPTIONS: Fits3D = {
     wind: { takes: (v) => finite(v) || (typeof v === "object" && v !== null && !Array.isArray(v)), says: "a number, 0 to 1, or { strength, direction, speed, gust }" },
     along: listFit(point, "a list of points, [x, y, z] in metres"),
     every: numberFit({ above: 0 }, "metres"),
+    // Each mask is looked at by itself.
+    mask: { takes: () => true, says: "a mask" },
 };
 const WIND: Fits3D = { strength: numberFit({ least: 0 }), direction: numberFit({}, "degrees"), speed: numberFit({}, "metres a second"), gust: numberFit({ above: 0 }, "metres") };
 const CLUMPS: Fits3D = { amount: numberFit({ least: 0, most: 1 }), size: numberFit({ above: 0 }, "metres") };
@@ -198,8 +202,10 @@ const MASKS: Readonly<Record<string, { needs: Fits3D; takes: Fits3D }>> = {
 
 type Say = (at: string, message: string) => void;
 
-function checked<T extends object>(fits: Fits3D, given: T, at: string, say: Say): T {
+/** `given` without what doesn't fit, which is said, as is a key that isn't in `fits`: `what` is said to have none of that name. */
+function checked<T extends object>(fits: Fits3D, given: T, at: string, say: Say, what?: string): T {
     for (const [key, value] of Object.entries(given)) {
+        if (what !== undefined && value !== undefined && !Object.hasOwn(fits, key)) say(`${at}${key}`, `${what} has no \`${key}\`. It takes ${Object.keys(fits).map((k) => `\`${k}\``).join(", ")}.`);
         const wrong = misfit3D(fits[key], value);
         if (wrong) say(`${at}${key}`, `\`${at}${key}\` is ${shown3D(value)}, and has to be ${wrong}. It is left out.`);
     }
@@ -218,7 +224,7 @@ function maskOf(given: ScatterMask3D, at: string, say: Say): ScatterMask3D[] {
                 say(`${at}.${key}`, `\`${at}.${key}\` is ${shown3D(value)}, and has to be ${fit.says}. The mask is left out.`);
                 return [];
             }
-            return [checked(takes, given, `${at}.`, say)];
+            return [checked({ ...needs, ...takes }, given, `${at}.`, say, `\`${at}\`, a mask by \`${kind}\`,`)];
         }
     }
     say(at, `\`${at}\` is ${shown3D(given)}, and has to have one of ${Object.keys(MASKS).map((k) => `\`${k}\``).join(", ")} or \`any\`. It is left out.`);
@@ -227,16 +233,19 @@ function maskOf(given: ScatterMask3D, at: string, say: Say): ScatterMask3D[] {
 
 /** All of `options` as numbers, and what is wrong with them, by where. */
 export function resolveScatter3D(options: ScatterOptions3D, things: readonly ScatteredThing3D[], say: Say = () => { }): ScatterPlan3D {
-    const o = checked(OPTIONS, options, "", say);
+    const o = checked(OPTIONS, options, "", say, "A scatter");
     const range = (v: ScatterRange3D | undefined, from: number | undefined): readonly [number, number] | undefined => (v === undefined ? undefined : typeof v === "number" ? [from ?? v, v] : v);
-    const wind = typeof o.wind === "number" ? { strength: Math.max(o.wind, 0) } : o.wind ? checked(WIND, o.wind, "wind.", say) : { strength: 0 };
-    const clumps = typeof o.clumps === "number" ? { amount: o.clumps } : o.clumps && checked(CLUMPS, o.clumps, "clumps.", say);
+    const wind = typeof o.wind === "number" ? { strength: Math.max(o.wind, 0) } : o.wind ? checked(WIND, o.wind, "wind.", say, "`wind`") : { strength: 0 };
+    const clumps = typeof o.clumps === "number" ? { amount: o.clumps } : o.clumps && checked(CLUMPS, o.clumps, "clumps.", say, "`clumps`");
     const given = o.mask === undefined || o.mask === null ? [] : Array.isArray(o.mask) ? o.mask : [o.mask as ScatterMask3D];
     const masks = given.flatMap((m: ScatterMask3D, i: number) => maskOf(m, given.length > 1 ? `mask[${i}]` : "mask", say));
     const along = o.along && o.along.length > 0 ? o.along.map((p) => { const { x, y, z } = resolveVector3(p); return [x, y, z] as const; }) : undefined;
+    if (along && along.length < 2) say("along", "`along` is one point, and a line takes two or more: nothing is put along it.");
+    if (along && o.density !== undefined) say("density", "`density` says nothing of copies along a line. Give `every`, or a `count`.");
+    else if (o.density !== undefined && o.count !== undefined) say("count", "`count` and `density` say the same in two ways: the `density` is taken, and the `count` left out.");
     return {
-        density: o.count === undefined || o.density !== undefined ? o.density : undefined,
-        count: o.density !== undefined ? undefined : o.count ?? (along ? undefined : 100),
+        density: along ? undefined : o.density,
+        count: along ? o.count : o.density !== undefined ? undefined : o.count ?? 100,
         seed: o.seed ?? 1,
         slope: range(o.slope, 0),
         height: o.height,
@@ -245,11 +254,13 @@ export function resolveScatter3D(options: ScatterOptions3D, things: readonly Sca
         spacing: o.spacing,
         clumps: clumps && (clumps.amount ?? 0.6) > 0 ? { amount: clumps.amount ?? 0.6, size: clumps.size ?? 1 } : undefined,
         grow: Math.min(Math.max(o.grow ?? 1, 0), 1),
-        wind: { strength: wind.strength ?? 0.3, direction: 0, speed: 3, gust: 8, ...fitting3D(WIND, wind) } as Required<ScatterWind3D>,
+        wind: { direction: 0, speed: 3, gust: 8, ...fitting3D(WIND, wind), strength: Math.min(wind.strength ?? 0.3, 1) } as Required<ScatterWind3D>,
         along,
         every: o.every,
         things: things.map((thing, i) => {
-            const t = { ...o, ...checked(THING, thing, things.length > 1 ? `things[${i}].` : "things.", say) } as ScatteredThing3D & ScatterStance3D;
+            const at = things.length > 1 ? `things[${i}].` : "things.";
+            for (const key of thing.unknown ?? []) say(`${at}${key}`, `A thing has no \`${key}\`. It takes a \`geometry\` or a \`src\`, what a mesh is painted with, ${Object.keys(THING).filter((k) => k !== "src").map((k) => `\`${k}\``).join(", ")}.`);
+            const t = { ...o, ...checked(THING, thing, at, say) } as ScatteredThing3D & ScatterStance3D;
             return {
                 share: t.share ?? 1,
                 size: range(t.size, undefined) ?? [1, 1],
@@ -276,33 +287,95 @@ export interface ScatterOp3D {
     transform?: Transform3D;
 }
 
-/** How far a thing reaches from the middle of its foot, at its own size. */
-function reachOf(box: Box3): number {
-    const x = Math.max(Math.abs(box.min.x), Math.abs(box.max.x)), z = Math.max(Math.abs(box.min.z), Math.abs(box.max.z)), y = box.max.y - box.min.y;
-    return Math.sqrt(x * x + y * y + z * z);
+/** How far copies reach down, up and to the sides of where they stand, on a surface no steeper than `steep` degrees. */
+function reaches(op: ScatterOp3D, plan: ScatterPlan3D, steep: number, measure: (geometry: Geometry3D) => Box3 | null): [number, number, number] {
+    const out: [number, number, number] = [0, 0, 0];
+    op.things.forEach((thing, i) => {
+        const box = thing.geometry && measure(thing.geometry);
+        if (!box) return;
+        const { size, sink, tilt, upright } = plan.things[i];
+        const wide = Math.sqrt(Math.max(Math.abs(box.min.x), Math.abs(box.max.x)) ** 2 + Math.max(Math.abs(box.min.z), Math.abs(box.max.z)) ** 2) * size[1], high = (box.max.y - box.min.y) * size[1], all = Math.sqrt(wide * wide + high * high);
+        const lean = Math.min(leaning(steep, upright) + tilt, 180) * Math.PI / 180, aside = Math.sin(Math.min(lean, Math.PI / 2));
+        const down = Math.max(sink, 0), up = Math.max(-sink, 0);
+        out[0] = Math.max(out[0], (lean > Math.PI / 2 ? all + up : wide * aside) + down);
+        out[1] = Math.max(out[1], Math.min(high + wide * aside, all) + (lean > Math.PI / 2 ? down : 0) + up);
+        out[2] = Math.max(out[2], Math.min(wide + high * aside, all) + Math.abs(sink) * aside);
+    });
+    return out;
 }
 
-/** How far copies of `op` reach from where they stand. */
-export function scatterReach3D(op: ScatterOp3D, measure: (geometry: Geometry3D) => Box3 | null = geometryBounds3D): number {
-    const { things } = resolveScatter3D(op.options, op.things);
-    return op.things.reduce((most, thing, i) => {
-        const of = thing.geometry && measure(thing.geometry);
-        return of ? Math.max(most, reachOf(of) * things[i].size[1] + Math.abs(things[i].sink)) : most;
-    }, 0);
+/** How far from upright a copy stands at the most, in degrees, on what is no steeper than `steep`. */
+function leaning(steep: number, upright: number): number {
+    if (upright >= 1) return 0;
+    const a = steep * Math.PI / 180, own = Math.atan2(Math.sin(a) * (1 - upright), Math.cos(a) * (1 - upright) + upright) * 180 / Math.PI;
+    return upright >= 0.5 && steep > 90 ? Math.asin((1 - upright) / upright) * 180 / Math.PI : own;
 }
 
-/** The box around what `op` scatters, in the space it is drawn in, and never too small; `null` where its surface can't be measured. A thing that can't (a model) is left out of it. */
-export function scatterBounds3D(op: ScatterOp3D, measure: (geometry: Geometry3D) => Box3 | null = geometryBounds3D): Box3 | null {
-    const plan = resolveScatter3D(op.options, op.things);
-    const at = transformMatrix4(op.transform, null);
+/** Outside of which a mask lets nothing stand, from above; `null` where it says nothing of that. */
+function maskSpan(mask: ScatterMask3D): readonly [number, number, number, number] | null {
+    if (mask.outside === true) return null;
+    if ("any" in mask) {
+        const all = mask.any.map(maskSpan);
+        return all.length > 0 && all.every((s) => s !== null) ? [Math.min(...all.map((s) => s![0])), Math.min(...all.map((s) => s![1])), Math.max(...all.map((s) => s![2])), Math.max(...all.map((s) => s![3]))] : null;
+    }
+    if ("noise" in mask) return null;
+    const around = (x: number, z: number, w: number, d: number) => [x - w, z - d, x + w, z + d] as const;
+    const sides = (v: number | readonly [number, number]) => (typeof v === "number" ? [v, v] : v);
+    if ("picture" in mask) {
+        if (mask.size === undefined) return null;
+        const [w, d] = sides(mask.size), [x, z] = mask.center ?? [0, 0];
+        return around(x, z, w / 2, d / 2);
+    }
+    const soft = (mask.soft ?? 0) / 2;
+    if ("circle" in mask) return around(mask.circle[0], mask.circle[1], mask.radius + soft, mask.radius + soft);
+    if ("sphere" in mask) {
+        const { x, z } = resolveVector3(mask.sphere);
+        return around(x, z, mask.radius + soft, mask.radius + soft);
+    }
+    if ("box" in mask) {
+        const [w, d] = sides(mask.size);
+        return around(mask.box[0], mask.box[1], w / 2 + soft, d / 2 + soft);
+    }
+    const xs = mask.path.map((p) => p[0]), zs = mask.path.map((p) => p[1]), wide = mask.width / 2 + soft;
+    return [Math.min(...xs) - wide, Math.min(...zs) - wide, Math.max(...xs) + wide, Math.max(...zs) + wide];
+}
+
+/** The box around what `op` scatters, in the space it is drawn in: as much of the surface as its masks, heights and line leave, and how far a thing reaches from it. `null` where the surface can't be measured. `around`: what is drawn around it, for one that covers that. A thing that can't be measured (a model) is left out. */
+export function scatterBounds3D(op: ScatterOp3D, measure: (geometry: Geometry3D) => Box3 | null = geometryBounds3D, around: Box3 | null = null): Box3 | null {
+    const plan = resolveScatter3D(op.options, op.things), at = transformMatrix4(op.transform, null);
     const own = op.on ? measure(op.on) : null;
-    let box = own && transformBox3(own, at);
-    if (plan.along && !box) for (const [x, y, z] of plan.along) box = unionBox3(box, { min: { x, y, z }, max: { x, y, z } });
+    let box = own ? transformBox3(own, at) : op.on || plan.along ? null : around;
+    if (plan.along) {
+        let line: Box3 | null = null, off = 0;
+        for (const point of plan.along) {
+            const p = applyMatrix4(at, { x: point[0], y: point[1], z: point[2] });
+            line = unionBox3(line, { min: p, max: p });
+            // A line runs along its surface, which reaches the sides of the box around it.
+            if (box) off = Math.max(off, Math.min(...(["x", "y", "z"] as const).flatMap((c) => [Math.abs(p[c] - box!.min[c]), Math.abs(p[c] - box!.max[c])])));
+        }
+        box = box && line ? meet(box, grown(line, off, off, off)) : line;
+    }
     if (!box) return null;
-    const reach = scatterReach3D(op, measure);
+    if (plan.height) box = meet(box, { min: { x: -Infinity, y: plan.height[0], z: -Infinity }, max: { x: Infinity, y: plan.height[1], z: Infinity } });
+    for (const mask of plan.masks) {
+        const span = maskSpan(mask);
+        if (span) box = meet(box, { min: { x: span[0], y: -Infinity, z: span[1] }, max: { x: span[2], y: Infinity, z: span[3] } });
+    }
+    const [down, up, aside] = reaches(op, plan, plan.slope ? plan.slope[1] : plan.along && !op.on ? 0 : 180, measure);
+    return grown(box, down, up, aside);
+}
+
+const grown = ({ min, max }: Box3, down: number, up: number, aside: number): Box3 => ({
+    min: { x: min.x - aside, y: min.y - down, z: min.z - aside },
+    max: { x: max.x + aside, y: max.y + up, z: max.z + aside },
+});
+
+/** What two boxes share, or where they don't meet the nearest of `a` to `b`. */
+function meet(a: Box3, b: Box3): Box3 {
+    const within = (v: number, c: "x" | "y" | "z") => Math.min(Math.max(v, a.min[c]), a.max[c]);
     return {
-        min: { x: box.min.x - reach, y: box.min.y - reach, z: box.min.z - reach },
-        max: { x: box.max.x + reach, y: box.max.y + reach, z: box.max.z + reach },
+        min: { x: within(b.min.x, "x"), y: within(b.min.y, "y"), z: within(b.min.z, "z") },
+        max: { x: within(b.max.x, "x"), y: within(b.max.y, "y"), z: within(b.max.z, "z") },
     };
 }
 
@@ -369,6 +442,17 @@ export interface GrassOptions3D {
 const bladeWidth = (t: number) => (t >= 1 ? 0 : 1 - t * t * 0.7);
 /** How much of its box a blade bent at so many places fills: with fewer it is wider, to look as thick. */
 const bladeArea = (steps: number) => Array.from({ length: steps }, (_, i) => (bladeWidth(i / steps) + bladeWidth((i + 1) / steps)) / 2 / steps).reduce((a, b) => a + b, 0);
+/** Of tufts: the places their blades are bent at, and how much of a tuft's width those would cover side by side. */
+const bent = new WeakMap<BufferGeometry3D, { steps: number; full: number }>();
+/** Fuller than this, the blades of a tuft lie over each other as they get wider, and cover no more. */
+const FULL_TUFT = 0.35;
+
+/** How much wider a blade is at its foot than all along it, for a tuft whose blades have room to get wider far off; else 0. */
+export function bladeFoot3D(geometry: Geometry3D): number {
+    const tuft = geometry.type === "buffer" ? bent.get(geometry) : undefined;
+    return !tuft || tuft.full > FULL_TUFT ? 0 : 1 / bladeArea(tuft.steps);
+}
+
 const tufts = new Map<string, BufferGeometry3D>();
 /** Tufts of the same blades bent at fewer places. */
 const plainer = new WeakMap<BufferGeometry3D, () => { geometry: BufferGeometry3D; error: number }[]>();
@@ -409,6 +493,9 @@ export function grassGeometry3D(options: GrassOptions3D = {}): BufferGeometry3D 
     const made: BufferGeometry3D = { type: "buffer", position, normal, uv, index: new Uint32Array(index), staticData: true };
     if (tufts.size >= 256) tufts.clear();
     tufts.set(key, made);
+    const across = [0, 2].reduce((sum, axis) => { const all = position.filter((_, i) => i % 3 === axis); return sum + all.reduce((a, b) => Math.max(a, b)) - all.reduce((a, b) => Math.min(a, b)); }, 0) / 2;
+    // The mean of what blades show of their width, turned any way: 2 / pi.
+    bent.set(made, { steps, full: n * width * 0.875 * bladeArea(steps) * 0.6366 / Math.max(across, 1e-9) });
     // How far a blade's middle leaves the straight line, for one that hangs over as most do.
     const off = height * Math.max(bend * 0.1, 0.02);
     plainer.set(made, () => [2, 1].filter((k) => k < steps).map((k) => ({ geometry: grassGeometry3D({ blades: n, height, width: width * bladeArea(steps) / bladeArea(k), spread, bend, segments: k, seed }), error: off / (k * k) })));

@@ -260,7 +260,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         // @maps
         if (SCATTER) {
             // By itself after the lights, which leave a GPU few registers to spare.
-            enter_body(in.body, g_geometry_n, -normalize(cross(dpdx(in.world_pos), dpdy(in.world_pos))));
+            enter_body(in.body.xy, g_geometry_n, own_face(in));
             if (MAPPED && (has(F_NORMAL_MAP) || feat(G_NOISE << 2u))) {
                 body_n = soft_normal(g_geometry_n, in);
             }

@@ -1,16 +1,19 @@
 // How low a scene's things reach before its clip moves any of them: what its ground lies under, so that it lies still.
 
 import {
-    drawnBox3D, evaluateParametric, forEachPlaced3D, geometryBounds3D, isLitMaterial3D, multiply4, resolveLitMaterial3D, transformBox3, transformMatrix4, unionBox3,
-    type Box3, type Geometry3D, type Material3D, type Matrix4, type Scene3D, type VolumeMaterial3D,
+    drawnBox3D, evaluateParametric, forEachPlaced3D, geometryBounds3D, invert4, isLitMaterial3D, multiply4, resolveLitMaterial3D, transformBox3, transformMatrix4, unionBox3,
+    type Box3, type Geometry3D, type Material3D, type Matrix4, type Scene3D, type ScatterOp3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ModelFile } from "./gltf";
 import { poseModel } from "./model";
+import type { Drawn, Standing } from "./scattered";
 
 /** What the encoder reads a scene with: a geometry as the buffers it is, and a loaded file; null for what isn't there yet. */
 export interface Measuring {
     readonly geometry: (g: Geometry3D) => Geometry3D | null;
     readonly model: (src: string) => ModelFile | null;
+    /** Where the copies of the `n`th scatter stand. */
+    readonly scatter: (op: ScatterOp3D, parent: Matrix4, around: () => readonly Drawn[] | null, n: number) => Standing | null;
 }
 
 interface Thing {
@@ -32,7 +35,25 @@ export function lowestAtRest(rest: Scene3D, measuring: Measuring): number | unde
         if (!g) whole = false;
         return g && geometryBounds3D(g.type === "parametric" ? evaluateParametric(g) : g);
     };
-    forEachPlaced3D(rest, (op, world) => {
+    // What each node around draws, the outermost first, for what is scattered in it.
+    const nodes: Drawn[][] = [[]], depth = (inside: readonly (string | undefined)[]) => inside.filter((id) => id !== undefined).length;
+    let scatters = 0;
+    const around = (world: Matrix4) => {
+        const drew = [...nodes].reverse().find((n) => n.length > 0), back = drew && invert4(world);
+        return back ? drew.map((d) => ({ of: d.of, at: multiply4(back, d.at) })) : null;
+    };
+    forEachPlaced3D(rest, (op, world, inside) => {
+        nodes.length = depth(inside) + 1;
+        if (op.kind === "scatter") {
+            const at = scatters++, stands = measuring.scatter(op, world, () => around(world), at);
+            if (!stands) { whole = false; return; }
+            const to = stands.frame ? multiply4(world, stands.frame) : world;
+            for (const { count, min, max } of stands.sets) {
+                if (count > 0) things.push({ box: transformBox3({ min: { x: min[0], y: min[1], z: min[2] }, max: { x: max[0], y: max[1], z: max[2] } }, to), glows: false, inwards: false });
+            }
+            return;
+        }
+        if (op.kind === "model" || op.kind === "mesh") nodes[nodes.length - 1].push({ of: op.kind === "model" ? op : op.geometry, at: multiply4(world, transformMatrix4(op.transform, world)) });
         if (op.kind === "model") {
             const file = measuring.model(op.src);
             if (!file) whole = false;
@@ -48,6 +69,10 @@ export function lowestAtRest(rest: Scene3D, measuring: Measuring): number | unde
             const box = drawnBox3D(op, world, measure);
             if (box) things.push({ box, ...looksOf("material" in op ? op.material : undefined) });
         }
+    }, (id, _, inside) => {
+        if (id === undefined) return;
+        nodes.length = depth(inside);
+        nodes.push([]);
     });
     const solid = things.filter((t) => !t.glows).reduce<Box3 | null>((all, t) => unionBox3(all, t.box), null);
     let lowest: number | undefined;
