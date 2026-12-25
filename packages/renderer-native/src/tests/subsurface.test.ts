@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { Geo, Graphics3D, Scene3D, type LitMaterial3D, type Material3D } from "@motionscript/core";
+import { Env, Geo, Graphics3D, Scene3D, type LitMaterial3D, type Material3D } from "@motionscript/core";
 import { NORMALS, SIZE, adapter, flat, grey, lab, linear, most, sunAt, type Rgb } from "./lab.js";
 
 describe.runIf(adapter)("light inside a body", () => {
-    const { draw, front, lit, issues, free } = lab();
+    const { draw, front, lit, issues, passes, free } = lab();
     afterAll(free);
 
     const wax = (radius: number, more: object = {}): Material3D => ({ type: "lit", fill: "#c0c0c0", roughness: 1, subsurface: { radius, ...more } });
@@ -279,6 +279,22 @@ describe.runIf(adapter)("light inside a body", () => {
         const said = async (radius: number) => (await draw(near(new Graphics3D().sphere({ radius: 0.02, material: wax(radius) }), side)), issues().map((i) => i.message));
         expect(await said(0.03)).toEqual([]);
         expect(await said(0.1)).toEqual([expect.stringMatching(/`subsurface\.radius` is 0\.1 m on a mesh that is 0\.04 m long/)]);
+    });
+
+    it("draws a second map only where the way through a body is asked for", async () => {
+        const maps = async (material: Material3D, of: (s: Scene3D) => Scene3D) => {
+            await draw(of(ball(material, { shadows: true })));
+            return passes().filter((p) => p === "r3d-shadow").length;
+        };
+        const sun = (s: Scene3D) => s, studio = (s: Scene3D) => s.environment(Env.studio());
+        const more = (await maps(wax(0.1), sun)) - (await maps(plain, sun));
+        expect(more).toBeGreaterThan(0);
+        // A studio's panel throws a shadow, and sends nothing through.
+        expect(await maps(plain, studio)).toBeGreaterThan(await maps(plain, sun));
+        expect((await maps(wax(0.1), studio)) - (await maps(plain, studio))).toBe(more);
+        // The ball is on one side of a lamp, which has a map for each of six.
+        const lamp = (s: Scene3D) => s.light({ type: "lamp", position: [4, 0, 0], intensity: 1 });
+        expect((await maps(wax(0.1), lamp)) - (await maps(plain, lamp))).toBe(more + 1);
     });
 
     it("costs little more where the mesh changes each frame", async () => {

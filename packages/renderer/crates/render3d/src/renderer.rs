@@ -511,7 +511,7 @@ impl Renderer3D {
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
         let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows, areas: plan.areas };
 
-        self.draw_shadow_maps(encoder, &f, &lighting.layers, &mut stats);
+        self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {
             self.queue.write_buffer(&self.mirror_frame_buf, 0, bytemuck::bytes_of(&m.frame(&frame, &eye)));
             let group = self.frame_group_for(&self.mirror_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);

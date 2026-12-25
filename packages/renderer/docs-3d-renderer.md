@@ -230,8 +230,8 @@ Every scene then goes through the same passes, in linear light until the last.
   (slot 4). What hangs on the triangles alone (`Nets`: which corners are one, their neighbours, the order of the tree) is kept, so a mesh
   that moves each frame is only refitted, and rays go from at most about 4,000 places.
   - **What a light sends through** has one rule: it gets in where the body is what is nearest to the light. So a scene with a
-    scattering material has each shadow map twice, the second half with only what light gets into (`draw_shadow_maps`). Where the
-    first is nearer than the second another thing is in the way, and nothing comes; the way through is the second's. Both are read
+    scattering material has each shadow map twice, the second half with only what light gets into (`draw_shadow_maps`; none for a
+    studio's panels, which send nothing through, nor where no such body is). Where the first is nearer than the second another thing is in the way, and nothing comes; the way through is the second's. Both are read
     with bilinear weights at `SPOTS` places on a disk as wide as light spreads, the same ones for every pixel: shared between pixels
     they show as a grid. Where a face turns from the light, depth falls off within a texel by more than light gets through, so the
     map is believed only as far as the body's own shape can't explain it (`doubt`). It is loaded texel by texel, as a soft box's map
