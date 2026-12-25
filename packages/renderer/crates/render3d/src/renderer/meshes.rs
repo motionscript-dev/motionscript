@@ -31,6 +31,8 @@ pub(super) struct GpuGeom {
     pub(super) bounds: Option<(Vec3, Vec3)>,
     pub(super) sphere: (Vec3, f32),
     pub(super) closed: bool,
+    /// It fills the box around it.
+    pub(super) is_box: bool,
     /// Whether its vertices say how far its flat faces lie under the round shape they stand for, which only shadows ask.
     pub(super) bulges: bool,
     /// How curved and thick it is at each vertex (`Within`), which only light inside it asks.
@@ -363,6 +365,7 @@ impl Renderer3D {
             bounds: m.bounds(),
             sphere: m.bounding_sphere(),
             closed: m.closed(),
+            is_box: m.is_box(),
             bulges,
             inner: None,
             used: self.frame_no,

@@ -191,10 +191,10 @@ impl Renderer {
         Ok(self.r_mut()?.accum_begin())
     }
 
-    /// Adds the scene as synced to the average.
+    /// Adds the scene as synced to the average, which this sample moved `x` right and `y` down.
     #[napi]
-    pub fn accum_add(&mut self) -> Result<()> {
-        self.r_mut()?.accum_add();
+    pub fn accum_add(&mut self, x: f64, y: f64) -> Result<()> {
+        self.r_mut()?.accum_add([x as f32, y as f32]);
         Ok(())
     }
 

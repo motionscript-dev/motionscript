@@ -145,6 +145,29 @@ impl MeshData {
         sum.length() < 1e-2 * all
     }
 
+    /// Whether it is the whole box around it, drawn from outside: a wall or a floor that came as a mesh.
+    pub fn is_box(&self) -> bool {
+        let Some((lo, hi)) = self.bounds().filter(|(lo, hi)| lo.cmplt(*hi).all()) else { return false };
+        if !self.positions.iter().map(|p| Vec3::from(*p)).all(|p| (p.cmpeq(lo) | p.cmpeq(hi)).all()) {
+            return false;
+        }
+        let corners = self.indices.as_ref().map_or(self.positions.len(), Vec::len);
+        let corner = |i: usize| Vec3::from(self.positions[self.indices.as_ref().map_or(i, |ix| ix[i] as usize)]);
+        // What covers each side, less what faces inwards there.
+        let mut covered = [Vec3::ZERO; 2];
+        for t in 0..corners / 3 {
+            let [a, b, c] = [0, 1, 2].map(|k| corner(t * 3 + k));
+            let face = (b - a).cross(c - a) * 0.5;
+            let flat = a.cmpeq(b) & b.cmpeq(c);
+            let Some(k) = (0..3).find(|k| flat.test(*k)) else { return false };
+            let high = a[k] == hi[k];
+            covered[high as usize][k] += if high { face[k] } else { -face[k] };
+        }
+        let size = hi - lo;
+        let sides = Vec3::new(size.y * size.z, size.x * size.z, size.x * size.y);
+        covered.iter().all(|c| (*c - sides).abs().cmple(sides * 1e-4).all())
+    }
+
     /// three's `computeBoundingSphere`: the box centre, and the farthest
     /// vertex from it.
     pub fn bounding_sphere(&self) -> (Vec3, f32) {
@@ -366,6 +389,24 @@ mod tests {
         m.indices = Some(vec![0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]);
         assert!(m.closed());
         assert!(!MeshData::default().closed());
+    }
+
+    #[test]
+    fn a_box_is_known_from_what_only_has_its_corners() {
+        let positions = (0..8).map(|c| [(c & 1) as f32, (c >> 1 & 1) as f32 * 0.1, (c >> 2) as f32 * 3.0]).collect();
+        let sides = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+        let of = |sides: &[[u32; 4]]| Some(sides.iter().flat_map(|[a, b, c, d]| [*a, *b, *c, *a, *c, *d]).collect::<Vec<u32>>());
+        let mut m = MeshData { positions, indices: of(&sides), ..Default::default() };
+        assert!(m.is_box());
+        // Open at the top, even with another side there twice; and inside out.
+        m.indices = of(&[sides[0], sides[1], sides[2], sides[2], sides[4], sides[5]]);
+        assert!(!m.is_box());
+        m.indices = of(&sides.map(|[a, b, c, d]| [d, c, b, a]));
+        assert!(!m.is_box());
+        // With something in the middle of a side.
+        m.indices = of(&sides);
+        m.positions.push([0.5, 0.05, 0.0]);
+        assert!(!m.is_box() && !quad().is_box());
     }
 
     #[test]

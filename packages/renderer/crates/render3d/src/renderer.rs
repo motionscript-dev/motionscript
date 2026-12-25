@@ -44,6 +44,7 @@ mod materials;
 mod meshes;
 mod mirror;
 mod packs;
+mod panels;
 mod pipelines;
 mod plan;
 mod scene_passes;
@@ -61,7 +62,7 @@ use deform::{DeformSource, Deformed};
 use draws::{Draws, Extent, Item, Redrawn};
 use effects::IdTarget;
 use environment::{EnvPasses, Environments, turned};
-use indirect::{Indirect, IndirectPasses};
+use indirect::{Indirect, IndirectPasses, WideView};
 use lights::Lighting;
 use looks::{BACKGROUND, Look, does};
 use materials::*;
@@ -455,7 +456,7 @@ impl Renderer3D {
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = far(span);
-        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.whole(), scene.lights.iter().any(|l| l.kind == LightKind::Area), span, &eye, looks, (width, height));
+        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
 
@@ -464,8 +465,8 @@ impl Renderer3D {
         if plan.prepass || plan.late_depth {
             self.ensure_prepass(width, height);
         }
-        if let Some(i) = &plan.indirect {
-            self.ensure_wide(i.size);
+        if let Some(view) = &plan.wide {
+            self.ensure_wide(view.size, if plan.panels { panels::LAYERS } else { 3 });
         } else {
             self.wide.take().iter().for_each(Wide::destroy);
         }
@@ -489,7 +490,7 @@ impl Renderer3D {
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
-        let wide = plan.indirect.as_ref().map(|i| i.frames(&mut frame, &eye, width, height));
+        let wide = plan.wide.as_ref().map(|v| v.frames(&mut frame, &eye, width, height));
         if let Some(wide) = &wide {
             self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(wide));
         }
@@ -511,7 +512,7 @@ impl Renderer3D {
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
         let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows, areas: plan.areas };
 
-        self.draw_shadow_maps(encoder, &f, &lighting.layers, &mut stats);
+        self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {
             self.queue.write_buffer(&self.mirror_frame_buf, 0, bytemuck::bytes_of(&m.frame(&frame, &eye)));
             let group = self.frame_group_for(&self.mirror_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
@@ -520,14 +521,19 @@ impl Renderer3D {
         if plan.prepass {
             self.draw_prepass(encoder, &f);
         }
-        if let Some(i) = &plan.indirect {
+        if let Some(view) = &plan.wide {
             let group = self.frame_group_for(&self.wide_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
-            self.draw_wide(encoder, &f, &group, i.bounce > 0.0);
-            self.draw_indirect(encoder, &frame, i);
+            self.draw_wide(encoder, &f, &group, plan.indirect.as_ref().map(|i| i.bounce > 0.0));
+            if let Some(i) = &plan.indirect {
+                self.draw_indirect(encoder, &frame, i, view);
+            }
+            if plan.panels {
+                self.draw_panels(encoder, &shadow, &sky, view);
+            }
         }
         let groups = {
             let distance = self.prepass.as_ref().filter(|_| plan.prepass).map_or(&sh.far, |p| &p.distance);
-            let wide = self.wide.as_ref().filter(|_| plan.indirect.is_some()).map_or(&sh.no_layers, |w| &w.view);
+            let wide = self.wide.as_ref().filter(|_| plan.wide.is_some()).map_or(&sh.no_layers, |w| &w.view);
             let group = |count: u32| {
                 let layers = self.layers.as_ref().filter(|_| count > 0).map_or_else(|| sh.no_layers.clone(), |l| l.first(count));
                 self.frame_group_for(&self.frame_buf, &shadow, &layers, distance, &sky, wide)
