@@ -42,9 +42,9 @@ const srgb = (c: number) => Math.round(255 * Math.min(1, c <= 0.0031308 ? c * 12
 const linear = (c: number) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
 
 const SUN: V3 = [0.48, 0.8, 0.36];
-interface Shot { lit?: boolean; turned?: boolean; gain?: number; before?: boolean; hide?: boolean; /** A shadow over a square of it; a softer one, all round what stands before it. */ shade?: boolean; dusk?: boolean }
+interface Shot { lit?: boolean; turned?: boolean; /** The light is a lamp this near, and not a sun. */ near?: number; gain?: number; before?: boolean; hide?: boolean; /** A shadow over a square of it; a softer one, all round what stands before it. */ shade?: boolean; dusk?: boolean }
 
-function photo(orbit: number, { lit = false, turned = false, gain = 1, before = false, hide = false, shade = false, dusk = false }: Shot = {}): WrapPhoto {
+function photo(orbit: number, { lit = false, turned = false, near, gain = 1, before = false, hide = false, shade = false, dusk = false }: Shot = {}): WrapPhoto {
     const view = viewOf({ camera: { type: "perspective", fov: 30, target: { x: 0, y: 0, z: 0 }, orbit, elevation: 12, distance: 5 } }, SIZE), { width, height } = SIZE;
     const data = new Uint8Array(width * height * 4).fill(255), mask = new Uint8Array(width * height), depth = new Float32Array(width * height).fill(Infinity), { position, normal, index } = form;
     const seen = (v: number) => {
@@ -60,7 +60,8 @@ function photo(orbit: number, { lit = false, turned = false, gain = 1, before = 
             depth[i] = d;
             mask[i] = 1;
             const at = (from: number[]) => [0, 1, 2].map((k) => from[v[0] * 3 + k] * (1 - b - c) + from[v[1] * 3 + k] * b + from[v[2] * 3 + k] * c) as V3, n = at(normal);
-            const light = lit ? 0.35 + 1.1 * Math.max(0, n[0] * sun[0] + n[1] * sun[1] + n[2] * sun[2]) : 1;
+            const to = near ? at(position).map((v, k) => (sun[k] * near) / Math.hypot(...sun) - v) : sun, far = near ? Math.hypot(...to) : 1, falls = near ? near ** 2 / far ** 3 : 1;
+            const light = lit ? 0.35 + 1.1 * Math.max(0, n[0] * to[0] + n[1] * to[1] + n[2] * to[2]) * falls : 1;
             const dim = (shade && x > 150 && x < 270 && y > 150 && y < 270 ? 0.35 : 1) * (dusk ? 1 - 0.4 * Math.exp(-(((x - 215) / 90) ** 2) - ((y - 215) / 90) ** 2) : 1);
             paint(at(position)).forEach((v, k) => { data[i * 4 + k] = srgb(v * light * gain * dim); });
         });
@@ -167,6 +168,13 @@ describe("wrapPhotos", { timeout: 60_000 }, () => {
         const turned = wrapOf(shot({ turned: true }), { light: undefined });
         expect(turned.light!.each).toBe(true);
         expect(at(offBy(turned), 0.8)).toBeLessThan(left * 0.55);
+    });
+
+    it("finds lamps that stand near a thing turned before the camera", () => {
+        const turned = [0, 45, 90, 180, 270].map((orbit) => photo(orbit, { lit: true, turned: true, near: 2.4 })), out = wrapOf(turned, { light: undefined });
+        expect(out.light).toMatchObject({ taken: 1, each: true });
+        // As far as the sun, the same lamps leave 0.115.
+        expect(at(offBy(out), 0.8)).toBeLessThan(0.105);
     });
 
     it("paints into places of the mesh's own, and not where two spots share one", () => {

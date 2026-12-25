@@ -418,10 +418,13 @@ function lightOf(surface: WrapSurface, painter: Painter, views: Views, kinds: nu
     }])));
     const together = findLight(surface, painter.soft, samples(false), kinds);
     if (!together || painter.count < 2) return together && { ...together, each: false };
-    const apart = findLight(surface, painter.soft, samples(true), kinds);
-    // One light leaves a spot as bright in every photo. Where it is not, and lights of their own say why, the thing was turned.
-    const before = strife(views, null), after = apart ? strife(views, apart.falls) : before;
-    return apart && after < before * 0.8 ? { ...apart, each: true } : { ...together, each: false };
+    // One light leaves a spot as bright in every photo. Where it is not, and lights of their own say why, the thing was turned: before the lamps the camera stood among, or at least in some light.
+    const before = strife(views, null);
+    for (const turns of [painter.looks.map((look) => look.axes()), undefined]) {
+        const apart = findLight(surface, painter.soft, samples(true), kinds, turns);
+        if (apart && strife(views, apart.falls) < before * 0.8) return { ...apart, each: true };
+    }
+    return { ...together, each: false };
 }
 
 /** How much photos differ in how bright one spot is, beyond what each is brighter than the other as a whole: the middle one of their logarithms, with each photo's light divided out. */
