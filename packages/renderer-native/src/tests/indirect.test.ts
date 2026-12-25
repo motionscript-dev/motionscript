@@ -407,6 +407,18 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         one.free();
     });
 
+    it("takes a floor of the scene's own for the ground, whether or not a light casts", async () => {
+        const one = lab(240, "#ffffff");
+        const scene = (ground: boolean, floor: number) => all(shown([{ lo: [-floor, -0.04, -floor], hi: [floor, 0, floor] }, { lo: [-0.9, 0, -0.9], hi: [0.9, 1, 0.9] }], { position: [0, 4, 7], target: [0, 0, 0], fov: 45 })).indirect({ reach: 2 }).ground(ground);
+        for (const shadows of [false, true]) {
+            const lit = (s: Scene3D) => one.draw(shadows ? s.shadows("medium").light({ type: "sun", intensity: 0.7, ...sunAt([2, 4, 1]), shadow: true }) : s);
+            expect(most(await lit(scene(true, 1)), await lit(scene(false, 1))), `shadows ${shadows}`).toBe(0);
+            // A plate that things stand out over is none.
+            expect(most(await lit(scene(true, 0.7)), await lit(scene(false, 0.7)))).toBeGreaterThan(10);
+        }
+        one.free();
+    });
+
     it("darkens the unseen ground where a thing touches it, whether or not a light casts", async () => {
         const one = lab(240, "#ffffff");
         const scene = () => new Scene3D().perspective({ position: [0, 2, 5], target: [0, 0.3, 0], fov: 40 }).ground(0).light({ type: "ambient", intensity: 0.8 })

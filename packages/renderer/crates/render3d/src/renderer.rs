@@ -396,7 +396,9 @@ impl Renderer3D {
         let drawn = scene.draws.len();
         let far = |span: Option<f32>| scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
         let near = scene.settings.indirect.as_ref().and_then(|i| Indirect::reach(i, &shot, far(extent.span))).map(|r| r.0);
-        if let Some(ground) = ground::draw(&scene, extent.span, &placed, &bodies, &lights::casting(&scene, &studio), near, drawn as u32) {
+        let standing = if scene.settings.shadows || near.is_none() { Vec::new() } else { self.standing(&scene, &placed) };
+        let on_ground = if scene.settings.shadows { &bodies } else { &standing };
+        if let Some(ground) = ground::draw(&scene, extent.span, &placed, on_ground, &lights::casting(&scene, &studio), near, drawn as u32) {
             scene.draws.push(ground);
             bodies.push(self.place_ground(&scene, &mut placed, &mut extent));
         }
@@ -418,7 +420,12 @@ impl Renderer3D {
         });
         self.issues.append(&mut lighting.issues);
         let maps = lighting.layers.len();
-        self.ensure_shadow_maps(maps as u32, if maps == 0 { 1 } else { settings.shadow_map_size }, maps > 0 && filter == shadows::Filter::Soft);
+        // Where no light needs more, the texture is only as wide as a soft box's map.
+        let halved = maps > 0 && lighting.layers.iter().all(|l| l.halved);
+        if halved {
+            lighting.layers.iter_mut().for_each(|l| (l.halved, l.uniform.blend[1]) = (false, 0.0));
+        }
+        self.ensure_shadow_maps(maps as u32, if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
         let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);

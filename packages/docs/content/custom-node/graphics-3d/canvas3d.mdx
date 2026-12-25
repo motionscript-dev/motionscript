@@ -55,7 +55,7 @@ The camera, the lights, the air and the sky are props of the viewport, so a scen
 | `target` | `Vector3Input` | origin | What the camera looks at and orbits |
 | `lights` | `StageLight3D[]` | empty | The lights, as a list of typed items |
 | `environment` | `StageEnvironment3D` | a product studio | The surroundings that light the scene and may show behind it: a photo studio, a panorama or a sky written in WGSL. Dims to a fill beside `lights`; `{ type: 'none' }` is none |
-| `ground` | `boolean \| number` | `true` | An unseen ground that shows only the shadows on it: at `0` or under what reaches lower at rest, at a height, or none |
+| `ground` | `boolean \| number` | `true` | An unseen ground that shows only the shadows on it: at `0` or under what reaches lower at rest, at a height, or none. A scene with a floor of its own under all that casts, of boxes or planes, has none |
 | `fog` | `StageFog3D` | `{ type: 'none' }` | The air: distance or thick fog, or a volume written in WGSL |
 
 [Scene setup](./scene) covers each of them. Four things to know:

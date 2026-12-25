@@ -203,9 +203,9 @@ impl NativeRenderer {
         self.core.accum_clear();
     }
 
-    /// What 3D scene `id` draws as this subframe: a shift in texels, a lens point and a light point; `active` false for none.
-    pub fn scene3d_sample(&mut self, id: u32, active: bool, jitter: [f32; 2], lens: [f32; 2], light: [f32; 2]) {
-        self.core.scene3d_sample(id, ms_render3d::Sample3D { active, jitter, lens, light });
+    /// What 3D scene `id` draws as this subframe: a shift in texels, a lens point, a light point and how much of a light's width the subframe stands for; `active` false for none.
+    pub fn scene3d_sample(&mut self, id: u32, active: bool, jitter: [f32; 2], lens: [f32; 2], light: [f32; 2], part: f32) {
+        self.core.scene3d_sample(id, ms_render3d::Sample3D { active, jitter, lens, light, part });
     }
 
     /// Draws the current scene into `view`, an `Rgba8Unorm` texture the size

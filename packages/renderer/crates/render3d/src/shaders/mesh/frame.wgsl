@@ -25,7 +25,8 @@ struct LightU {
 struct ShadowU {
     // kind (0 a sun, 1 a cone, 2 all round), first layer, how many (a sun's: the finest first), filter (0 soft, 1 sharp, 2 few samples)
     info: vec4<f32>,
-    // the way to the sun, or where the lamp is
+    // the way to the sun, or where the lamp is; of a soft box, whose map is seen from there, how much of its width and height the
+    // map stands for: all in a preview, an export's sample a part
     at: vec4<f32>,
 };
 
@@ -35,8 +36,9 @@ struct ShadowLayerU {
     // texels of blur for the whole depth between what blocks the light and what it falls on; the sharpest filter's width
     // and the most a blur reaches, in texels; a texel's own width, for a lamp at a distance of one
     reach: vec4<f32>,
-    // how far from its middle a wider map begins to take over, and has; how much of this one there is (a panel's: which way it is
-    // longer, and one more than how many times); how deep a texel is wide
+    // how far from its middle a wider map begins to take over, and has; how much of this one there is; how deep a texel is wide. A soft
+    // box's: how many times its share of an export's samples lies around there, the level its map was drawn into, and whether
+    // something casts that is too far aside for it
     blend: vec4<f32>,
 };
 

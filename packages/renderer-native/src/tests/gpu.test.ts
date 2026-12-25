@@ -197,7 +197,7 @@ function canvas(page?: string) {
             ctx.draw(new Graphics2D().rect({ width: SW, height: SH }).fill(scene));
         });
         for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; sample3d?: number[] }> }).images) {
-            if (image.scene3d) image.sample3d = shift && [...shift, 0, 0, 0, 0];
+            if (image.scene3d) image.sample3d = shift && [...shift, 0, 0, 0, 0, 1];
         }
         backend.sync(ctx.doc);
         return backend.readPixels();

@@ -89,7 +89,7 @@ const apart = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.sqrt(Array.fr
 async function sampled(one: ReturnType<typeof lab>, scene: () => Scene3D, count = 16): Promise<Float32Array> {
     const sum = new Float32Array(N * N);
     for (const s of subframeSamples(count) as Subframe[]) {
-        const px = await one.draw(scene(), {}, undefined, s);
+        const px = await one.draw(scene(), {}, undefined, s, count);
         for (let i = 0; i < sum.length; i++) sum[i] += linear(px[i * 4]!) / count;
     }
     return sum;

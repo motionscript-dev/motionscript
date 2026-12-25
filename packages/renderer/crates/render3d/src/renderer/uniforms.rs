@@ -18,7 +18,7 @@ pub(super) struct LightU {
 pub(super) struct ShadowU {
     /// Kind (0 a sun, 1 a cone, 2 all round), first layer, how many, the filter (`shadows::Filter`).
     pub(super) info: [f32; 4],
-    /// The way to the sun, or where the lamp is.
+    /// The way to the sun, or where the lamp is; how much of a soft box's width and height is around there.
     pub(super) from: [f32; 4],
 }
 

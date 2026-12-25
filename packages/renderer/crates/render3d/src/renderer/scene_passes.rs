@@ -45,6 +45,7 @@ impl Renderer3D {
     pub(super) fn draw_shadow_maps(&self, encoder: &mut Recorder, f: &Frame, maps: &[shadows::Layer], stats: &mut Stats) {
         let Some(ShadowMaps { layers, .. }) = &self.shadow_maps else { return };
         for (k, ((view, reductions), map)) in layers.iter().zip(maps).enumerate() {
+            let view = if map.halved { &reductions[0].1 } else { view };
             let mut pass = encoder.render(
                 "r3d-shadow",
                 &[],

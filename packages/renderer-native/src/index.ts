@@ -174,8 +174,8 @@ export class NativeRenderer {
         this.r.accumClear();
     }
 
-    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number): void {
-        this.r.scene3DSample(id, active, jx, jy, lx, ly, gx, gy);
+    scene3d_sample(id: number, active: boolean, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number): void {
+        this.r.scene3DSample(id, active, jx, jy, lx, ly, gx, gy, part);
     }
 
     wait_gpu(): Promise<void> {

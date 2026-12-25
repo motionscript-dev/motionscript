@@ -164,7 +164,7 @@ export function lightStage(scene: Scene3D, lights: readonly StageLightResolved3D
 }
 
 /** The light from casting lights beside which a studio's own shadow is gone: past it one hardly shows, and costs as much as any. */
-const OUTSHONE = 0.5;
+const OUTSHONE = 0.25;
 
 /** What a scene's own lights bring, 0 to 1. */
 export interface Lit3D {
