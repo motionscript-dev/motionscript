@@ -411,6 +411,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ms-photo"
+version = "0.0.1"
+
+[[package]]
 name = "ms-render3d"
 version = "0.0.1"
 dependencies = [
