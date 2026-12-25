@@ -65,6 +65,42 @@ impl View {
     }
 }
 
+/// How many pixels a metre is: `pixels_at` in mesh/vertex.wgsl.
+struct Pixels {
+    view_proj: Mat4,
+    /// How many it is at a distance of one.
+    near: f32,
+    /// Where the eye is, and how much farther than deep a corner of its picture is; nothing where no eye is anywhere.
+    eye: Option<(Vec3, f32)>,
+}
+
+impl Pixels {
+    fn new(view: Mat4, proj: Mat4, eye: Option<Vec3>, lines: f32) -> Pixels {
+        let view_proj = proj * view;
+        let near = view_proj.transpose().y_axis.truncate().length() * lines * 0.5;
+        Pixels { view_proj, near, eye: eye.map(|at| (at, Vec3::new(proj.x_axis.x.recip(), proj.y_axis.y.recip(), 1.0).length())) }
+    }
+
+    fn of(f: &FrameU, lines: f32) -> Pixels {
+        let [x, y, z, ortho] = f.camera;
+        Pixels::new(Mat4::from_cols_array_2d(&f.view), Mat4::from_cols_array_2d(&f.proj), (ortho < 0.5).then_some(Vec3::new(x, y, z)), lines)
+    }
+
+    /// At most, and at least, over a cell of a set that `world` places.
+    fn over(&self, world: &Mat4, c: &Cell) -> (f32, f32) {
+        let w = (self.view_proj * *world).transpose().w_axis;
+        let (at, by) = (w.dot(c.middle.extend(1.0)), w.truncate().abs().dot(c.half));
+        let (mut from, mut to) = (at - by, at + by);
+        if let Some((eye, corner)) = self.eye {
+            let axes = Mat3::from_mat4(*world);
+            let round = (axes.x_axis.abs() * c.half.x + axes.y_axis.abs() * c.half.y + axes.z_axis.abs() * c.half.z).length();
+            let far = world.transform_point3(c.middle).distance(eye);
+            (from, to) = (from.max((far - round) / corner), to.max((far + round) / corner));
+        }
+        (self.near / from.max(1e-4), self.near / to.max(1e-4))
+    }
+}
+
 /// One draw's copies.
 pub(super) struct Field {
     set: u32,
@@ -84,8 +120,8 @@ impl Field {
         self.runs.get(view.index()).map_or(&[], |r| r)
     }
 
-    /// What the shader has to know of them (`DrawU::copies`). `lines`: how many a shadow map has.
-    pub(super) fn uniform(&self, lines: u32) -> [[f32; 4]; 6] {
+    /// What the shader has to know of them (`DrawU::copies`).
+    pub(super) fn uniform(&self) -> [[f32; 4]; 6] {
         let d = &self.desc;
         let rows = self.world.transpose();
         let turns = |x: f64| (x.rem_euclid(1.0)) as f32;
@@ -95,7 +131,7 @@ impl Field {
             rows.y_axis.to_array(),
             rows.z_axis.to_array(),
             [d.base, d.height, d.grow, if d.tall { 1.0 + d.blades } else { 0.0 }],
-            [d.fine * self.scale, d.high * self.scale, w.time, lines as f32],
+            [d.fine * self.scale, d.high * self.scale, w.time, 0.0],
             // Folded, or a long clip's last gusts would come in steps.
             [w.way.to_radians(), w.strength, turns(w.time as f64 * w.speed as f64 / w.gust.max(1e-3) as f64), w.gust.max(1e-3)],
         ]
@@ -108,13 +144,12 @@ impl Field {
         share * (self.desc.high * self.scale * metre * 16.0 - 1.0).clamp(0.0, 1.0)
     }
 
-    /// Which of `set` can be seen through `view_proj` onto `lines` lines, of those this draw's mesh is the right one for.
-    fn seen(&self, set: &Cells, view_proj: Mat4, lines: f32, sun: bool) -> Vec<Run> {
+    /// Which of `set` can be seen through `view_proj`, of those this draw's mesh is the right one for by `pixels`.
+    fn seen(&self, set: &Cells, view_proj: Mat4, pixels: &Pixels, sun: bool) -> Vec<Run> {
         let mut out: Vec<Run> = Vec::new();
         let r = (view_proj * self.world).transpose();
         // What of a view's sides a cell must be inside, as planes in the set's own space.
         let sides = [r.w_axis + r.x_axis, r.w_axis - r.x_axis, r.w_axis + r.y_axis, r.w_axis - r.y_axis];
-        let up = view_proj.transpose().y_axis.truncate().length() * lines * 0.5;
         for c in &set.all {
             let reach = |p: &Vec4| (p.dot(c.middle.extend(1.0)), p.truncate().abs().dot(c.half));
             let (w, by) = reach(&r.w_axis);
@@ -122,10 +157,10 @@ impl Field {
             if w + by <= 0.0 || sun && { let (z, dz) = reach(&(r.w_axis - r.z_axis)); z + dz < 0.0 } {
                 continue;
             }
-            let metre = up / (w - by).max(1e-4);
+            let (metre, least_metre) = pixels.over(&self.world, c);
             // Those left far off are wider than their cell knows.
             let least = LEAST[if self.desc.tall { 0 } else { 1 }];
-            let wider = self.desc.high * ((self.desc.fine * self.scale * up / (w + by).max(1e-4)).clamp(if self.desc.tall { least } else { least.sqrt() }, 1.0).recip() - 1.0);
+            let wider = self.desc.high * ((self.desc.fine * self.scale * least_metre).clamp(if self.desc.tall { least } else { least.sqrt() }, 1.0).recip() - 1.0);
             if sides.iter().any(|p| { let (at, by) = reach(p); at + by + p.truncate().length() * wider < 0.0 }) {
                 continue;
             }
@@ -189,23 +224,27 @@ impl Renderer3D {
     }
 
     /// Which copies each of the frame's views draws.
-    pub(super) fn cull(&self, draws: &mut Draws, eye: &Eye, wide: Option<&FrameU>, mirror: Option<&FrameU>, maps: &[shadows::Layer], size: u32, height: u32) {
+    pub(super) fn cull(&self, draws: &mut Draws, eye: &Eye, wide: Option<&FrameU>, mirror: Option<&FrameU>, maps: &[shadows::Layer], height: u32) {
         let mut fields = std::mem::take(&mut draws.fields);
         let of = |f: &FrameU| Mat4::from_cols_array_2d(&f.proj) * Mat4::from_cols_array_2d(&f.view);
+        let lines = height as f32;
+        let picture = Pixels::new(eye.view, eye.proj, (!eye.ortho).then(|| eye.position()), lines);
+        // As the picture counts pixels, not as the wide view does: it draws the same copies.
+        let wide = wide.map(|w| (of(w), Pixels::of(w, lines / w.wide[3])));
+        let mirror = mirror.map(|m| (of(m), Pixels::of(m, lines)));
         for f in &mut fields {
             let Some(GpuSet { cells: set, .. }) = self.sets.get(&f.set) else { continue };
-            let lines = height as f32;
             f.runs = vec![Vec::new(); 3 + maps.len()];
-            f.runs[0] = f.seen(set, eye.proj * eye.view, lines, false);
-            if let Some(w) = wide {
-                // As the picture counts pixels, not as the wide view does: it draws the same copies.
-                f.runs[1] = f.seen(set, of(w), lines / w.wide[3], false);
+            f.runs[0] = f.seen(set, picture.view_proj, &picture, false);
+            if let Some((view, pixels)) = &wide {
+                f.runs[1] = f.seen(set, *view, pixels, false);
             }
-            if let Some(m) = mirror {
-                f.runs[2] = f.seen(set, of(m), lines, false);
+            if let Some((view, pixels)) = &mirror {
+                f.runs[2] = f.seen(set, *view, pixels, false);
             }
             for (k, map) in maps.iter().enumerate() {
-                f.runs[3 + k] = f.seen(set, map.view_proj, size as f32, true);
+                // What the picture shows casts its shadow, and nothing else does.
+                f.runs[3 + k] = f.seen(set, map.view_proj, &picture, true);
             }
         }
         draws.fields = fields;
@@ -241,7 +280,8 @@ mod tests {
     fn far_copies_are_fewer_and_each_cell_has_one_mesh() {
         let set = row();
         let view = perspective_reversed(0.6, 1.0, 0.01, f32::INFINITY);
-        let drawn = |f: &Field| f.seen(&set, view, 1080.0, false);
+        let pixels = |view: Mat4| Pixels::new(view, perspective_reversed(0.6, 1.0, 0.01, f32::INFINITY), Some(view.inverse().w_axis.truncate()), 1080.0);
+        let drawn = |f: &Field| f.seen(&set, view, &pixels(Mat4::IDENTITY), false);
         let all: Vec<Run> = drawn(&field(0.0, 0.0));
         // Whole near by, thinner on, and never more than there are.
         assert!(all[0].count >= 10, "{all:?}");
@@ -254,7 +294,24 @@ mod tests {
         assert!(near.iter().all(|c| !far.contains(c)));
         // Nothing behind, and nothing beside.
         let turned = view * Mat4::from_rotation_y(std::f32::consts::PI);
-        assert!(field(0.0, 0.0).seen(&set, turned, 1080.0, false).is_empty());
-        assert!(field(0.0, 0.0).seen(&set, view * Mat4::from_translation(Vec3::X * 500.0), 1080.0, false).is_empty());
+        assert!(field(0.0, 0.0).seen(&set, turned, &pixels(Mat4::from_rotation_y(std::f32::consts::PI)), false).is_empty());
+        let aside = Mat4::from_translation(Vec3::X * 500.0);
+        assert!(field(0.0, 0.0).seen(&set, view * aside, &pixels(aside), false).is_empty());
+    }
+
+    /// However fine a shadow map is, what is left in it is what the picture shows.
+    #[test]
+    fn a_light_sees_the_copies_the_picture_shows() {
+        let set = row();
+        let proj = perspective_reversed(0.6, 1.0, 0.01, f32::INFINITY);
+        let picture = Pixels::new(Mat4::IDENTITY, proj, Some(Vec3::ZERO), 1080.0);
+        let sun = Mat4::orthographic_rh(-100.0, 100.0, -100.0, 100.0, 0.0, 200.0) * Mat4::look_at_rh(Vec3::new(0.0, 100.0, -50.0), Vec3::new(0.0, 0.0, -50.0), Vec3::Z);
+        for f in [field(0.0, 0.0), field(0.0, 0.01), field(0.01, 0.0)] {
+            assert_eq!(f.seen(&set, sun, &picture, true), f.seen(&set, proj, &picture, false));
+        }
+        // Behind the eye fewer are left the farther they are, as before it.
+        let behind = Pixels::new(Mat4::from_rotation_y(std::f32::consts::PI), proj, Some(Vec3::ZERO), 1080.0);
+        let left: u32 = field(0.0, 0.0).seen(&set, sun, &behind, true).iter().map(|r| r.count).sum();
+        assert!((10..100).contains(&left), "{left}");
     }
 }

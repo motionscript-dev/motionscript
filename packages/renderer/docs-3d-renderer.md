@@ -694,7 +694,8 @@ one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs
   from the side. Of `Geo.grass` with room between its blades (`bladeFoot3D`) it is each blade about its own middle that gets wider, by
   the power 1.3 of how many it stands for, since they come to lie over each other, and the tuft by the cube root of it. So sparse
   tufts seen from above stay tufts. At the least 1 in 16 of tall and 1 in 64 of round things are left, until they are a sixteenth of a pixel high.
-  A shadow map counts its own texels, so it has its own copies.
+  A shadow map goes by the picture's pixels too (`Pixels`, `pixels_at`), not by its own
+  texels: a tuft left in one and out of the other would stand without a shadow. Beside and behind the eye they count by distance.
 - A copy casts through the dressed shadow pass, whose vertices are the picture's. Its box is no obstacle for a lamp inside it.
 
 ## Environments

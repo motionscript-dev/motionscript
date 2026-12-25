@@ -126,7 +126,7 @@ struct DrawU {
     unit: vec4<f32>,
     // Of scattered copies, `Field::uniform` (renderer/copies.rs): rows of what puts their set in the world; then
     // (3) the mesh's lowest point, how high it reaches, how far they have grown, whether they are tall; (4) how wide the finest
-    // of it is and how high it is in the world, the time, the lines of a shadow map; (5) the wind's way, its strength, how many gusts have
+    // of it is and how high it is in the world, the time; (5) the wind's way, its strength, how many gusts have
     // gone by, how long one is
     copies: array<vec4<f32>, 6>,
 };

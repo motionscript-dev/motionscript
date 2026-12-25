@@ -515,7 +515,7 @@ impl Renderer3D {
                 }
                 let mut dressed = self.dress(m, d.kind, lines);
                 if let Some(f) = field {
-                    dressed.uniform.copies = fields[f].uniform(scene.settings.shadow_map_size);
+                    dressed.uniform.copies = fields[f].uniform();
                 }
                 dressed.uniform.unit = v4(d.unit, if m.flat { 0.0 } else { 1.0 });
                 if kind == 1 && user.is_none() && !lines {

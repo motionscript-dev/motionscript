@@ -71,6 +71,38 @@ describe.skipIf(!adapter)("scattered copies", () => {
         one.free();
     });
 
+    it("cast a shadow each, and no shadow is without one, however many are left out far off", async () => {
+        const wide = 320, one = lab(wide), field = Solid.box({ width: 60, height: 0.2, depth: 60 });
+        const things: ScatterThing3D = { geometry: Geo.grass({ height: 1, width: 0.05 }), fill: "#ff00ff", material: { shading: "unlit" } };
+        // From above the sun, so that a shadow lies straight below its tuft in the picture.
+        const picture = (size: number, shadows: boolean) => one.draw(Object.assign(new Scene3D(), { elapsed: 0 })
+            .perspective({ position: [0, 30, 30], target: [0, 0, 0], fov: 34 }).tone({ mapping: "none" }).ground(false)
+            .light({ type: "sky", intensity: 0.4 }).light({ type: "sun", intensity: 0.8, orbit: -90, elevation: 45, shadow: true })
+            .shadows(shadows && { quality: size === 1024 ? "low" : "high" })
+            .draw(new Graphics3D().mesh(field, soil).scatter({ on: field, things, density: 0.6, spacing: 0.6 })));
+        for (const size of [1024, 4096]) {
+            const lit = await picture(size, false), shaded = await picture(size, true);
+            const tuft = (i: number) => shaded[i]! > 200 && shaded[i + 1]! < 90 && shaded[i + 2]! > 200;
+            const dark = (i: number) => !tuft(i) && linear(shaded[i]!) < linear(lit[i]!) * 0.9;
+            // How many of `from` have some of `to` within a few pixels above or below.
+            const beside = (from: (i: number) => boolean, to: (i: number) => boolean, way: number) => {
+                let all = 0, met = 0;
+                for (let y = 30; y < wide - 30; y++) for (let x = 10; x < wide - 10; x++) {
+                    if (!from((y * wide + x) * 4)) continue;
+                    all++;
+                    let found = false;
+                    for (let dy = 0; dy < 16 && !found; dy++) for (let dx = -3; dx <= 3 && !found; dx++) found = to(((y + dy * way) * wide + x + dx) * 4);
+                    if (found) met++;
+                }
+                expect(all).toBeGreaterThan(200);
+                return met / all;
+            };
+            expect(beside(tuft, dark, 1), `tufts with a shadow, ${size}`).toBeGreaterThan(0.97);
+            expect(beside(dark, tuft, -1), `shadows with a tuft, ${size}`).toBeGreaterThan(0.97);
+        }
+        one.free();
+    });
+
     it("look as light and as green from far off as all of them do", async () => {
         const small = lab(48), large = lab(768);
         for (const from of [[0, 6, 20], [0, 12, 45]] as const) {

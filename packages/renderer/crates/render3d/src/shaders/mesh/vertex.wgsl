@@ -145,20 +145,31 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
 const LEAST_TALL: f32 = 0.0625;
 const LEAST_ROUND: f32 = 0.125;
 
-// Set while a shadow map is drawn: what is seen from its light, and how many lines the map has.
+// Set while a shadow map is drawn: what is seen from its light.
 var<private> light_view: mat4x4<f32>;
-var<private> light_lines: f32 = 0.0;
+var<private> from_light: bool = false;
 
 // An instance as the rest of the stage takes it, whether it is the frame's or a set's copy.
 fn stood(raw: VsIn) -> VsIn {
     if (!COPIES) {
         return raw;
     }
-    if (light_lines > 0.0) {
-        return stood_in(raw, light_view, light_lines);
+    if (from_light) {
+        return stood_in(raw, light_view);
     }
-    // The wide view's own lines aside: it shows the copies the picture does.
-    return stood_in(raw, frame.proj * frame.view, frame.viewport.y / frame.wide.w);
+    return stood_in(raw, frame.proj * frame.view);
+}
+
+// How many pixels a metre is at `foot` (`Pixels` in renderer/copies.rs). A shadow map goes by the picture's, not its own texels, or
+// there would be copies without a shadow and shadows without a copy. The wide view's own lines aside too. Beside and behind the
+// eye it goes by how far off that is, which nothing in the picture is nearer than.
+fn pixels_at(foot: vec3<f32>) -> f32 {
+    let seen = transpose(frame.proj * frame.view);
+    var away = dot(seen[3], vec4<f32>(foot, 1.0));
+    if (frame.camera.w < 0.5) {
+        away = max(away, distance(foot, frame.camera.xyz) / length(vec3<f32>(1.0 / frame.proj[0].x, 1.0 / frame.proj[1].y, 1.0)));
+    }
+    return length(seen[1].xyz) * 0.5 * frame.viewport.y / frame.wide.w / max(away, 1e-4);
 }
 
 fn turned_by(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
@@ -181,9 +192,9 @@ fn blade_across(normal: vec3<f32>, side: f32) -> vec2<f32> {
     return round * n - back * vec2<f32>(-n.y, n.x);
 }
 
-// A copy where it stands, seen by `view` onto that many lines. A set's copy comes as its position and size, a quaternion, its
+// A copy where it stands, seen by `view`. A set's copy comes as its position and size, a quaternion, its
 // colour and its rank, which is as good as a number drawn at random.
-fn stood_in(raw: VsIn, view: mat4x4<f32>, lines: f32) -> VsIn {
+fn stood_in(raw: VsIn, view: mat4x4<f32>) -> VsIn {
     if (!COPIES) {
         return raw;
     }
@@ -196,8 +207,7 @@ fn stood_in(raw: VsIn, view: mat4x4<f32>, lines: f32) -> VsIn {
     let foot = onto * vec4<f32>(raw.m0.xyz, 1.0);
 
     // Far off, where the finest of it is under a pixel, fewer are left, and those cover as much as all did.
-    let seen = transpose(view);
-    let metre = length(seen[1].xyz) * 0.5 * lines / max(dot(seen[3], vec4<f32>(foot, 1.0)), 1e-4);
+    let metre = pixels_at(foot);
     let fine = clamp(draw.copies[4].x * metre, select(LEAST_ROUND, LEAST_TALL, tall), 1.0);
     let left = select(fine * fine, fine, tall) * saturate(draw.copies[4].y * metre * 16.0 - 1.0);
     let shrunk = saturate((left * 1.25 - rank) / max(left * 0.25, 1e-6));
@@ -207,7 +217,7 @@ fn stood_in(raw: VsIn, view: mat4x4<f32>, lines: f32) -> VsIn {
     let size = raw.m0.w * shrunk * grown;
     // Round ones are larger, tall ones wider to whoever sees them, from above as from the side.
     let scale = select(size / fine, size, tall);
-    let aside = normalize(seen[0].xyz);
+    let aside = normalize(transpose(view)[0].xyz);
     let grass = draw.copies[3].w - 1.0;
     let spread = select(1.0 / fine, pow(1.0 / fine, TUFT_WIDER), grass > 0.0);
     let wider = select(0.0, spread - 1.0, tall);
@@ -320,7 +330,7 @@ struct DressedShadowU {
 @vertex
 fn vs_dressed_shadow(v: VsIn) -> VsOut {
     light_view = dressed_shadow.view_proj;
-    light_lines = draw.copies[4].w;
+    from_light = true;
     var out = seen_vertex(v);
     out.clip = onto_map(dressed_shadow.view_proj, vec4<f32>(out.world_pos, 1.0));
     return out;

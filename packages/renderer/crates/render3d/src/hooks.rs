@@ -114,7 +114,7 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
     // The shadow pass draws through the same vertex stage, so a displaced surface casts its own shadow.
     s.push_str(
         "\n@vertex\nfn vs_shadow(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {\n    \
-         let v = user_vertex(stood_in(raw, engine.shadow_vp, draw.copies[4].w), ii, vi);\n    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);\n    return onto_map(engine.shadow_vp, model * vec4<f32>(v.position, 1.0));\n}\n",
+         let v = user_vertex(stood_in(raw, engine.shadow_vp), ii, vi);\n    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);\n    return onto_map(engine.shadow_vp, model * vec4<f32>(v.position, 1.0));\n}\n",
     );
     s
 }
