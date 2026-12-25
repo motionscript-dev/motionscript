@@ -134,6 +134,8 @@ const LEADS_PER_MB = 2;
 const MIN_LEAD = 2;
 const MAX_LEAD = 120;
 const TAIL_FRAMES = 30;
+/** A 3D scene whose shaders were never compiled on a machine takes about three to do so. */
+const LOADER_LEAD_SECONDS = 4;
 
 function decodedMB(width: number, height: number): number {
     return (width * height * 4) / (1024 * 1024);
@@ -159,8 +161,7 @@ function assetTrackOf(entry: AssetRecord, fps: number, catalog: AssetCatalog): A
         case "font":
             return { record: entry, cacheAt: 0, discardAt: null };
         case "loader":
-            // Cheap and needed for the whole span it is requested over.
-            return { record: entry, cacheAt: Math.max(0, entry.startFrame - MAX_LEAD), discardAt: entry.endFrame + TAIL_FRAMES };
+            return { record: entry, cacheAt: Math.max(0, entry.startFrame - Math.max(MAX_LEAD, Math.round(LOADER_LEAD_SECONDS * fps))), discardAt: entry.endFrame + TAIL_FRAMES };
         default:
             return undefined;
     }

@@ -100,6 +100,10 @@ themes used last.
   the first copy's classes and draws as an empty placeholder. Rendering a code
   project runs its code, so read a project you were sent before rendering it.
 
+The nearest folder at or above the document with a `video.json` or a `package.json` settles which it is, and nothing above a
+repository's root counts. So a video's folder inside another project is a project of its own. A `package.json` makes a code
+project only if it names `@motionscript/server` and has a `src/project.ts` beside it.
+
 **Components** are a document project's own node types, with nothing to install:
 `components/<slug>/node.tsx` default-exports a `component2d` (or `component3d`)
 whose `key` a document names as a `type`, beside any `.ts`, `.tsx` or `.json`

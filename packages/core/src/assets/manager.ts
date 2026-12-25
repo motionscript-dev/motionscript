@@ -63,7 +63,7 @@ export class AssetManager {
         for (const key of [...this.loaderIssues.keys()]) this.evictLoader(key);
     }
 
-    /** Blocking load for seek and initial render: waits for every asset whose `cacheAt <= frame <= endFrame`, then schedules audio. With `ahead: "start"` a loader no frame has needed yet is started but not waited for: an export walks every frame, so holding each one for what a later one draws would load a stream of remote files one at a time. `behind` is handed the loads the frame can be drawn before, in place of waiting for them. */
+    /** Blocking load for seek and initial render: waits for every asset whose `cacheAt <= frame <= endFrame`, then schedules audio. With `ahead: "start"` a loader no frame has needed yet is started but not waited for: an export walks every frame, so holding each one for what a later one draws would load a stream of remote files one at a time; so is, always, one that frame can be drawn before. `behind` is handed the loads the frame can be drawn before, in place of waiting for them. */
     async loadAt(
         frame: number,
         { ahead = "wait", behind }: { readonly ahead?: "wait" | "start"; readonly behind?: (job: Promise<void>) => void } = {},
@@ -74,7 +74,7 @@ export class AssetManager {
             if (track.record.type === 'loader') {
                 const job = this.syncLoader(key, track, frame);
                 // One that fails early is tried again, and reported, by the frame that needs it.
-                if (ahead === "start" && track.record.startFrame > frame) job?.catch(() => undefined);
+                if ((ahead === "start" || track.record.behind) && track.record.startFrame > frame) job?.catch(() => undefined);
                 else if (job && behind && track.record.behind) behind(job);
                 else if (job) jobs.push(job);
                 continue;

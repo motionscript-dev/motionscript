@@ -27,7 +27,7 @@ fn strength(l: &Light) -> f32 {
     luminance(l.color) / l.measured
 }
 
-fn casts(l: &Light) -> bool {
+pub(super) fn casts(l: &Light) -> bool {
     l.shadow != Casts::No && strength(l) > 0.0 && !matches!(l.kind, LightKind::Ambient | LightKind::Hemisphere)
 }
 

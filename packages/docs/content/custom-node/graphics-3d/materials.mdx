@@ -161,7 +161,9 @@ Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, sheen: { color: '#ff9ab8'
 
 ## Subsurface
 
-Light gets in, spreads and comes out somewhere else. The edge of the shade goes soft and takes on `color`, fine relief blurs, and thin parts glow with a light behind them. `radius` is how far light gets, in metres, so it is the one value to change with the size of the thing: a bust three times life size wants three times the radius. A `color` that is not grey goes far in what is strongest in it, as red does in skin.
+Light gets in, spreads and comes out somewhere else. The edge of the shade goes soft, fine relief blurs, and thin parts glow with a light behind them. `radius` is how far light gets, in metres, 0.02 if you leave it out, so it is the one value to change with the size of the thing: a bust three times life size wants three times the radius. A `radius` larger than the thing itself is reported as an issue, as it is most often in other units.
+
+What is strongest in `color` goes as far as `radius` and the rest less. In skin, where red goes much farther than green and blue, that turns the edge of the shade red. Marble and wax have a `color` close to white: they are softer than plaster and hardly change hue at the edge, and only turn warm where light comes through them.
 
 ```ts
 Sphere3D({ radius: 0.05, fill: '#e9e4da', roughness: 0.35, subsurface: { color: '#fff0dc', radius: 0.02 } })
@@ -176,7 +178,7 @@ Sphere3D({ radius: 0.05, fill: '#e9e4da', roughness: 0.35, subsurface: { color: 
 | Milk | `#fbf8f0` | `0.2` | `{ color: '#fff1dc', radius: 0.015 }` |
 | A leaf, with `faces: 'both'` | `#4f8f3a` | `0.55` | `{ color: '#d8f06a', radius: 0.002 }` |
 
-A mesh with `faces: 'both'` that isn't closed is a sheet: a leaf, a page, a lampshade. All others are taken as solid. How thick a part is comes from the light's shadow, so it glows best with `shadows` on; without, the shape's own thickness is used. A lamp inside such a material, or within a `radius` of it, shines out of it and lights what stands around: a flame in a candle.
+A mesh with `faces: 'both'` that isn't closed is a sheet: a leaf, a page, a lampshade. All others are taken as solid. How thick a part is comes from the light's shadow, so it glows best with `shadows` on; without, the shape's own thickness is used. Where another thing stands between the light and the body, no light comes through. A lamp inside such a material shines out of it and lights what stands around: a flame in a candle. So does one closer to it than a `radius`; from there to twice as far its shadow comes back. A lower `amount` lets less out.
 
 Bare metal lets no light in, so `subsurface` does nothing with `metalness: 1`.
 
