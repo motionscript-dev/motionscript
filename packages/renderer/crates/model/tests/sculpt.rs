@@ -411,6 +411,11 @@ fn too_much_is_told_in_time() {
         (0..n).map(&mut line).collect()
     };
     let mut r = Rng::new(2);
+    let mut stamp = |_| {
+        let rows: Vec<String> = (0..48).map(|_| format!("[{}]", (0..48).map(|_| format!("{:.2}", r.unit())).collect::<Vec<_>>().join(","))).collect();
+        format!(r#",{{"op":"stamp","position":[{},{},0],"width":1.2,"height":1.2,"depth":0.04,"onto":"front","picture":[{}]}}"#, r.unit() - 0.5, r.unit() - 0.5, rows.join(","))
+    };
+    let stamps: String = (0..60).map(&mut stamp).collect();
     let mut spheres = |n: u32| {
         let mut sphere = |_| {
             let p = [r.unit(), r.unit(), r.unit()].map(|v| v - 0.5);
@@ -420,6 +425,7 @@ fn too_much_is_told_in_time() {
         (0..n).map(&mut sphere).collect::<Vec<_>>().join(",")
     };
     for (detail, edits) in [
+        (0.0, ball.to_string() + &stamps),
         (1e-6, r#"{"op":"sphere","radius":1}"#.to_string()),
         (1e-3, r#"{"op":"sphere","radius":1000000}"#.into()),
         (0.004, r#"{"op":"box","width":3,"height":3,"depth":3}"#.into()),

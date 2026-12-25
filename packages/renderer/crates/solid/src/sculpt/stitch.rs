@@ -185,6 +185,8 @@ pub fn weight(acts: &[Act], list: &List, mut deep: u32, times: u64, tell: &mut d
                 1
             }
             (What::Noise { octaves, .. }, _) => pieces + 6 * *octaves as u64,
+            // Its height, and two more each way for the slope.
+            (What::Stamp { places, .. }, _) => 7 * places.len() as u64,
             (What::Warp { warp: Warp::Pull { steps, .. }, .. }, _) => pieces * (1 + 4 * *steps as u64),
             _ => pieces,
         };
