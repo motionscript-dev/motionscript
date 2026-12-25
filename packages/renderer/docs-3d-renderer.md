@@ -334,7 +334,8 @@ Every scene then goes through the same passes, in linear light until the last.
   shade something (`shaded`): all is lit there without a map, so a floor that goes on
   takes no texels from what stands on it. A box or a level sheet (`Body::solid`)
   only shades what is behind it; anything else may shade itself, all over. Nor is a
-  texel ever finer than a pixel.
+  texel ever finer than a pixel. What shades less than a twentieth of the way across
+  the largest (`SMALL`) is left to a wider map, or a bird would move everybody's shadow.
 - **A lamp's maps** begin just before the nearest thing that casts into them,
   however far its light goes, and end at the farthest that takes a shadow. What is
   nearer than that is cut off by the hardware: only a sun's vertices are moved to

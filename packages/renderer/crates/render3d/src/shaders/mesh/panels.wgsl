@@ -157,6 +157,9 @@ fn fs_panels(@builtin(position) pos: vec4<f32>) -> Panels {
             if (got.y > 0.0) {
                 out.seen[slot] = got.x / got.y;
                 out.sharp[slot] = got.z / got.y;
+            } else {
+                // Its rays go to parts of the box behind the face: nothing to say, which isn't light.
+                out.sharp[slot] = -1.0;
             }
         }
     }

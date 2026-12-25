@@ -240,8 +240,9 @@ fn panel_picture(slot: i32) -> vec2<f32> {
     let seen = textureSampleLevel(wide_tex, lin_sampler, wide_at, layer, 0.0)[slot];
     let sharp = textureSampleLevel(wide_tex, lin_sampler, wide_at, layer + 1, 0.0)[slot];
     let blurs = (1.0 - seen) / max(sharp, 1e-6);
+    // The averages leave a trace of the light beside a full shadow in it.
     let plain = min(seen, 1.0 - seen) < 0.002;
-    return vec2<f32>(seen, select(smoothstep(NARROW, 2.0 * NARROW, blurs), 1.0, plain) * smoothstep(0.1, 0.4, wide_same) * (1.0 - raised));
+    return vec2<f32>(saturate((seen - 0.002) / 0.996), select(smoothstep(NARROW, 2.0 * NARROW, blurs), 1.0, plain) * smoothstep(0.1, 0.4, wide_same) * (1.0 - raised));
 }
 
 // How much of a soft box's light reaches the face `face_light` was told of, for where all four pixels drawn together come by, whether
