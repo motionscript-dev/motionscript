@@ -106,6 +106,17 @@ describe('motionscript', () => {
         expect(checked).toMatchObject({ code: 0, json: { ok: true, errors: 0 } });
     });
 
+    it('starts and checks a video in a new folder of an app that uses the engine and has not installed it', async () => {
+        const app = path.join(root, 'app');
+        fs.mkdirSync(path.join(app, 'films'), { recursive: true });
+        fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ dependencies: { '@motionscript/server': '1.0.0' } }));
+        const dir = path.join(app, 'films', 'intro');
+        expect(await run(['init', dir])).toMatchObject({ code: 0, json: { mode: 'document' } });
+        expect(await run(['check', '--cwd', dir])).toMatchObject({ code: 0, json: { ok: true } });
+        expect(await run(['check', path.join(dir, 'video.json'), '--cwd', app])).toMatchObject({ code: 0, json: { ok: true } });
+        expect((await run(['nodes', 'rect', '--cwd', app])).code).toBe(0);
+    });
+
     it('refuses to overwrite a project, and says how', async () => {
         const again = await run(['init', path.join(root, 'demo')]);
         expect(again.code).toBe(1);
