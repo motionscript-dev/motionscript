@@ -4,6 +4,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseInvocation, parseSize } from '../args.js';
+import { main } from '../cli.js';
+import { COMMAND_HELP } from '../help.js';
 import { parseAt, stillFileName } from '../commands/still.js';
 import { starterDocument } from '../commands/init.js';
 import { nearestAlignment } from '../commands/check.js';
@@ -525,5 +527,30 @@ describe('the font cache', () => {
         const face = served.manifest.font['Lora@400'];
         expect(served.serve[face.src]).toBe(path.join(dir, 'Lora-400.ttf'));
         expect(served.manifest.font['Inter@400'].src).toBe('/_motionscript/fonts/inter-400.ttf');
+    });
+});
+
+describe('--help', () => {
+    const said = async (...args: string[]) => {
+        let out = '';
+        const code = await main(args, { out: (t) => (out += t), err: () => {} });
+        return { code, out };
+    };
+
+    it('shows one command with examples that parse, and all of them without one', async () => {
+        for (const [name, { takes, examples }] of Object.entries(COMMAND_HELP)) {
+            const { code, out } = await said(name, '--help');
+            expect(code).toBe(0);
+            expect(out.startsWith(`Usage: motionscript ${name}${takes && ` ${takes}`} [options]`)).toBe(true);
+            expect(out).toContain(examples[0]);
+            expect(out).not.toContain(name === 'pull' ? 'Contact sheets' : 'Write the project open in the editor back');
+            for (const line of examples) {
+                const words = [...line.matchAll(/"([^"]*)"|\S+/g)].map((m) => m[1] ?? m[0]).slice(1);
+                expect(parseInvocation(words).command).toBe(name);
+            }
+        }
+        expect(await said('help', 'still')).toEqual(await said('still', '--help'));
+        const all = (await said('--help')).out;
+        for (const name of Object.keys(COMMAND_HELP)) expect(all).toMatch(new RegExp(`^  ${name}\\b`, 'm'));
     });
 });

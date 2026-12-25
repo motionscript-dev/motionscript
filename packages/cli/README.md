@@ -18,7 +18,7 @@ stderr; exit code 1 on failure, with `{ "error": { code, message, fix } }`) and
 `--cwd <dir>`. A command that draws exits with 3 when its files are written but an object is missing from
 them, a solid with a wrong step say: the text ends with `NOT COMPLETE` and what is missing, `--json` has
 `complete: false` and `notDrawn: [{ nodeId, lacks: "object" | "detail", message }]`. Where only a detail is
-missing it says so and exits with 0. `motionscript --help` lists the options.
+missing it says so and exits with 0. `motionscript --help` lists every command and its options, `motionscript <command> --help` one of them with examples.
 
 | Command | Does |
 | --- | --- |

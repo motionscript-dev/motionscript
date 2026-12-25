@@ -77,7 +77,8 @@ export function parseInvocation(argv: readonly string[], cwd = process.cwd()): I
     try {
         parsed = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true, strict: true });
     } catch (err) {
-        throw new CliError((err as Error).message, 'Run `motionscript --help` for the commands and their options.', 'INVALID_OPTION');
+        const command = argv.find((a) => /^[a-z]+$/.test(a));
+        throw new CliError((err as Error).message, `Run \`motionscript ${command ? `${command} ` : ''}--help\` for ${command ? 'its options' : 'the commands and their options'}.`, 'INVALID_OPTION');
     }
     const [command, ...positionals] = parsed.positionals;
     const flags = parsed.values as Flags;
