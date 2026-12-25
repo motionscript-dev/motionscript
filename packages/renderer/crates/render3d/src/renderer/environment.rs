@@ -164,9 +164,17 @@ struct Made {
     blur: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     copy: wgpu::RenderPipeline,
     studio: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
-    mix: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
+    /// Two environments' levels, made when there are two.
+    mix: (wgpu::BindGroupLayout, std::cell::OnceCell<wgpu::RenderPipeline>),
+    module: wgpu::ShaderModule,
     light: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     add: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+}
+
+impl Made {
+    fn make_mix(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+        crate::passes::fullscreen(device, &self.mix.0, &self.module, "fs_mix", HDR_FORMAT, None, &[])
+    }
 }
 
 impl EnvPasses {
@@ -204,8 +212,8 @@ impl EnvPasses {
                 })
             };
             let (reduce, sum) = (compute(&light, "cs_light"), compute(&add, "cs_add"));
-            let (blur, copy, mix, room) = (draw(&one, "fs_blur"), draw(&one, "fs_copy"), draw(&two, "fs_mix"), draw(&studio, "fs_studio"));
-            Made { blur: (one, blur), copy, studio: (studio, room), mix: (two, mix), light: (light, reduce), add: (add, sum) }
+            let (blur, copy, room) = (draw(&one, "fs_blur"), draw(&one, "fs_copy"), draw(&studio, "fs_studio"));
+            Made { blur: (one, blur), copy, studio: (studio, room), mix: (two, Default::default()), light: (light, reduce), add: (add, sum), module }
         })
     }
 }
@@ -369,7 +377,8 @@ impl Renderer3D {
     fn mix(&self, enc: &mut Recorder, into: &EnvMap, a: (&EnvDesc, &EnvMap), b: (&EnvDesc, &EnvMap)) {
         use wgpu::BindingResource::{Sampler, TextureView};
         let made = self.shared.environment.get(&self.device);
-        let (layout, pipeline) = &made.mix;
+        let (layout, mix) = &made.mix;
+        let pipeline = mix.get_or_init(|| made.make_mix(&self.device));
         let turn = |e: &EnvDesc| turned(e.rotation, e.intensity * e.weight);
         let ([a0, a1, a2], [b0, b1, b2]) = (turn(a.0), turn(b.0));
         let uniforms = |l: u32| self.scratch.push(bytemuck::cast_slice(&[[l as f32, 0.0, 0.0, 0.0], a0, a1, a2, b0, b1, b2]));

@@ -8,8 +8,16 @@ use crate::scene::IndirectDesc;
 /// Its passes, on one layout.
 pub(super) struct IndirectPasses {
     layout: wgpu::BindGroupLayout,
-    /// Gathering, and evening out twice, of occlusion alone and with a bounce.
-    pipelines: [[wgpu::RenderPipeline; 3]; 2],
+    module: wgpu::ShaderModule,
+    pub(super) pipelines: [std::cell::OnceCell<wgpu::RenderPipeline>; PASSES.len()],
+}
+
+/// Gathering and evening out, of occlusion alone and with a bounce, and evening out once more, the same for both.
+const PASSES: [(&str, Option<bool>); 5] = [("fs_gather", Some(false)), ("fs_even", Some(false)), ("fs_gather", Some(true)), ("fs_even", Some(true)), ("fs_wider", None)];
+
+/// Which of them a frame takes. The others aren't made: each is a tenth of a second and more to compile.
+pub(super) fn passes(bounce: bool) -> [usize; 3] {
+    if bounce { [2, 3, 4] } else { [0, 1, 4] }
 }
 
 /// How far, by default, what stands near is looked for: a part of what the picture is high where the camera looks.
@@ -112,21 +120,26 @@ impl Eye {
 }
 
 impl Shared3D {
-    fn indirect(&self) -> &IndirectPasses {
-        self.indirect.get_or_init(|| {
-            let l = layout(&self.device, "r3d-indirect", &[Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)]);
-            let m = module(&self.device, "r3d-indirect", include_str!("../shaders/indirect.wgsl"));
-            let make = |entry, constants: &[(&str, f64)]| fullscreen(&self.device, &l, &m, entry, HDR_FORMAT, None, constants);
-            let set = |bounce| [make("fs_gather", &[("BOUNCE", bounce)]), make("fs_even", &[("BOUNCE", bounce)]), make("fs_wider", &[])];
-            IndirectPasses { pipelines: [set(0.0), set(1.0)], layout: l }
+    pub(super) fn indirect(&self) -> &IndirectPasses {
+        self.indirect.get_or_init(|| IndirectPasses {
+            layout: layout(&self.device, "r3d-indirect", &[Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)]),
+            module: module(&self.device, "r3d-indirect", include_str!("../shaders/indirect.wgsl")),
+            pipelines: Default::default(),
         })
+    }
+
+    pub(super) fn make_indirect(&self, i: usize) -> wgpu::RenderPipeline {
+        let IndirectPasses { layout, module, .. } = self.indirect();
+        let (entry, bounce) = PASSES[i];
+        let bounce = bounce.map(|on| ("BOUNCE", on as u32 as f64));
+        fullscreen(&self.device, layout, module, entry, HDR_FORMAT, None, bounce.as_slice())
     }
 }
 
 impl Renderer3D {
     /// What reaches each point of the wide view, from its shapes and the light they send.
     pub(super) fn draw_indirect(&self, encoder: &mut Recorder, frame: &FrameU, o: &Indirect, view: &WideView) {
-        let passes = self.shared.indirect();
+        let made = self.shared.indirect();
         let wide = self.wide.as_ref().unwrap();
         // A sampled frame's samples each look other ways.
         let [x, y] = if self.sample.active { self.sample.light.map(|l| l * 0.5 + 0.5) } else { [0.0; 2] };
@@ -139,10 +152,10 @@ impl Renderer3D {
         let area = Some(view.inner());
         use wgpu::BindingResource::{Sampler, TextureView};
         let (shape, light, found) = (&wide.layers[0], &wide.layers[1], &wide.layers[2]);
-        let [gather, even, wider] = &passes.pipelines[(o.bounce > 0.0) as usize];
+        let [gather, even, wider] = passes(o.bounce > 0.0).map(|i| made.pipelines[i].get_or_init(|| self.shared.make_indirect(i)));
         for (label, pipeline, from, into) in [("r3d-gather", gather, light, found), ("r3d-even", even, found, light), ("r3d-even", wider, light, found)] {
             let bindings = [(0, u.binding()), (1, TextureView(shape)), (2, TextureView(from)), (3, Sampler(&self.shared.passes.linear)), (4, TextureView(&wide.far_sides))];
-            cover_area(&self.device, encoder, label, into, false, &passes.layout, pipeline, &bindings, area);
+            cover_area(&self.device, encoder, label, into, false, &made.layout, pipeline, &bindings, area);
         }
     }
 }

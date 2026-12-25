@@ -216,4 +216,17 @@ describe.skipIf(!adapter)("pictures", () => {
         expect(one.stats().pipelines3d).toBe(plain + 1);
         one.free();
     });
+
+    it("gets no indirect light's shader that nothing asked for", { timeout: 60_000 }, async () => {
+        const one = lab();
+        const drawn = async (bounce: number) => {
+            await one.draw(one.front(new Graphics3D().sphere({ radius: 0.5, material: Mat.lit({ fill: "#ffffff" }) })).indirect({ bounce, reach: 0.5 }));
+            return one.stats().pipelines3d!;
+        };
+        const alone = await drawn(0);
+        // Gathering and evening out with a bounce, and the wide view with its light; the last evening out is the same.
+        expect(await drawn(1)).toBe(alone + 3);
+        expect(await drawn(0)).toBe(alone + 3);
+        one.free();
+    });
 });
