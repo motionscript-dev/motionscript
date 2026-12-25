@@ -55,7 +55,7 @@ pub mod op {
     pub const CREATE: u32 = 19;
     /// scene, id, w, h, RGBA16F rows
     pub const SCENE3D_ENV: u32 = 20;
-    /// Subframe averaging (accum.rs): begin, add the scene as it stands, end (the next FRAME is the average), clear.
+    /// Subframe averaging (accum.rs): begin, add the scene as it stands (f32 bits: its shift right, down), end (the next FRAME is the average), clear.
     pub const ACCUM_BEGIN: u32 = 21;
     pub const ACCUM_ADD: u32 = 22;
     pub const ACCUM_END: u32 = 23;
@@ -280,7 +280,10 @@ impl Replay {
             op::ACCUM_BEGIN => {
                 r.accum_begin();
             }
-            op::ACCUM_ADD => r.accum_add(),
+            op::ACCUM_ADD => {
+                rec.need(2)?;
+                r.accum_add([f32::from_bits(rec.u32(0)), f32::from_bits(rec.u32(1))]);
+            }
             op::ACCUM_END => r.accum_end(),
             op::ACCUM_CLEAR => r.accum_clear(),
             op::SCENE3D_SAMPLE => {

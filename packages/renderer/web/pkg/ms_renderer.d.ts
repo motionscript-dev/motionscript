@@ -50,9 +50,9 @@ export class Renderer {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * Adds the scene as synced to the average.
+     * Adds the scene as synced to the average, which this sample moved `x` right and `y` down.
      */
-    accum_add(): void;
+    accum_add(x: number, y: number): void;
     /**
      * Starts averaging a frame's samples (see `accum.rs`); false when it cannot at this size.
      */
@@ -259,7 +259,7 @@ export interface InitOutput {
     readonly mstext_text_block: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly mstext_text_on_path: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly mstext_text_outlines: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number) => [number, number];
-    readonly renderer_accum_add: (a: number) => void;
+    readonly renderer_accum_add: (a: number, b: number, c: number) => void;
     readonly renderer_accum_begin: (a: number) => number;
     readonly renderer_accum_clear: (a: number) => void;
     readonly renderer_accum_end: (a: number) => [number, number];

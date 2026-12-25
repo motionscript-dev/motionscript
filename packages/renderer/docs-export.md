@@ -25,6 +25,9 @@ the frame goes to the encoder.
   draw. The buffer is `width × height × 16` bytes and must fit the device's
   largest storage binding, or the frame draws once and reports
   `export:samples`.
+- **The outermost pixels.** A sample shifts the whole picture, and what ends at the frame's edge with it, so half of the samples leave
+  a part of each edge pixel bare. Those pixels leave such samples out: `accum_add` takes the shift, and the sum counts
+  what each row, column and corner got.
 - **A soft box in a still.** Drawn once, the shadow of a `softBox` is smooth but only about right near what casts it. A still that names no
   `samples` is therefore drawn once as ever and then 16 times more (`SOFT_BOX_SAMPLES`), with only the box's light point
   moving (`RenderSample.softBoxes`), and those are averaged. No pixel, lens or time moves, so text, edges and other

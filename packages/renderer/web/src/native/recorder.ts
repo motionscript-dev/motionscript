@@ -216,8 +216,8 @@ export class RecordingRenderer {
         return true;
     }
 
-    accum_add() {
-        this.out.record(REC.ACCUM_ADD, []);
+    accum_add(x: number, y: number) {
+        this.out.record(REC.ACCUM_ADD, [bits(x), bits(y)]);
     }
 
     accum_end() {
