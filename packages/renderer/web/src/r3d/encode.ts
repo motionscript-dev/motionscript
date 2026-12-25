@@ -666,7 +666,8 @@ export function encodeScene3D(
             writeMaterial(w, partMaterial3D(material, part), ctx(), { name, mesh: material });
         }
     };
-    const misfit = (parts: Readonly<Record<string, unknown>> = {}) => {
+    const misfit = ({ misfits: parts = {}, strays = {} }: { misfits?: Readonly<Record<string, unknown>>; strays?: Readonly<Record<string, string>> }) => {
+        for (const [name, message] of Object.entries(strays)) materialIssue(report, ctx().at.node, name, `${message} It is left out.`);
         for (const [name, given] of Object.entries(parts)) {
             const instead = typeof given === "string" ? ` Write \`{ fill: ${JSON.stringify(given)} }\` for a colour.` : given === false ? " Leave it `undefined` where there is none." : "";
             materialIssue(report, ctx().at.node, `parts.${name}`, `\`parts.${name}\` is ${JSON.stringify(given)}, which is no material, and is left out.${instead}`);
@@ -910,7 +911,7 @@ export function encodeScene3D(
                 });
             }
         });
-        op.things.forEach((thing) => misfit(thing.misfits));
+        op.things.forEach((thing) => misfit(thing));
         return draws;
     };
     let nthScatter = 0;
@@ -944,7 +945,7 @@ export function encodeScene3D(
                 w.u(5);
                 const g = geometry(op.geometry, op.kind);
                 surface(g, op.material, op.parts);
-                misfit(op.misfits);
+                misfit(op);
                 if (op.about === undefined) { named(g, op.parts); drew(op.geometry, op.transform); }
                 else abouts.push({ name: op.about, node: ctx().at.node, of: within.above });
                 gpuArguments(op.geometry);
@@ -955,7 +956,7 @@ export function encodeScene3D(
                 w.u(6);
                 const g = geometry(op.geometry, op.kind);
                 surface(g, op.material, op.parts);
-                misfit(op.misfits);
+                misfit(op);
                 named(g, op.parts);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
@@ -1004,7 +1005,7 @@ export function encodeScene3D(
             case "model": {
                 w.u(10); writeTransform(w, op.transform, report);
                 drew(op, op.transform);
-                misfit(op.misfits);
+                misfit(op);
                 const file = loaded(op.src);
                 if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", lacks: "object", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];

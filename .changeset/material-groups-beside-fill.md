@@ -1,7 +1,9 @@
 ---
 "@motionscript/core": minor
+"@motionscript/renderer": minor
+"@motionscript/cli": minor
 ---
 
-**Breaking:** `Graphics3D` refuses `maps`, `relief`, `coat`, `glass` and the material's other groups beside a mesh's `fill`, where they were left out without a word. Write them in `material: { … }`, as the message says.
+A mesh takes all of its material beside its `fill`, as a part does: `maps`, `relief`, `coat`, `glass`, `subsurface`, `layers` and the rest, in a drawing, in a 3D node and in a document. They were left out without a word. `material: { … }` works as before, and wins where both say the same field.
 
-Migration: a stored document needs nothing; only drawings in code change.
+A name that a mesh, a material, a group, a noise or a layer doesn't have is told with the nearest right one (`roughnes`: did you mean `roughness`?), and the object is drawn without it. In a drawing, a name from engine 1 is now told that way too instead of stopping it. `still`, `render` and `filmstrip` tell what a document states and nothing takes, as `check` does.

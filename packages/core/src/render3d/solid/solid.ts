@@ -4,6 +4,7 @@ import type { Box3 } from "../bounds3d";
 import { pathField, pathList, solidTextOf } from "./outline";
 import { flatten, UNREAD, type FlatSolid } from "./flatten";
 import { sculptEdits, type SculptShape3D } from "./sculpt";
+import { isBesideFill } from "../material-table";
 import { bevelField, COMMON, facesOf, flatPoint, lineField, NO_LINE, plainShape, segmentsField, shapeRule, SHAPES, vectorField, type PlainShape3D } from "./shapes";
 import type {
     Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, LoftShape3D, PlaneShape3D,
@@ -339,13 +340,13 @@ function stepField(key: string, v: unknown): unknown {
     return SIZES.has(key) && Array.isArray(v) ? v.map(notBelow0) : v;
 }
 
-/** @internal A shape by its name. `given` may hold more, whose keys are in `not`. In one pass, as a component makes all of its shapes each frame. */
-export function shape(op: string, given: object, not?: ReadonlySet<string>): Solid {
+/** @internal A shape by its name. `given` may hold more, which is not among the words it `takes`. In one pass, as a component makes all of its shapes each frame. */
+export function shape(op: string, given: object, takes?: ReadonlySet<string>): Solid {
     const rule = SHAPES[op], bag = given as Fields;
     const own: Record<string, unknown> = { ...rule.unset };
     for (const key in bag) {
         const v = bag[key];
-        if (v === undefined || key === "name" || not?.has(key)) continue;
+        if (v === undefined || key === "name" || (takes && (!takes.has(key) || isBesideFill(key, v)))) continue;
         if (key === "segments") {
             if (rule.segments) own.segments = segmentsField(rule.segments, v as number);
         } else if (key === "depth") own.depth = notBelow0(v);

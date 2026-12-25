@@ -47,7 +47,10 @@ describe("resolveLitMaterial3D", () => {
     it("says what is not drawn as written, and what to write", () => {
         expect(said({ clearcoat: 1 })).toEqual(["clearcoat: A material has no `clearcoat`: it is now `coat: { amount }`."]);
         expect(said({ coat: 0.8 })).toEqual(["coat: `coat` is a group of values, not 0.8: write `coat: { amount: … }`."]);
-        expect(said({ coat: { rougness: 0.1 } })).toEqual(["coat.rougness: `coat` has no `rougness`; it has `amount` and `roughness`."]);
+        expect(said({ coat: { rougness: 0.1 } })).toEqual(["coat.rougness: `coat` has no `rougness`: did you mean `roughness`?"]);
+        expect(said({ rougness: 0.1 })).toEqual(["rougness: A material has no `rougness`: did you mean `roughness`?"]);
+        expect(said({ maps: { normal: { noise: "fbm", size: 0.1 } } })).toEqual(["maps.normal.size: A noise has no `size`: `scale` is how many features go to a metre, so a size of 0.02 is `scale: 50`."]);
+        expect(said({ fill: { noise: "fbm", octave: 3 } })).toEqual(["fill.octave: A noise has no `octave`: did you mean `octaves`?"]);
         expect(said({ roughness: 40 })).toEqual(["roughness: `roughness` is 40, and goes from 0 to 1. It is drawn as 1."]);
         expect(said({ roughness: NaN })).toEqual(["roughness: `roughness` is NaN, not a number."]);
         expect(said({ glass: { thickness: 0 }, metalness: 1 })[0]).toMatch(/^glass: No light goes through metal/);

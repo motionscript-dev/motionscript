@@ -15,7 +15,8 @@ import { diffClip, jsonEqual } from "./diff";
 import { indexDocument, type DocIndex } from "./doc-index";
 import { expressionOps } from "./expression/ops";
 import { MISSING_TYPE, missingNode, missingNodeOf, placeholderProps } from "./missing-node";
-import { migrateNodeProps, type PropMigration } from "./prop-evolution";
+import { didYouMean } from "@/util/nearest-word";
+import { migrateNodeProps, propEvolutionOf, type PropMigration } from "./prop-evolution";
 import { COLOR, isComputed3D, misfit3D, numberFit, POINT, shown3D, type Fit3D } from "@/render3d/fits3d";
 import { checkStageProps } from "./stage-issues";
 import type { ValidationIssue } from "./validate";
@@ -343,9 +344,10 @@ export class ClipTimeline {
     private _unknown3D(type: string, props: Record<string, unknown>): PropMigration["removed"] {
         const known = this._registry.describe(type);
         if (!known || (known.dimension !== "3d" && !isStage(known.properties))) return [];
+        const words = [...Object.keys(known.properties ?? {}), ...PLACEMENT_SUGAR_3D, ...Object.keys(propEvolutionOf(this._registry.node(type)!.ctor)?.within ?? {})];
         return Object.keys(props)
             .filter((key) => props[key] !== undefined && !Object.hasOwn(known.properties ?? {}, key) && !NO_ENTRY.has(key) && !(known.dimension === "3d" ? PLACEMENT_SUGAR_3D : PLACEMENT_SUGAR_2D).has(key))
-            .map((prop) => ({ prop, message: "check its spelling." }));
+            .map((prop) => ({ prop, message: didYouMean(prop, words, "check its spelling.") }));
     }
 
     private _unknownInMaterials(type: string, props: Record<string, unknown>): Array<{ at: string; message: string }> {
@@ -361,7 +363,7 @@ export class ClipTimeline {
     /** `props` of a node of `type`, or the args of its `command`, as today's engine names them. */
     private _current(type: string, props: Record<string, unknown>, command?: string): PropMigration {
         // `to` and `set` carry a props diff, so a renamed prop is renamed there too; another command only loses what it doesn't take.
-        const evolved = migrateNodeProps(this._registry, type, props);
+        const evolved = migrateNodeProps(this._registry, type, props, command !== undefined);
         if (command === undefined || PROP_DIFF_COMMANDS.has(command)) return evolved;
         const known = this._registry.describe(type)?.properties ?? {};
         const args = new Map(this._registry.node(type)?.commands.get(command)?.args?.map((arg) => [arg.key, arg]));

@@ -2,10 +2,13 @@ import type { AssetScope } from "@/assets/scope";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import { getNodeDescriptor } from "@/document/node-decorator";
 import type { Node } from "@/components/trees/node/node";
+import { didYouMean } from "@/util/nearest-word";
+import { propEvolutionOf } from "@/document/prop-evolution";
 import { extentAxisOf, Node3D, type Axis3D, type ChildSpace3D, type InsideBox3D } from "@/components/trees/three/node3d";
 import type { CameraData3D } from "@/render3d/camera";
 import type { Graphics3D } from "@/render3d/graphics3d";
 import type { LightData3D } from "@/render3d/light";
+import type { Scene3D } from "@/render3d/scene3d";
 import type { RenderContext3D as SceneTarget } from "@/render3d/render-context3d";
 import type { EnvironmentData3D, FogData3D } from "@/render3d/scene-settings";
 import { declareEnvironment } from "@/render3d/tracking";
@@ -79,16 +82,32 @@ export function component3d<
     const l = lowering(s as unknown as CoreSpec, Node3D);
     const extents = extentsOf(l.spec.key, l.entries);
 
+    // Known once the class is finished.
+    let words: ReadonlySet<string> | undefined;
+    const straysOf = (props: Record<string, unknown> | undefined): string[] | undefined => {
+        words ??= new Set([...l.entries.keys(), ...l.builtIn.keys(), ...NO_ENTRY, ...Object.keys(propEvolutionOf(Generated)?.within ?? {})]);
+        let out: string[] | undefined;
+        for (const key in props) if (!words.has(key) && props[key] !== undefined) (out ??= []).push(key);
+        return out;
+    };
+
     class Generated extends componentBase(Node3D, l) implements Host3D {
         declare _ctx3d: RenderContext3DImpl;
         declare _isCamera: boolean | undefined;
+        /** What it was given in code that it doesn't have; a document says its own (`timeline.issues()`). */
+        declare _strays: readonly string[] | undefined;
 
         constructor(props?: Record<string, unknown>) {
             super(props);
+            this._strays = straysOf(props);
             this._ctx3d = new RenderContext3DImpl(this);
         }
 
         protected override renderSelf(ctx: SceneTarget): void {
+            for (const key of this._strays ?? NONE) {
+                const message = `"${l.spec.key}" has no \`${key}\`: ${didYouMean(key, words!, "check its spelling.")} It is left out.`;
+                (ctx as Partial<Pick<Scene3D, "issues">>).issues?.push({ kind: "missing", feature: `3d:prop:${key}`, message, nodeId: this.id });
+            }
             if (!s.render) return;
             const c = this._ctx3d;
             c.target = ctx;
@@ -163,6 +182,9 @@ export function component3d<
     return finishComponent(Generated, l) as never;
 }
 
+const NONE: readonly string[] = [];
+/** What any 3D node takes beside its entries. */
+const NO_ENTRY = ["position", "rotation", "scale", "id", "key", "ref", "children"];
 const ORIGIN = Object.freeze({ x: 0, y: 0, z: 0 });
 
 /** Each extent entry's axis, said or read off its key, written back so a host sees it too. */

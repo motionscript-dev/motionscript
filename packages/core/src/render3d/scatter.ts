@@ -107,6 +107,7 @@ export interface ScatteredThing3D extends ScatterStance3D {
     /** The model's materials are its own, but for `parts`. */
     parts?: MaterialParts3D;
     misfits?: Readonly<Record<string, unknown>>;
+    strays?: Readonly<Record<string, string>>;
 }
 
 /** Copies one scatter draws at the most: a density that asks for more gets those that come first. */

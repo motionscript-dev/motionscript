@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Env, Graphics3D, Post, Scene3D, Solid, type EnvironmentData3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
+import { Env, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
 
 import { encodeScene3D, GeometryTable, type SceneHost } from "../encode";
 import { TextureTable } from "../textures";
@@ -25,6 +25,16 @@ describe("what a scene no longer takes", () => {
         encodeScene3D(scene, { unsupported: new Set(), issues });
         return issues;
     };
+
+    it("tells of a word nothing has, once per place, and draws the mesh", () => {
+        const g3 = new Graphics3D().box({ fill: "red", roughnes: 1, coat: { rougness: 0.1 }, material: { metalnes: 1 }, parts: { top: { opacty: 1 } } } as never);
+        const issues = issuesOf(new Scene3D().draw(g3).draw(g3));
+        expect(issues.map(({ feature }) => feature).sort()).toEqual(["material:coat.rougness", "material:metalnes", "material:parts.top.opacty", "material:roughnes"]);
+        for (const { lacks } of issues) expect(lacks).not.toBe("object");
+        for (const { message } of issues) expect(message).toMatch(/did you mean `(roughness|metalness|opacity)`\?/);
+        expect(issuesOf(new Scene3D().draw(new Graphics3D().mesh(Solid.box(), Mat.points({ siz: 3 } as never))))[0].message).toContain("did you mean `size`?");
+        expect(issuesOf(new Scene3D().draw(new Graphics3D().box({ fill: "red", coat: { amount: 1 }, sheen: { amount: 1 }, flat: true })))).toEqual([]);
+    });
 
     it("is an issue on the node that has it, and draws nothing", () => {
         const scene = new Scene3D();

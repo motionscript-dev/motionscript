@@ -22,6 +22,35 @@ export interface PropEvolution {
      * several old keys made together (each hook then answers the same).
      */
     readonly migrate: Readonly<Record<string, MigrateHook>>;
+    /** A key that is no entry → the entry it is a field of, where it may also be written beside it. */
+    readonly within?: Readonly<Record<string, string>>;
+}
+
+/**
+ * @internal `props` with every key that is a field of an entry written in it. What the entry states itself wins, and one
+ * that isn't a plain group of fields, or has a `type` of its own, wins whole.
+ */
+export function foldWithin<T extends object>(within: Readonly<Record<string, string>>, props: T): T {
+    let out: Record<string, unknown> | undefined;
+    for (const key in props) {
+        const value = (props as Record<string, unknown>)[key];
+        if (value === undefined || !Object.hasOwn(within, key)) continue;
+        const entry = within[key];
+        const row: Record<string, unknown> = (out ??= { ...(props as Record<string, unknown>) });
+        delete row[key];
+        row[entry] = laidUnder(row[entry], key, value);
+    }
+    return (out ?? props) as T;
+}
+
+function laidUnder(held: unknown, key: string, value: unknown): unknown {
+    if (typeof held === "function" || typeof value === "function") {
+        const now = (v: unknown) => (typeof v === "function" ? (v as () => unknown)() : v);
+        return () => laidUnder(now(held), key, now(value));
+    }
+    if (held === undefined || held === null) return { [key]: value };
+    if (typeof held !== "object" || Array.isArray(held) || !["lit", undefined].includes((held as { type?: string }).type)) return held;
+    return (held as Record<string, unknown>)[key] === undefined ? { ...held, [key]: value } : held;
 }
 
 /** What to write instead, or a function that says it for a value that is no longer taken. */
@@ -66,17 +95,19 @@ export function propEvolutionOf(ctor: abstract new (...args: never[]) => object)
 
 /**
  * A type this registry does not know, or one that never changed, hands `props` back as it is. Applies to a
- * `to`/`set` command's args too, which are a props diff. An expression is moved by a rename but handed to no
+ * `to`/`set` command's args too, which are a props diff: say so with `change`. An expression is moved by a rename but handed to no
  * value hook: a formula's result cannot be converted by rewriting it, so it is noted and left as written.
  */
-export function migrateNodeProps(registry: Registry, type: string, props: Record<string, unknown>): PropMigration {
+export function migrateNodeProps(registry: Registry, type: string, props: Record<string, unknown>, change = false): PropMigration {
     const ctor = registry.node(type)?.ctor;
     const evolution = ctor ? propEvolutionOf(ctor) : undefined;
-    return evolution ? applyPropEvolution(evolution, props) : { props, changes: [], deprecated: [], removed: [] };
+    return evolution ? applyPropEvolution(evolution, props, change) : { props, changes: [], deprecated: [], removed: [] };
 }
 
 /** @internal {@link migrateNodeProps} once the type's rules are in hand. */
-export function applyPropEvolution(evolution: PropEvolution, props: Record<string, unknown>): PropMigration {
+export function applyPropEvolution(evolution: PropEvolution, given: Record<string, unknown>, change = false): PropMigration {
+    // A change to a part of an entry would take the place of the whole.
+    const props = change || !evolution.within ? given : foldWithin(evolution.within, given);
     const changes: PropNote[] = [];
     const deprecated: PropNote[] = [];
     let out: Record<string, unknown> | null = null;

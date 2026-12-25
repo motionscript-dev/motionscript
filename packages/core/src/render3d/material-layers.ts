@@ -1,5 +1,6 @@
 import { type Color, type NormalizedColor, parseColor } from "@/attributes/shape/fill/color/parser";
 import { lerpColor } from "@/attributes/shape/fill/lerp";
+import { didYouMean } from "@/util/nearest-word";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
 
 /** Where on the surface a layer lands: everywhere, the rim the camera sees edge-on, what faces the camera, or the lower part of the mesh. */
@@ -106,6 +107,13 @@ export function checkMaterialLayers3D(layers: unknown): CheckedMaterialLayers3D 
     return { layers: out.reverse(), issues };
 }
 
+const LAYER_WORDS = ["name", "hidden", "strength", "changes", "where", "spread", "pattern", "scale", "seed", "picture"] as const satisfies readonly (keyof MaterialLayer3D)[];
+const CHANGE_WORDS = ["slot", "color", "amount"] as const;
+
+function unknownWords(name: string, given: Record<string, unknown>, words: readonly string[], issues: string[]): void {
+    for (const key in given) if (given[key] !== undefined && !words.includes(key)) issues.push(`${name} has no \`${key}\`: ${didYouMean(key, words, `it has ${words.join(", ")}.`)}`);
+}
+
 function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMaterialLayer3D | null {
     const name = typeof raw === "object" && raw !== null && typeof (raw as MaterialLayer3D).name === "string" && (raw as MaterialLayer3D).name
         ? `Layer ${index + 1} ("${(raw as MaterialLayer3D).name}")`
@@ -117,6 +125,7 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
     if (typeof raw !== "object" || raw === null) return fail("is not a layer object");
     const l = raw as Record<string, unknown>;
     if (l.hidden === true) return null;
+    unknownWords(name, l, LAYER_WORDS, issues);
     const where = (l.where ?? "all") as MaterialLayerWhere3D;
     if (!WHERE.includes(where)) {
         return fail(UNDRAWN.get(l.where) ?? `has where ${JSON.stringify(l.where)}, not one of ${WHERE.join(", ")}`);
@@ -150,6 +159,7 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
             return;
         }
         const change = c as Record<string, unknown>;
+        unknownWords(at, change, CHANGE_WORDS, issues);
         const slot = change.slot as (typeof SLOTS)[number];
         if (!SLOTS.includes(slot)) {
             issues.push(`${at} has slot ${JSON.stringify(change.slot)}, not one of ${SLOTS.join(", ")}; it is not drawn.`);
