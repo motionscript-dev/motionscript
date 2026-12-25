@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 const CHECKER = {
-    width: 4, height: 4, filter: "nearest",
+    width: 4, height: 4, magFilter: "nearest", minFilter: "nearest",
     data: Array.from({ length: 16 }, (_, i) => ((i % 4) + (i >> 2)) % 2 ? [230, 60, 40, 255] : [30, 60, 200, 255]).flat(),
 };
 
