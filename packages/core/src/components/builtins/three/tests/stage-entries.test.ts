@@ -63,6 +63,16 @@ describe('indirect light', () => {
         expect(indirectToFrame(false, { strength: 1 }, 0.5)).toMatchObject({ strength: 0.5 });
         expect(indirectToFrame(true, { bounce: 0 }, 1)).toMatchObject({ bounce: 0 });
     });
+
+    it('goes evenly from the reach it has by itself to one that is written, and to none', () => {
+        const from = scene({ indirect: true }).indirectSettings()!;
+        expect(indirectToFrame(from, { reach: 0.4 }, 0.25)).toMatchObject({ reach: expect.closeTo(0.1, 9), ownReach: expect.closeTo(0.75, 9) });
+        // Whatever else moves on from there leaves it at that.
+        const between = { reach: 0.1, ownReach: 0.75 };
+        expect(indirectToFrame(between, { bounce: 0 }, 1)).toMatchObject({ reach: 0.1, ownReach: 0.75, bounce: 0 });
+        expect(scene({ indirect: indirectToFrame(from, { reach: 0 }, 0.5) }).indirectSettings()).toMatchObject({ reach: 0, ownReach: 0.5 });
+        expect(scene({ indirect: { reach: 0 } }).indirectSettings()).toMatchObject({ reach: 0 });
+    });
 });
 
 describe('environment', () => {

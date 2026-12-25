@@ -10,24 +10,30 @@ struct Indirect {
 // Packs a point of the wide view (`prepass.wgsl`): its view normal, octahedral, and its distance in two halves, which half floats
 // have too few digits for in one.
 fn packed_shape(n: vec3<f32>, distance: f32) -> vec4<f32> {
-    let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
-    let folded = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
     let d = clamp(distance, 1e-6, WIDE_FAR);
     let step = exp2(floor(log2(d)) - 9.0);
     let coarse = floor(d / step) * step;
-    return vec4<f32>(select(folded, p, n.z >= 0.0), coarse, d - coarse);
+    // Of what shuts nothing in the second half is below 0.
+    let whole = coarse + select(0.0, step, has(F_OPEN));
+    return vec4<f32>(octahedral(n), whole, d - whole);
+}
+
+fn octahedral(n: vec3<f32>) -> vec2<f32> {
+    let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    let folded = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    return select(folded, p, n.z >= 0.0);
 }
 
 // Past all the wide view holds.
 const WIDE_FAR: f32 = 60000.0;
 
 // What the wide view (indirect.wgsl) says of the point at `pixel`, `distance` along the view: its four nearest texels, by how near
-// each lies to the plane through the point. `normal` is in view space.
+// each lies to the plane through the point, and faces its way. `normal` is in view space.
 fn indirect_light(pixel: vec2<f32>, distance: f32, normal: vec3<f32>) -> Indirect {
     if (frame.wide.x < 0.0) {
         return Indirect(vec3<f32>(0.0), 1.0);
     }
-    let at = pixel * 0.5 + frame.wide.x;
+    let at = pixel * frame.wide.y + frame.wide.x;
     let corner = floor(at - 0.5) + 1.0;
     let texel = 1.0 / vec2<f32>(textureDimensions(wide_tex));
     let there = textureGather(2, wide_tex, lin_sampler, corner * texel, 0);
@@ -38,10 +44,12 @@ fn indirect_light(pixel: vec2<f32>, distance: f32, normal: vec3<f32>) -> Indirec
     let plane = dot(vec3<f32>((at * frame.wide_rays.xy + frame.wide_rays.zw) * select(distance, 1.0, flat_view), -distance), normal);
     let off = select(there, vec4<f32>(1.0), flat_view) * (x * normal.x + y * normal.y) - there * normal.z - plane;
     let near = max(1.0 - abs(off) / (2.0 * abs(frame.wide_rays.y) * select(distance, 1.0, flat_view) + 1e-3 * distance), vec4<f32>(0.0));
+    let own = octahedral(normal);
+    let turned = abs(textureGather(0, wide_tex, lin_sampler, corner * texel, 0) - own.x) + abs(textureGather(1, wide_tex, lin_sampler, corner * texel, 0) - own.y);
     let part = at + 0.5 - corner;
     let share = vec4<f32>(1.0 - part.x, part.x, part.x, 1.0 - part.x) * vec4<f32>(part.y, part.y, 1.0 - part.y, 1.0 - part.y);
     // All of them alike where none is near. Then one look between the four, as far to each as it counts.
-    let w = share * (near + 1e-3);
+    let w = share * (near * saturate(1.5 - 2.0 * turned) + 1e-3);
     let to = vec2<f32>(w.y + w.z, w.x + w.y) / dot(w, vec4<f32>(1.0));
     var c = textureSampleLevel(wide_tex, lin_sampler, (corner - 0.5 + to) * texel, 2, 0.0);
     if (!has(F_INDIRECT)) {

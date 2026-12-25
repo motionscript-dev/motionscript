@@ -394,7 +394,9 @@ impl Renderer3D {
         let studio = lights::studio(&scene);
         let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let drawn = scene.draws.len();
-        if let Some(ground) = ground::draw(&scene, extent.span, &placed, &bodies, &lights::casting(&scene, &studio), drawn as u32) {
+        let far = |span: Option<f32>| scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
+        let near = scene.settings.indirect.as_ref().and_then(|i| Indirect::reach(i, &shot, far(extent.span))).map(|r| r.0);
+        if let Some(ground) = ground::draw(&scene, extent.span, &placed, &bodies, &lights::casting(&scene, &studio), near, drawn as u32) {
             scene.draws.push(ground);
             bodies.push(self.place_ground(&scene, &mut placed, &mut extent));
         }
@@ -424,7 +426,7 @@ impl Renderer3D {
         let area = inside.filter(|_| !background).and_then(|b| eye.area(b, width, height));
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
-        let looks = scene.camera.as_ref().map(|c| c.distance).filter(|d| *d > 0.0).unwrap_or(span.unwrap_or(5.0));
+        let looks = far(span);
         let plan = Plan::new(settings, &draws, mirror, programs, self.sample.active, scene.lights.iter().any(|l| l.kind == LightKind::Area), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));

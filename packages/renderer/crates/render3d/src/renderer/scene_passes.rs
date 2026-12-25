@@ -139,7 +139,7 @@ impl Renderer3D {
         }
     }
 
-    /// The wide view: what is there, and with a bounce the light it sends.
+    /// The wide view: what is there, with a bounce the light it sends, and how far back it goes.
     pub(super) fn draw_wide(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, lit: bool) {
         let t = self.wide.as_ref().unwrap();
         let far = wgpu::Color { r: 0.0, g: 0.0, b: WIDE_FAR, a: 0.0 };
@@ -154,6 +154,18 @@ impl Renderer3D {
         let how = How { into: if lit { Into::WideLit } else { Into::Wide }, flip: false };
         for it in f.draws.items().filter(|it| it.wide) {
             self.draw_item(&mut pass, f, it, how, false);
+        }
+        drop(pass);
+        let depth = wgpu::RenderPassDepthStencilAttachment {
+            view: &t.depth,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
+            stencil_ops: None,
+        };
+        let far = wgpu::Color { r: WIDE_FAR, g: 0.0, b: 0.0, a: 1.0 };
+        let mut pass = encoder.render("r3d-far-sides", &[cleared(&t.far_sides, far)], Some(depth));
+        pass.set_bind_group(0, group, &[]);
+        for it in f.draws.items().filter(|it| it.closed) {
+            self.draw_item(&mut pass, f, it, How { into: Into::FarSides, flip: false }, false);
         }
     }
 
@@ -214,7 +226,7 @@ impl Renderer3D {
     }
 
     fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
-        let lit = !matches!(how.into, Into::Prepass | Into::Wide);
+        let lit = !matches!(how.into, Into::Prepass | Into::Wide | Into::FarSides);
         let key = PipeKey {
             into: how.into,
             cw: it.pipe.cw != how.flip,
@@ -226,6 +238,7 @@ impl Renderer3D {
         };
         let key = match how.into {
             Into::Through => key.through(),
+            Into::FarSides => key.far_sides(),
             Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
             _ => key,
         };

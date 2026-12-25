@@ -18,10 +18,15 @@ struct IndirectU {
 // The light each point sends; for the second pass, what the first found.
 @group(0) @binding(2) var light_tex: texture_2d<f32>;
 @group(0) @binding(3) var linear_sampler: sampler;
+// How far off the nearest face turned away is.
+@group(0) @binding(4) var far_tex: texture_2d<f32>;
 
 const PI: f32 = 3.141592653589793;
 // As in mesh/indirect.wgsl.
 const WIDE_FAR: f32 = 60000.0;
+// As in mesh/prepass.wgsl.
+const WIDE_BRIGHTEST: f32 = 16.0;
+const KINDS_FROM: u32 = 115712u;
 const STEPS: i32 = 4;
 override BOUNCE: bool = true;
 
@@ -42,6 +47,17 @@ fn normal_of(packed: vec4<f32>) -> vec3<f32> {
     let z = 1.0 - abs(packed.x) - abs(packed.y);
     let t = saturate(-z);
     return vec3<f32>(packed.xy + select(vec2<f32>(t), vec2<f32>(-t), packed.xy >= vec2<f32>(0.0)), z);
+}
+
+// `packed_kinds`: how bright its colour is, and how much of what it sends comes from all around it and is light of its own.
+fn kinds_of(light: vec4<f32>) -> vec3<f32> {
+    let steps = max(bitcast<u32>(light.a) >> 13u, KINDS_FROM) - KINDS_FROM;
+    return vec3<f32>(vec3<u32>(steps % 64u, (steps / 64u) % 21u, steps / 1344u)) / vec3<f32>(63.0, 20.0, 21.0);
+}
+
+// A surface's colour, by the light it sends: that is mostly white.
+fn color_of(light: vec3<f32>, value: f32) -> vec3<f32> {
+    return light * (value / max(brightness(light), 1e-6));
 }
 
 fn along(d: f32) -> f32 {
@@ -107,6 +123,21 @@ fn meets(a: vec3<f32>, n: vec3<f32>, s: vec2<f32>, b: vec3<f32>, m: vec3<f32>, t
     let there = textureLoad(shape_tex, vec2<i32>(beyond), 0);
     let off = position_at(floor(beyond) + 0.5, there.z + there.w) - b;
     return pow(dot(off, m), 2.0) < 0.0025 * dot(off, off) * dot(m, m);
+}
+
+// How much of what is so far off counts, of the reach.
+fn hold(far: f32) -> f32 {
+    return 1.0 - smoothstep(0.6, 1.0, far);
+}
+
+// How bright a light may be there. Of a small one so few looks find anything that each would leave a square of its own.
+fn fair(texel: vec2<i32>) -> f32 {
+    var wide = 0.0;
+    for (var i = 0; i < 4; i = i + 1) {
+        let side = (vec2<i32>(i & 1, i >> 1u) * 2 - 1) * 4;
+        wide = wide + 0.25 * step(0.5, kinds_of(textureLoad(light_tex, texel + side, 0)).z);
+    }
+    return mix(1.0, WIDE_BRIGHTEST, wide * wide);
 }
 
 // How the 4x4 texels `fs_even` averages share out the ways to look and where along them. Four such squares, which `fs_wider`
@@ -178,7 +209,8 @@ fn fs_gather(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     on = on / rate;
     var mine = vec3<f32>(0.0);
     if (BOUNCE) {
-        mine = textureLoad(light_tex, vec2<i32>(pos.xy), 0).rgb;
+        let sent = textureLoad(light_tex, vec2<i32>(pos.xy), 0);
+        mine = color_of(sent.rgb, kinds_of(sent).x);
     }
     var taken = 0u;
     for (var s = -1.0; s < 1.5; s = s + 2.0) {
@@ -239,7 +271,7 @@ fn fs_gather(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             }
             // What is about to leave its reach lets go first.
             let far_off = length(to);
-            let holds = 1.0 - smoothstep(0.6, 1.0, far_off / reach);
+            let holds = hold(far_off / reach);
             let across = dot(to, way);
             let front = before(slice, c, across, s);
             var back = front;
@@ -248,9 +280,17 @@ fn fs_gather(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 back = last;
                 // Over all of what lies between, by its ends and what the way halfway meets.
                 let halfway = length(to * from_me + from_here * far_off) / (far_off + from_me);
-                near = (held + holds + 4.0 - 4.0 * smoothstep(0.6, 1.0, halfway / reach)) / 6.0;
+                near = (held + holds + 4.0 * hold(halfway / reach)) / 6.0;
             } else {
-                back = before(slice, c - thick, across, s);
+                // As thick as it is seen to be, by its near side and its far one.
+                var deep = thick;
+                if (there.w >= 0.0) {
+                    deep = max(textureLoad(far_tex, texel, 0).r - e, 0.0) * select(length(vec3<f32>(xy, 1.0)), 1.0, u.size.z > 0.5);
+                }
+                back = before(slice, c - deep, across, s);
+                // It is nearer further back, as far as level with here.
+                let low = c - min(deep, max(c, 0.0));
+                near = (holds + 4.0 * hold(length(vec2<f32>(across, 0.5 * (c + low))) / reach) + hold(length(vec2<f32>(across, low)) / reach)) / 6.0;
             }
             last = front;
             held = holds;
@@ -274,15 +314,21 @@ fn fs_gather(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let counts = f32(fresh) / 32.0 * near * smoothstep(0.0, 0.5 * u.size.w, edge);
             hidden = hidden + counts;
             if (BOUNCE) {
-                let sent = textureLoad(light_tex, texel, 0);
+                var sent = textureLoad(light_tex, texel, 0);
                 // Its far side is not in the view: the light all around it is as good a guess as there is.
                 let turned = dot(m, to) >= 0.0;
-                let around = sent.rgb * sent.a;
-                // Of what lights it from all around, this surface stands in the way of the part its plane fills, and sends its own.
+                let kinds = kinds_of(sent);
+                if (kinds.z > 0.5) {
+                    sent = vec4<f32>(sent.rgb * min(1.0, fair(texel) / max(brightness(sent.rgb), 1e-6)), sent.a);
+                }
+                let color = color_of(sent.rgb, kinds.x);
+                // Of what lights it from all around, this surface stands in the way of the part its plane fills, and sends its own
+                // back: two faces that light each other for ever.
                 let facing_me = select(m, m - to * (2.0 * dot(m, to) / dot(to, to)), turned);
                 let between = holds * (0.5 - 0.5 * dot(facing_me, n) / max(length(facing_me), 1e-6));
-                let gets = mix(around, min(around, mine), between);
-                light = light + (gets + select(sent.rgb - around, vec3<f32>(0.0), turned)) * counts;
+                let gets = kinds.y * (1.0 - between) * (1.0 + between * mine) / max(1.0 - between * between * mine * color, vec3<f32>(1e-3));
+                // Its own light leaves it on all sides.
+                light = light + sent.rgb * (gets + kinds.z + select(1.0 - kinds.y - kinds.z, 0.0, turned)) * counts;
             }
         }
     }
@@ -311,7 +357,8 @@ fn fs_even(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let x = (vec4<f32>(-0.5, 0.5, 0.5, -0.5) + corner.x) * u.rays.x + u.rays.z;
         let y = (vec4<f32>(0.5, 0.5, -0.5, -0.5) + corner.y) * u.rays.y + u.rays.w;
         let q = select(there, vec4<f32>(1.0), u.size.z > 0.5) * (x * n.x + y * n.y) - there * n.z;
-        let w = max(1.0 - abs(q - plane) * near, vec4<f32>(0.0));
+        let turned = abs(textureGather(0, shape_tex, linear_sampler, uv) - here.x) + abs(textureGather(1, shape_tex, linear_sampler, uv) - here.y);
+        let w = max(1.0 - abs(q - plane) * near, vec4<f32>(0.0)) * saturate(1.5 - 2.0 * turned);
         weight = weight + dot(w, vec4<f32>(1.0));
         sum.a = sum.a + dot(w, textureGather(3, light_tex, linear_sampler, uv));
         if (BOUNCE) {

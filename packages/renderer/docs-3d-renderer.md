@@ -62,7 +62,7 @@ Every scene then goes through the same passes, in linear light until the last.
 | Shadow maps | a light casts | a `Depth32Float` array, a layer per map or cube face, and in its mips the nearest depth of each square of texels |
 | Mirror | a surface mirrors | layer `mirror` and its mips |
 | Distances | `ssr`, `scene_depth`, soft particles, a lens blur | view distance; one sample |
-| Wide view, gather, even twice | `indirect` | the three layers of `wide`, at half size: see [Indirect light](#indirect-light) |
+| Wide view, gather, even twice | `indirect` | the three layers of `wide`, at half size or less, and `r3d-far-sides`: see [Indirect light](#indirect-light) |
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
 | Capture | glass, `ssr`, `scene_color` | layer `capture`, the resolve of the pass before, and its mips |
 | What reads the capture, glass, transparent | always; the same pass as the opaque scene when nothing reads the capture | the same targets |
@@ -132,30 +132,40 @@ Every scene then goes through the same passes, in linear light until the last.
 
 ### Indirect light
 
-`renderer/indirect.rs`, `shaders/indirect.wgsl`; read by `mesh/indirect.wgsl`. Four passes at half size, before the scene:
+`renderer/indirect.rs`, `shaders/indirect.wgsl`; read by `mesh/indirect.wgsl`. Five passes before the scene, at half size, and never at more than 960 x 540 texels and the margin (a quarter of the size at 4K):
 
 | Pass | Writes |
 |---|---|
-| `r3d-wide` | every opaque thing and the unseen ground, once more, and 8% of the picture's height past each edge: layer 0 its view normal (octahedral) and distance (in two halves, which half floats have too few digits for in one), layer 1 the light it sends back as if it were matt (`matt_light`) and its own, with the share that comes from all around |
+| `r3d-wide` | every opaque thing and the unseen ground, once more, and 8% of the picture's height past each edge: layer 0 its view normal (octahedral) and distance (in two halves, which half floats have too few digits for in one), layer 1 the light it sends back as if it were matt (`matt_light`) and its own; in alpha how bright its colour is, and which shares come from all around and are its own (`packed_kinds`) |
+| `r3d-far-sides` | the distance of the nearest face turned away, of what is closed |
 | `r3d-gather` | layer 2: what each point sees. One slice of the hemisphere, turned over 8x8 texels, 4 steps to each side |
 | `r3d-even`, twice | the pattern averaged over 4x4 texels and then 8x8, along the same face; the result lands in layer 2 |
 
 - **A slice** is the plane of the eye's way and one across it, cut in 32 sectors of equal light on a matt surface. What
-  a step meets marks its sectors, so a pole before a wall hides only itself: the wall behind shows past its thickness, a
-  quarter of `reach`. Between two steps nothing shows where they are one thing, one face, or two faces that go on until
+  a step meets marks its sectors, so a pole before a wall hides only itself: the wall behind shows past its thickness.
+  Between two steps nothing shows where they are one thing, one face, or two faces that go on until
   they meet, which one more look on the way tells (`meets`). Without that a corner seen at a slant is blotched.
+- **How thick a thing is** says how much a step to it hides. Of a closed mesh it is the way from its near face to its far
+  one, so a niche is dark and a fence lets light through. A mesh is closed when its faces, as vectors, add up to nothing
+  (`MeshData::closed`, once per mesh). Anything else (a sheet, a leaf, what a GPU program makes) says so by the sign of its
+  distance's second half (`F_OPEN`), and is taken to be a quarter of `reach` thick, at most a quarter of the default reach.
 - Slices along the way a surface leans count for more. They are looked at more often instead of weighed, or the ground
   in the distance would be noise.
 - **The pattern stands still** in the picture and comes from nothing but the texel's place; a sample of an export turns
   it. Nothing is kept from frame to frame.
-- **Upsampling** is in the mesh's shader: of the four texels around, one gather of distances says how near each lies to
-  the plane of the point, and one bilinear look goes between those that do. There is no full-size picture of it.
+- **Upsampling** is in the mesh's shader: of the four texels around, three gathers say how near each lies to the plane of the
+  point and whether it faces the same way, and one bilinear look goes between those that do. There is no full-size picture of it.
 - **Where the view ends** what a step meets counts less, over half the margin, and less over the last two fifths of
   `reach`. Nothing pops when it leaves.
-- The light layer has no occlusion of its own. Where a point looks at another, its own plane fills `(1 - m·n) / 2` of what
-  that one sees, and in that part the other gets no more than the point itself sends. So a chrome ball doesn't light the
-  dark table it stands on with a sky the table hides from it, and in a white room under even light what is hidden and what
-  comes back still add up to one, and nothing dims. A bright small thing is averaged as `light / (1 + light)`: a little dark, not speckled.
+- The light layer has no occlusion of its own. Where a point looks at another, its own plane fills `b = (1 - m·n) / 2` of what
+  that one sees. Two such faces that light each other for ever leave the other `(1 - b)(1 + b r1) / (1 - b² r1 r2)` of the
+  light from all around, `r1` and `r2` their colours. So a chrome ball doesn't light the dark table it stands on with a sky
+  the table hides from it, a grey room's corners darken, and a white one's stay as light as its walls. A colour is how bright it is
+  (in alpha) in the hue of the light it sends.
+- **Light of its own** (`emission`, unlit, `shade`) leaves a thing on all sides, so a sign lights the wall behind it. Light
+  that falls on it doesn't. One that covers few texels counts as no brighter than 1 (`fair`): the few looks that find it
+  would each leave a square of light. A lamp in it does its work.
+- A bright small thing is averaged as `light / (1 + light)`: a little dark, not speckled.
 - What does not write depth (glass, blended things, lines) is not in the wide view. It takes the light of what it lies on,
   and otherwise is lit as if nothing stood near.
 - A mirror's picture has none, and a surface with a `mirror` takes none in what it reflects: the mirror shows what is
@@ -401,7 +411,7 @@ settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral),
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
             u background, f blur, u n (at most 2) + environment*n (v9)
             u ground, [f its height, NaN under all there is] (v14)
-            u indirect, [f reach (NaN: a fifth of the picture's height where the camera looks), f strength, f bounce] (v17)
+            u indirect, [f reach, f ownReach (how much of the renderer's own comes on top: a fifth of the picture's height where the camera looks), f strength, f bounce] (v18)
 environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, f shadow: how much of a studio's own is left (v16), then
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it

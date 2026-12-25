@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -167,8 +167,9 @@ pub struct SurfaceDesc {
 /// What of the light from all around stands in its own way, and what comes back off it instead.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IndirectDesc {
-    /// How far off things are looked for; NaN for the renderer's own.
+    /// How far off things are looked for, and how much of the renderer's own reach comes on top.
     pub reach: f32,
+    pub own_reach: f32,
     pub strength: f32,
     /// How much of the light that falls on them comes back, 0 for none.
     pub bounce: f32,
@@ -1085,7 +1086,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     s.ground = if r.u()? != 0 { Some(r.f()?) } else { None };
     // v17: indirect light from what stands near.
     if r.u()? != 0 {
-        s.indirect = Some(IndirectDesc { reach: r.f()?, strength: or(r.f()?, 1.0), bounce: or(r.f()?, 1.0) });
+        s.indirect = Some(IndirectDesc { reach: r.f()?, own_reach: r.f()?, strength: or(r.f()?, 1.0), bounce: or(r.f()?, 1.0) });
     }
     // v5: volumetric fog, post.
     if r.u()? != 0 {

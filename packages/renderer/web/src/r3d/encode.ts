@@ -25,7 +25,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 17;
+export const VERSION = 18;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -700,9 +700,12 @@ export function encodeScene3D(
         const there = (g: Geometry3D) => { const found = resolved(g); return found === NOTHING ? null : found; };
         w.f(ground !== "auto" ? ground : rest ? Math.min(lowestAtRest(rest, { geometry: there, model: (src) => host?.model?.(src) ?? null }) ?? 0, 0) : undefined);
     }
-    // v17: indirect light.
+    // v17: indirect light. v18: its reach, and how much of the renderer's own comes on top.
     w.u(indirect ? 1 : 0);
-    if (indirect) for (const v of [indirect.reach, indirect.strength, indirect.bounce]) w.f(v);
+    if (indirect) {
+        const { reach, ownReach = reach === undefined ? 1 : 0, strength, bounce } = indirect;
+        for (const v of [reach ?? 0, ownReach, strength, bounce]) w.f(v);
+    }
     // v5: volumetric fog, post.
     w.u(fog?.shader ? 1 : 0);
     if (fog?.shader) {

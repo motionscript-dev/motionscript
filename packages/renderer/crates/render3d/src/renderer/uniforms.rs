@@ -168,6 +168,7 @@ pub(super) const F_STRAIGHT: u32 = 1 << 24;
 pub(super) const F_METRES: u32 = 1 << 25;
 /// Added to what is behind it.
 pub(super) const F_LIGHT: u32 = 1 << 26;
+pub(super) const F_OPEN: u32 = 1 << 27;
 
 pub(super) fn mat(m: Mat4) -> [[f32; 4]; 4] {
     m.to_cols_array_2d()

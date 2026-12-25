@@ -43,11 +43,9 @@ fn reach(bodies: &[shadows::Body], lights: &[(usize, &Light)], level: f32, near:
     all.map(|(lo, hi)| (lo.with_y(level), hi.with_y(level)))
 }
 
-/// The ground as something to draw, or nothing where it would show nothing.
-pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: &[shadows::Body], casting: &[(usize, &Light)], order: u32) -> Option<Draw> {
+/// The ground as something to draw, or nothing where it would show nothing. `near`: how far off a thing dims the indirect light.
+pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: &[shadows::Body], casting: &[(usize, &Light)], near: Option<f32>, order: u32) -> Option<Draw> {
     let asked = scene.settings.ground?;
-    // How far off a thing dims the indirect light, where that is asked for (not a number: as far as is looked).
-    let near = scene.settings.indirect.as_ref().filter(|i| i.strength > 0.0).map(|i| if i.reach.is_nan() { f32::INFINITY } else { i.reach });
     if casting.is_empty() && near.is_none() {
         return None;
     }

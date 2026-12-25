@@ -2,15 +2,13 @@ import type { Type } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { optionalNumber } from "@/components/modules/three-entries";
 import { fitting3D } from "@/render3d/fits3d";
-import { resolveIndirect3D, type Indirect3D, type IndirectSettings3D } from "@/render3d/scene-settings";
+import { resolveIndirect3D, type Indirect3D, type MovingIndirect3D } from "@/render3d/scene-settings";
 import { INDIRECT_FITS } from "./stage-kinds3d";
 
 /** A 3D stage's indirect light: what stands near takes from the light all around, and what comes back off it. */
 
-type Amounts = IndirectSettings3D;
-
 /** Its settings as numbers: none of it at 0. */
-function amounts(value: Indirect3D | undefined): Amounts {
+function amounts(value: Indirect3D | undefined): MovingIndirect3D {
     return resolveIndirect3D(value) ?? { strength: 0 };
 }
 
@@ -19,10 +17,14 @@ function lerpIndirect(from: Indirect3D | undefined, to: Indirect3D | undefined, 
     if (t >= 1) return to;
     const a = amounts(from), b = amounts(to);
     const mix = (x: number, y: number) => x + (y - x) * t;
-    const out: Amounts = { strength: mix(a.strength ?? 1, b.strength ?? 1), bounce: mix(a.bounce ?? 1, b.bounce ?? 1) };
-    // The renderer's own reach has no number here: a tween to or from it takes the one that is written.
-    const reach = a.reach !== undefined && b.reach !== undefined ? mix(a.reach, b.reach) : a.reach ?? b.reach;
-    return reach === undefined ? out : { ...out, reach };
+    const strength = mix(a.strength ?? 1, b.strength ?? 1);
+    // Where there is none of it, only its strength moves.
+    if (a.strength === 0) return { ...b, strength };
+    if (b.strength === 0) return { ...a, strength };
+    const out: MovingIndirect3D = { strength, bounce: mix(a.bounce ?? 1, b.bounce ?? 1) };
+    const own = (v: MovingIndirect3D) => v.ownReach ?? (v.reach === undefined ? 1 : 0);
+    if (own(a) === 1 && own(b) === 1) return out;
+    return { ...out, reach: mix(a.reach ?? 0, b.reach ?? 0), ...(own(a) + own(b) > 0 && { ownReach: mix(own(a), own(b)) }) };
 }
 
 /** The `indirect` entry. */
@@ -46,6 +48,7 @@ export const indirectTo = {
 /** `indirect` with `fields` moved by `t`. */
 export function indirectToFrame(indirect: Indirect3D | undefined, fields: Readonly<Record<string, unknown>>, t: number): Indirect3D {
     const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
-    const from = amounts(indirect);
-    return lerpIndirect(from, { ...from, ...given }, t) ?? false;
+    const { ownReach, ...from } = amounts(indirect) as MovingIndirect3D;
+    const to = { ...from, ...given, ...(ownReach !== undefined && given.reach === undefined && { ownReach }) };
+    return lerpIndirect(amounts(indirect), to, t) ?? false;
 }

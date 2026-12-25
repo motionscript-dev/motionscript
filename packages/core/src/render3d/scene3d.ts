@@ -5,7 +5,7 @@ import type { LightData3D } from "./light";
 import {
     resolveIndirect3D,
     resolveShadows3D,
-    type EnvironmentData3D, type FogData3D, type Indirect3D, type IndirectSettings3D, type PostEffect3D,
+    type EnvironmentData3D, type FogData3D, type Indirect3D, type MovingIndirect3D, type PostEffect3D,
     type ShadowSettings3D, type Shadows3D, type ToneSettings3D,
 } from "./scene-settings";
 import { recordedSims3D, type Sim3D, type SimPast3D } from "./sims";
@@ -52,7 +52,7 @@ export class Scene3D extends RenderContext3D {
     private _environment: EnvironmentData3D | null = null;
     private _shadows: ShadowSettings3D | null = null;
     private _ground: number | "auto" | null = null;
-    private _indirect: IndirectSettings3D | null = null;
+    private _indirect: MovingIndirect3D | null = null;
     private _tone: ToneSettings3D | null = null;
     private _post: PostEffect3D[] = [];
     /** Open `push` count, so {@link assertBalanced} can report a leak. */
@@ -193,7 +193,7 @@ export class Scene3D extends RenderContext3D {
     groundLevel(): number | "auto" | null {
         return this._ground;
     }
-    indirectSettings(): IndirectSettings3D | null {
+    indirectSettings(): MovingIndirect3D | null {
         return this._indirect;
     }
     toneSettings(): ToneSettings3D | null {

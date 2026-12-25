@@ -70,8 +70,9 @@ struct FrameU {
     reflections: vec4<f32>,
     // what is painted under the scene (linear, over the exposure); w = how much of it there is
     under: vec4<f32>,
-    // the wide view (`prepass.wgsl`): how many texels it reaches past the picture to each side, x below 0 where there is
-    // none to read; how large the picture is in it, while it is drawn
+    // the wide view (`prepass.wgsl`): how many texels it reaches past the picture to each side, and how many a pixel is; x
+    // below 0 where there is none to read. While it is drawn: less that many and one, how many pixels a texel is, and how
+    // large the picture is in it
     wide: vec4<f32>,
     // from its texels to view space at a distance of one: scale, offset
     wide_rays: vec4<f32>,
@@ -155,6 +156,8 @@ const F_INDIRECT: u32 = 8388608u;
 const F_STRAIGHT: u32 = 16777216u;
 // Added to what is behind it, which it covers only as far as it is bright.
 const F_LIGHT: u32 = 67108864u;
+// Nobody can say how thick it is: it shuts nothing in.
+const F_OPEN: u32 = 134217728u;
 // Its pictures lie by metres on its surface.
 const F_METRES: u32 = 33554432u;
 
@@ -197,7 +200,7 @@ override CUTS: bool = true;
 @group(0) @binding(7) var depth_tex: texture_2d<f32>;
 @group(0) @binding(8) var sky_tex: texture_2d<f32>;
 @group(0) @binding(9) var sky_sampler: sampler;
-// The wide view at half size: `packed_shape`, then the indirect light there.
+// The wide view: `packed_shape`, then the indirect light there.
 @group(0) @binding(10) var wide_tex: texture_2d_array<f32>;
 @group(1) @binding(0) var<uniform> draw: DrawU;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;

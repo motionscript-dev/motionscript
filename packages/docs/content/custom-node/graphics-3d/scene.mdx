@@ -148,7 +148,7 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 | A room by day | A `sun` of `2` through the window, and in the window a `softBox` of its size at `0.5` and `7500`, facing into the room, which is the light of the sky. A lamp that is on is `3000`, by its distance |
 | A room at night | A lamp at `3000`, by its distance, `environment: { type: 'studio', intensity: 0.15 }`, `exposure: 0.5` and the bloom of dusk |
 
-Light doesn't bounce from wall to wall yet, so a room needs the fill that the studio or a soft box gives. A lamp lights nothing outside a closed lit mesh: give the bulb around it `emission`, which also makes it glow.
+Light comes back off things only as far as [`indirect`](#indirect-light) reaches, so a room still needs the fill that the studio or a soft box gives. A bulb takes both: a lamp in it for the light, which a closed lit mesh would keep in, and `emission` on it, which lets the lamp out and makes it glow.
 
 `lightTo` moves one light, by its place in the list (counting from `0`): only the `color`, `temperature`, `intensity`, `orbit`, `elevation`, `position`, `target`, `size`, `width` or `height` it is given move, each from where the light stands.
 
@@ -363,11 +363,11 @@ Canvas3D({ indirect: { bounce: 0 } })   // only the darkening, for a quarter les
 |---|---|---|
 | `strength` | `1` | How dark a crease gets: `1` as it would be, `0` not at all |
 | `reach` | a fifth of what the picture is high at `target` | How far off a surface something still counts, in metres |
-| `bounce` | `1` | How much of the light on what stands near comes back off it, in its colour |
+| `bounce` | `1` | How much of the light on what stands near comes back off it, in its colour. What glows (`emission`, an unlit surface) lights what is near it as well |
 
 It is off unless you ask, since it takes time in every frame, much or little to see: a room, a product on a table or a carved surface gains most, and a chart nothing. `indirectTo` moves the three numbers.
 
-What a lamp or the sun sends is never dimmed: that is a [shadow's](#shadows) work. Reflections are: metal and gloss show what stands near them, roughly, in place of a sky they can't see. For a clear picture of the scene in a floor use [`mirror`](./materials#reflections) or `Post.ssr`. [The ground](#the-ground) shows the darkening too.
+What a lamp or the sun sends is never dimmed: that is a [shadow's](#shadows) work. Reflections are: metal and gloss show what stands near them, roughly, in place of a sky they can't see. For a clear picture of the scene in a floor use [`mirror`](./materials#reflections) or `Post.ssr`. [The ground](#the-ground) shows the darkening too. Things more than 60 km from the camera get none of it: build a planet smaller.
 
 It sees what the picture shows and a little past its edges. What is hidden behind something else, or far outside, neither darkens nor tints. Light comes back once: it doesn't bounce on from there.
 
