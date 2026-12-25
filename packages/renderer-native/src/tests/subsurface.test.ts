@@ -245,10 +245,10 @@ describe.runIf(adapter)("light inside a body", () => {
             return mean(px);
         };
         const falls: number[] = [];
-        for (let mm = 34; mm >= 12; mm--) falls.push(await candle(mm / 1000, 1));
+        for (let mm = 64; mm >= 26; mm -= 2) falls.push(await candle(mm / 1000, 1));
         const all = Math.abs(falls.at(-1)! - falls[0]!);
         expect(all).toBeGreaterThan(0.005);
-        falls.slice(1).forEach((v, i) => expect(Math.abs(v - falls[i]!), `${33 - i} mm`).toBeLessThan(all / 5));
+        falls.slice(1).forEach((v, i) => expect(Math.abs(v - falls[i]!), `${62 - 2 * i} mm`).toBeLessThan(all / 5));
         const none = await candle(0.015, 0);
         expect(Math.abs((await candle(0.015, 0.001)) - none)).toBeLessThan(0.001);
         expect((await candle(0.015, 1)) - none).toBeGreaterThan(0.005);

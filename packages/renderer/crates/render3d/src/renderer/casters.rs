@@ -58,11 +58,54 @@ fn closes(shape: &ShapeDesc, q: Vec3) -> bool {
 /// How much of the light of a lamp `away` from a body light goes `radius` far into comes out of it on the other side as if the
 /// body weren't there: a flame lights the wax under it from as good as within.
 fn let_through(away: f32, radius: f32) -> f32 {
-    let x = (2.0 * away / radius - 1.0).clamp(0.0, 1.0);
+    let x = (away / radius - 1.0).clamp(0.0, 1.0);
     1.0 - x * x * (3.0 - 2.0 * x)
 }
 
+/// A mesh light gets into, as it stands once.
+struct Piece {
+    of: usize,
+    copy: u32,
+    own: (Vec3, Vec3),
+    around: (Vec3, Vec3),
+    radius: f32,
+    amount: f32,
+}
+
+/// What of `left` is one lump with `start`, which touches it or what touches it and is of the same stuff, taken out of `left`: a
+/// candle lets a flame's light out with its drips.
+fn lump_of(pieces: &[Piece], left: &mut [bool], start: usize) -> Vec<usize> {
+    let mut lump = vec![start];
+    left[start] = false;
+    let mut next = 0;
+    while next < lump.len() {
+        let a = &pieces[lump[next]];
+        for (k, b) in pieces.iter().enumerate().filter(|(_, b)| b.radius == a.radius && b.amount == a.amount) {
+            if left[k] && a.around.0.cmple(b.around.1).all() && b.around.0.cmple(a.around.1).all() {
+                left[k] = false;
+                lump.push(k);
+            }
+        }
+        next += 1;
+    }
+    lump
+}
+
 impl Renderer3D {
+    /// How far a lamp at `p` is from the mesh itself, 0 inside. Kept while neither moves.
+    fn lamp_off(&mut self, geometry: &GeometryDesc, geom: u64, world: &Mat4, p: Vec3) -> f32 {
+        let key = (geom, world.to_cols_array().map(f32::to_bits), p.to_array().map(f32::to_bits));
+        let away = self.lamps_off.get(&key).map(|a| a.0).unwrap_or_else(|| {
+            let desc = match geometry {
+                GeometryDesc::Ref(id) => self.defs.get(id).unwrap_or(geometry),
+                g => g,
+            };
+            crate::within::away(&Self::build_mesh(desc, true), world, p)
+        });
+        self.lamps_off.insert(key, (away, self.frame_no));
+        away
+    }
+
     /// Says so where light goes farther than the body it gets into is long: most likely a radius in other units.
     pub(super) fn too_deep(&mut self, scene: &Scene, placed: &[Placed]) {
         for r in placed {
@@ -87,6 +130,7 @@ impl Renderer3D {
         let mut found: Vec<(usize, u32, usize, f32)> = Vec::new();
         let mut casting = lights::casting(scene, &[]).len() + studio;
         let lamps: Vec<(usize, Light)> = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).take(MAX_LIGHTS).enumerate().filter(|(_, l)| lights::casts(l) && l.kind != LightKind::Directional).map(|(i, l)| (i, l.clone())).collect();
+        let mut pieces: Vec<Piece> = Vec::new();
         for (i, r) in placed.iter_mut().enumerate() {
             let d = &scene.draws[r.draw];
             let body = |m: &MaterialDesc| m.scatters(m.wireframe) && !own_colour(m, programs) && m.emission.max_element() <= 0.0 && !m.transparent && m.glass.amount <= 0.0;
@@ -96,41 +140,40 @@ impl Renderer3D {
             let (radius, amount) = d.materials.iter().filter(|m| m.visible && body(m)).fold((0.0f32, 0.0f32), |(r, a), m| (r.max(m.subsurface.radius), a.max(m.subsurface.amount)));
             let Some(own) = own.filter(|_| radius > 0.0 && whole) else { continue };
             r.inside = true;
-            r.lamp_off = f32::INFINITY;
-            let mut mesh = None;
-            for (k, world) in r.instances.iter().enumerate() {
-                for (at, l) in &lamps {
-                    let share = if shows(own, world, l) {
-                        1.0
-                    } else if off(own, world, l.position) < radius {
-                        let key = (r.geom, world.to_cols_array().map(f32::to_bits), l.position.to_array().map(f32::to_bits));
-                        let frame = self.frame_no;
-                        let away = match self.lamps_off.get(&key) {
-                            Some(a) => a.0,
-                            None => {
-                                let mesh = mesh.get_or_insert_with(|| {
-                                    let desc = match &d.geometry {
-                                        GeometryDesc::Ref(id) => self.defs.get(id).unwrap_or(&d.geometry),
-                                        g => g,
-                                    };
-                                    Self::build_mesh(desc, true)
-                                });
-                                crate::within::away(mesh, world, l.position)
-                            }
-                        };
-                        self.lamps_off.insert(key, (away, frame));
-                        r.lamp_off = r.lamp_off.min(away);
-                        // A panel lights from all over itself: it is inside or it isn't.
-                        if l.kind == LightKind::Area && away > 0.0 { 0.0 } else { let_through(away, radius) }
-                    } else {
-                        0.0
-                    };
-                    if share > 0.0 {
-                        found.push((i, k as u32, *at, share * amount.min(1.0)));
-                    }
+            pieces.extend(r.instances.iter().enumerate().map(|(k, world)| Piece { of: i, copy: k as u32, own, around: boxed(own, world), radius, amount: amount.min(1.0) }));
+        }
+        let mut nearest = vec![f32::INFINITY; placed.len()];
+        for (at, l) in &lamps {
+            let mut left = vec![true; pieces.len()];
+            let near = |p: &Piece| off(p.own, &placed[p.of].instances[p.copy as usize], l.position) < 2.0 * p.radius;
+            for start in 0..pieces.len() {
+                let p = &pieces[start];
+                if shows(p.own, &placed[p.of].instances[p.copy as usize], l) {
+                    found.push((p.of, p.copy, *at, p.amount));
+                    left[start] = false;
+                    continue;
+                }
+                if !left[start] || !near(p) {
+                    continue;
+                }
+                let lump = lump_of(&pieces, &mut left, start);
+                let mut away = f32::INFINITY;
+                for k in &lump {
+                    let p = &pieces[*k];
+                    let r = &placed[p.of];
+                    let d = self.lamp_off(&scene.draws[r.draw].geometry, r.geom, &r.instances[p.copy as usize], l.position);
+                    nearest[p.of] = nearest[p.of].min(d);
+                    away = away.min(d);
+                }
+                // A panel lights from all over itself: it is inside or it isn't.
+                let share = if l.kind == LightKind::Area && away > 0.0 { 0.0 } else { let_through(away, p.radius) * p.amount };
+                if share > 0.0 {
+                    found.extend(lump.iter().map(|k| (pieces[*k].of, pieces[*k].copy, *at, share)));
                 }
             }
-            r.lamp_off = if r.lamp_off.is_finite() { r.lamp_off } else { 0.0 };
+        }
+        for (r, off) in placed.iter_mut().zip(nearest) {
+            r.lamp_off = if off.is_finite() { off } else { 0.0 };
         }
         let mut count = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).count();
         for (at, _) in &lamps {
@@ -311,4 +354,22 @@ impl Renderer3D {
 /// The box a box is inside once `world` has moved it.
 pub(super) fn boxed((lo, hi): (Vec3, Vec3), world: &Mat4) -> (Vec3, Vec3) {
     shadows::corners(lo, hi).map(|c| world.transform_point3(c)).iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(*p), b.max(*p)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_touches_and_is_of_the_same_stuff_is_one_lump() {
+        let piece = |x: f32, radius: f32| {
+            let around = (Vec3::new(x, 0.0, 0.0), Vec3::new(x + 1.0, 1.0, 1.0));
+            Piece { of: 0, copy: 0, own: around, around, radius, amount: 1.0 }
+        };
+        // The first and third touch through the last; another wax and one apart don't belong.
+        let pieces = [piece(0.0, 0.1), piece(0.5, 0.2), piece(1.6, 0.1), piece(9.0, 0.1), piece(0.8, 0.1)];
+        let mut left = [true; 5];
+        assert_eq!(lump_of(&pieces, &mut left, 0), [0, 4, 2]);
+        assert_eq!(left, [false, true, false, true, false]);
+    }
 }
