@@ -2,12 +2,14 @@
 // things they are of. Nothing here runs again while neither a surface nor what is asked for changes.
 
 import {
-    multiply4, parseColor, scatterLevels3D, solidOf,
-    type BufferGeometry3D, type Geometry3D, type Material3D, type MaterialParts3D, type Matrix4, type ScatterMask3D, type ScatterPlan3D,
+    evaluateParametric, MOST_SCATTERED, multiply4, parseColor, resolveScatter3D, scatterLevels3D, solidOf, transformMatrix4,
+    type BufferGeometry3D, type Geometry3D, type Material3D, type MaterialParts3D, type Matrix4, type Quaternion, type ScatterMask3D, type ScatterOp3D, type ScatterPlan3D, type Scene3DOp,
 } from "@motionscript/core";
 import type { ModelFile } from "./gltf";
 import { poseModel } from "./model";
-import { place, surfaceOf, type CopySet, type Footprint, type MaskPicture, type Scattered, type SurfaceMesh } from "./scatter";
+import { place, type CopySet, type Footprint, type MaskPicture, type Scattered } from "./scatter";
+import { framed, surfaceOf, upIn, type SurfaceMesh } from "./scatter-surface";
+import { namesHave, partNames } from "./solids";
 
 /** Where a thing's mesh stands and how fine it is. */
 export interface Measured {
@@ -15,12 +17,16 @@ export interface Measured {
     max: readonly [number, number, number];
     /** About how wide its finest part is. */
     fine: number;
+    /** How far it is from its middle to its farthest side. */
+    wide: number;
+    /** Its farthest points, one for each of a few ways. */
+    points: Float32Array;
 }
 
 export interface KeptCopies extends CopySet {
     id: number;
     /** The renderer hasn't got them yet. */
-    fresh: boolean;
+    readonly fresh: boolean;
 }
 
 interface Slot {
@@ -56,26 +62,39 @@ export class ScatterTable {
         return known;
     }
 
-    /** The copies `plan` puts at `slot`, by thing, and what is to be said of them. */
-    copies(slot: string, given: ScatterPlan3D, feet: readonly Footprint[], on: readonly SurfaceMesh[] | null, part: string, picture: (mask: ScatterMask3D) => MaskPicture | null): { sets: KeptCopies[]; of: Scattered } {
-        const plan = { ...given, things: given.things.map((t) => ({ ...t, colors: t.colors.map((c) => (typeof c === "string" ? parseColor(c) : c)) })) };
-        const pictures: number[] = [];
-        const look = (mask: ScatterMask3D): MaskPicture | null => {
-            const of = picture(mask);
-            pictures.push(of ? numberOf(of) : 0);
-            return of;
+    /** The copies `plan` puts at `slot`, by thing, where the space they are in stands, and what is to be said of them. `own`: where the scatter's line is. */
+    copies(slot: string, given: ScatterPlan3D, feet: readonly Footprint[], on: readonly SurfaceMesh[] | null, part: string, picture: (mask: ScatterMask3D) => MaskPicture | null, own: Matrix4 | null = null): { sets: KeptCopies[]; of: Scattered; frame: Matrix4 | null } {
+        const { frame, meshes } = framed<{ at: Matrix4 | null }>(on ?? [{ at: own }]), into = meshes[0]?.at;
+        const plan = {
+            ...given,
+            along: given.along && into ? given.along.map(([x, y, z]) => [0, 1, 2].map((k) => into[k] * x + into[4 + k] * y + into[8 + k] * z + into[12 + k]) as [number, number, number]) : given.along,
+            things: given.things.map((t) => ({ ...t, colors: t.colors.map((c) => (typeof c === "string" ? parseColor(c) : c)) })),
         };
-        plan.masks.forEach(function each(m): void { if ("any" in m) m.any.forEach(each); else if ("picture" in m && typeof m.picture === "string") look(m); });
-        const key = JSON.stringify([{ ...plan, grow: 0, wind: 0 }, part, feet.map((f) => [f.min, f.max]), on?.map((s) => [nameOf(s.mesh), s.at]), pictures]);
+        const pictures: number[] = [];
+        let placed = false;
+        plan.masks.forEach(function each(m): void {
+            if ("any" in m) { m.any.forEach(each); return; }
+            if (!("noise" in m)) placed = true;
+            if ("picture" in m && typeof m.picture === "string") { const of = picture(m); pictures.push(of ? numberOf(of) : 0); }
+        });
+        // A surface that moves carries its copies along: only what says where around it they stand has them placed again.
+        const stands = !frame ? null : placed ? frame : plan.height || plan.slope || plan.things.some((t) => t.upright > 0) ? [upIn(frame), plan.height && Math.round(frame[13] * 1e8)] : null;
+        const key = JSON.stringify([{ ...plan, grow: 0, wind: 0 }, part, feet.map((f) => [f.min, f.max]), on && meshes.map((s, i) => [nameOf(on[i].mesh), s.at]), pictures, stands]);
         this.live.add(slot);
         let known = this.slots.get(slot);
         if (known?.key !== key) {
-            const of = place(plan, feet, on && surfaceOf(on, part), picture);
+            let of: Scattered | undefined;
+            for (const other of this.slots.values()) if (other.key === key) of = other.of;
+            of ??= place(plan, feet, on && surfaceOf(meshes as readonly SurfaceMesh[], part, frame), picture, frame);
             this.slots.set(slot, (known = { key, of, ids: of.sets.map(() => this.next++), sent: false }));
         }
-        const fresh = !known.sent;
-        known.sent = true;
-        return { sets: known.of.sets.map((set, i) => ({ ...set, id: known.ids[i], fresh })), of: known.of };
+        const { of, ids } = known, slotted = known;
+        return { sets: of.sets.map((set, i) => ({ ...set, id: ids[i], get fresh() { return !slotted.sent; } })), of, frame };
+    }
+
+    /** The renderer has the copies at `slot`. */
+    sent(slot: string): void {
+        this.slots.get(slot)!.sent = true;
     }
 }
 
@@ -102,11 +121,25 @@ function nameOf(g: BufferGeometry3D): string {
     return `${g.position.length}#${h >>> 0}#${k >>> 0}`;
 }
 
+/** Ways to look for a mesh's farthest points in: along the axes, and between them. */
+const WAYS = Array.from({ length: 27 }, (_, i) => [i % 3 - 1, Math.floor(i / 3) % 3 - 1, Math.floor(i / 9) - 1]).filter((w) => w.some((v) => v !== 0));
+
+function farthest(position: ArrayLike<number>): Pick<Measured, "wide" | "points"> {
+    const most = WAYS.map(() => -Infinity), which = WAYS.map(() => 0);
+    let wide = 0;
+    for (let i = 0; i + 2 < position.length; i += 3) {
+        const x = position[i], y = position[i + 1], z = position[i + 2];
+        wide = Math.max(wide, x * x + z * z);
+        for (let k = 0; k < WAYS.length; k++) { const w = WAYS[k], d = x * w[0] + y * w[1] + z * w[2]; if (d > most[k]) { most[k] = d; which[k] = i; } }
+    }
+    return { wide: Math.sqrt(wide), points: Float32Array.from([...new Set(which)].flatMap((i) => [position[i], position[i + 1], position[i + 2]])) };
+}
+
 /** Its box, and the mean over its pieces, by their area, of how much of it there is for how far it reaches. */
 function measure({ position, index }: BufferGeometry3D): Measured {
     const n = Math.floor(position.length / 3), min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < n * 3; i++) { min[i % 3] = Math.min(min[i % 3], position[i]); max[i % 3] = Math.max(max[i % 3], position[i]); }
-    if (n === 0) return { min: [0, 0, 0], max: [0, 0, 0], fine: 0 };
+    if (n === 0) return { min: [0, 0, 0], max: [0, 0, 0], fine: 0, wide: 0, points: new Float32Array(3) };
     // Corners that a crease or a seam has twice are one.
     const at = new Map<string, number>(), own = new Uint32Array(n), up = new Uint32Array(n).map((_, i) => i);
     for (let i = 0; i < n; i++) {
@@ -136,7 +169,7 @@ function measure({ position, index }: BufferGeometry3D): Measured {
         const shown = Math.sqrt(x * x + y * y + z * z) < area * 0.05 ? area / 2 : area;
         if (long > 0) { sum += (shown / long) * area; all += area; }
     }
-    return { min, max, fine: all > 0 ? sum / all : 0 };
+    return { min, max, fine: all > 0 ? sum / all : 0, ...farthest(position) };
 }
 
 const levels = new Map<string, ReturnType<typeof scatterLevels3D>>();
@@ -206,4 +239,138 @@ function bake(g: BufferGeometry3D & { skin?: { joints: ArrayLike<number>; weight
 /** The product of `between`, first the outermost. */
 export function through(between: readonly Matrix4[]): Matrix4 | null {
     return between.reduce<Matrix4 | null>((all, m) => (all ? multiply4(all, m) : m), null);
+}
+
+/** The turn and the place of a matrix that only turns and moves. */
+export function posed(m: Matrix4): { position: [number, number, number]; quaternion: Quaternion } {
+    const [a, b, c, , d, e, f, , g, h, i] = m;
+    const q = a + e + i > 0 ? [f - h, g - c, b - d, a + e + i + 1]
+        : a > e && a > i ? [1 + a - e - i, d + b, g + c, f - h]
+            : e > i ? [d + b, 1 + e - a - i, h + f, g - c] : [g + c, h + f, 1 + i - a - e, b - d];
+    const l = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    return { position: [m[12], m[13], m[14]], quaternion: { x: q[0] / l, y: q[1] / l, z: q[2] / l, w: q[3] / l } };
+}
+
+/** What a node drew, and where in the space of a scatter. */
+export interface Drawn {
+    of: Geometry3D | Extract<Scene3DOp, { kind: "model" }>;
+    at: Matrix4;
+}
+
+/** What reads the files and shapes a scatter names; null for what isn't there yet, or can't be. */
+export interface Reading {
+    mesh(g: Geometry3D): BufferGeometry3D | null;
+    model(src: string): ModelFile | null;
+    picture(mask: ScatterMask3D): MaskPicture | null;
+}
+
+interface ThingMeshes {
+    meshes: { mesh: BufferGeometry3D; material: Material3D; parts?: MaterialParts3D; given: Geometry3D | null }[];
+    missing: boolean;
+}
+
+export interface Standing {
+    plan: ScatterPlan3D;
+    things: ThingMeshes[];
+    feet: (Footprint & { fine: number })[];
+    sets: KeptCopies[];
+    /** Where the copies' space is around the scatter. */
+    frame: Matrix4 | null;
+}
+
+const noMesh = (g: Geometry3D) => g.type === "gpu" || g.type === "edges" || g.type === "wireframe";
+
+/** The mesh of `g`, its faces by name where `part` asks for one: a plain shape's go without. */
+const meshBy = (g: Geometry3D, part: string | undefined, read: Reading) => read.mesh(part && g.type === "solid" ? solidOf(g).faced() : g);
+
+/**
+ * Where the copies of `op` stand, in a node that stands at `parent`. `around`: what the nearest node around it draws that draws anything.
+ * Null where there are none, or something isn't there yet: a surface is waited for, and so is a thing, as its size says where the others have room.
+ */
+export function stand(table: ScatterTable, slot: string, op: ScatterOp3D, parent: Matrix4, around: () => readonly Drawn[] | null, read: Reading, say: (what: string, message: string, kind?: "data" | "missing") => void): Standing | null {
+    const plan = resolveScatter3D(op.options, op.things, say);
+    if (op.things.length === 0) {
+        say("things", "Nothing is scattered: `things` has none. Give it a geometry and a fill, as in `{ geometry: Solid.sphere({ radius: 0.02 }), fill: \"#888\" }`.");
+        return null;
+    }
+    const things = op.things.map((thing): ThingMeshes => {
+        if (thing.src !== undefined) {
+            const file = read.model(thing.src);
+            return { meshes: file ? modelMeshes(file, thing.parts).map((m) => ({ ...m, given: null })) : [], missing: !file };
+        }
+        const g = thing.geometry;
+        if (!g || noMesh(g)) {
+            say("things", g ? `A thing's geometry is of type "${g.type}", which can't be scattered: it takes a \`Solid\`, a mesh or a model.` : "A thing has neither a `geometry` nor a model's `src`, and is left out.");
+            return { meshes: [], missing: false };
+        }
+        const mesh = read.mesh(g);
+        return { meshes: mesh ? [{ mesh, material: thing.material, parts: thing.parts, given: g }] : [], missing: !mesh };
+    });
+    const feet = things.map(({ meshes }) => {
+        const all = meshes.map((m) => table.measure(m.mesh));
+        const most = (pick: (m: Measured, k: number) => number, of: (...v: number[]) => number) => [0, 1, 2].map((k) => (all.length > 0 ? of(...all.map((m) => pick(m, k))) : 0)) as [number, number, number];
+        return {
+            min: most((m, k) => m.min[k], Math.min), max: most((m, k) => m.max[k], Math.max), fine: all.length > 0 ? all.reduce((sum, m) => sum + m.fine, 0) / all.length : 0,
+            wide: Math.max(0, ...all.map((m) => m.wide)), points: Float32Array.from(all.flatMap((m) => [...m.points])),
+        };
+    });
+
+    const own = op.transform ? transformMatrix4(op.transform, parent) : null;
+    let on: SurfaceMesh[] | null = null;
+    if (op.on) {
+        if (noMesh(op.on)) {
+            say("on", `The surface is of type "${op.on.type}", which only the GPU or no one knows the triangles of: scatter on a \`Solid\`, a mesh or a model.`);
+            return null;
+        }
+        const mesh = meshBy(op.on, op.part, read);
+        if (!mesh) return null;
+        on = [{ mesh, at: own }];
+    } else if (!plan.along) {
+        const drawn = around();
+        if (!drawn) {
+            say("on", "There is nothing to scatter on: put this node inside the one that draws the surface, or give the surface as `on`.");
+            return null;
+        }
+        on = [];
+        for (const { of, at: inside } of drawn) {
+            const at = own ? multiply4(own, inside) : inside;
+            if ("kind" in of) {
+                const file = read.model(of.src);
+                if (!file) return null;
+                for (const { mesh } of modelMeshes(file)) on.push({ mesh, at });
+            } else if (!noMesh(of)) {
+                const mesh = meshBy(of, op.part, read);
+                if (!mesh) return null;
+                on.push({ mesh, at });
+            }
+        }
+    }
+    if (things.some((t) => t.missing)) return null;
+    if (op.part && on) {
+        const names = [...new Set(on.flatMap((s) => partNames(s.mesh) ?? []))];
+        if (!names.includes(op.part)) {
+            say("part", `\`part\` is "${op.part}", but nothing on the surface is called that. ${namesHave(op.part, names, on.some((s) => "solid" in s.mesh))}`, "missing");
+            return null;
+        }
+    }
+    const lengths = [0, 4, 8].map((c) => Math.hypot(parent[c], parent[c + 1], parent[c + 2]));
+    if (Math.max(...lengths) > Math.min(...lengths) * 1.05) {
+        say("scale", "This scatter is inside something scaled by more along one axis than another, which stretches every copy and what counts as a square metre. Make the shape itself wider in place of scaling its node, or put the scatter beside that node and give both the surface and its scale: `scatter({ on: shape, scale: [2, 1, 1] })`.");
+    }
+
+    const { sets, of, frame } = table.copies(slot, plan, feet, on, op.part ?? "", read.picture, own);
+    const round = (n: number) => Math.round(n).toLocaleString("en-US");
+    const nothing = plan.density === 0 || plan.count === 0;
+    if (of.bare) say("on", "The surface has no area, so nothing stands on it: see that it has triangles, and that no size or scale of it is 0.");
+    else if (of.over !== undefined) say("density", `This scatter asks for about ${round(of.over)} copies, and ${round(of.count)} are drawn: ${round(MOST_SCATTERED)} is the most there are. Lower \`density\`, cover less with a \`mask\`, or scatter larger things, such as a tuft for a blade.`);
+    else if (of.short !== undefined) say("count", `This scatter asks for ${round(of.short)} copies, and only ${round(of.count)} find a place${plan.spacing !== undefined ? " that far apart" : ""} where its slope, height, mask and edge let them.`);
+    else if (of.crowded !== undefined && of.count > 0) say("spacing", `This scatter asks for about ${round(of.crowded)} copies, and only ${round(of.count)} find room \`spacing\` apart: more \`density\` adds nothing. Lower \`density\` or \`spacing\`, or scatter smaller things.`);
+    else if (of.count === 0 && !nothing && !(plan.along && plan.along.length < 2)) say("nowhere", "No copy finds a place on this surface: see its size against the density, and its `slope`, `height`, `mask`, `edge` and `spacing`.");
+    return { plan, things, feet, sets, frame };
+}
+
+/** A geometry as triangles, once it is read. */
+export function meshIn(g: Geometry3D | null): BufferGeometry3D | null {
+    if (g?.type === "parametric") return evaluateParametric(g);
+    return g?.type === "buffer" ? g : null;
 }

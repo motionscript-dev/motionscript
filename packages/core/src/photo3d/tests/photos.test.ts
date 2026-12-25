@@ -287,6 +287,30 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         expect(solvePhotos3D(input).leftOut).toEqual([]);
     });
 
+    it("never blames the one distance that says how large it all is", () => {
+        const { input, thing, points } = turned(75), { spots } = thing;
+        const apart = (a: string, b: string): PhotoRelation3D => ({ distance: Math.hypot(...spots[a].map((v, k) => v - spots[b][k])), between: [a, b] });
+        const lie: PhotoRelation3D = { level: ["crown", "nose"] }, size = apart("crown", "foot left"), relations = [...thing.relations, size, lie];
+        // A height of one place alone is no size either.
+        for (const zero of [undefined, [null, 0, null] as const]) {
+            const answer = solvePhotos3D({ ...input, points: points.map((point) => (point.name === "foot left" ? { ...point, at: zero } : point)), relations });
+            expect(answer.leftOut.map(({ said }) => said)).toEqual([lie]);
+            expect(answer.leftOut[0].or).not.toContainEqual(size);
+        }
+        const wrong = { ...apart("nose", "heel right"), distance: 2 } as PhotoRelation3D;
+        const { leftOut: [{ said }] } = solvePhotos3D({ ...input, points, relations: [...thing.relations, size, apart("side left", "top right"), wrong] });
+        expect(said).toEqual(wrong);
+    });
+
+    it("names a false `nearer`", () => {
+        const { input, thing, points, views } = turned(75), { spots } = thing;
+        const toward = (name: string) => [8, 9, 10].reduce((sum, i) => sum + views.a.matrix[i] * spots[name][i - 8], 0);
+        const [near, far] = ["nose", "heel left"].sort((a, b) => toward(b) - toward(a));
+        const said = (nearer: [string, string]) => solvePhotos3D({ ...input, points, relations: [...thing.relations, { nearer, photo: "a" }] }).leftOut.map((one) => one.said);
+        expect(said([near, far])).toEqual([]);
+        expect(said([far, near])).toEqual([{ nearer: [far, near], photo: "a" }]);
+    });
+
     it("says that it was no turntable", () => {
         const { input, views } = (() => {
             const thing = creature(random(77)), views = Object.fromEntries([[0, 5], [40, 15], [80, 35], [120, 8]].map(([azimuth, elevation], i) => ["abcd"[i], view({ azimuth, elevation, fov: 30, middle: [0, 0.4, 0] })]));

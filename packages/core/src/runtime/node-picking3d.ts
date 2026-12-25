@@ -9,7 +9,7 @@ import type { Transform3D } from "@/render3d/transform";
 import {
     geometryBounds3D, transformBox3, unionBox3, centeredBox3, corners3, type Box3,
 } from "@/render3d/bounds3d";
-import { scatterBounds3D, scatterReach3D } from "@/render3d/scatter";
+import { scatterBounds3D } from "@/render3d/scatter";
 import {
     applyMatrix4, identity4, invert4, lookAtRotation4, multiply4, orthographic4,
     perspective4, transformMatrix4, translation4, type Matrix4,
@@ -409,13 +409,9 @@ function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4, around?: B
     if (op.kind === "volume") return transformBox3(centeredBox3(op.width / 2, op.height / 2, op.depth / 2), matrix);
 
     if (op.kind === "scatter") {
-        const box = scatterBounds3D(op);
-        if (box) return transformBox3(box, into ? multiply4(into, parent) : parent);
-        if (!around || op.on) return null;
-        const reach = scatterReach3D(op) * Math.max(...[0, 4, 8].map((c) => Math.hypot(parent[c], parent[c + 1], parent[c + 2])));
-        const { min, max } = around;
-        const all = { min: { x: min.x - reach, y: min.y - reach, z: min.z - reach }, max: { x: max.x + reach, y: max.y + reach, z: max.z + reach } };
-        return into ? transformBox3(all, into) : all;
+        const back = around && !op.on ? invert4(parent) : null;
+        const box = scatterBounds3D(op, undefined, back && transformBox3(around!, back));
+        return box && transformBox3(box, into ? multiply4(into, parent) : parent);
     }
     if (!("geometry" in op)) return null;
     const local = geometryBounds3D(op.geometry);
