@@ -81,9 +81,9 @@ fn ragged(p: vec3<f32>, scale: f32, seed: f32, pixel: f32, long: f32, uneven: f3
     return vec4<f32>(0.5 + sum.x, sum.yzw);
 }
 
-// What a triangle's corners have of the folds is told by 1 at each; beside one with other corners a pixel's neighbours may be past 1.
-fn all_felt(told: f32) -> bool {
-    return abs(told - 1.0) < 1e-4;
+// Whether all corners of a triangle know how far `off` the folds are: one that doesn't says so by a number far from any.
+fn all_felt(off: f32, reach: f32) -> bool {
+    return abs(off) < 4.0 * reach;
 }
 
 // How much more of its width a layer covers at a corner than along an edge, and less on an edge, the smaller its `spread`.
@@ -133,11 +133,11 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool) -> Painted {
     var copy = 0.0;
     if (WORN) {
         let reaches = stack[first + 1u].xy;
-        let p = in.still_pos.xyz * span.w;
+        let p = in.still_pos * span.w;
         let faces = normalize(in.still_normal.xyz + vec3<f32>(0.0, 1e-20, 0.0));
         if (near_too && reaches.x > 0.0 && folds[0].z > 0u) {
-            var f = in.felt.xyz;
-            if (!all_felt(in.felt.w)) {
+            var f = in.felt;
+            if (!all_felt(in.felt.y, reaches.x)) {
                 f = near_folds(0u, p, faces, reaches.x, 1.0);
             }
             near.x = min((f.x - FLAT) / (1.0 - FLAT), 1.0) - 1.0;
@@ -146,7 +146,7 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool) -> Painted {
         }
         if (near_too && reaches.y > 0.0 && folds[1].z > 0u) {
             var f = vec3<f32>(in.body.zw, 0.0);
-            if (!all_felt(in.still_pos.w)) {
+            if (!all_felt(in.body.w, reaches.y)) {
                 f = near_folds(1u, p, faces, reaches.y, -1.0);
             }
             // Dirt keeps to shallow folds too.
@@ -156,8 +156,8 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool) -> Painted {
         copy = round(in.still_normal.w) * 7.31;
         world_dx = dpdx(in.world_pos);
         world_dy = dpdy(in.world_pos);
-        local_dx = dpdx(in.still_pos.xyz);
-        local_dy = dpdy(in.still_pos.xyz);
+        local_dx = dpdx(in.still_pos);
+        local_dy = dpdy(in.still_pos);
         near_dx = dpdx(near);
         near_dy = dpdy(near);
         off_dx = dpdx(off);
@@ -219,7 +219,7 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool) -> Painted {
                 let moved = select(by, -0.5, place == 4u);
                 let least = -x - moved - max(0.5 * border.y, 1.1 * length(slope)) - 0.3;
                 // In creases, the softer, the less of an outline it has.
-                let r = ragged(in.still_pos.xyz, kinds.z, kinds.w + copy, pixel, select(select(0.16, 0.1, place == 5u), 0.09, place == 6u),
+                let r = ragged(in.still_pos, kinds.z, kinds.w + copy, pixel, select(select(0.16, 0.1, place == 5u), 0.09, place == 6u),
                     select(1.5, 1.0, place == 6u), select(1.5, mix(1.5, 0.3, border.y), place == 6u), least);
                 if (r.x == NOWHERE) {
                     continue;

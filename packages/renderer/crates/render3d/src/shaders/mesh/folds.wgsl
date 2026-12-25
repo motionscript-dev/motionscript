@@ -1,6 +1,9 @@
 // ─── Where a mesh folds (folds.rs) ──────────────────────────────────────────
 // @maps
 
+// Bits of 1e12, far more than any mesh is large: how far off the folds are of a vertex, where a pixel must look itself.
+const UNKNOWN: u32 = 0x5368d4a5u;
+
 fn direction(xy: u32, z: u32) -> vec3<f32> {
     return vec3<f32>(unpack2x16snorm(xy), unpack2x16snorm(z).x);
 }
