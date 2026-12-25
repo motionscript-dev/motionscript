@@ -80,6 +80,8 @@ export interface Problem {
     said: readonly Saying[];
     free: readonly number[];
     settled: { size: boolean; turn: boolean; x: boolean; y: boolean; z: boolean };
+    /** Whether places or a rim's radius say how large it is, beside any distance. */
+    sized: boolean;
 }
 
 const A = new Float64Array(9);
@@ -189,7 +191,7 @@ export function problemOf(input: PhotoInput3D): Problem {
     const reach = known.map((values) => (values.length > 0 ? Math.max(...values) - Math.min(...values) : 0));
     const distances = relations.flatMap((r) => ("distance" in r ? r.distance : []));
     const radii = circlesGiven.flatMap(({ circle }) => circle.radius ?? []);
-    const measured = largest(reach) > 0 || distances.length > 0 || radii.length > 0;
+    const sized = largest(reach) > 0 || radii.length > 0;
     const scale = largest(reach) > 0 ? Math.hypot(...reach) / 3 : distances.length > 0 ? largest(distances) / 2 : radii.length > 0 ? largest(radii) : 1;
     const origin = known.map((values) => (values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : 0)) as Row;
     const guessedSize = largest(reach) > 0 ? largest(reach) / scale : 3;
@@ -338,12 +340,15 @@ export function problemOf(input: PhotoInput3D): Problem {
             const [near, far] = relation.nearer.map(at), k = Math.max(0, photos.findIndex((photo) => photo.name === relation.photo)), c = cameras[k];
             // By a little at least: two as near as each other would not have been told apart.
             const least = 0.02 * guessedSize;
+            // Of one photo it is what tells the view from its reverse, so that must not be the one to go.
+            const several = photos.length > 1;
+            if (several) said.push({ relation });
             say("relation", FIRM, k, [c, c + 1, c + 2, ...slotRange(near, 3), ...slotRange(far, 3)], 1, (p, out) => {
                 readAxes(p, c);
                 const deeper = A[6] * (p[far] - p[near]) + A[7] * (p[far + 1] - p[near + 1]) + A[8] * (p[far + 2] - p[near + 2]);
                 out[0] = Math.min(0, deeper - least) / least;
                 return true;
-            }, { relation, length: least, points: relation.nearer.map(indexOf) });
+            }, { relation, length: least, points: relation.nearer.map(indexOf), said: several ? said.length - 1 : undefined });
         } else {
             const [a, b] = relation.between.map(at), length = relation.distance / scale, off = Math.max(RELATION_ERROR * length, 1e-4);
             about(relation.between, off, 1, (p, out) => { out[0] = (Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]) - length) / off; return true; });
@@ -395,7 +400,7 @@ export function problemOf(input: PhotoInput3D): Problem {
     const names3 = (key: string) => relations.some((r) => key in r);
     const crosses = (axis: "x" | "z") => relations.some((r) => ("mirrored" in r || "middle" in r) && (r.across ?? "x") === axis);
     const settled = {
-        size: measured,
+        size: sized || distances.length > 0,
         turn: exact.some(Boolean) || spreadsAcross(list) || relations.some((r) => "mirrored" in r) || photos.some((photo) => photo.lines?.some((line) => line.along === "x" || line.along === "z")),
         x: known[0].length > 0 || crosses("x"),
         y: known[1].length > 0 || names3("ground"),
@@ -420,7 +425,7 @@ export function problemOf(input: PhotoInput3D): Problem {
             return true;
         });
     }
-    return { input, photos, names, origin, scale, size: guessedSize, start, cameras, lenses, lens, points, given, exact, marks, circles, facts, said, free, settled };
+    return { input, photos, names, origin, scale, size: guessedSize, start, cameras, lenses, lens, points, given, exact, marks, circles, facts, said, free, settled, sized };
 }
 
 /** Guesses that only repeat what a relation says (the other of a mirrored pair, a foot at 0): counted, they would make one guess look like two that agree. */
