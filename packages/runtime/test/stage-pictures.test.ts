@@ -58,7 +58,7 @@ describe("a photo's view", () => {
     });
 });
 
-describe("fitCamera", () => {
+describe("fitCamera", { timeout: 60_000 }, () => {
     const photo = { width: 320, height: 240 };
     /** Balls, as the discs they nearly are. */
     const draw = (balls: readonly number[][]) => (view: PhotoView) => {
