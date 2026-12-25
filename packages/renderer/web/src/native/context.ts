@@ -42,8 +42,8 @@ export class HostRenderContext extends WgpuRenderContext {
         this.backend.collectUnused = true;
         for (const f of store.fonts) this.backend.registerFont(f.bytes, f.family);
         this.stopFonts = store.onFont((f) => this.backend.registerFont(f.bytes, f.family));
-        for (const words of store.looks3d.values()) void this.backend.prepare3d(words);
-        this.stopLooks = store.onLook3D((words) => this.backend.prepare3d(words));
+        for (const look of store.looks3d.values()) void this.backend.prepare3d(look);
+        this.stopLooks = store.onLook3D((look) => this.backend.prepare3d(look));
         this.stopSettle = store.addSettler(() => (this.backend.shaders.hasPending() ? this.backend.whenShadersReady() : null));
     }
 

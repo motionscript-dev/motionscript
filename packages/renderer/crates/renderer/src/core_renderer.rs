@@ -170,7 +170,7 @@ impl CoreRenderer {
 
     /// Takes in what 3D scenes are going to draw (`web/src/r3d/looks.ts`), to compile it ahead of them.
     pub fn prepare3d(&mut self, words: &[u32]) -> Result<(), String> {
-        self.gpu.shared3d().prepare(words)
+        self.gpu.prepare_looks(words)
     }
 
     /// How many pipelines what is known to be drawn still lacks; `make3d` compiles them.
@@ -516,7 +516,7 @@ impl CoreRenderer {
             self.surfaces_drawn as f64,
             self.surfaces.len() as f64,
             self.geom.banded_this_frame as f64,
-            self.gpu.known3d().map_or(0.0, |s| s.compiled() as f64),
+            self.gpu.compiled3d() as f64,
             self.gpu.scenes3d().map(|s| s.texture_count() as f64).sum(),
             self.gpu.scenes3d().map(|s| s.packed_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
             self.gpu.scenes3d().map(|s| s.target_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),

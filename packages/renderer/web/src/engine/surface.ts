@@ -84,7 +84,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         this.storage = store;
         this.images = store.images;
         this.stopFonts = store.onFont((f) => this.backend?.registerFont(f.bytes, f.family));
-        this.stopLooks = store.onLook3D((words) => this.backend?.prepare3d(words));
+        this.stopLooks = store.onLook3D((look) => this.backend?.prepare3d(look));
         // A settled frame (an export's, a seek's) is drawn again once its shaders
         // compile, or once a surface remounting after a lost device can draw.
         this.stopSettle = store.addSettler(() => {
@@ -133,7 +133,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
             // A user shader that finishes compiling shows on the next draw.
             backend.onShaderReady = () => this.present();
             for (const f of this.store.fonts) backend.registerFont(f.bytes, f.family);
-            for (const words of this.store.looks3d.values()) void backend.prepare3d(words);
+            for (const look of this.store.looks3d.values()) void backend.prepare3d(look);
             this.backend = backend;
             this.starting = null;
             this.present();

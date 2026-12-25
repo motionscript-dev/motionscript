@@ -1,4 +1,4 @@
-import { Graphics3D, Mat } from "@motionscript/core";
+import { Geo, Graphics3D, Mat, Post, Scene3D, Solid, type Material3D } from "@motionscript/core";
 import { describe, expect, it } from "vitest";
 import { adapter, lab, picture, SIZE } from "./lab.js";
 
@@ -37,5 +37,41 @@ describe.skipIf(!adapter)("a surface shader", () => {
     it("that is wrong is left out with its line, its function and that an object is missing", async () => {
         const { issues } = await middle("  s.color = vec3f(fbm(in.local * 3.0));");
         expect(issues).toEqual([expect.objectContaining({ kind: "shader", lacks: "object", message: expect.stringMatching(/line 5:\d+.*`fbm`.*`fbm3`/s) })]);
+    });
+
+    it("is compiled with its pipelines before a frame draws with it", { timeout: 120_000 }, async () => {
+        const one = lab();
+        const ball = Solid.sphere({ radius: 0.4, segments: 24 }), floor = Solid.box({ width: 4, height: 0.1, depth: 4 });
+        const stage = (material: Material3D, more: (s: Scene3D) => Scene3D = (s) => s) => more(new Scene3D().perspective({ position: [0, 2, 4], target: [0, 0, 0], fov: 40 })
+            .light({ type: "sun", orbit: 30, elevation: 40, shadow: true }).shadows()
+            .draw(new Graphics3D().mesh(floor, Mat.lit({ fill: "#888888" }), { position: [0, -0.5, 0] }).mesh(ball, material).scatter({ on: floor, density: 4, things: { geometry: Geo.grass({ height: 0.2 }), material: { ...material, visible: true } as never } })));
+        const lit = "fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = vec3f(0.2, 0.5, 0.9); return s; }";
+        const moved = `fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position.y += 0.1; return v; }\n${lit}`;
+        const cases: Record<string, [Material3D, ((s: Scene3D) => Scene3D)?]> = {
+            "lit by the scene": [Mat.shader(lit)],
+            "of its own light": [Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(0.2, 0.5, 0.9, 1.0); }")],
+            "that moves": [Mat.shader(moved, { reach: 0.1 })],
+            "see-through": [Mat.shader(lit, { transparent: true, depthWrite: false })],
+            "of two sides": [Mat.shader(lit, { transparent: true, faces: "both" })],
+            "that reads what is behind it": [Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(scene_color(in.screen).rgb * 0.9, 1.0); }")],
+            "with a picture": [Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return sample_foam(in.uv); }", { textures: { foam: stripes } })],
+            "without indirect light": [Mat.shader(lit), (s) => s.indirect(false)],
+            "beside reflections": [Mat.shader(lit), (s) => s.post([Post.ssr()])],
+        };
+        for (const [name, [shader, more]] of Object.entries(cases)) {
+            // Each its own, or one case would find what another left.
+            const material = { ...shader, source: `// ${name}\n${(shader as { source: string }).source}` } as Material3D;
+            // All that isn't the shader's.
+            await one.draw(stage(Mat.lit({ fill: "#ff0000" }), more));
+            const scene = stage(material, more);
+            const before = one.stats().pipelines3d!;
+            await one.ahead(scene);
+            const made = one.stats().pipelines3d!;
+            expect(made, name).toBeGreaterThan(before);
+            await one.draw(scene);
+            expect(one.stats().pipelines3d, name).toBe(made);
+            expect(one.issues(), name).toEqual([]);
+        }
+        one.free();
     });
 });

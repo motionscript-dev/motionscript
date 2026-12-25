@@ -58,7 +58,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             unseen = mapped.w;
         } else if (feat(G_NOISE << 2u)) {
             // A bump: the noise's gradient, carried to the screen by the mesh's own position's derivatives.
-            let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP);
+            let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP * rise(in));
             n = bumped(n, in.world_pos, dot(g, dpdx(in.local_pos)), dot(g, dpdy(in.local_pos)));
         }
         if (has(F_OCCLUSION | F_ROUGHNESS | F_METALNESS)) {

@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { Mat, type Look3D } from "@motionscript/core";
 
 import type { Renderer } from "../../../pkg/ms_renderer.js";
-import { encodeLook3D, Pipelines3D } from "../looks";
+import { encodeLook3D, Pipelines3D, readLook3D } from "../looks";
 
-const words = (look: Look3D) => [...encodeLook3D(look)];
+const words = (look: Look3D) => [...encodeLook3D(readLook3D(look))];
 
 describe("a look", () => {
     it("is what a frame does, or a drawable's kind and its material", () => {
@@ -23,6 +23,8 @@ describe("a look", () => {
         expect(words({ kind: "model", src: "m.glb" })).toEqual([0, 0]);
     });
 });
+
+const NOTHING = { does: 0, drawn: [] };
 
 /** A renderer that needs two pipelines for all it is told of, on a device that compiles beside the page. */
 function fake(browser = true) {
@@ -52,7 +54,7 @@ describe("pipelines of what is going to be drawn", () => {
         const { pipelines, log, kept, device, finish } = fake();
         const own = device.createRenderPipeline;
         let ready = false;
-        const done = pipelines.prepare(new Uint32Array()).then(() => (ready = true));
+        const done = pipelines.prepare(NOTHING).then(() => (ready = true));
         await Promise.resolve();
         expect(log).toEqual(["starts a", "starts b"]);
         expect(ready).toBe(false);
@@ -68,7 +70,7 @@ describe("pipelines of what is going to be drawn", () => {
         const { r, pipelines, log, kept, finish } = fake();
         const missing = vi.spyOn(r, "missing3d");
         const second = new Pipelines3D({ ...r } as unknown as Renderer);
-        const done = pipelines.prepare(new Uint32Array());
+        const done = pipelines.prepare(NOTHING);
         await Promise.resolve();
         const after = second.compile();
         // Asking again would replace the list the first is halfway through.
@@ -83,12 +85,12 @@ describe("pipelines of what is going to be drawn", () => {
     it("are left to the frame where one can't be compiled", async () => {
         const { pipelines, device } = fake();
         device.createRenderPipelineAsync = () => Promise.reject(new Error("no"));
-        await expect(pipelines.prepare(new Uint32Array())).resolves.toBeUndefined();
+        await expect(pipelines.prepare(NOTHING)).resolves.toBeUndefined();
     });
 
     it("are compiled at once where there is no page", async () => {
         const { pipelines, log } = fake(false);
-        await pipelines.prepare(new Uint32Array());
+        await pipelines.prepare(NOTHING);
         await pipelines.compile();
         expect(log).toEqual(["compiles"]);
     });

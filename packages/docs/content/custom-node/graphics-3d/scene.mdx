@@ -378,6 +378,8 @@ It is off by itself with `tone: 'none'`, and where nothing in the scene takes re
 
 What a lamp or the sun sends is never dimmed: that is a [shadow's](#shadows) work. Reflections are: metal and gloss show what stands near them, roughly, in place of a sky they can't see. For a clear picture of the scene in a floor use [`mirror`](./materials#reflections) or `Post.ssr`. [The ground](#the-ground) shows the darkening too. Things more than 60 km from the camera get none of it: build a planet smaller.
 
+A [surface written in WGSL](./shaders) runs once more for it, over about a quarter of the pixels, since the light it gives back is not known otherwise. `bounce: 0` saves that.
+
 It sees what the picture shows and a little past its edges. What is hidden behind something else, or far outside, neither darkens nor tints. Light comes back once: it doesn't bounce on from there.
 
 ## Tone mapping

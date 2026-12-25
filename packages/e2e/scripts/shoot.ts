@@ -24,7 +24,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { createServerEngine } from '@motionscript/server';
-import type { FontSource } from '@motionscript/server';
 import type { AssetManifest, CompositionDocument, FontMeta, FrameSampling, ImageMeta, ProjectDocument, VideoMeta } from '@motionscript/core';
 import { FRAME_LABELS, resolveFrames } from './lib/frames.ts';
 
@@ -141,7 +140,7 @@ function assetsDirFor(projectRoot: string): string | undefined {
  * italic run and gets an upright one; forty render correctly, which is the right
  * side of that trade until the adapter can register a face's style.
  */
-const SCENE_FONTS: Array<{ family: string; file: string; weight?: number }> = [
+const SCENE_FONTS: Array<{ family: string; file: string; weight: number }> = [
     { family: 'Inter', file: 'inter/inter-regular.ttf', weight: 400 },
     { family: 'Fira Mono', file: 'fira-mono/fira-mono.ttf', weight: 400 },
 ];
@@ -152,7 +151,7 @@ const SCENE_FONTS: Array<{ family: string; file: string; weight?: number }> = [
  */
 const FONTS_DIR = path.join(pkgRoot, 'fonts');
 
-function sceneFonts(): FontSource[] {
+function sceneFonts() {
     const missing = SCENE_FONTS.filter(font => !fs.existsSync(path.join(FONTS_DIR, font.file)));
     if (missing.length > 0) {
         throw new Error(
@@ -227,12 +226,11 @@ function inProcessEngine(projectRoot: string): ShootEngine {
     const fontManifest: Record<string, FontMeta> = {};
     const serve: Record<string, string> = {};
     for (const font of fonts) {
-        if (!font.path) continue;
         const served = `/fonts/${path.basename(font.path)}`;
         serve[served] = font.path;
-        fontManifest[`${font.family}@${font.weight ?? 400}`] = {
+        fontManifest[`${font.family}@${font.weight}`] = {
             fontFamily: font.family,
-            fontWeight: font.weight ?? 400,
+            fontWeight: font.weight,
             src: served,
             sizeBytes: fs.statSync(font.path).size,
         };
