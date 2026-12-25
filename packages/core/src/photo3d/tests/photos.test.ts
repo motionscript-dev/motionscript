@@ -321,6 +321,25 @@ describe("solvePhotos3D", { timeout: 120_000 }, () => {
         expect(worst(views, answer)).toBeLessThan(5);
     });
 
+    it("blames a false middle before the one true pair that speaks against it, and names both", () => {
+        let first = 0, found = 0;
+        for (let i = 0; i < 8; i++) {
+            const r = random(8100 + i), thing = creature(r), turn = r.next() * 360;
+            thing.spots.tag = [0.12 + r.next() * 0.2, thing.spots.crown[1] * 0.5, (r.next() - 0.5) * 0.5];
+            const pair: PhotoRelation3D = { mirrored: ["foot left", "foot right"] }, lie: PhotoRelation3D = { middle: ["tag"] };
+            const photos = Object.fromEntries([0, 90, 180, 270].map((by) => [`from ${by}`, anyView(r, turn + by)]));
+            const { input } = marked(r, thing, photos, { px: 2 });
+            const { leftOut, warnings } = solvePhotos3D({ ...input, relations: [pair, { ground: ["foot left", "foot right", "heel left", "heel right"] }, lie] });
+            if (leftOut.length === 0) continue;
+            found++;
+            if ("middle" in (leftOut[0].said as object)) first++;
+            expect([leftOut[0].said, ...leftOut[0].or]).toEqual(expect.arrayContaining([pair, lie]));
+            expect(warnings.join("\n")).toMatch(/One of these is false: that "tag" is in the middle; that "foot left" and "foot right" mirror each other/);
+        }
+        expect(found).toBeGreaterThan(4);
+        expect(first).toBe(found);
+    });
+
     it("flips a photo back that was flipped as a picture, and names it", () => {
         const { input, points, views } = turned(81, cloud(random(81), 12));
         for (const name of ["a", "c"]) {

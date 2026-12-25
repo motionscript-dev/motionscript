@@ -214,8 +214,9 @@ function warningsOf(solved: Solved, answer: PhotoSolution3D, { mirrored, flipped
     if (cut.length > 0) out.push(`${list(cut.map((name) => `"${name}"`))} ${cut.length > 1 ? "are" : "is"} of another shape than one lens takes, so ${cut.length > 1 ? "they were" : "it was"} taken for cut out of a larger picture. Give the whole pictures, or say each \`crop\`: that is surer.`);
     if (flipped.length > 0) out.push(`${flipped.length > 1 ? `One of the photos ${list(flipped.map((name) => `"${name}"`))} was` : `The photo "${flipped[0]}" was`} flipped left to right: flipped back, all of it fits. It was solved with "${flipped[0]}" flipped back${flipped.length > 1 ? "; if it is the other, the thing itself comes out the wrong way round" : ""}. Flip the picture itself before you compare anything with it.`);
     for (const { said, or } of leftOut) {
-        const others = or.length > 0 ? ` Or it holds, and this does not: ${or.map((one) => lower(describe(one))).join("; ")}.` : "";
-        out.push(`${describe(said)} does not go together with the photos and the rest that was said. It was left out: without it everything fits.${others}`);
+        out.push(or.length > 0
+            ? `One of these is false: ${[said, ...or].map((one) => lower(describe(one))).join("; ")}. Everything fits without any one of them, so look at each. The first was left out, as the likeliest.`
+            : `${describe(said)} does not go together with the photos and the rest that was said. It was left out: without it everything fits.`);
     }
     if (mirrored !== null) out.push(`Left and right look exchanged${of(mirrored)}: with its points mirrored everything fits far better. It was solved that way. Check which side is which.`);
     for (const { photo, names: [a, b] } of answer.swapped) out.push(`"${a}" and "${b}" look exchanged${of(photo)}: with their pixels the other way round everything fits. It was solved that way.`);
