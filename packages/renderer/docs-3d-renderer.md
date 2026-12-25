@@ -244,7 +244,7 @@ Every scene then goes through the same passes, in linear light until the last.
     in its maps and one without; without a free map or light it is the nearer of the two. A mesh deformed on the GPU is asked as it
     is at rest.
   - **How much and in what hue** comes from `scripts/light-in-a-body.mjs`, which walks light through a ball, a ball behind a wall, a
-    nose, a candle and a plate. Plates agree with it. A thick round body sends 2 to 3 times more through than it says: the
+    nose, a candle and a plate. Plates agree with it but for hue: a warm fill would glow green in it, so no colour comes through more than the one that goes farthest (`come_through`). A thick round body sends 2 to 3 times more through than it says: the
     engine keeps all of what goes in for one side or the other.
 
   `body_matt` does the same in the wide view, so what a body lets through also bounces. Scattered copies carry the measure of

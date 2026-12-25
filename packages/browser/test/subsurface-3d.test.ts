@@ -61,7 +61,7 @@ describe("light inside a body", () => {
         };
         expect(issues).toEqual([]);
         const seen = [30, 90].map(around);
-        [[98, 20.9, 0.9], [71, 142, 14]].forEach((server, i) => server.forEach((v, c) => expect(Math.abs(seen[i]![c]! - v), JSON.stringify(seen)).toBeLessThan(3)));
+        [[97, 31.7, 1.1], [71, 142, 14]].forEach((server, i) => server.forEach((v, c) => expect(Math.abs(seen[i]![c]! - v), JSON.stringify(seen)).toBeLessThan(3)));
         await vi.waitFor(() => expect(shaded.length).toBeGreaterThan(0), { timeout: 30_000 });
         await Promise.all(shaded);
     }, 90_000);

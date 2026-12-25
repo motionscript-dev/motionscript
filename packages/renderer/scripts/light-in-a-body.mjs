@@ -82,7 +82,7 @@ export const CASES = {
     // A candle 70 mm wide behind a board that ends at its middle: up its far side.
     candle: { of: ['wax'], scene: { body: cylinder(35, 50), others: box([40, -100, 0], [4, 100, 150]), sun: [1, 0, 0] }, at: [-40, -20, -10, 0, 10, 20, 40].map((y) => [`y ${y}`, [-35, y, 0]]) },
     // Plates as thick as so many times the radius, lit from behind.
-    slab: { of: ['marble'], slab: [0.25, 0.5, 1, 2, 3] },
+    slab: { of: ['marble', 'skin', 'wax'], slab: [0.25, 0.5, 1, 2, 3] },
 };
 
 if (process.argv[1] === import.meta.filename) {

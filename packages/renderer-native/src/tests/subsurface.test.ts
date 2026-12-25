@@ -225,6 +225,17 @@ describe.runIf(adapter)("light inside a body", () => {
         }
     });
 
+    it("never glows in more of a colour than it is of itself", async () => {
+        const wax = { fill: "#f3e7c9", color: "#ffeed2", radius: 0.03 };
+        const own = [1, 3, 5].map((i) => linear(parseInt(wax.fill.slice(i, i + 2), 16)));
+        for (const thick of [1, 2, 3]) {
+            const px = await draw(near(new Graphics3D().box({ width: 0.4, height: 0.4, depth: thick * wax.radius, material: body(wax) }), { type: "sun", ...sunAt([0, 0, -1]), intensity: 4 }));
+            const [r, g, b] = three(px, 0).map((v, c) => v / own[c]!);
+            expect(g! / r!, `${thick}`).toBeLessThan(1.03);
+            expect(b! / r!, `${thick}`).toBeLessThan(1.03);
+        }
+    });
+
     it("lets a lamp out by how near it is to the body itself, and by the amount, without a jump", async () => {
         const mean = (px: Uint8Array) => { let sum = 0; for (let i = 1; i < px.length; i += 4) sum += linear(px[i]!); return sum / (SIZE * SIZE); };
         const candle = async (off: number, amount: number) => {
@@ -233,7 +244,7 @@ describe.runIf(adapter)("light inside a body", () => {
             const px = await draw(scene.draw(new Graphics3D().plane({ width: 3, height: 3, rotation: [-90, 0, 0], material: plain }).cylinder({ radius: 0.035, height: 0.1, position: [0, 0.05, 0], material: { ...(plain as LitMaterial3D), subsurface: { amount, radius: 0.03 } } as Material3D })));
             return mean(px);
         };
-        const falls = [];
+        const falls: number[] = [];
         for (let mm = 34; mm >= 12; mm--) falls.push(await candle(mm / 1000, 1));
         const all = Math.abs(falls.at(-1)! - falls[0]!);
         expect(all).toBeGreaterThan(0.005);

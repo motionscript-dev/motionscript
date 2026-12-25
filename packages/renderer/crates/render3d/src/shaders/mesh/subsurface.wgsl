@@ -193,7 +193,13 @@ fn raise_face(n: vec3<f32>, face: vec3<f32>, pixel: f32, l: vec3<f32>) -> f32 {
 // it (`left_of`).
 fn body_light(l: vec3<f32>, color: vec3<f32>, seen: f32, left: vec3<f32>) -> vec3<f32> {
     let x = turned_to(l);
-    return color * (body_front * wrapped(x, body_wrap) * seen + 0.5 * faces_away(x) * left * body_through);
+    return color * (body_front * wrapped(x, body_wrap) * seen + 0.5 * faces_away(x) * come_through(left));
+}
+
+// The colour of what is `left`. No more of any than of the one that goes farthest, or wax would glow green: to send back that much red it
+// has to let less of it through.
+fn come_through(left: vec3<f32>) -> vec3<f32> {
+    return min(left * body_through, vec3<f32>(max3(left)));
 }
 
 // How much a face turned to the light by `x` gets from behind, without a corner where the shade begins.
@@ -322,7 +328,7 @@ fn body_matt(direct: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> vec3<f32> {
             let mapped = SHADOWS && shadows_on && frame.lights[i].info.y >= 0.0;
             let behind = 0.5 * faces_away(turned_to(incident.direction));
             if (behind > 0.0 && any(incident.color > vec3<f32>(0.0))) {
-                through = through + incident.color * behind * left_of(i, p, incident.direction, mapped, 1.0) * body_through;
+                through = through + incident.color * behind * come_through(left_of(i, p, incident.direction, mapped, 1.0));
             }
         }
     }
