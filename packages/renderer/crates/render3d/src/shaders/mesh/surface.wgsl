@@ -6,7 +6,8 @@ fn base_color(in: VsOut) -> vec4<f32> {
     // @maps
     let world = has(F_WORLD);
     spot = spot_at(in.place_uv, select(in.local_pos, in.world_pos, world), select(in.local_normal, in.world_normal, world));
-    if (BROKEN) {
+    // A shadow's cutout has every switch on, so the material says too.
+    if (BROKEN && draw.flags.w != 0u) {
         spot = broken_up(spot);
     }
     if (has(F_MAP)) {

@@ -136,7 +136,7 @@ fn read_at(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec4<f
 // The picture in a slot as one side of the surface shows it.
 fn read_side(t: texture_2d<f32>, sm: sampler, slot: u32, at: vec2<f32>, side: u32, wraps: u32) -> vec4<f32> {
     let uv = flipped(slot, at);
-    if (!BROKEN || wraps != 0u) {
+    if (!BROKEN || draw.flags.w == 0u || wraps != 0u) {
         return read_at(t, sm, uv, wraps);
     }
     let moves = moved(slot, side);
