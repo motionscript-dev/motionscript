@@ -5,8 +5,8 @@ interface Json { [key: string]: any }
 const HOW = "Save it as one .glb file with everything in it.";
 
 /**
- * A model file with photographs for the colour of its parts: `colors` by the name of the node, or of the material where a
- * node has several, each a JPEG or PNG file laid out by the part's own UVs. All else of the file stays, its normal
+ * A model file with photographs for the colour of its parts: `colors` by the `key` of a mesh, or by the name of the node (of
+ * the material where a node has several) for all of that name, each a JPEG or PNG file laid out by the part's own UVs. All else of the file stays, its normal
  * pictures too; colours by vertex go, which would tint the photographs.
  */
 export function colourGlb(file: Uint8Array, colors: ReadonlyMap<string, Uint8Array>): Uint8Array {
@@ -21,21 +21,21 @@ export function colourGlb(file: Uint8Array, colors: ReadonlyMap<string, Uint8Arr
     }
     if (!json || json.buffers?.[0]?.uri !== undefined) throw new Stage3DError("This .glb file keeps its data elsewhere.", "INVALID_OPTION", HOW);
 
-    const added: Uint8Array[] = [], left = new Set(colors.keys()), textures = new Map<string, number>();
+    const added: Uint8Array[] = [], left = new Set(colors.keys()), textures = new Map<Uint8Array, number>();
     let end = padded(bin.byteLength);
     const list = (key: string): Json[] => (json[key] ??= []);
     const textureOf = (name: string): number => {
-        let at = textures.get(name);
+        const data = colors.get(name)!;
+        let at = textures.get(data);
+        left.delete(name);
         if (at === undefined) {
-            const data = colors.get(name)!;
             list("bufferViews").push({ buffer: 0, byteOffset: end, byteLength: data.byteLength });
             list("images").push({ bufferView: json.bufferViews.length - 1, mimeType: data[0] === 0x89 ? "image/png" : "image/jpeg" });
             list("samplers").push({ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 });
             list("textures").push({ source: json.images.length - 1, sampler: json.samplers.length - 1 });
             added.push(data);
             end += padded(data.byteLength);
-            textures.set(name, (at = json.textures.length - 1));
-            left.delete(name);
+            textures.set(data, (at = json.textures.length - 1));
         }
         return at;
     };
@@ -44,9 +44,10 @@ export function colourGlb(file: Uint8Array, colors: ReadonlyMap<string, Uint8Arr
         const mesh = meshes[node.mesh];
         if (!mesh) return;
         const single = new Set(mesh.primitives.map((primitive: Json) => primitive.material)).size === 1;
-        let changed = false;
+        let changed = false, count = 0;
         const primitives = mesh.primitives.map((primitive: Json) => {
-            const old: Json = json.materials?.[primitive.material] ?? {}, name = single ? node.name ?? `review:node:${i}` : old.name ?? `review:material:${primitive.material}`;
+            const key = primitive.attributes?.POSITION === undefined ? "" : `review:mesh:${i}:${count++}`;
+            const old: Json = json.materials?.[primitive.material] ?? {}, name = colors.has(key) ? key : single ? node.name ?? `review:node:${i}` : old.name ?? `review:material:${primitive.material}`;
             if (!colors.has(name)) return primitive;
             changed = true;
             const pbr: Json = old.pbrMetallicRoughness ?? {}, { COLOR_0: _, ...attributes } = primitive.attributes;

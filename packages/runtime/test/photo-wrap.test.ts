@@ -173,7 +173,7 @@ describe("wrapPhotos", { timeout: 60_000 }, () => {
         const { uv, index, from } = unwrap(form.position, form.normal, form.index, { size: 1024 }), of = (list: number[]) => [...from].flatMap((v) => list.slice(v * 3, v * 3 + 3));
         const piece = { position: of(form.position), normal: of(form.normal), index, uv }, wrap = wrapOf(ROUND.map((orbit) => photo(orbit)), {}, piece);
         expect(wrap.tiled).toBeNull();
-        const { color } = wrap.flat.get(0)!, offs: number[] = [];
+        const { color } = wrap.flat.get(0)![0], offs: number[] = [];
         for (let v = 0; v < from.length; v += 7) {
             const i = (Math.floor(uv[v * 2 + 1] * color.height) * color.width + Math.floor(uv[v * 2] * color.width)) * 4, p = piece.position.slice(v * 3, v * 3 + 3) as V3;
             if (Math.abs(p[1]) < STEEP) offs.push(Math.abs(Math.log(linear(color.data[i + 1]) / paint(p)[1])));
@@ -247,6 +247,14 @@ describe("colourGlb", () => {
         expect([...bin.subarray(at.byteOffset, at.byteOffset + at.byteLength)]).toEqual([...photo]);
         expect([...bin.subarray(0, 8)]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
         expect(json.buffers[0].byteLength).toBe(bin.length);
+    });
+
+    it("tells meshes of one name apart by their keys", () => {
+        const [a, b] = [Uint8Array.from([0xff, 0xd8, 1]), Uint8Array.from([0xff, 0xd8, 2])], { json } = read(colourGlb(file, new Map([["review:mesh:0:0", a], ["review:mesh:1:0", b]])));
+        const pictures = json.nodes.map((node: { mesh: number }) => json.materials[json.meshes[node.mesh].primitives[0].material].pbrMetallicRoughness.baseColorTexture.index);
+        expect(new Set(pictures).size).toBe(2);
+        const one = read(colourGlb(file, new Map([["review:mesh:0:0", a], ["review:mesh:1:0", a]]))).json;
+        expect(one.images).toHaveLength(2);
     });
 
     it("refuses a part it does not have, and what is no .glb", () => {

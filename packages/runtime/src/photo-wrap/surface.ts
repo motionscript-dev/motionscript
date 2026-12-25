@@ -10,6 +10,8 @@ export interface WrapPiece {
     index?: ArrayLike<number>;
     /** Its own places in a picture, 2 numbers a vertex, each spot of the picture used once. */
     uv?: ArrayLike<number>;
+    /** Where the places of several meshes in it are each in a picture of their own: the first triangle of each. Known to fit, unlike `uv` alone. */
+    sheets?: readonly number[];
     parts?: readonly { readonly name: string; readonly start: number; readonly count: number }[];
     /** From its own space to the world. */
     world: Matrix4;
@@ -28,6 +30,8 @@ export interface WrapSurface {
     index: Uint32Array;
     /** Of each triangle: its place in {@link kinds}, and whether it takes the photos. */
     kind: Uint16Array;
+    /** Of each triangle: which of its piece's `sheets` it is on. */
+    sheet: Uint16Array;
     takes: Uint8Array;
     kinds: { piece: number; part: string }[];
     /** World units to one of each piece's own. */
@@ -38,7 +42,7 @@ export interface WrapSurface {
 }
 
 export function surfaceOf(pieces: readonly WrapPiece[], share = 1 / 160): WrapSurface {
-    const at: number[] = [], normal: number[] = [], own: number[] = [], uv: number[] = [], index: number[] = [], kind: number[] = [];
+    const at: number[] = [], normal: number[] = [], own: number[] = [], uv: number[] = [], index: number[] = [], kind: number[] = [], sheet: number[] = [];
     const kinds: WrapSurface["kinds"] = [], scales: number[] = [], takes: boolean[] = [];
     const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
     pieces.forEach((piece, p) => {
@@ -65,9 +69,12 @@ export function surfaceOf(pieces: readonly WrapPiece[], share = 1 / 160): WrapSu
         const names = new Array<string>(Math.floor(given.length / 3)).fill("");
         for (const run of piece.parts ?? []) names.fill(run.name, Math.floor(run.start / 3), Math.floor((run.start + run.count) / 3));
         const from = index.length;
+        let on = 0;
         for (let t = 0; t * 3 + 2 < given.length; t++) {
             index.push(base + given[t * 3], base + given[t * 3 + 1], base + given[t * 3 + 2]);
             kind.push(kindOf(names[t]));
+            while (piece.sheets && on + 1 < piece.sheets.length && t >= piece.sheets[on + 1]) on++;
+            sheet.push(on);
         }
         if (turned) for (const n of turned) normal.push(n);
         else {
@@ -83,9 +90,9 @@ export function surfaceOf(pieces: readonly WrapPiece[], share = 1 / 160): WrapSu
         }
     });
     const size = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-    const cut = split({ at, normal, own, uv, index, kind }, size * share);
+    const cut = split({ at, normal, own, uv, index, kind, sheet }, size * share);
     return {
-        at: Float32Array.from(at), normal: Float32Array.from(normal), own: Float32Array.from(own), uv: Float32Array.from(uv), index: Uint32Array.from(cut.index), kind: Uint16Array.from(cut.kind),
+        at: Float32Array.from(at), normal: Float32Array.from(normal), own: Float32Array.from(own), uv: Float32Array.from(uv), index: Uint32Array.from(cut.index), kind: Uint16Array.from(cut.kind), sheet: Uint16Array.from(cut.sheet),
         takes: Uint8Array.from(cut.kind, (k) => Number(takes[k])), kinds, scales, size, min, max,
     };
 }
@@ -106,11 +113,11 @@ function turn(normal: ArrayLike<number>, count: number, m: Matrix4): Float32Arra
 }
 
 /** Halves every side longer than `longest`, on both of its triangles alike, until there is none: adds the vertices, and answers with the triangles. */
-function split({ at, normal, own, uv, ...given }: { at: number[]; normal: number[]; own: number[]; uv: number[]; index: number[]; kind: number[] }, longest: number): { index: number[]; kind: number[] } {
+function split({ at, normal, own, uv, ...given }: { at: number[]; normal: number[]; own: number[]; uv: number[]; index: number[]; kind: number[]; sheet: number[] }, longest: number): { index: number[]; kind: number[]; sheet: number[] } {
     let mesh = given;
     const most = longest * longest;
     for (let round = 0; round < 12; round++) {
-        const middles = new Map<number, number>(), index: number[] = [], kind: number[] = [];
+        const middles = new Map<number, number>(), index: number[] = [], kind: number[] = [], sheet: number[] = [];
         const middle = (a: number, b: number): number => {
             const d = (at[a * 3] - at[b * 3]) ** 2 + (at[a * 3 + 1] - at[b * 3 + 1]) ** 2 + (at[a * 3 + 2] - at[b * 3 + 2]) ** 2;
             if (!(d > most)) return -1;
@@ -129,7 +136,7 @@ function split({ at, normal, own, uv, ...given }: { at: number[]; normal: number
         };
         for (let t = 0; t < mesh.index.length; t += 3) {
             const v = [mesh.index[t], mesh.index[t + 1], mesh.index[t + 2]], m = [middle(v[0], v[1]), middle(v[1], v[2]), middle(v[2], v[0])];
-            const cut = m.filter((x) => x >= 0).length, add = (a: number, b: number, c: number) => { index.push(a, b, c); kind.push(mesh.kind[t / 3]); };
+            const cut = m.filter((x) => x >= 0).length, add = (a: number, b: number, c: number) => { index.push(a, b, c); kind.push(mesh.kind[t / 3]); sheet.push(mesh.sheet[t / 3]); };
             if (cut === 0) add(v[0], v[1], v[2]);
             else if (cut === 3) { add(v[0], m[0], m[2]); add(v[1], m[1], m[0]); add(v[2], m[2], m[1]); add(m[0], m[1], m[2]); }
             else {
@@ -140,7 +147,7 @@ function split({ at, normal, own, uv, ...given }: { at: number[]; normal: number
             }
         }
         const done = middles.size === 0;
-        mesh = { index, kind };
+        mesh = { index, kind, sheet };
         if (done) break;
     }
     return mesh;

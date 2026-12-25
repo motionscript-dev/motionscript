@@ -4,6 +4,7 @@ import { multiply4, transformBox3, transformMatrix4, unionBox3, type Box3, type 
 import { glbOf, type GlbFile } from "../r3d/glb";
 import { assetKey, type Decoded } from "../adapter/driver";
 import type { GlbHost, Pixels } from "../r3d/glb-pictures";
+import { meshKey } from "../r3d/model";
 import type { WgpuStorageAdapter } from "./storage";
 
 export interface SceneGlbOptions {
@@ -81,15 +82,19 @@ export function modelInfo3D(src: string, storage: WgpuStorageAdapter): ModelInfo
             for (const at of copies) bounds = unionBox3(bounds, transformBox3(box, at));
         }
     }
+    type Node = (typeof file.nodes)[number];
+    const moves = (node: Node) => node.skin !== undefined || node.instances !== undefined;
+    const nameOf = (node: Node, material: number) => [node.name, file.meshes[node.mesh!].name, file.materials[material].name].find((n) => n !== undefined && Object.hasOwn(materials, n));
     const meshes = () => file.order.flatMap((i) => {
         const node = file.nodes[i];
-        if (node.mesh === undefined || node.skin !== undefined || node.instances) return [];
-        return file.meshes[node.mesh].primitives.flatMap(({ geometry, kind, material }) => {
-            const name = [node.name, file.meshes[node.mesh!].name, file.materials[material].name].find((n) => n !== undefined && Object.hasOwn(materials, n));
-            return kind === "mesh" && name !== undefined ? [{ name, mesh: geometry, world: world[i] }] : [];
+        if (node.mesh === undefined || moves(node)) return [];
+        return file.meshes[node.mesh].primitives.flatMap(({ geometry, kind, material }, j) => {
+            const name = nameOf(node, material);
+            return kind === "mesh" && name !== undefined ? [{ name, key: meshKey(i, j), mesh: geometry, world: world[i] }] : [];
         });
     });
-    return { bounds, materials, meshes };
+    const moved = file.nodes.flatMap((node) => (node.mesh !== undefined && moves(node) ? file.meshes[node.mesh].primitives.flatMap(({ material }) => nameOf(node, material) ?? []) : []));
+    return { bounds, materials, meshes, moved: [...new Set(moved)] };
 }
 
 const matrixAt = (list: Float32Array, index: number) => [...list.subarray(index * 16, index * 16 + 16)] as unknown as Matrix4;

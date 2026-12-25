@@ -80,12 +80,13 @@ describe("reviewCameras3D", () => {
         }
     });
 
-    it("stands the right camera at +x and the top one above", () => {
+    it("stands the right camera at +x and the top one above, the bottom one below", () => {
         const cameras = reviewCameras3D({ min: { x: -1, y: -1, z: -1 }, max: { x: 1, y: 1, z: 1 } }, 1);
         const at = (name: keyof typeof cameras) => resolveCameraPlacement(cameras[name]).position;
         expect(at("right").x).toBeGreaterThan(1);
         expect(at("front").z).toBeGreaterThan(1);
         expect(at("top").y).toBeGreaterThan(1);
+        expect(at("bottom").y).toBeLessThan(-1);
         expect(resolveVector3(cameras.top.target)).toEqual({ x: 0, y: 0, z: 0 });
     });
 });

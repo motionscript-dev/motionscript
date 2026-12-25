@@ -15,8 +15,10 @@ export interface ModelInfo3D {
     bounds: Box3 | null;
     /** Every name a model op's `parts` need to repaint all of it, with the material each now has. */
     materials: Readonly<Record<string, Material3D>>;
-    /** Its triangles at rest, without what bones or copies of it move: where each stands in the model, and the name of {@link materials} it has. */
-    meshes?(): { name: string; mesh: BufferGeometry3D; world: Matrix4 }[];
+    /** Its triangles at rest, without what bones or copies of it move: where each stands in the model, the name of {@link materials} it has, and the `key` by which `parts` reaches it alone where several have that name. */
+    meshes?(): { name: string; key: string; mesh: BufferGeometry3D; world: Matrix4 }[];
+    /** The names of {@link materials} with something in them that bones or copies move. */
+    moved?: readonly string[];
 }
 
 export type ModelLookup3D = (src: string) => ModelInfo3D | null | undefined;
@@ -201,7 +203,7 @@ const isBroad = (box: Box3, wide: number) => sizeOf(box).sort((a, b) => a - b)[1
 
 const sizeOf = ({ min, max }: Box3): number[] => [max.x - min.x, max.y - min.y, max.z - min.z];
 
-export type ReviewAngle3D = "front" | "back" | "left" | "right" | "top" | "three-quarter";
+export type ReviewAngle3D = "front" | "back" | "left" | "right" | "top" | "bottom" | "three-quarter";
 
 /** Each angle as a camera's orbit and elevation. `right` stands at +x: it shows the side on the right of the front view. */
 const ANGLES: Record<ReviewAngle3D, { orbit: number; elevation: number }> = {
@@ -210,6 +212,7 @@ const ANGLES: Record<ReviewAngle3D, { orbit: number; elevation: number }> = {
     "left": { orbit: -90, elevation: 0 },
     "right": { orbit: 90, elevation: 0 },
     "top": { orbit: 0, elevation: 90 },
+    "bottom": { orbit: 0, elevation: -90 },
     "three-quarter": { orbit: 35, elevation: 25 },
 };
 
