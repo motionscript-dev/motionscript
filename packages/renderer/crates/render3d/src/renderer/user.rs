@@ -154,6 +154,7 @@ impl Renderer3D {
                 view(8, sky),
                 wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.sky_sampler) },
                 view(10, wide),
+                wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::Sampler(&sh.depth_sampler) },
             ],
         })
     }

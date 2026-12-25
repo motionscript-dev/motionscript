@@ -209,6 +209,8 @@ override CUTS: bool = true;
 @group(0) @binding(9) var sky_sampler: sampler;
 // The wide view at half size: `packed_shape`, then the indirect light there.
 @group(0) @binding(10) var wide_tex: texture_2d_array<f32>;
+// Depths as they are.
+@group(0) @binding(11) var depth_sampler: sampler;
 @group(1) @binding(0) var<uniform> draw: DrawU;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;
 @group(2) @binding(1) var map_sampler: sampler;

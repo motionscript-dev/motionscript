@@ -213,12 +213,15 @@ Every scene then goes through the same passes, in linear light until the last.
   (Mikkelsen's surface gradient), as a height it also bends the vertex normal. Heights run in `vs_main` after
   `deform.wgsl`'s skin and morph, so along the posed normal; such a caster's shadow pass is `vs_displaced_shadow`.
 - **Subsurface** (`mesh/subsurface.wgsl`, bit 10, behind the `SCATTER` override and so free for all other pipelines): after
-  the lights' own loops, `inside` adds what a body sends back beyond a matt surface. The part that turns back is a wrapped
-  cosine over `(1 + wrap)²`, which adds up to the same around a ball whatever the wrap; the part that goes through comes out of
+  the lights' own loops, `inside` adds what a body sends back beyond a matt surface. The part that turns back is a matt
+  face's cosine blurred to either side, which adds up to the same around a ball whatever the blur; the part that goes through comes out of
   the far side, tinted. The two shares are those of a ball as thick, so they are never more than came in. `within.rs` measures
   how bent and how thick a mesh is at each vertex when a scattering material first draws it, into a vertex buffer of its own
-  (slot 4). Under a shadow map the way through is the map's: two texels a pixel, eight over the four pixels drawn together, on a
-  disk as wide as light spreads. A lamp inside a scattering caster or within `radius` of it is not blocked by it
+  (slot 4). Under a shadow map the way through is the map's, read by `textureGather` with bilinear weights at `SPOTS` places on a disk
+  as wide as light spreads, the same ones for every pixel: shared between pixels they show as a grid. Where a face turns from the
+  light, depth falls off within a texel by more than light gets through, so the map is believed only as far as the body's own shape
+  can't explain it (`doubt`). `seen` of the lights' loops isn't used there: some edge-on pixels count as lit, which a matt face
+  multiplies by nothing. A lamp inside a scattering caster or within `radius` of it is not blocked by it
   (`casters.rs`). `body_matt` does the same in the wide view, so what a body lets through also bounces.
 - **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.
   With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:

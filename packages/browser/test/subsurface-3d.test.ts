@@ -45,6 +45,6 @@ describe("light inside a body", () => {
         };
         expect(issues).toEqual([]);
         const seen = [48, 120, 192].map(around);
-        [[100.9, 23, 2.1], [70.5, 141.8, 13.1], [0, 0, 0]].forEach((server, i) => server.forEach((v, c) => expect(Math.abs(seen[i]![c]! - v), JSON.stringify(seen)).toBeLessThan(3)));
+        [[98, 20.9, 0.9], [71, 142, 14], [0, 0, 0]].forEach((server, i) => server.forEach((v, c) => expect(Math.abs(seen[i]![c]! - v), JSON.stringify(seen)).toBeLessThan(3)));
     }, 240_000);
 });

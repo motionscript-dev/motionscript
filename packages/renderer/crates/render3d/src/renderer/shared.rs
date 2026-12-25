@@ -26,7 +26,7 @@ pub struct Shared3D {
     pub(super) reduce_layout: wgpu::BindGroupLayout,
     /// A shadow map's reductions: see `shaders/reduce.wgsl`.
     pub(super) reduce_pipelines: [wgpu::RenderPipeline; 2],
-    pub(super) reduce_sampler: wgpu::Sampler,
+    pub(super) depth_sampler: wgpu::Sampler,
     pub(super) dfg_view: wgpu::TextureView,
     pub(super) sampler: wgpu::Sampler,
     pub(super) shadow_sampler: wgpu::Sampler,
@@ -124,6 +124,7 @@ impl Shared3D {
                 texture_entry(8, vf, float, d2),
                 sampler_entry(9, vf, wgpu::SamplerBindingType::Filtering),
                 texture_entry(10, fs, float, wgpu::TextureViewDimension::D2Array),
+                sampler_entry(11, fs, wgpu::SamplerBindingType::NonFiltering),
             ],
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -202,7 +203,7 @@ impl Shared3D {
             label: Some("r3d-reduce"),
             entries: &[texture_entry(0, fs, wgpu::TextureSampleType::Depth, d2), sampler_entry(1, fs, wgpu::SamplerBindingType::NonFiltering)],
         });
-        let reduce_sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("r3d-reduce"), ..Default::default() });
+        let depth_sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("r3d-depth"), ..Default::default() });
         let reduce_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-reduce"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/reduce.wgsl").into()),
@@ -288,7 +289,7 @@ impl Shared3D {
             mip_pipeline,
             reduce_layout,
             reduce_pipelines,
-            reduce_sampler,
+            depth_sampler,
             dfg_view: dfg.create_view(&Default::default()),
             sampler: linear("r3d-linear", false),
             shadow_sampler,

@@ -260,7 +260,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             if (MAPPED && (has(F_NORMAL_MAP) || feat(G_NOISE << 2u))) {
                 body_n = soft_normal(g_geometry_n, in);
             }
-            let more = inside(n, in.world_pos, in.clip.xy, shadows_on);
+            let more = inside(n, in.world_pos, shadows_on);
             var under = draw.within.w;
             if (LAYERED && feat(G_SHEEN)) {
                 under = under * (1.0 - max3(draw.sheen.rgb) * ibl_sheen(n, v, draw.sheen.w));

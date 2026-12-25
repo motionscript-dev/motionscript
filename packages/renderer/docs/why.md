@@ -312,11 +312,12 @@ Skin, wax, marble and leaves looked like painted plaster: light stopped at the s
 - A widened cosine that keeps its energy, and light through the body by how thick it is. The shares of the two are those of a ball, so together they send back no more than came in.
 - How thick comes from the light's shadow map, which has it for every shape and pose. Where there is none, a ray into the mesh at each vertex, measured once.
 - The blur over the picture stays out. It would sharpen close-up skin, where pores and the edge of a cast shadow should soften too.
-- Two reads of the map a pixel, shared by the four pixels drawn together. One read costs half as much and shows as grain at the edge of the shade.
+- At the edge of the shade the shape is believed before the map. Depth there falls off within a texel by more than light gets through, so the map alone stains marble brown and skin red.
+- Six places on the map a pixel, four texels each, the same places for all pixels. Fewer, or different ones shared between neighbours, show as steps or a grid.
 
 ### Consequences
 
-- Only a material that has it pays: it is a pipeline switch, and the mesh's thickness is a buffer of its own. With it `real-organic` takes 0.6 to 1 ms more at 1080p on an M4, over the 0.5 aimed at.
+- Only a material that has it pays: it is a pipeline switch, and the mesh's thickness is a buffer of its own. With it `real-organic` takes about 1.5 ms more at 1080p on an M4, over the 0.5 aimed at.
 - The edge of a shadow cast on such a body is as sharp as on any other.
 - A lamp inside a body lights what stands around as if the body weren't there.
 

@@ -110,4 +110,31 @@ describe.runIf(adapter)("light inside a body", () => {
         }
         expect(issues()).toEqual([]);
     });
+
+    it("falls from light to shade without a step or a stain", async () => {
+        const size = 512;
+        const big = lab(size);
+        const from: Rgb = [0.94, 0.33, 0.1];
+        for (const [fill, color, radius] of [["#e9e4da", "#fff0dc", 0.06], ["#e0b196", "#ff7a55", 0.025]] as const) {
+            const px = await big.draw(ball({ type: "lit", fill, roughness: 1, subsurface: { color, radius } }, { shadows: true, from, size: 0.5, mesh: { segments: 256 } }));
+            const value = (x: number, y: number, c: number) => px[(y * size + x) * 4 + c]!;
+            const inside = (x: number, y: number) => Math.hypot(x - size / 2, y - size / 2) < size * 0.42;
+            let worst = 0;
+            for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (inside(x, y)) for (let c = 0; c < 3; c++) {
+                // The nearest show a grid of two pixels, the next ones a patch.
+                for (const by of [1, 2]) {
+                    worst = Math.max(worst, Math.abs(value(x, y, c) - (value(x - by, y, c) + value(x + by, y, c) + value(x, y - by, c) + value(x, y + by, c)) / 4));
+                }
+            }
+            expect(worst, `${color} a pixel beside its neighbours`).toBeLessThanOrEqual(2);
+            // Straight across, from where it is lit.
+            const way = Math.hypot(from[0], from[1]);
+            for (let c = 0; c < 3; c++) for (let d = 0.4 * size, last = 255; d > -0.4 * size; d--) {
+                const now = value(Math.round(size / 2 + (d * from[0]) / way), Math.round(size / 2 - (d * from[1]) / way), c);
+                expect(now, `${color} at ${d}`).toBeLessThanOrEqual(last + 1);
+                last = Math.min(last, now);
+            }
+        }
+        big.free();
+    });
 });
