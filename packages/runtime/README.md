@@ -27,8 +27,9 @@ a browser and a render on a server match:
   `reviewStage3D` and `compareStage3D` make the pictures a model is judged by,
   with their numbers and a few lines of text; `solveStagePhotos3D` reads points
   marked in photos, and loads its solver only when called; `closeUp` enlarges a
-  part of a picture under a grid of its pixels, to mark them by. The CLI and a
-  page answer alike because both answer with these.
+  part of a picture under a grid of its pixels, to mark them by. `wrapStage3D`,
+  loaded when called too, lays photos on the model, and `colourGlb` puts them into
+  a `.glb` with UVs. The CLI and a page answer alike because both answer with these.
 - `stillFrameSpec` and the dynamic-node transform (`DYNAMIC_NODE_TRANSFORM`,
   `dynamicNodeConfig`).
 

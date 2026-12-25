@@ -301,7 +301,7 @@ impl Renderer3D {
         let still = asked.is_some() && g.deform.is_some();
         if inner && !g.measured || still && g.inner.is_none() {
             let m = built.get_or_insert_with(build);
-            let mut found = if inner { crate::within::measure(m) } else { vec![Within::UNKNOWN; m.positions.len()] };
+            let mut found = if inner { crate::within::measure(m, &mut self.nets, self.frame_no) } else { vec![Within::UNKNOWN; m.positions.len()] };
             if g.deform.is_some() {
                 for (i, v) in found.iter_mut().enumerate() {
                     (v.at, v.facing) = (m.positions[i], octahedral(Vec3::from(*m.normals.get(i).unwrap_or(&[0.0; 3]))));

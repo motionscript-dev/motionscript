@@ -78,7 +78,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
         direct = light.direct;
         // @maps
         if (SCATTER) {
-            enter_body(in.body, n, face);
+            enter_body(in.body, n, face, color);
             direct = body_matt(direct, in.world_pos, frame.tone.z > 0.5 && has(F_RECEIVE_SHADOW));
         }
         // @end

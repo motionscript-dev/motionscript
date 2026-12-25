@@ -50,8 +50,8 @@ describe('AssetManager.loadAt', () => {
 });
 
 describe('AssetManager.loadAt ahead of a loader', () => {
-    function opening(load: () => Promise<void>) {
-        const record = { ...makeLoaderRecord({ src: 'tile', load, endFrame: 60 }), startFrame: 40 };
+    function opening(load: () => Promise<void>, behind = false) {
+        const record = { ...makeLoaderRecord({ src: 'tile', load, endFrame: 60 }), startFrame: 40, ...(behind && { behind }) };
         return setup(makeAssetTimelineResult({ assets: new Map([['tile', makeAssetTrack({ cacheAt: 0, record })]]), tracks: [] })).mgr;
     }
 
@@ -73,6 +73,19 @@ describe('AssetManager.loadAt ahead of a loader', () => {
     it('waits for it by default, as a seek does', async () => {
         const mgr = opening(() => Promise.resolve());
         await mgr.loadAt(5);
+        expect(mgr.isReady('tile')).toBe(true);
+    });
+
+    it('never waits early for one a frame can be drawn before', async () => {
+        let land = () => {};
+        const load = vi.fn(() => new Promise<void>((resolve) => { land = resolve; }));
+        const mgr = opening(load, true);
+        await mgr.loadAt(5);
+        expect(load).toHaveBeenCalledTimes(1);
+        const needed = mgr.loadAt(40);
+        expect(await Promise.race([needed.then(() => 'drawn'), flush().then(() => 'waits')])).toBe('waits');
+        land();
+        await needed;
         expect(mgr.isReady('tile')).toBe(true);
     });
 

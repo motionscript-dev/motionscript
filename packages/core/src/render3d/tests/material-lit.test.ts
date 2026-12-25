@@ -18,7 +18,7 @@ describe("resolveLitMaterial3D", () => {
     it("turns a group on by its being there", () => {
         const m = resolveLitMaterial3D({ coat: {}, sheen: {}, subsurface: {}, glass: { thickness: 0.2, tint: "green" }, brushed: {}, film: {}, mirror: {} });
         expect([m.coat, m.sheen, m.subsurface, m.glass, m.brushed.amount, m.film, m.mirror]).toEqual([
-            { amount: 1, roughness: 0 }, { amount: 1, color: "#ffffff", roughness: 1 }, { amount: 1, color: "#ffffff", radius: 0.1 }, { amount: 1, thickness: 0.2, tint: "green", tintDepth: 0.2 },
+            { amount: 1, roughness: 0 }, { amount: 1, color: "#ffffff", roughness: 1 }, { amount: 1, color: "#ffffff", radius: 0.02 }, { amount: 1, thickness: 0.2, tint: "green", tintDepth: 0.2 },
             1, { amount: 1, thickness: [400, 400], ior: 1.3, map: undefined }, { amount: 1, fade: 0 },
         ]);
         expect(m.issues).toEqual([]);

@@ -35,7 +35,7 @@ describe('the package barrel', () => {
             'componentKeyOf',
             'createServerEngine',
             'decodeImage',
-            'encodePng',
+            'encodeJpeg', 'encodePng',
             'isEngineError',
             'parseBitrate',
             'parseCodec',

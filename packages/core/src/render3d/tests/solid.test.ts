@@ -102,12 +102,16 @@ describe("a tube with a radius at each end", () => {
     it("is the line of a tube with a circle that changes size", () => {
         const horn = Solid.tube({ points: line, radius: [0.2, 0.05], segments: [4, 12], part: "horn", position: [0, 1, 0] });
         expect(horn.recipe.nodes[horn.recipe.root]).toEqual({
-            op: "sweep", smooth: true, points: line, path: { circle: 0.2, segments: 12 }, endScale: 0.25, segments: 4, part: "horn", position: [0, 1, 0],
+            op: "sweep", smooth: true, points: line, path: { circle: 0.2, segments: 12 }, endScale: 0.25, segments: 4, crease: 40, part: "horn", position: [0, 1, 0],
         });
         // A document may say it too, and an ease may pass 0.
         expect(Solid.from({ v: 1, root: "tube", nodes: { tube: { op: "tube", points: line, radius: [0.2, -0.05] } } } as never).recipe.nodes.tube).toMatchObject({ op: "sweep", endScale: 0 });
         // From a point it starts at nearly one.
         expect(Solid.tube({ points: line, radius: [0, 0.1] }).recipe.nodes.tube).toMatchObject({ path: { circle: 0.0001 }, endScale: 1000 });
+        // It is round like a tube, unless it is to have edges.
+        expect(Solid.tube({ points: line, radius: [0.2, 0.1] }).recipe.nodes.tube).toMatchObject({ crease: 55 });
+        expect(Solid.tube({ points: line, radius: [0.2, 0.1], crease: 5 }).recipe.nodes.tube).toMatchObject({ crease: 5 });
+        expect(Solid.tube({ points: line, radius: [0.2, 0.1], segments: [8, 24] }).recipe.nodes.tube).not.toHaveProperty("crease");
     });
 });
 

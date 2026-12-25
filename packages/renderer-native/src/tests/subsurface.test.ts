@@ -8,6 +8,8 @@ describe.runIf(adapter)("light inside a body", () => {
 
     const wax = (radius: number, more: object = {}): Material3D => ({ type: "lit", fill: "#c0c0c0", roughness: 1, subsurface: { radius, ...more } });
     const plain: Material3D = { type: "lit", fill: "#c0c0c0", roughness: 1 };
+    /** What is wrong, but for how far light goes, which is much farther here than in anything real. */
+    const others = () => issues().filter((i) => !i.message.includes("subsurface.radius"));
     type Sun = { shadows?: boolean; from?: Rgb; size?: number; mesh?: object };
 
     const ball = (material: Material3D, { shadows = false, from = [1, 0, 0], size = 1, mesh = {} }: Sun = {}) => {
@@ -98,7 +100,7 @@ describe.runIf(adapter)("light inside a body", () => {
             expect(before[0] / before[1], what).toBeLessThan(1.6);
             for (const [z, scattered] of [[-1, behind], [1, before]] as const) (await picture(false, z)).forEach((v, k) => expect(Math.abs(v - scattered[k]!), what).toBeLessThan(0.1 * scattered[0]));
         }
-        expect(issues()).toEqual([]);
+        expect(others()).toEqual([]);
     });
 
     it("looks the same ten times as big or small, as its radius is", async () => {
@@ -119,7 +121,7 @@ describe.runIf(adapter)("light inside a body", () => {
         const none = await draw(ball({ ...(plain as LitMaterial3D), subsurface: { amount: 0, radius: 1 } } as Material3D, { shadows: true }));
         expect(most(none, await draw(ball(plain, { shadows: true })))).toBe(0);
         expect(most(none, await draw(ball(wax(1, { amount: 0.002 }), { shadows: true })))).toBeLessThanOrEqual(3);
-        expect(issues()).toEqual([]);
+        expect(others()).toEqual([]);
     });
 
     it("lets a flame in it, or just over it, light what stands around", async () => {
@@ -141,7 +143,7 @@ describe.runIf(adapter)("light inside a body", () => {
         for (const more of [{ coat: {} }, { sheen: {} }, { layers: [{ changes: [{ slot: "color", color: "#ff0000", amount: 0.5 }] }] }, { maps: { normal: { noise: "fbm", scale: 9 } } }]) {
             const px = await lit({ src: "sky" } as never, of(more), NORMALS, sky);
             px.forEach((c) => c.forEach((v) => expect(v).toBeGreaterThan(0.02)));
-            expect(issues()).toEqual([]);
+            expect(others()).toEqual([]);
         }
     });
 
@@ -170,5 +172,132 @@ describe.runIf(adapter)("light inside a body", () => {
             }
         }
         big.free();
+    });
+
+    // What `scripts/light-in-a-body.mjs` of the renderer finds, walked step by step: red, green and blue against the light on what faces it.
+    const marble = { fill: "#e9e4da", color: "#fff0dc", radius: 0.02 } as const;
+    const skin = { fill: "#e0b196", color: "#ff7a55", radius: 0.008 } as const;
+    const body = ({ fill, color, radius }: { fill: string; color: string; radius: number }): Material3D => ({ type: "lit", fill, roughness: 1, ior: 1, subsurface: { color, radius } });
+    const post = (g: Graphics3D, material: Material3D = plain) => g.box({ width: 0.006, height: 0.2, depth: 0.3, position: [0.055, 0.1, 0], material });
+    const near = (g: Graphics3D, light: object, high = 0.13) => new Scene3D().orthographic({ position: [0, 0, 2], target: [0, 0, 0], frustumHeight: high, near: 0.1, far: 10 }).tone({ mapping: "none" }).shadows({ quality: "high" }).light(light as never).draw(g);
+    const side = { type: "sun", ...sunAt([1, 0, 0]), intensity: 1 };
+    const three = (px: Uint8Array, x: number, y = 0): Rgb => [0, 1, 2].map((c) => linear(px[(Math.floor((0.5 - y / 2) * SIZE) * SIZE + Math.floor((0.5 + x / 2) * SIZE)) * 4 + c]!)) as Rgb;
+
+    it("falls off past the edge of the shade as light walked through a ball does", async () => {
+        const walked = {
+            marble: { 60: [0.428, 0.411, 0.376], 80: [0.163, 0.157, 0.142], 90: [0.046, 0.043, 0.04], 100: [0.016, 0.015, 0.013], 120: [0.005, 0.004, 0.003] },
+            skin: { 60: [0.386, 0.223, 0.152], 80: [0.137, 0.077, 0.052], 90: [0.02, 0.004, 0.001], 100: [0.003, 0, 0], 120: [0, 0, 0] },
+        };
+        for (const [name, material] of [["marble", marble], ["skin", skin]] as const) {
+            // As bright as 1 on what faces it.
+            const px = await draw(near(new Graphics3D().sphere({ radius: 0.05, segments: 256, material: body(material) }), side, 0.1));
+            for (const [degrees, rgb] of Object.entries(walked[name])) three(px, Math.cos((Number(degrees) * Math.PI) / 180)).forEach((v, c) => expect(Math.abs(v - rgb[c]!), `${name} ${degrees} ${c}: ${v}`).toBeLessThan(Number(degrees) < 85 ? 0.05 : 0.02));
+        }
+    });
+
+    it("lets no light in where another thing stands in its way, however near", async () => {
+        const lights = { sun: side, lamp: { type: "lamp", position: [0.5, 0, 0], intensity: 0.5 }, softBox: { type: "softBox", position: [0.6, 0, 0], target: [0, 0, 0], width: 0.2, height: 0.2, intensity: 10 } };
+        const wax = { fill: "#f3e7c9", color: "#ffeed2", radius: 0.03 };
+        for (const [name, light] of Object.entries(lights)) for (const gap of [0.0005, 0.002, 0.005]) {
+            const candle = (board: boolean) => {
+                const g = new Graphics3D().cylinder({ radius: 0.035, height: 0.1, segments: 96, material: body(wax) });
+                return near(board ? g.box({ width: 0.004, height: 0.3, depth: 0.3, position: [0.037 + gap, 0, 0], material: plain }) : g, light);
+            };
+            if (gap === 0.002) expect(at(await draw(candle(false)), -0.2), name).toBeGreaterThan(0.01);
+            const px = await draw(candle(true));
+            for (const x of [-0.4, -0.2, 0, 0.2, 0.4]) expect(at(px, x), `${name} ${gap} ${x}`).toBe(0);
+        }
+        // Half in the shade of a wall, a ball has none of it that isn't whole.
+        for (const material of [marble, skin]) {
+            const px = await draw(near(post(new Graphics3D().sphere({ radius: 0.05, segments: 192, material: body(material) })), side));
+            for (let x = -0.7; x < 0.6; x += 0.05) expect(at(px, x, 0.3), `${material.fill} ${x}`).toBeLessThan(0.002);
+        }
+    });
+
+    it("parts the colours in the depth as light walked through a plate does", async () => {
+        // As many times the radius: red to blue, against the fill.
+        for (const [thick, walked] of [[1, 0.9], [2, 1.25], [3, 1.78]] as const) {
+            const t = thick * marble.radius;
+            const px = await draw(near(new Graphics3D().box({ width: 0.4, height: 0.4, depth: t, material: body(marble) }), { type: "sun", ...sunAt([0, 0, -1]), intensity: 10 }));
+            const [r, , b] = three(px, 0);
+            expect(r / b / (0.815 / 0.701) / walked, `${thick}`).toBeGreaterThan(0.8);
+            expect(r / b / (0.815 / 0.701) / walked, `${thick}`).toBeLessThan(1.25);
+        }
+    });
+
+    it("never glows in more of a colour than it is of itself", async () => {
+        const wax = { fill: "#f3e7c9", color: "#ffeed2", radius: 0.03 };
+        const own = [1, 3, 5].map((i) => linear(parseInt(wax.fill.slice(i, i + 2), 16)));
+        for (const thick of [1, 2, 3]) {
+            const px = await draw(near(new Graphics3D().box({ width: 0.4, height: 0.4, depth: thick * wax.radius, material: body(wax) }), { type: "sun", ...sunAt([0, 0, -1]), intensity: 4 }));
+            const [r, g, b] = three(px, 0).map((v, c) => v / own[c]!);
+            expect(g! / r!, `${thick}`).toBeLessThan(1.03);
+            expect(b! / r!, `${thick}`).toBeLessThan(1.03);
+        }
+    });
+
+    it("lets a lamp out by how near it is to the body itself, and by the amount, without a jump", async () => {
+        const mean = (px: Uint8Array) => { let sum = 0; for (let i = 1; i < px.length; i += 4) sum += linear(px[i]!); return sum / (SIZE * SIZE); };
+        const candle = async (off: number, amount: number) => {
+            const scene = new Scene3D().perspective({ position: [0, 0.18, 0.5], target: [0, 0.05, 0], fov: 28 }).tone({ mapping: "none" }).shadows();
+            scene.light({ type: "lamp", position: [0, 0.1 + off, 0], intensity: 0.02, size: 0.01 });
+            const px = await draw(scene.draw(new Graphics3D().plane({ width: 3, height: 3, rotation: [-90, 0, 0], material: plain }).cylinder({ radius: 0.035, height: 0.1, position: [0, 0.05, 0], material: { ...(plain as LitMaterial3D), subsurface: { amount, radius: 0.03 } } as Material3D })));
+            return mean(px);
+        };
+        const falls: number[] = [];
+        for (let mm = 64; mm >= 26; mm -= 2) falls.push(await candle(mm / 1000, 1));
+        const all = Math.abs(falls.at(-1)! - falls[0]!);
+        expect(all).toBeGreaterThan(0.005);
+        falls.slice(1).forEach((v, i) => expect(Math.abs(v - falls[i]!), `${62 - 2 * i} mm`).toBeLessThan(all / 5));
+        const none = await candle(0.015, 0);
+        expect(Math.abs((await candle(0.015, 0.001)) - none)).toBeLessThan(0.001);
+        expect((await candle(0.015, 1)) - none).toBeGreaterThan(0.005);
+    });
+
+    it("keeps the shadow from a lamp that is in the box around the body and not near it", async () => {
+        const wall = async (subsurface?: object) => {
+            const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 4 }).tone({ mapping: "none" }).shadows().light({ type: "lamp", position: [0, 0, 0], intensity: 2 });
+            // In the middle of a ring that stands between it and the wall's edge.
+            scene.draw(new Graphics3D().torus({ radius: 0.9, thickness: 0.2, material: { ...(plain as LitMaterial3D), subsurface } as Material3D }).plane({ width: 4, height: 4, position: [0, 0, -0.3], material: plain }));
+            return at(await draw(scene), 0, 0.8);
+        };
+        expect(await wall()).toBeLessThan(0.002);
+        expect(await wall({ radius: 0.1 })).toBeLessThan(0.002);
+    });
+
+    it("knows how thick a thin box is, however it was scaled", async () => {
+        const through = async (depth: number, scale: number, shadow?: "receive") => at(await draw(near(new Graphics3D().box({ width: 0.2 / scale, height: 0.2 / scale, depth: depth / scale, scale, material: body({ fill: "#ffffff", color: "#ffffff", radius: 0.01 }), shadow }), { type: "sun", ...sunAt([0, 0, -1]), intensity: 1 })), 0);
+        for (const depth of [0.0005, 0.003, 0.005, 0.02]) for (const shadow of [undefined, "receive"] as const) {
+            const sent = await through(depth, 1, shadow);
+            // By a plate walked through: half of it, less by its depth.
+            expect(Math.abs(sent - 0.5 * Math.exp(-depth / 0.01)), `${depth} ${shadow}`).toBeLessThan(0.05);
+            expect(Math.abs((await through(depth, 0.01, shadow)) - sent), `${depth} ${shadow}`).toBeLessThan(0.01);
+        }
+    });
+
+    it("says so where light goes farther than the body is long", async () => {
+        const said = async (radius: number) => (await draw(near(new Graphics3D().sphere({ radius: 0.02, material: wax(radius) }), side)), issues().map((i) => i.message));
+        expect(await said(0.03)).toEqual([]);
+        expect(await said(0.1)).toEqual([expect.stringMatching(/`subsurface\.radius` is 0\.1 m on a mesh that is 0\.04 m long/)]);
+    });
+
+    it("costs little more where the mesh changes each frame", async () => {
+        const n = 200;
+        const sheet = Array.from({ length: (n + 1) * (n + 1) }, (_, i) => [((i % (n + 1)) / n) * Math.PI * 2, (Math.floor(i / (n + 1)) / n) * Math.PI] as const);
+        const normal = sheet.flatMap(([u, v]) => [Math.sin(v) * Math.cos(u), Math.cos(v), Math.sin(v) * Math.sin(u)]);
+        const index = Array.from({ length: n * n }, (_, i) => { const a = i + Math.floor(i / n); return [a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1]; }).flat();
+        const time = async (material: Material3D) => {
+            const all: number[] = [];
+            for (let frame = 0; frame < 12; frame++) {
+                const position = normal.map((v, i) => v * (i % 3 === 1 ? 1 + 0.01 * Math.sin(frame) : 1));
+                const scene = near(new Graphics3D().mesh(Geo.buffer({ position, normal, index }), material), side, 4);
+                const from = performance.now();
+                await draw(scene);
+                if (frame > 1) all.push(performance.now() - from);
+            }
+            return all.sort((a, b) => a - b)[2]!;
+        };
+        // A third more or so by itself; it was ten times as much.
+        expect((await time(wax(0.05))) / (await time(plain))).toBeLessThan(3);
     });
 });

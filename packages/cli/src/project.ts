@@ -13,6 +13,7 @@ import { CliError } from './output.js';
 import { cliVersion } from './paths.js';
 
 export const DEFAULT_DOCUMENT = 'video.json';
+const CODE_ENTRY = path.join('src', 'project.ts');
 
 /**
  * `document`: a folder holding a document and its `public/` assets, rendered by this package's own engine with every
@@ -48,19 +49,27 @@ export function resolveProject(cwd: string, file?: string, withoutDocument = fal
     return { root, mode, documentPath: doc, publicDir: path.join(root, 'public') };
 }
 
-/** The nearest folder at or above `start` whose package.json depends on `@motionscript/server`. */
+/**
+ * The code project `start` is in. The nearest folder with a package.json or a document of its own settles it, and
+ * nothing above a repository's root counts: a video's folder inside somebody's app is no part of that app.
+ */
 function findCodeRoot(start: string): string | null {
     for (let dir = start; ; dir = path.dirname(dir)) {
-        const pkg = path.join(dir, 'package.json');
-        if (fs.existsSync(pkg)) {
-            try {
-                const json = JSON.parse(fs.readFileSync(pkg, 'utf8')) as Record<string, Record<string, string> | undefined>;
-                if (json.dependencies?.['@motionscript/server'] || json.devDependencies?.['@motionscript/server']) return dir;
-            } catch {
-                // A broken package.json is not a code project; the document path is still usable.
-            }
-        }
-        if (path.dirname(dir) === dir) return null;
+        const has = (name: string) => fs.existsSync(path.join(dir, name));
+        if (has('package.json')) return isCodeProject(dir) ? dir : null;
+        if (has(DEFAULT_DOCUMENT) || has('.git') || path.dirname(dir) === dir) return null;
+    }
+}
+
+/** Naming the engine is not enough, as an app that renders does too: without its entry there are no node types to load. */
+function isCodeProject(dir: string): boolean {
+    if (!fs.existsSync(path.join(dir, CODE_ENTRY))) return false;
+    try {
+        const json = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined> | null;
+        return Boolean(json?.dependencies?.['@motionscript/server'] || json?.devDependencies?.['@motionscript/server']);
+    } catch {
+        // A broken package.json is not a code project; the document path is still usable.
+        return false;
     }
 }
 
@@ -135,7 +144,10 @@ export async function openEngine(project: Project, options: EngineOptions = {}):
         serverEntry = require.resolve('@motionscript/server');
         componentEntry = require.resolve('@motionscript/core/component');
     } catch {
-        throw new CliError(`${project.root} depends on @motionscript/server, but it is not installed.`, 'Run `npm install` in the project.', 'NOT_INSTALLED');
+        throw new CliError(
+            `The project is ${project.root}, as its package.json names @motionscript/server and it has ${CODE_ENTRY}, but the engine is not installed there.`,
+            `Run \`npm install\` in ${project.root}. A document that uses none of its node types can have a folder of its own, as ${DEFAULT_DOCUMENT}.`, 'NOT_INSTALLED',
+        );
     }
     const server = await import(pathToFileURL(serverEntry).href) as typeof import('@motionscript/server');
     const component = await import(pathToFileURL(componentEntry).href) as typeof import('@motionscript/core/component');

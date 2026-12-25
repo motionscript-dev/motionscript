@@ -45,7 +45,11 @@ fn cleared(view: &wgpu::TextureView, clear: wgpu::Color) -> Option<wgpu::RenderP
 impl Renderer3D {
     pub(super) fn draw_shadow_maps(&self, encoder: &mut Recorder, f: &Frame, maps: &[shadows::Layer], stats: &mut Stats) {
         let Some(ShadowMaps { layers, .. }) = &self.shadow_maps else { return };
-        for (k, ((view, reductions), map)) in layers.iter().zip(maps).enumerate() {
+        // What light gets into comes again by itself, behind all others (`mesh/subsurface.wgsl`). A copy to start the others from would
+        // cost more than drawing it twice.
+        for (at, (view, reductions)) in layers.iter().enumerate().take(if maps.is_empty() { 0 } else { layers.len() }) {
+            let (k, by_itself) = (at % maps.len(), at >= maps.len());
+            let map = &maps[k];
             let view = if map.halved { &reductions[0].1 } else { view };
             let mut pass = encoder.render(
                 "r3d-shadow",
@@ -56,7 +60,7 @@ impl Renderer3D {
                     stencil_ops: None,
                 }),
             );
-            for c in f.draws.casters.iter().filter(|c| !c.within.is_some_and(|b| map.misses(b))) {
+            for c in f.draws.casters.iter().filter(|c| (c.scatters || !by_itself) && !c.within.is_some_and(|b| map.misses(b))) {
                 let g = &self.geoms[&c.geom];
                 let mesh = c.mesh.map(|m| &f.draws.meshes[m]);
                 let vbuf = mesh.map_or(&g.vbuf, |m| &m.vertices);
@@ -109,7 +113,7 @@ impl Renderer3D {
                 }
             }
             drop(pass);
-            for (i, (from, into)) in reductions.iter().take(map.reductions()).enumerate() {
+            for (i, (from, into)) in reductions.iter().take(if by_itself { 0 } else { map.reductions() }).enumerate() {
                 let mut pass = encoder.render(
                     "r3d-reduce",
                     &[],

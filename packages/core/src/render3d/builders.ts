@@ -15,6 +15,7 @@ import { MOVED_KINDS } from "./material-table";
 import type { EnvironmentData3D, FogData3D, PostEffect3D } from "./scene-settings";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import type { DataTexture3D, ImageTexture3D, SurfaceSource3D, SurfaceTexture3D, TextureOptions3D } from "./texture";
+import { wrapped3D } from "./wrapped";
 
 /** A descriptor's own params, with the `type` discriminant removed. */
 type ParamsOf<T> = Omit<T, "type">;
@@ -90,6 +91,12 @@ export const Mat = {
      *   Mat.shader(RUST, { uniforms: { amount: s.amount } })
      */
     shader: shaderMaterial,
+    /**
+     * Photos on a model, from every side: what `motionscript wrap` made of them for this mesh, as two pictures.
+     *
+     *   Mat.wrapped({ color: "wraps/stump/color.jpg", map: "wraps/stump/map.png", relief: 0.004 })
+     */
+    wrapped: wrapped3D,
     /** What fills a `volume`: `fn medium(in: VolumeIn) -> Medium`, marched, lit and shadowed for you. */
     volume: (source: string, o?: ShaderOptions3D & Pick<VolumeMaterial3D, "steps">): VolumeMaterial3D =>
         ({ type: "volume", ...withoutInputs(o), ...shaderSource3D("Mat.volume", source, o) }),
