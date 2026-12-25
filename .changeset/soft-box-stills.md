@@ -14,4 +14,4 @@ Migration: pass `sampling: { samples: 1 }`, or `--samples 1`, where a still must
 
 One draw of a soft box's shadow, as in a preview and a video, has fine grain where it had rows and steps. Frames with 16 samples and a soft box in a room draw three times as fast.
 
-A sun's or a lamp's soft shadow has no bright dots any more where the shadows of a far and a near thing meet.
+A sun's or a lamp's soft shadow has no bright dots any more where the shadows of a far and a near thing meet, and a soft box casts one at `shadows: 'low'` too.
