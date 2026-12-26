@@ -363,8 +363,8 @@ describe('the built-in themes', () => {
     const energy = (t: Theme) => t.tags?.energy as string;
     const words = (t: Theme, key: string) => (t.tags?.[key] ?? []) as string[];
 
-    it('holds six themes, each over the same colours, text styles and node styles, with a finish, a guide and five plates', () => {
-        expect(library.length).toBe(6);
+    it('holds fourteen themes, each over the same colours, text styles and node styles, with a finish, a guide and five plates', () => {
+        expect(library.length).toBe(14);
         expect(new Set(library.map((t) => t.id)).size).toBe(library.length);
         for (const theme of library) {
             expect(theme.id).toMatch(/^[a-z0-9-]+$/);

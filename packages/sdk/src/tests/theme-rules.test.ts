@@ -110,6 +110,20 @@ describe("checkThemeRules", () => {
         expect(contrastRatio([1, 1, 1, 1], [0, 0, 0, 1])).toBeCloseTo(21);
     });
 
+    it("contrast: a shape that takes its fill from a named style is the ground its text stands on", () => {
+        const theme: Theme = { ...withRules({ kind: "contrast", text: ["body"], min: 4.5 }), styles: [{ id: "plate", name: "Plate", props: { fill: "ink" } }, { id: "bar", name: "Bar", props: { fill: { type: "linear-gradient", colors: ["ink", "paper"], start: { x: -1, y: 0 }, end: { x: 1, y: 0 } } } }] };
+        const on = (variant?: string, x = 100) => checkThemeRules({
+            theme,
+            nodes: [{ ref: "plate", type: "rect", styled: true, ...(variant && { variant }) }, { ref: "t", text: "Hello", variant: "body", fill: "paper" }],
+            frames: [frame([{ ref: "plate", bounds: box(0, 0, 800, 400), opacity: 1 }, { ref: "t", bounds: box(x, 100, 200, 60), opacity: 1 }], { background: "#ffffff" })],
+        }).issues;
+        expect(on("plate")).toEqual([]);
+        // A gradient is read where the text stands: its dark end holds light text, its light end does not.
+        expect(on("bar", 0)).toEqual([]);
+        expect(on("bar", 600)).toHaveLength(1);
+        expect(on()).toHaveLength(1);
+    });
+
     it("safeArea: text and accent-painted nodes that cross the inset, not full-bleed grounds or other shapes", () => {
         const { issues } = checkThemeRules({
             theme: withRules({ kind: "safeArea", inset: 0.05 }),

@@ -363,6 +363,23 @@ function textColorOf(ctx: Ctx, style: string | undefined): string | undefined {
     return find(style)?.color ?? find(ctx.theme.roles?.text)?.color ?? ctx.theme.roles?.foreground;
 }
 
+/** The colour a node's named style, or the style its type starts from, gives it at `point`. Nothing for a solid: that is lit, and rarely fills its box. */
+function styleFillAt(ctx: Ctx, node: ThemeRuleNode | undefined, box: { x: number; y: number; width: number; height: number }, point: { x: number; y: number }): string | undefined {
+    if (!node?.styled || node.variant === "none" || node.type?.endsWith("3d")) return undefined;
+    const id = node.variant ?? (node.type === undefined ? undefined : ctx.theme.components?.[node.type]);
+    const style = ctx.theme.styles?.find((s) => s.id === id);
+    const fill = (node.type === undefined ? undefined : style?.types?.[node.type]?.fill) ?? style?.props?.fill;
+    if (typeof fill === "string") return fill;
+    const { type, colors, stops, start = { x: -1, y: 1 }, end = { x: 1, y: -1 } } = (fill ?? {}) as { type?: string; colors?: unknown[]; stops?: number[]; start?: { x: number; y: number }; end?: { x: number; y: number } };
+    if (type !== "linear-gradient" || !colors?.length || !colors.every((c) => typeof c === "string")) return undefined;
+    // Gradient points run -1 to 1 from the centre with y up; boxes are measured from the top.
+    const [x, y] = [(2 * (point.x - box.x)) / box.width - 1, 1 - (2 * (point.y - box.y)) / box.height];
+    const [dx, dy] = [end.x - start.x, end.y - start.y];
+    const at = ((x - start.x) * dx + (y - start.y) * dy) / (dx * dx + dy * dy || 1);
+    const distance = (i: number) => Math.abs((stops?.[i] ?? i / Math.max(1, colors.length - 1)) - at);
+    return (colors as string[]).reduce((best, color, i) => (distance(i) < distance(best.i) ? { color, i } : best), { color: colors[0] as string, i: 0 }).color;
+}
+
 function sameColor(a: NormalizedColor | null, b: NormalizedColor): boolean {
     return !!a && a[3] > 0 && colorDistance(a, b) < 1e-3;
 }
@@ -399,7 +416,7 @@ function groundAt(ctx: Ctx, frame: ThemeRuleFrame, index: number, point: { x: nu
         const b = under.bounds;
         if (node?.text !== undefined || under.opacity <= 0) continue;
         if (point.x < b.x || point.y < b.y || point.x > b.x + b.width || point.y > b.y + b.height) continue;
-        const fill = under.fill ?? node?.fill;
+        const fill = under.fill ?? node?.fill ?? styleFillAt(ctx, node, b, point);
         const color = fill === undefined ? null : paintColor(fill, colors);
         if (color) ground = composite([color[0], color[1], color[2], color[3] * under.opacity], ground);
     }

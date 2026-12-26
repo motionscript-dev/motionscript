@@ -71,3 +71,41 @@ export function bars(id, rows, marked, { colors = ['primary', 'accent'], style, 
         style: { legend: 'none', showYAxis: false, ...style }, ...props,
     });
 }
+
+export const rect = (id, variant, x, y, width, height, props) => node(id, 'rect', { variant, x, y, width, height, ...props });
+
+export const disc = (id, variant, x, y, across, props) => node(id, 'ellipse', { variant, x, y, width: across, height: across, ...props });
+
+export const solid = (id, type, props, children) => node(id, type, { variant: 'solid', ...props }, children);
+
+/** `[x, y]` or `[x, y, z]` rows as the points a 3D form takes. */
+export const points = (rows) => rows.map(([x, y, z]) => (z === undefined ? { x, y } : { x, y, z }));
+
+/**
+ * What sets a title and the note under it as one block, centred on `y`; both keep the lines they are written in.
+ * `size` and `line` are the title's, `note` the size of the note.
+ */
+export const wordsIn = ({ size, line = 1, note: small }) => (title, note, { x = -840, y = 0, width = 860, gap = 44, props } = {}) => {
+    const tall = title.split('\n').length * size * line;
+    const short = note.split('\n').length * small * 1.4;
+    const top = y + (tall + gap + short) / 2;
+    return [text('title', 'title', x, top - tall / 2, width, title, props), text('note', 'body', x, top - tall - gap - short / 2, 720, note, props)];
+};
+
+/** A title across the top, and a note under it. */
+export const heading = (title, note, { x = -840, y = 390, gap = 105 } = {}) => [
+    text('title', 'title', x, y, 1700, title),
+    ...(note ? [text('note', 'body', x, y - gap, 1200, note)] : []),
+];
+
+/** Words that come up into place, one after the other. */
+export const rise = (ids, at, easing, { seconds = 0.8, apart = 0.15 } = {}) => ids.flatMap(([id, y], i) => [
+    command('fadeTo', id, at + i * apart, seconds * 0.6, { opacity: 1 }, { kind: 'out', args: 'sine' }),
+    command('moveTo', id, at + i * apart, seconds, { y }, easing),
+]);
+
+/** Nodes as they stand before {@link rise} brings them up, with what it needs to do so. */
+export const lowered = (nodes, by = 40) => ({
+    nodes: nodes.map((n) => ({ ...n, props: { ...n.props, y: n.props.y - by, opacity: 0 } })),
+    ids: nodes.map((n) => [n.id, n.props.y]),
+});

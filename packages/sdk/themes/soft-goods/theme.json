@@ -1,0 +1,732 @@
+{
+  "format": 1,
+  "id": "soft-goods",
+  "name": "Soft Goods",
+  "revision": 1,
+  "description": "Toys and textiles: chunky knit on pressed felt, corduroy and satin for contrast.",
+  "tags": {
+    "mood": [
+      "cosy",
+      "playful",
+      "handmade"
+    ],
+    "energy": "steady",
+    "use": [
+      "children",
+      "craft",
+      "story",
+      "explainer"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Lilac felt",
+      "value": "#CDBBEA",
+      "usage": "The felt ground. Lay the style `ground` over the whole frame."
+    },
+    {
+      "id": "surface",
+      "name": "Pale felt",
+      "value": "#EFE8FA",
+      "usage": "Panels that hold text."
+    },
+    {
+      "id": "ink",
+      "name": "Plum thread",
+      "value": "#34205A",
+      "usage": "Text, lines and eyes."
+    },
+    {
+      "id": "muted",
+      "name": "Dull plum",
+      "value": "#54407C",
+      "usage": "Secondary text, axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Blue wool",
+      "value": "#3E5BDB",
+      "usage": "The subject in knit, and the first series."
+    },
+    {
+      "id": "secondary",
+      "name": "Yellow cord",
+      "value": "#F7CB52",
+      "usage": "Corduroy."
+    },
+    {
+      "id": "accent",
+      "name": "Coral satin",
+      "value": "#F4694C",
+      "usage": "The one shiny thing."
+    },
+    {
+      "id": "mint",
+      "name": "Mint wool",
+      "value": "#7CCBA8",
+      "usage": "Land and leaves."
+    },
+    {
+      "id": "cream",
+      "name": "Fleece",
+      "value": "#FFF6E6",
+      "usage": "Wool, stitches and the whites of eyes."
+    },
+    {
+      "id": "rule",
+      "name": "Seam",
+      "value": "#B29EDA",
+      "usage": "Grid lines and dividers."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "fredoka",
+      "family": "Fredoka",
+      "weights": [
+        500,
+        600
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "fredoka",
+      "fontSize": 132,
+      "fontWeight": 600,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "One per scene: a few words, set in empty ground.",
+      "letterSpacing": -2
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "fredoka",
+      "fontSize": 68,
+      "fontWeight": 600,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "A panel or a section."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "fredoka",
+      "fontSize": 38,
+      "fontWeight": 500,
+      "lineHeight": 1.4,
+      "color": "ink",
+      "usage": "One or two sentences; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "fredoka",
+      "fontSize": 32,
+      "fontWeight": 500,
+      "lineHeight": 1.3,
+      "color": "muted",
+      "usage": "Names on a drawing, axis text, captions."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "fredoka",
+      "fontSize": 260,
+      "fontWeight": 600,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "The one number a scene is about."
+    }
+  ],
+  "finishes": [
+    {
+      "id": "knit",
+      "name": "Knit",
+      "source": "",
+      "usage": "Shapes and solids: rows of stitches that keep their size as a thing comes closer.",
+      "ink": "ink",
+      "paper": "cream",
+      "size": 1.35
+    },
+    {
+      "id": "felt",
+      "name": "Felt",
+      "source": "",
+      "usage": "Pressed wool. At half strength it is the ground.",
+      "ink": "ink",
+      "paper": "cream"
+    },
+    {
+      "id": "cord",
+      "name": "Corduroy",
+      "source": "",
+      "usage": "Ribs down the cloth.",
+      "ink": "ink",
+      "paper": "cream"
+    },
+    {
+      "id": "satin",
+      "name": "Satin",
+      "source": "",
+      "usage": "Smooth stitched thread with a soft sheen.",
+      "ink": "ink",
+      "paper": "cream"
+    }
+  ],
+  "styles": [
+    {
+      "id": "shape",
+      "name": "Shape",
+      "usage": "Every filled shape and every chart: a bar, a disc, a region, a step in a diagram.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 44,
+        "finish": "knit",
+        "stroke": [],
+        "shadow": {
+          "blur": 26,
+          "offset": {
+            "x": 0,
+            "y": -12
+          },
+          "fill": "ink/32"
+        },
+        "style": {
+          "xLabelText": {
+            "fontFamily": "Fredoka",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "yLabelText": {
+            "fontFamily": "Fredoka",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "xTitleText": {
+            "fontFamily": "Fredoka",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "yTitleText": {
+            "fontFamily": "Fredoka",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "labelText": {
+            "fontFamily": "Fredoka",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "spokeText": {
+            "fontFamily": "Fredoka",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "valueText": {
+            "fontFamily": "Fredoka",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "centerText": {
+            "fontFamily": "Fredoka",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "legendText": {
+            "fontFamily": "Fredoka",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "axisStroke": {
+            "weight": 6,
+            "fill": "ink"
+          },
+          "gridBackground": "transparent",
+          "horizontalGrid": [],
+          "barCornerRadius": {
+            "topLeft": 40,
+            "topRight": 40,
+            "bottomRight": 0,
+            "bottomLeft": 0
+          },
+          "barStroke": {
+            "weight": 0,
+            "fill": "ink"
+          },
+          "barWidth": 0.62,
+          "values": "end",
+          "strokeWidth": 3.6,
+          "curve": "linear",
+          "dots": true,
+          "dotSize": 16,
+          "area": "none",
+          "swatch": "square"
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "usage": "A ground for text, when text cannot sit on the page.",
+      "props": {
+        "fill": "surface",
+        "cornerRadius": 44,
+        "stroke": [],
+        "shadow": []
+      }
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "usage": "Arrows, plots, rules and leaders.",
+      "props": {
+        "stroke": {
+          "weight": 9,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round"
+        },
+        "shadow": []
+      },
+      "types": {
+        "vectorArrow": {
+          "stroke": {
+            "weight": 9,
+            "fill": "ink",
+            "align": "center",
+            "cap": "round",
+            "join": "round",
+            "endCap": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight",
+      "usage": "The one shape a scene is about. A shape in the accent.",
+      "props": {
+        "fill": "accent",
+        "cornerRadius": 44,
+        "finish": "satin",
+        "stroke": [],
+        "shadow": {
+          "blur": 26,
+          "offset": {
+            "x": 0,
+            "y": -12
+          },
+          "fill": "ink/32"
+        }
+      }
+    },
+    {
+      "id": "stage",
+      "name": "Stage",
+      "usage": "Every 3D stage: its lens, light and shadow.",
+      "props": {
+        "fov": 32,
+        "tone": "none",
+        "shadows": "high",
+        "lights": [
+          {
+            "type": "ambient",
+            "intensity": 0.14
+          },
+          {
+            "type": "sun",
+            "orbit": 132,
+            "elevation": 50,
+            "intensity": 0.96,
+            "shadow": true
+          }
+        ],
+        "environment": {
+          "type": "none"
+        },
+        "ground": false,
+        "fog": {
+          "type": "none"
+        },
+        "post": []
+      }
+    },
+    {
+      "id": "solid",
+      "name": "Solid",
+      "usage": "Every 3D object: meshes, molecules, globes.",
+      "props": {
+        "finish": "knit",
+        "fill": "primary"
+      },
+      "types": {
+        "smallMolecule": {
+          "fill": "primary",
+          "hydrogenFill": "secondary",
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          }
+        },
+        "macroMolecule": {
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "ligandFill": "accent"
+        },
+        "dnaHelix": {
+          "fill": "primary",
+          "pairFill": "secondary",
+          "stroke": {
+            "weight": 0,
+            "fill": "ink"
+          }
+        },
+        "geoGlobe": {
+          "fill": "primary",
+          "land": "mint",
+          "coast": {
+            "weight": 0,
+            "fill": "ink"
+          },
+          "shading": "lit",
+          "highlightFill": "accent",
+          "stroke": []
+        }
+      }
+    },
+    {
+      "id": "ground",
+      "name": "Ground",
+      "usage": "The felt behind everything: one rect over the whole frame, first.",
+      "props": {
+        "fill": "background",
+        "finish": {
+          "name": "felt",
+          "strength": 0.5
+        },
+        "stroke": [],
+        "cornerRadius": 0
+      }
+    },
+    {
+      "id": "corduroy",
+      "name": "Corduroy",
+      "usage": "A ribbed patch, or a hat.",
+      "props": {
+        "fill": "secondary",
+        "finish": "cord",
+        "stroke": [],
+        "cornerRadius": 44,
+        "shadow": {
+          "blur": 26,
+          "offset": {
+            "x": 0,
+            "y": -12
+          },
+          "fill": "ink/32"
+        }
+      },
+      "types": {
+        "box3d": {
+          "shadow": true
+        },
+        "sphere3d": {
+          "shadow": true
+        },
+        "cylinder3d": {
+          "shadow": true
+        },
+        "cone3d": {
+          "shadow": true
+        },
+        "torus3d": {
+          "shadow": true
+        },
+        "lathe3d": {
+          "shadow": true
+        },
+        "extrude3d": {
+          "shadow": true
+        },
+        "capsule3d": {
+          "shadow": true
+        },
+        "polyhedron3d": {
+          "shadow": true
+        },
+        "tube3d": {
+          "shadow": true
+        },
+        "mesh3d": {
+          "shadow": true
+        },
+        "surfacePlot3d": {
+          "shadow": true
+        }
+      }
+    },
+    {
+      "id": "patch",
+      "name": "Patch",
+      "usage": "A felt patch, or an eye.",
+      "props": {
+        "fill": "cream",
+        "finish": "felt",
+        "stroke": [],
+        "cornerRadius": 44,
+        "shadow": {
+          "blur": 26,
+          "offset": {
+            "x": 0,
+            "y": -12
+          },
+          "fill": "ink/32"
+        }
+      },
+      "types": {
+        "box3d": {
+          "shadow": true
+        },
+        "sphere3d": {
+          "shadow": true
+        },
+        "cylinder3d": {
+          "shadow": true
+        },
+        "cone3d": {
+          "shadow": true
+        },
+        "torus3d": {
+          "shadow": true
+        },
+        "lathe3d": {
+          "shadow": true
+        },
+        "extrude3d": {
+          "shadow": true
+        },
+        "capsule3d": {
+          "shadow": true
+        },
+        "polyhedron3d": {
+          "shadow": true
+        },
+        "tube3d": {
+          "shadow": true
+        },
+        "mesh3d": {
+          "shadow": true
+        },
+        "surfacePlot3d": {
+          "shadow": true
+        }
+      }
+    },
+    {
+      "id": "thread",
+      "name": "Thread",
+      "usage": "Flat colour for small things: a dot, a leg.",
+      "props": {
+        "fill": "cream",
+        "finish": "none",
+        "stroke": []
+      }
+    },
+    {
+      "id": "stitch",
+      "name": "Stitch",
+      "usage": "A dashed seam just inside a patch's edge.",
+      "props": {
+        "fill": [],
+        "finish": "none",
+        "shadow": [],
+        "cornerRadius": 30,
+        "stroke": {
+          "weight": 6,
+          "fill": "cream",
+          "dash": [
+            22,
+            16
+          ],
+          "cap": "round",
+          "align": "center"
+        }
+      }
+    }
+  ],
+  "plates": [
+    {
+      "id": "object",
+      "name": "Object",
+      "usage": "A knitted octopus in a corduroy hat."
+    },
+    {
+      "id": "place",
+      "name": "Place",
+      "usage": "New Zealand in knit, with its sheep."
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "usage": "Hours of knitting as bars, one in coral."
+    },
+    {
+      "id": "diagram",
+      "name": "Diagram",
+      "usage": "Three sewn patches, one step each."
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "usage": "The octopus hops in, squashes and settles."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "caption": "label",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "accent",
+      "mint",
+      "secondary"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "pop",
+      "seconds": 0.6
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.6
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "back"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "quad"
+      }
+    },
+    "overshoot": 1.12
+  },
+  "rules": [
+    {
+      "kind": "namedStyles"
+    },
+    {
+      "kind": "noRawColors",
+      "tolerance": 0.05
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 2
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "title",
+        "heading",
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.04
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 7
+    }
+  ],
+  "avoid": [
+    "sharp corners",
+    "metal",
+    "glow",
+    "thin lines",
+    "one texture on everything",
+    "black"
+  ],
+  "components": {
+    "rect": "shape",
+    "ellipse": "shape",
+    "polygon": "shape",
+    "star": "shape",
+    "hexagon": "shape",
+    "triangle": "shape",
+    "geoRegion": "shape",
+    "barChart": "shape",
+    "lineChart": "shape",
+    "pieChart": "shape",
+    "radialChart": "shape",
+    "radarChart": "shape",
+    "riemannSum": "shape",
+    "curveArea": "shape",
+    "vectorArrow": "line",
+    "functionPlot": "line",
+    "line3d": "line",
+    "tangentLine": "line",
+    "canvas3d": "stage",
+    "axes3d": "stage",
+    "box3d": "solid",
+    "sphere3d": "solid",
+    "cylinder3d": "solid",
+    "cone3d": "solid",
+    "torus3d": "solid",
+    "lathe3d": "solid",
+    "extrude3d": "solid",
+    "capsule3d": "solid",
+    "polyhedron3d": "solid",
+    "tube3d": "solid",
+    "mesh3d": "solid",
+    "smallMolecule": "solid",
+    "macroMolecule": "solid",
+    "dnaHelix": "solid",
+    "geoGlobe": "solid",
+    "surfacePlot3d": "solid"
+  }
+}

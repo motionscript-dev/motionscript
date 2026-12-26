@@ -1,0 +1,775 @@
+{
+  "format": 1,
+  "id": "home-screen",
+  "name": "Home Screen",
+  "revision": 1,
+  "description": "A modern phone: frosted glass over a melting wallpaper, rounded squares, bright clean colour.",
+  "tags": {
+    "mood": [
+      "modern",
+      "friendly",
+      "clean"
+    ],
+    "energy": "punchy",
+    "use": [
+      "product",
+      "app",
+      "technology",
+      "explainer"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Pale sky",
+      "value": "#E9EFFB",
+      "usage": "Under the wallpaper. Lay the style `wallpaper` over the whole frame."
+    },
+    {
+      "id": "surface",
+      "name": "White",
+      "value": "#FFFFFF",
+      "usage": "Panels that hold text."
+    },
+    {
+      "id": "ink",
+      "name": "Near black",
+      "value": "#101114",
+      "usage": "Text and axis lines."
+    },
+    {
+      "id": "muted",
+      "name": "Grey",
+      "value": "#5C5E68",
+      "usage": "Secondary text, axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Blue",
+      "value": "#0F6CF0",
+      "usage": "The first series and most icons."
+    },
+    {
+      "id": "secondary",
+      "name": "Green",
+      "value": "#2FC35C",
+      "usage": "Done, on, go."
+    },
+    {
+      "id": "accent",
+      "name": "Orange",
+      "value": "#FF9A1F",
+      "usage": "The one thing a scene is about."
+    },
+    {
+      "id": "pink",
+      "name": "Pink",
+      "value": "#FF3D6B",
+      "usage": "An icon."
+    },
+    {
+      "id": "violet",
+      "name": "Violet",
+      "value": "#7A56F2",
+      "usage": "An icon."
+    },
+    {
+      "id": "teal",
+      "name": "Teal",
+      "value": "#27B3CC",
+      "usage": "An icon."
+    },
+    {
+      "id": "sky",
+      "name": "Sky",
+      "value": "#BFDCFF",
+      "usage": "The wallpaper's blue."
+    },
+    {
+      "id": "lilac",
+      "name": "Lilac",
+      "value": "#DCCFFF",
+      "usage": "The wallpaper's violet."
+    },
+    {
+      "id": "peach",
+      "name": "Peach",
+      "value": "#FFE0D2",
+      "usage": "The wallpaper's warm fold."
+    },
+    {
+      "id": "graphite",
+      "name": "Graphite",
+      "value": "#1D1E24",
+      "usage": "The phone, and dark icons."
+    },
+    {
+      "id": "white",
+      "name": "White",
+      "value": "#FFFFFF",
+      "usage": "Glass, and the marks on icons."
+    },
+    {
+      "id": "rule",
+      "name": "Pale line",
+      "value": "#D5DAE6",
+      "usage": "Grid lines and dividers."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "inter",
+      "family": "Inter",
+      "weights": [
+        500,
+        700
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "inter",
+      "fontSize": 128,
+      "fontWeight": 700,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "One per scene: a few words, set in empty ground.",
+      "letterSpacing": -6
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "inter",
+      "fontSize": 68,
+      "fontWeight": 700,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "A panel or a section.",
+      "letterSpacing": -2
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "inter",
+      "fontSize": 38,
+      "fontWeight": 500,
+      "lineHeight": 1.4,
+      "color": "ink",
+      "usage": "One or two sentences; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "inter",
+      "fontSize": 30,
+      "fontWeight": 500,
+      "lineHeight": 1.3,
+      "color": "muted",
+      "usage": "Names on a drawing, axis text, captions."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "inter",
+      "fontSize": 260,
+      "fontWeight": 700,
+      "lineHeight": 1,
+      "color": "ink",
+      "usage": "The one number a scene is about.",
+      "letterSpacing": -10
+    }
+  ],
+  "finishes": [
+    {
+      "id": "gloss",
+      "name": "Gloss",
+      "source": "",
+      "usage": "Icons, bars and solids: clean colour, lighter at the top, one small window of light on a round form.",
+      "ink": "ink",
+      "paper": "white",
+      "light": 90
+    },
+    {
+      "id": "wallpaper",
+      "name": "Wallpaper",
+      "source": "",
+      "usage": "The ground: three colours melting into each other.",
+      "ink": "lilac",
+      "paper": "peach"
+    }
+  ],
+  "styles": [
+    {
+      "id": "shape",
+      "name": "Shape",
+      "usage": "Every filled shape and every chart: a bar, a disc, a region, a step in a diagram.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 60,
+        "finish": "gloss",
+        "stroke": [],
+        "shadow": {
+          "blur": 34,
+          "offset": {
+            "x": 0,
+            "y": -16
+          },
+          "fill": "ink/18"
+        },
+        "style": {
+          "xLabelText": {
+            "fontFamily": "Inter",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "yLabelText": {
+            "fontFamily": "Inter",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "xTitleText": {
+            "fontFamily": "Inter",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "yTitleText": {
+            "fontFamily": "Inter",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "labelText": {
+            "fontFamily": "Inter",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "spokeText": {
+            "fontFamily": "Inter",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "valueText": {
+            "fontFamily": "Inter",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "centerText": {
+            "fontFamily": "Inter",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "legendText": {
+            "fontFamily": "Inter",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "axisStroke": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "gridBackground": "transparent",
+          "horizontalGrid": [],
+          "barCornerRadius": {
+            "topLeft": 26,
+            "topRight": 26,
+            "bottomRight": 0,
+            "bottomLeft": 0
+          },
+          "barStroke": {
+            "weight": 0,
+            "fill": "ink"
+          },
+          "barWidth": 0.56,
+          "values": "end",
+          "strokeWidth": 3.6,
+          "curve": "linear",
+          "dots": true,
+          "dotSize": 16,
+          "area": "none",
+          "swatch": "square"
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "usage": "A ground for text, when text cannot sit on the page.",
+      "props": {
+        "fill": "surface",
+        "cornerRadius": 60,
+        "stroke": [],
+        "shadow": []
+      }
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "usage": "Arrows, plots, rules and leaders.",
+      "props": {
+        "stroke": {
+          "weight": 6,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round"
+        },
+        "shadow": []
+      },
+      "types": {
+        "vectorArrow": {
+          "stroke": {
+            "weight": 6,
+            "fill": "ink",
+            "align": "center",
+            "cap": "round",
+            "join": "round",
+            "endCap": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight",
+      "usage": "The one shape a scene is about. A shape in the accent.",
+      "props": {
+        "fill": "accent",
+        "cornerRadius": 60,
+        "finish": "gloss",
+        "stroke": [],
+        "shadow": {
+          "blur": 34,
+          "offset": {
+            "x": 0,
+            "y": -16
+          },
+          "fill": "ink/18"
+        }
+      }
+    },
+    {
+      "id": "stage",
+      "name": "Stage",
+      "usage": "Every 3D stage: its lens, light and shadow.",
+      "props": {
+        "fov": 32,
+        "tone": "none",
+        "shadows": "high",
+        "lights": [
+          {
+            "type": "ambient",
+            "intensity": 0.14
+          },
+          {
+            "type": "sun",
+            "orbit": 122,
+            "elevation": 50,
+            "intensity": 0.96,
+            "shadow": true
+          }
+        ],
+        "environment": {
+          "type": "none"
+        },
+        "ground": false,
+        "fog": {
+          "type": "none"
+        },
+        "post": []
+      }
+    },
+    {
+      "id": "solid",
+      "name": "Solid",
+      "usage": "Every 3D object: meshes, molecules, globes.",
+      "props": {
+        "finish": "gloss",
+        "fill": "primary"
+      },
+      "types": {
+        "smallMolecule": {
+          "fill": "primary",
+          "hydrogenFill": "secondary",
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          }
+        },
+        "macroMolecule": {
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "ligandFill": "accent"
+        },
+        "dnaHelix": {
+          "fill": "primary",
+          "pairFill": "secondary",
+          "stroke": {
+            "weight": 0,
+            "fill": "ink"
+          }
+        },
+        "geoGlobe": {
+          "fill": "primary",
+          "land": "white",
+          "coast": {
+            "weight": 0,
+            "fill": "ink"
+          },
+          "shading": "lit",
+          "highlightFill": "accent",
+          "stroke": []
+        }
+      }
+    },
+    {
+      "id": "wallpaper",
+      "name": "Wallpaper",
+      "usage": "The ground: one rect over the whole frame, first.",
+      "props": {
+        "fill": "sky",
+        "finish": "wallpaper",
+        "stroke": [],
+        "cornerRadius": 0
+      }
+    },
+    {
+      "id": "glass",
+      "name": "Glass",
+      "usage": "A frosted sheet that blurs what is behind it: cards, labels, a dock.",
+      "props": {
+        "fill": "white/50",
+        "stroke": {
+          "weight": 2,
+          "fill": "white/45",
+          "align": "inside"
+        },
+        "cornerRadius": 60,
+        "effects": [
+          {
+            "type": "glass",
+            "mode": "backdrop",
+            "frost": 26,
+            "depth": 16,
+            "refraction": 45,
+            "dispersion": 10,
+            "lightIntensity": 60,
+            "splay": 10
+          }
+        ],
+        "shadow": {
+          "blur": 40,
+          "offset": {
+            "x": 0,
+            "y": -18
+          },
+          "fill": "primary/14"
+        }
+      }
+    },
+    {
+      "id": "card",
+      "name": "Card",
+      "usage": "A nearly solid white sheet, for a chart or a lot of text.",
+      "props": {
+        "fill": "white/82",
+        "stroke": [],
+        "cornerRadius": 60,
+        "shadow": {
+          "blur": 60,
+          "offset": {
+            "x": 0,
+            "y": -22
+          },
+          "fill": "primary/16"
+        }
+      }
+    },
+    {
+      "id": "icon",
+      "name": "Icon",
+      "usage": "A rounded square, 80 across, with a white mark on it.",
+      "props": {
+        "fill": "primary",
+        "finish": "gloss",
+        "stroke": [],
+        "cornerRadius": 22,
+        "shadow": []
+      }
+    },
+    {
+      "id": "widget",
+      "name": "Widget",
+      "usage": "A larger rounded square that shows one fact.",
+      "props": {
+        "fill": "white",
+        "finish": "gloss",
+        "stroke": [],
+        "cornerRadius": 46,
+        "shadow": []
+      }
+    },
+    {
+      "id": "tile",
+      "name": "Tile",
+      "usage": "An icon drawn large, 240 to 300 across: the subject of a step.",
+      "props": {
+        "fill": "primary",
+        "finish": "gloss",
+        "stroke": [],
+        "cornerRadius": 73,
+        "shadow": {
+          "blur": 34,
+          "offset": {
+            "x": 0,
+            "y": -16
+          },
+          "fill": "ink/18"
+        }
+      }
+    },
+    {
+      "id": "phone",
+      "name": "Phone",
+      "usage": "The body of a phone.",
+      "props": {
+        "fill": "graphite",
+        "finish": "none",
+        "cornerRadius": 84,
+        "shadow": {
+          "blur": 70,
+          "offset": {
+            "x": 0,
+            "y": -34
+          },
+          "fill": "ink/38"
+        },
+        "stroke": {
+          "weight": 4,
+          "fill": "muted",
+          "align": "inside"
+        }
+      }
+    },
+    {
+      "id": "screen",
+      "name": "Screen",
+      "usage": "A phone's own wallpaper, darker than the page.",
+      "props": {
+        "fill": "violet",
+        "finish": {
+          "name": "wallpaper",
+          "ink": "primary",
+          "paper": "pink",
+          "size": 0.62
+        },
+        "cornerRadius": 70,
+        "stroke": []
+      }
+    },
+    {
+      "id": "mark",
+      "name": "Mark",
+      "usage": "What is drawn on an icon: flat white, corners a little round.",
+      "props": {
+        "fill": "white",
+        "cornerRadius": 8,
+        "finish": "none",
+        "stroke": []
+      }
+    },
+    {
+      "id": "bold-line",
+      "name": "Bold line",
+      "usage": "A mark drawn with a thick line on a large icon.",
+      "props": {
+        "stroke": {
+          "weight": 15,
+          "fill": "white",
+          "cap": "round",
+          "join": "round"
+        }
+      }
+    },
+    {
+      "id": "pill",
+      "name": "Pill",
+      "usage": "A flat bar with round ends: progress, a switch, a badge.",
+      "props": {
+        "fill": "white",
+        "cornerRadius": 40,
+        "finish": "none",
+        "stroke": []
+      }
+    }
+  ],
+  "plates": [
+    {
+      "id": "object",
+      "name": "Object",
+      "usage": "A phone with its widgets, icons and dock."
+    },
+    {
+      "id": "place",
+      "name": "Place",
+      "usage": "A globe with a glass label on it."
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "usage": "A week of steps as bars on a card, one orange."
+    },
+    {
+      "id": "diagram",
+      "name": "Diagram",
+      "usage": "Three glass cards, one step each."
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "usage": "The phone rises, its icons spring in, the day fills up."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "caption": "label",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "accent",
+      "secondary",
+      "violet"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "pop",
+      "seconds": 0.5
+    },
+    "stagger": 0.05,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.3
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "cubic"
+      }
+    },
+    "overshoot": 1.06
+  },
+  "rules": [
+    {
+      "kind": "namedStyles"
+    },
+    {
+      "kind": "noRawColors",
+      "tolerance": 0.05
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 8
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "title",
+        "heading",
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.04
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 7
+    }
+  ],
+  "avoid": [
+    "outlines",
+    "dark heavy shadows",
+    "sharp corners",
+    "textures",
+    "real company logos",
+    "small text on glass"
+  ],
+  "components": {
+    "rect": "shape",
+    "ellipse": "shape",
+    "polygon": "shape",
+    "star": "shape",
+    "hexagon": "shape",
+    "triangle": "shape",
+    "geoRegion": "shape",
+    "barChart": "shape",
+    "lineChart": "shape",
+    "pieChart": "shape",
+    "radialChart": "shape",
+    "radarChart": "shape",
+    "riemannSum": "shape",
+    "curveArea": "shape",
+    "vectorArrow": "line",
+    "functionPlot": "line",
+    "line3d": "line",
+    "tangentLine": "line",
+    "canvas3d": "stage",
+    "axes3d": "stage",
+    "box3d": "solid",
+    "sphere3d": "solid",
+    "cylinder3d": "solid",
+    "cone3d": "solid",
+    "torus3d": "solid",
+    "lathe3d": "solid",
+    "extrude3d": "solid",
+    "capsule3d": "solid",
+    "polyhedron3d": "solid",
+    "tube3d": "solid",
+    "mesh3d": "solid",
+    "smallMolecule": "solid",
+    "macroMolecule": "solid",
+    "dnaHelix": "solid",
+    "geoGlobe": "solid",
+    "surfacePlot3d": "solid"
+  }
+}

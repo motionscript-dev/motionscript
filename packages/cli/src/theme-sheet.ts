@@ -1,5 +1,5 @@
 import type { MotionScriptServerEngine } from '@motionscript/server';
-import type { Theme, ThemeStyle, ThemeTokens } from '@motionscript/sdk/theme';
+import { contrastRatio, paintColor, type Theme, type ThemeStyle, type ThemeTokens } from '@motionscript/sdk/theme';
 
 interface Node {
     id: string;
@@ -24,7 +24,8 @@ export function specimenDocument(theme: Theme, tokens: ThemeTokens): object {
     add('', 'canvas2d', { fill: theme.roles?.background ?? theme.colors[0]?.id }, null);
 
     const small = theme.roles?.caption ?? theme.roles?.text;
-    const note = (id: string, x: number, y: number, words: string, width = 220) => add(id, 'text', { ...(small && { variant: small }), fontSize: 24, text: words, x, y, width, textAlign: 'center' });
+    const readable = captionFill(theme, tokens, small);
+    const note = (id: string, x: number, y: number, words: string, width = 220) => add(id, 'text', { ...(small && { variant: small }), ...(readable && { fill: readable }), fontSize: 24, text: words, x, y, width, textAlign: 'center' });
 
     const texts = theme.text.slice(0, MAX_TEXTS);
     let top = 450;
@@ -53,6 +54,19 @@ export function specimenDocument(theme: Theme, tokens: ThemeTokens): object {
         note(`color-${id}-name`, x, -455, id, step);
     });
     return { kind: 'project', formatVersion: 1, name: theme.name, fps: 30, viewport: { width: 1920, height: 1080 }, theme: tokens, tracks: [{ id: 'names', duration: 1, clip: { kind: 'still', nodes } }] };
+}
+
+/** What to draw the names in when the caption style, meant for a panel, would be lost on the background. */
+function captionFill(theme: Theme, tokens: ThemeTokens, caption: string | undefined): string | undefined {
+    const color = (ref: string | undefined) => (ref === undefined ? null : paintColor(ref, (tokens.colors ?? {}) as Record<string, string>));
+    const ground = color(theme.roles?.background ?? theme.colors[0]?.id);
+    const contrast = (ref: string | undefined) => {
+        const c = color(ref);
+        return c && ground ? contrastRatio(c, ground) : 0;
+    };
+    const own = theme.text.find((t) => t.id === caption)?.color;
+    if (!ground || own === undefined || contrast(own) >= 3) return undefined;
+    return [theme.text[0]?.color, '#ffffff', '#111111'].reduce((best, ref) => (contrast(ref) > contrast(best) ? ref : best));
 }
 
 /** The style on the plainest thing it suits: a stage, a solid, a line when it only draws one, else a shape. */

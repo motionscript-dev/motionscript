@@ -55,7 +55,8 @@ It also holds finishes (how a colour is laid on a shape or a solid) and styles
 (the props a node takes by `variant`: `shape`, `panel`, `line`, `highlight`,
 `stage`, `solid`).
 The built-in themes ship with `@motionscript/sdk`: Printed Atlas, Drafting
-Table, Chalkboard, Engraving, Woodblock and Field Notebook. All of them name
+Table, Chalkboard, Engraving, Woodblock, Field Notebook, Darkroom, Home Screen,
+Signal, Airbrush, Mercado, Soft Goods, Desktop 95 and Pocket Screen. All of them name
 the same colours (`background`, `surface`, `ink`, `muted`, `primary`,
 `secondary`, `accent`, `rule`, plus `series-1` to `series-3`), text styles
 (`title`, `heading`, `body`, `label`, `figure`; `default` is `body`) and node

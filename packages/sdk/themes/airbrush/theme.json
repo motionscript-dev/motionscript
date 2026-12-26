@@ -1,0 +1,580 @@
+{
+  "format": 1,
+  "id": "airbrush",
+  "name": "Airbrush",
+  "revision": 1,
+  "description": "A clear summer afternoon, sprayed: round ripe forms, coral and lemon against a cool sky.",
+  "tags": {
+    "mood": [
+      "fresh",
+      "cheerful"
+    ],
+    "energy": "steady",
+    "use": [
+      "food",
+      "nature",
+      "health",
+      "explainer"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Clear sky",
+      "value": "#CFE9F2",
+      "usage": "The sky. Lay the style `sky` over the whole frame."
+    },
+    {
+      "id": "surface",
+      "name": "Cloud white",
+      "value": "#F7FBFA",
+      "usage": "Panels that hold text."
+    },
+    {
+      "id": "ink",
+      "name": "Deep blue",
+      "value": "#12355B",
+      "usage": "Text, lines and the shade on every form."
+    },
+    {
+      "id": "muted",
+      "name": "Slate blue",
+      "value": "#46688A",
+      "usage": "Secondary text, axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Coral",
+      "value": "#FF7A59",
+      "usage": "The subject, and the first series."
+    },
+    {
+      "id": "secondary",
+      "name": "Lagoon",
+      "value": "#1E9DBF",
+      "usage": "Water, and cool things beside the coral."
+    },
+    {
+      "id": "accent",
+      "name": "Lemon",
+      "value": "#FFC83D",
+      "usage": "One bright thing a frame."
+    },
+    {
+      "id": "leaf",
+      "name": "Leaf",
+      "value": "#3DA67A",
+      "usage": "Leaves and anything unripe."
+    },
+    {
+      "id": "blush",
+      "name": "Blush",
+      "value": "#F79BB0",
+      "usage": "Petals and small fruit."
+    },
+    {
+      "id": "haze",
+      "name": "Haze",
+      "value": "#FDF3E4",
+      "usage": "The warm haze low in the sky."
+    },
+    {
+      "id": "white",
+      "name": "White",
+      "value": "#FFFFFF",
+      "usage": "Highlights and clouds."
+    },
+    {
+      "id": "rule",
+      "name": "Pale line",
+      "value": "#A9CEDC",
+      "usage": "Grid lines and dividers."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "sora",
+      "family": "Sora",
+      "weights": [
+        400,
+        700
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "sora",
+      "fontSize": 116,
+      "fontWeight": 700,
+      "lineHeight": 1.04,
+      "color": "ink",
+      "usage": "One per scene: a few words, set in empty ground.",
+      "letterSpacing": -4
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "sora",
+      "fontSize": 68,
+      "fontWeight": 700,
+      "lineHeight": 1.04,
+      "color": "ink",
+      "usage": "A panel or a section.",
+      "letterSpacing": -2
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "sora",
+      "fontSize": 34,
+      "fontWeight": 400,
+      "lineHeight": 1.4,
+      "color": "ink",
+      "usage": "One or two sentences; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "sora",
+      "fontSize": 26,
+      "fontWeight": 400,
+      "lineHeight": 1.3,
+      "color": "muted",
+      "usage": "Names on a drawing, axis text, captions."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "sora",
+      "fontSize": 260,
+      "fontWeight": 700,
+      "lineHeight": 1.04,
+      "color": "ink",
+      "usage": "The one number a scene is about.",
+      "letterSpacing": -8
+    }
+  ],
+  "finishes": [
+    {
+      "id": "spray",
+      "name": "Spray",
+      "source": "",
+      "usage": "Every shape and solid: soft paint, finely speckled, darker toward the edge.",
+      "ink": "ink",
+      "paper": "white"
+    },
+    {
+      "id": "mist",
+      "name": "Mist",
+      "source": "",
+      "usage": "The sky behind everything.",
+      "ink": "haze",
+      "paper": "white"
+    }
+  ],
+  "styles": [
+    {
+      "id": "shape",
+      "name": "Shape",
+      "usage": "Every filled shape and every chart: a bar, a disc, a region, a step in a diagram.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 30,
+        "finish": "spray",
+        "stroke": [],
+        "shadow": [],
+        "style": {
+          "xLabelText": {
+            "fontFamily": "Sora",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 400,
+            "letterSpacing": 0
+          },
+          "yLabelText": {
+            "fontFamily": "Sora",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 400,
+            "letterSpacing": 0
+          },
+          "xTitleText": {
+            "fontFamily": "Sora",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 400,
+            "letterSpacing": 0
+          },
+          "yTitleText": {
+            "fontFamily": "Sora",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 400,
+            "letterSpacing": 0
+          },
+          "labelText": {
+            "fontFamily": "Sora",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 400,
+            "letterSpacing": 0
+          },
+          "spokeText": {
+            "fontFamily": "Sora",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 400,
+            "letterSpacing": 0
+          },
+          "valueText": {
+            "fontFamily": "Sora",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 400,
+            "letterSpacing": 0
+          },
+          "centerText": {
+            "fontFamily": "Sora",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 400,
+            "letterSpacing": 0
+          },
+          "legendText": {
+            "fontFamily": "Sora",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 400,
+            "letterSpacing": 0
+          },
+          "axisStroke": {
+            "weight": 3,
+            "fill": "ink"
+          },
+          "gridBackground": "transparent",
+          "horizontalGrid": [],
+          "barCornerRadius": {
+            "topLeft": 30,
+            "topRight": 30,
+            "bottomRight": 0,
+            "bottomLeft": 0
+          },
+          "barStroke": {
+            "weight": 0,
+            "fill": "ink"
+          },
+          "barWidth": 0.58,
+          "values": "end",
+          "strokeWidth": 3.6,
+          "curve": "linear",
+          "dots": true,
+          "dotSize": 16,
+          "area": "none",
+          "swatch": "square"
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "usage": "A ground for text, when text cannot sit on the page.",
+      "props": {
+        "fill": "surface",
+        "cornerRadius": 30,
+        "stroke": [],
+        "shadow": []
+      }
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "usage": "Arrows, plots, rules and leaders.",
+      "props": {
+        "stroke": {
+          "weight": 5,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round"
+        },
+        "shadow": []
+      },
+      "types": {
+        "vectorArrow": {
+          "stroke": {
+            "weight": 5,
+            "fill": "ink",
+            "align": "center",
+            "cap": "round",
+            "join": "round",
+            "endCap": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight",
+      "usage": "The one shape a scene is about. A shape in the accent.",
+      "props": {
+        "fill": "accent",
+        "cornerRadius": 30,
+        "finish": "spray",
+        "stroke": [],
+        "shadow": []
+      }
+    },
+    {
+      "id": "stage",
+      "name": "Stage",
+      "usage": "Every 3D stage: its lens, light and shadow.",
+      "props": {
+        "fov": 32,
+        "tone": "none",
+        "shadows": "high",
+        "lights": [
+          {
+            "type": "ambient",
+            "intensity": 0.14
+          },
+          {
+            "type": "sun",
+            "orbit": 138,
+            "elevation": 44,
+            "intensity": 0.96,
+            "shadow": true
+          }
+        ],
+        "environment": {
+          "type": "none"
+        },
+        "ground": false,
+        "fog": {
+          "type": "none"
+        },
+        "post": []
+      }
+    },
+    {
+      "id": "solid",
+      "name": "Solid",
+      "usage": "Every 3D object: meshes, molecules, globes.",
+      "props": {
+        "finish": "spray",
+        "fill": "primary"
+      },
+      "types": {
+        "smallMolecule": {
+          "fill": "primary",
+          "hydrogenFill": "secondary",
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          }
+        },
+        "macroMolecule": {
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "ligandFill": "accent"
+        },
+        "dnaHelix": {
+          "fill": "primary",
+          "pairFill": "secondary",
+          "stroke": {
+            "weight": 0,
+            "fill": "ink"
+          }
+        },
+        "geoGlobe": {
+          "fill": "secondary",
+          "land": "primary",
+          "coast": {
+            "weight": 0,
+            "fill": "ink"
+          },
+          "shading": "lit",
+          "highlightFill": "accent",
+          "stroke": []
+        }
+      }
+    },
+    {
+      "id": "sky",
+      "name": "Sky",
+      "usage": "The ground: one rect over the whole frame, first.",
+      "props": {
+        "fill": "background",
+        "stroke": [],
+        "cornerRadius": 0,
+        "finish": {
+          "name": "mist",
+          "light": 90
+        }
+      }
+    },
+    {
+      "id": "cloud",
+      "name": "Cloud",
+      "usage": "Soft puffs. Several overlapping ellipses with a fading fill make one cloud.",
+      "props": {
+        "cornerRadius": 0,
+        "fill": "white/40",
+        "finish": "none",
+        "stroke": []
+      }
+    }
+  ],
+  "plates": [
+    {
+      "id": "object",
+      "name": "Object",
+      "usage": "Three fruits and two leaves against the sky."
+    },
+    {
+      "id": "place",
+      "name": "Place",
+      "usage": "The Pacific, sprayed."
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "usage": "Four fruits as bars, one in green."
+    },
+    {
+      "id": "diagram",
+      "name": "Diagram",
+      "usage": "A blossom becomes a fruit."
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "usage": "Clouds drift, the fruit drops in and settles, words rise."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "caption": "label",
+    "accent": "accent",
+    "series": [
+      "primary",
+      "leaf",
+      "secondary",
+      "accent"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "settle",
+      "seconds": 0.9
+    },
+    "stagger": 0.12,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": {
+          "type": "back",
+          "overshoot": 1.2
+        }
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "sine"
+      }
+    },
+    "overshoot": 1.05
+  },
+  "rules": [
+    {
+      "kind": "namedStyles"
+    },
+    {
+      "kind": "noRawColors",
+      "tolerance": 0.05
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 4
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "title",
+        "heading",
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.04
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 7
+    }
+  ],
+  "avoid": [
+    "outlines",
+    "hard shadows",
+    "dark grounds",
+    "flat fills",
+    "sharp corners",
+    "small busy shapes"
+  ],
+  "components": {
+    "rect": "shape",
+    "ellipse": "shape",
+    "polygon": "shape",
+    "star": "shape",
+    "hexagon": "shape",
+    "triangle": "shape",
+    "geoRegion": "shape",
+    "barChart": "shape",
+    "lineChart": "shape",
+    "pieChart": "shape",
+    "radialChart": "shape",
+    "radarChart": "shape",
+    "riemannSum": "shape",
+    "curveArea": "shape",
+    "vectorArrow": "line",
+    "functionPlot": "line",
+    "line3d": "line",
+    "tangentLine": "line",
+    "canvas3d": "stage",
+    "axes3d": "stage",
+    "box3d": "solid",
+    "sphere3d": "solid",
+    "cylinder3d": "solid",
+    "cone3d": "solid",
+    "torus3d": "solid",
+    "lathe3d": "solid",
+    "extrude3d": "solid",
+    "capsule3d": "solid",
+    "polyhedron3d": "solid",
+    "tube3d": "solid",
+    "mesh3d": "solid",
+    "smallMolecule": "solid",
+    "macroMolecule": "solid",
+    "dnaHelix": "solid",
+    "geoGlobe": "solid",
+    "surfacePlot3d": "solid"
+  }
+}

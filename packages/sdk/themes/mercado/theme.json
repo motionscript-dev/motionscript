@@ -1,0 +1,635 @@
+{
+  "format": 1,
+  "id": "mercado",
+  "name": "Mercado",
+  "revision": 1,
+  "description": "Painted walls in hard sun, glazed tile, a cut-paper banner, and terrazzo kept for one thing at a time.",
+  "tags": {
+    "mood": [
+      "vibrant",
+      "warm",
+      "festive"
+    ],
+    "energy": "steady",
+    "use": [
+      "food",
+      "culture",
+      "travel",
+      "explainer"
+    ]
+  },
+  "colors": [
+    {
+      "id": "background",
+      "name": "Lime wash",
+      "value": "#FFF1DC",
+      "usage": "The page. Every scene sits on it."
+    },
+    {
+      "id": "surface",
+      "name": "White wash",
+      "value": "#FFFAF1",
+      "usage": "Panels that hold text."
+    },
+    {
+      "id": "ink",
+      "name": "Dark plum",
+      "value": "#3B1238",
+      "usage": "Text and every line."
+    },
+    {
+      "id": "muted",
+      "name": "Dusty plum",
+      "value": "#7A4A66",
+      "usage": "Secondary text, axis labels."
+    },
+    {
+      "id": "primary",
+      "name": "Rosa",
+      "value": "#E8337C",
+      "usage": "A painted wall, and the first series."
+    },
+    {
+      "id": "secondary",
+      "name": "Turquoise",
+      "value": "#12A19A",
+      "usage": "Water, pots and the second series."
+    },
+    {
+      "id": "accent",
+      "name": "Marigold",
+      "value": "#F9A21B",
+      "usage": "What the sun is on."
+    },
+    {
+      "id": "cobalt",
+      "name": "Cobalt",
+      "value": "#1D4BA3",
+      "usage": "Tile lines and doors."
+    },
+    {
+      "id": "clay",
+      "name": "Clay",
+      "value": "#D4552F",
+      "usage": "Pottery."
+    },
+    {
+      "id": "lime",
+      "name": "Lime",
+      "value": "#A9BF3A",
+      "usage": "Leaves, sparingly."
+    },
+    {
+      "id": "stone",
+      "name": "Stone",
+      "value": "#FFF8EC",
+      "usage": "Floors and the ground of terrazzo."
+    },
+    {
+      "id": "corn",
+      "name": "Corn",
+      "value": "#FFD98A",
+      "usage": "Dough and maize."
+    },
+    {
+      "id": "toast",
+      "name": "Toast",
+      "value": "#B8642C",
+      "usage": "Griddle marks."
+    },
+    {
+      "id": "rule",
+      "name": "Sand",
+      "value": "#E9CFAE",
+      "usage": "Grid lines and dividers."
+    }
+  ],
+  "fonts": [
+    {
+      "id": "sansita",
+      "family": "Sansita",
+      "weights": [
+        800
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    },
+    {
+      "id": "asap",
+      "family": "Asap",
+      "weights": [
+        500
+      ],
+      "source": "google",
+      "fallback": "Inter"
+    }
+  ],
+  "text": [
+    {
+      "id": "title",
+      "name": "Title",
+      "font": "sansita",
+      "fontSize": 140,
+      "fontWeight": 800,
+      "lineHeight": 0.96,
+      "color": "ink",
+      "usage": "One per scene: a few words, set in empty ground.",
+      "letterSpacing": -2
+    },
+    {
+      "id": "heading",
+      "name": "Heading",
+      "font": "sansita",
+      "fontSize": 68,
+      "fontWeight": 800,
+      "lineHeight": 0.96,
+      "color": "ink",
+      "usage": "A panel or a section."
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "font": "asap",
+      "fontSize": 36,
+      "fontWeight": 500,
+      "lineHeight": 1.4,
+      "color": "ink",
+      "usage": "One or two sentences; every text starts from it."
+    },
+    {
+      "id": "label",
+      "name": "Label",
+      "font": "asap",
+      "fontSize": 30,
+      "fontWeight": 500,
+      "lineHeight": 1.3,
+      "color": "muted",
+      "usage": "Names on a drawing, axis text, captions."
+    },
+    {
+      "id": "figure",
+      "name": "Figure",
+      "font": "sansita",
+      "fontSize": 260,
+      "fontWeight": 800,
+      "lineHeight": 0.96,
+      "color": "ink",
+      "usage": "The one number a scene is about."
+    }
+  ],
+  "finishes": [
+    {
+      "id": "stucco",
+      "name": "Stucco",
+      "source": "",
+      "usage": "Every shape and solid: painted plaster with a slow, uneven surface.",
+      "ink": "ink",
+      "paper": "stone"
+    },
+    {
+      "id": "chips",
+      "name": "Terrazzo",
+      "source": "",
+      "usage": "Stone chips, for one thing at a time. `strength` is how many: 0.1 is a scatter, 0.3 the default, 1 is packed.",
+      "ink": "ink",
+      "paper": "stone",
+      "strength": 0.32
+    },
+    {
+      "id": "tile",
+      "name": "Tile",
+      "source": "",
+      "usage": "Glazed, painted squares, for a border or one panel.",
+      "ink": "cobalt",
+      "paper": "stone"
+    }
+  ],
+  "styles": [
+    {
+      "id": "shape",
+      "name": "Shape",
+      "usage": "Every filled shape and every chart: a bar, a disc, a region, a step in a diagram.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 0,
+        "finish": "stucco",
+        "stroke": [],
+        "shadow": [],
+        "style": {
+          "xLabelText": {
+            "fontFamily": "Asap",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "yLabelText": {
+            "fontFamily": "Asap",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "xTitleText": {
+            "fontFamily": "Asap",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "yTitleText": {
+            "fontFamily": "Asap",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "labelText": {
+            "fontFamily": "Asap",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "spokeText": {
+            "fontFamily": "Asap",
+            "fontSize": 28,
+            "fill": "muted",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "valueText": {
+            "fontFamily": "Asap",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "centerText": {
+            "fontFamily": "Asap",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "legendText": {
+            "fontFamily": "Asap",
+            "fontSize": 30,
+            "fill": "ink",
+            "fontWeight": 500,
+            "letterSpacing": 0
+          },
+          "axisStroke": {
+            "weight": 5,
+            "fill": "ink"
+          },
+          "gridBackground": "transparent",
+          "horizontalGrid": [],
+          "barCornerRadius": 0,
+          "barStroke": {
+            "weight": 0,
+            "fill": "ink"
+          },
+          "barWidth": 0.8,
+          "values": "end",
+          "strokeWidth": 3.6,
+          "curve": "linear",
+          "dots": true,
+          "dotSize": 16,
+          "area": "none",
+          "swatch": "square"
+        }
+      }
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "usage": "A ground for text, when text cannot sit on the page.",
+      "props": {
+        "fill": "surface",
+        "cornerRadius": 0,
+        "stroke": [],
+        "shadow": []
+      }
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "usage": "Arrows, plots, rules and leaders.",
+      "props": {
+        "stroke": {
+          "weight": 6,
+          "fill": "ink",
+          "align": "center",
+          "cap": "round",
+          "join": "round"
+        },
+        "shadow": []
+      },
+      "types": {
+        "vectorArrow": {
+          "stroke": {
+            "weight": 6,
+            "fill": "ink",
+            "align": "center",
+            "cap": "round",
+            "join": "round",
+            "endCap": "triangle"
+          }
+        }
+      }
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight",
+      "usage": "The one shape a scene is about. A shape in the accent.",
+      "props": {
+        "fill": "accent",
+        "cornerRadius": 0,
+        "finish": "stucco",
+        "stroke": [],
+        "shadow": []
+      }
+    },
+    {
+      "id": "stage",
+      "name": "Stage",
+      "usage": "Every 3D stage: its lens, light and shadow.",
+      "props": {
+        "fov": 32,
+        "tone": "none",
+        "shadows": "high",
+        "lights": [
+          {
+            "type": "ambient",
+            "intensity": 0.14
+          },
+          {
+            "type": "sun",
+            "orbit": 142,
+            "elevation": 46,
+            "intensity": 0.96,
+            "shadow": true
+          }
+        ],
+        "environment": {
+          "type": "none"
+        },
+        "ground": false,
+        "fog": {
+          "type": "none"
+        },
+        "post": []
+      }
+    },
+    {
+      "id": "solid",
+      "name": "Solid",
+      "usage": "Every 3D object: meshes, molecules, globes.",
+      "props": {
+        "finish": "stucco",
+        "fill": "primary"
+      },
+      "types": {
+        "smallMolecule": {
+          "fill": "primary",
+          "hydrogenFill": "secondary",
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          }
+        },
+        "macroMolecule": {
+          "stroke": {
+            "weight": 2,
+            "fill": "ink"
+          },
+          "ligandFill": "accent"
+        },
+        "dnaHelix": {
+          "fill": "primary",
+          "pairFill": "secondary",
+          "stroke": {
+            "weight": 0,
+            "fill": "ink"
+          }
+        },
+        "geoGlobe": {
+          "fill": "secondary",
+          "land": "accent",
+          "coast": {
+            "weight": 0,
+            "fill": "ink"
+          },
+          "shading": "lit",
+          "highlightFill": "accent",
+          "stroke": []
+        }
+      }
+    },
+    {
+      "id": "terrazzo",
+      "name": "Terrazzo",
+      "usage": "A floor, a slab or one shape set in stone chips. One a frame.",
+      "props": {
+        "fill": "secondary",
+        "finish": {
+          "name": "chips",
+          "size": 0.6
+        },
+        "stroke": []
+      }
+    },
+    {
+      "id": "floor",
+      "name": "Floor",
+      "usage": "The pale floor under a 3D scene, with a scatter of chips.",
+      "props": {
+        "fill": "stone",
+        "finish": {
+          "name": "chips",
+          "paper": "primary",
+          "ink": "cobalt",
+          "strength": 0.24
+        },
+        "stroke": []
+      }
+    },
+    {
+      "id": "tile",
+      "name": "Tile",
+      "usage": "A border or a panel of glazed squares.",
+      "props": {
+        "fill": "accent",
+        "finish": "tile",
+        "stroke": []
+      }
+    },
+    {
+      "id": "paper",
+      "name": "Cut paper",
+      "usage": "Flat colour with no plaster: the banner, dots and small marks.",
+      "props": {
+        "fill": "primary",
+        "cornerRadius": 0,
+        "finish": "none",
+        "stroke": []
+      }
+    },
+    {
+      "id": "stone",
+      "name": "Stone",
+      "usage": "A worn, rounded stone.",
+      "props": {
+        "fill": "clay",
+        "finish": "stucco",
+        "cornerRadius": 33,
+        "stroke": []
+      }
+    }
+  ],
+  "plates": [
+    {
+      "id": "object",
+      "name": "Object",
+      "usage": "Painted walls and steps in hard sun."
+    },
+    {
+      "id": "place",
+      "name": "Place",
+      "usage": "A country on a turquoise wall, over a tile border."
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "usage": "Four pyramids as bars, under a banner."
+    },
+    {
+      "id": "diagram",
+      "name": "Diagram",
+      "usage": "Corn to tortilla in four steps."
+    },
+    {
+      "id": "motion",
+      "name": "Motion",
+      "usage": "The sun swings round and the shadows sweep the wall."
+    }
+  ],
+  "roles": {
+    "background": "background",
+    "foreground": "ink",
+    "text": "body",
+    "caption": "label",
+    "accent": "accent",
+    "series": [
+      "secondary",
+      "primary",
+      "accent",
+      "cobalt"
+    ]
+  },
+  "motion": {
+    "entrance": {
+      "kind": "slide",
+      "seconds": 0.7
+    },
+    "stagger": 0.08,
+    "eases": {
+      "enter": {
+        "kind": "out",
+        "args": "cubic"
+      },
+      "exit": {
+        "kind": "in",
+        "args": "cubic"
+      },
+      "move": {
+        "kind": "inOut",
+        "args": "sine"
+      }
+    },
+    "overshoot": 1
+  },
+  "rules": [
+    {
+      "kind": "namedStyles"
+    },
+    {
+      "kind": "noRawColors",
+      "tolerance": 0.05
+    },
+    {
+      "kind": "onlyFonts"
+    },
+    {
+      "kind": "maxPerFrame",
+      "color": "accent",
+      "max": 12
+    },
+    {
+      "kind": "contrast",
+      "text": [
+        "title",
+        "heading",
+        "body",
+        "label"
+      ],
+      "min": 4.5
+    },
+    {
+      "kind": "safeArea",
+      "inset": 0.04
+    },
+    {
+      "kind": "textLength",
+      "style": "title",
+      "maxWords": 7
+    }
+  ],
+  "avoid": [
+    "terrazzo on everything",
+    "grey",
+    "thin lines",
+    "glow",
+    "sombreros, cacti and skulls as decoration",
+    "drop shadows on text"
+  ],
+  "components": {
+    "rect": "shape",
+    "ellipse": "shape",
+    "polygon": "shape",
+    "star": "shape",
+    "hexagon": "shape",
+    "triangle": "shape",
+    "geoRegion": "shape",
+    "barChart": "shape",
+    "lineChart": "shape",
+    "pieChart": "shape",
+    "radialChart": "shape",
+    "radarChart": "shape",
+    "riemannSum": "shape",
+    "curveArea": "shape",
+    "vectorArrow": "line",
+    "functionPlot": "line",
+    "line3d": "line",
+    "tangentLine": "line",
+    "canvas3d": "stage",
+    "axes3d": "stage",
+    "box3d": "solid",
+    "sphere3d": "solid",
+    "cylinder3d": "solid",
+    "cone3d": "solid",
+    "torus3d": "solid",
+    "lathe3d": "solid",
+    "extrude3d": "solid",
+    "capsule3d": "solid",
+    "polyhedron3d": "solid",
+    "tube3d": "solid",
+    "mesh3d": "solid",
+    "smallMolecule": "solid",
+    "macroMolecule": "solid",
+    "dnaHelix": "solid",
+    "geoGlobe": "solid",
+    "surfacePlot3d": "solid"
+  }
+}
