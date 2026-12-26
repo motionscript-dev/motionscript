@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { mesh } from "@/components/modules/material";
+import type { Geometry3D } from "@/render3d/geometry";
 import type { Material3D } from "@/render3d/material";
+import { Solid } from "@/render3d/solid/solid";
 
 const finish = { source: "fn finish(f: Finish) -> vec4f { return vec4f(f.color, 1.0); }", ink: [0, 0, 0, 1], paper: [1, 1, 1, 1], size: 1, strength: 1, light: 135, outline: 3 };
-type Pass = Material3D & { uniforms: { color: number[] }; depthWrite?: boolean };
+type Pass = Material3D & { uniforms: { color: number[]; form: number; half: number[] }; depthWrite?: boolean };
 
-const passes = (props: object) =>
-    mesh({ finish, ...props } as never, { type: "sphere" } as never).ops().map((op) => (op as unknown as { material: Pass }).material);
+const passes = (props: object, geometry: Geometry3D = { type: "sphere" } as never) =>
+    mesh({ finish, ...props } as never, geometry).ops().map((op) => (op as unknown as { material: Pass }).material);
 
 describe("a mesh in a finish", () => {
     it("draws its faces and an outline behind them", () => {
@@ -26,6 +28,19 @@ describe("a mesh in a finish", () => {
         const layer = { type: "solid", color: [1, 0, 0, 1], opacity: 0.5 };
         expect(passes({ fill: [layer] })[0]).toMatchObject({ type: "surface", opacity: 0.5 });
         expect(passes({ fill: [layer, layer] })[0].type).not.toBe("surface");
+    });
+
+    it("knows where a box, a cylinder and a cone have their edges", () => {
+        const told = (geometry: Geometry3D) => {
+            const { form, half } = passes({ fill: "#ff0000" }, geometry)[0].uniforms;
+            return { form, half };
+        };
+        expect(told(Solid.box({ width: 2, height: 1, depth: 4 }))).toEqual({ form: 1, half: [1, 0.5, 2] });
+        expect(told(Solid.cylinder({ radius: 0.5, height: 3 }))).toEqual({ form: 2, half: [0.5, 1.5, 0.5] });
+        expect(told(Solid.cone({ radius: 2, height: 3 }))).toEqual({ form: 4, half: [2, 1.5, 2] });
+        expect(told(Solid.cylinder({ radius: [1, 2], height: 3 })).form).toBe(3);
+        expect(told(Solid.box({ width: 2, height: 1, depth: 4, cornerRadius: 0.1 })).form).toBe(0);
+        expect(told(Solid.sphere({ radius: 1 })).form).toBe(0);
     });
 
     it("casts a shadow from its faces only, since the outline's would fall on them", () => {

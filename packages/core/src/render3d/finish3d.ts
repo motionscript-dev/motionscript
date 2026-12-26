@@ -137,13 +137,11 @@ function programs(finish: FinishResolved): { readonly face: string; readonly out
 function formOf(geometry: Geometry3D | undefined): { form: number; half: [number, number, number] } {
     // One shape where it was made; a solid of several steps is told nothing.
     const plain = geometry instanceof Solid ? geometry.plain() : null;
-    const o = (plain && plain.places.length === 0 ? plain.shape : { type: "" }) as { type: string } & Partial<Record<"width" | "height" | "depth" | "cornerRadius", number>> & { radius?: unknown };
-    const h = (o.height ?? 1) / 2;
-    const r = typeof o.radius === "number" ? o.radius : o.radius === undefined ? 1 : null;
-    if (o.type === "box" && !o.cornerRadius) return { form: 1, half: [(o.width ?? 1) / 2, h, (o.depth ?? 1) / 2] };
-    if (o.type === "cylinder" && r !== null) return { form: 2, half: [r, h, r] };
-    if (o.type === "cone" && r !== null) return { form: 4, half: [r, h, r] };
-    if (o.type === "polyhedron" || o.type === "cylinder") return { form: 3, half: [1, 1, 1] };
+    const o = plain && plain.places.length === 0 ? plain.shape : null;
+    if (o?.op === "box" && !o.cornerRadius) return { form: 1, half: [o.size[0] / 2, o.size[1] / 2, o.size[2] / 2] };
+    if (o?.op === "cylinder" && o.top === o.bottom) return { form: 2, half: [o.bottom, o.height / 2, o.bottom] };
+    if (o?.op === "cylinder" && o.top === 0) return { form: 4, half: [o.bottom, o.height / 2, o.bottom] };
+    if (o?.op === "polyhedron" || o?.op === "cylinder") return { form: 3, half: [1, 1, 1] };
     return { form: 0, half: [1, 1, 1] };
 }
 
