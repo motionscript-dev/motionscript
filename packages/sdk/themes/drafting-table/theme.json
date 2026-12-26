@@ -360,12 +360,6 @@
             "weight": 3,
             "fill": "ink"
           }
-        },
-        "geoMap": {
-          "fill": "ink",
-          "water": "ink",
-          "building": "surface",
-          "highlightFill": "accent"
         }
       }
     },
@@ -522,7 +516,6 @@
     "hexagon": "shape",
     "triangle": "shape",
     "geoRegion": "shape",
-    "geoMap": "solid",
     "barChart": "shape",
     "lineChart": "shape",
     "pieChart": "shape",

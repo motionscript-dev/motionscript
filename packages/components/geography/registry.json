@@ -19,14 +19,6 @@
       "files": [
         "geo-globe.ts"
       ]
-    },
-    {
-      "name": "geo-map",
-      "description": "A map of anywhere from your own tiles, from a street to the whole Earth: streets, water, terrain and buildings in your colours, a sky with a time of day, names, routes, and a camera that flies from place to place.",
-      "root": "src/map",
-      "files": [
-        "geo-map.ts"
-      ]
     }
   ]
 }

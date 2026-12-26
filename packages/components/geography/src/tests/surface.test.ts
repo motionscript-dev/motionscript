@@ -5,7 +5,6 @@ import * as v2 from "../v2";
 import * as kit from "../unstable";
 import * as shared0 from "../region";
 import * as shared1 from "../globe";
-import * as shared2 from "../map";
 
 /**
  * The root of `@motionscript/geography` is the promised surface, named one by one: a name leaving it breaks a host, a name
@@ -14,13 +13,9 @@ import * as shared2 from "../map";
 const STABLE = [
     "GeoRegion",
     "GeoGlobe",
-    "GeoMap",
     "NODES",
     "geoLoaderSource",
-    "geoPmtilesSource",
     "geoRegistry",
-    "geoTileWorkers",
-    "geoTiles",
     "geoUrlSource",
 ];
 
@@ -41,7 +36,7 @@ describe("the package surface", () => {
     });
 
     it("carries everything a copied component imports from the kit", () => {
-        for (const module of [shared0, shared1, shared2]) {
+        for (const module of [shared0, shared1]) {
             for (const [name, value] of Object.entries(module)) expect(values(kit)[name], name).toBe(value);
         }
     });

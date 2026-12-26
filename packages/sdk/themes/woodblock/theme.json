@@ -396,12 +396,6 @@
             "weight": 3,
             "fill": "ink"
           }
-        },
-        "geoMap": {
-          "fill": "moss",
-          "water": "primary",
-          "building": "surface",
-          "highlightFill": "accent"
         }
       }
     },
@@ -576,7 +570,6 @@
     "hexagon": "shape",
     "triangle": "shape",
     "geoRegion": "shape",
-    "geoMap": "solid",
     "barChart": "shape",
     "lineChart": "shape",
     "pieChart": "shape",

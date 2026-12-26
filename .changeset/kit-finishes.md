@@ -9,5 +9,5 @@ Every kit node that draws filled areas or solids takes a `finish`, so a theme's 
 
 - **Biology:** `macroMolecule`, `smallMolecule` and `dnaHelix`, in place of their printed ink.
 - **Charts:** bars, slices, rings and filled areas, outlined in the finish's ink. Lines, dots, legends, gridlines and text stay flat.
-- **Geography:** the land, water, parks and buildings of `geoMap`, the sea and land of `geoGlobe`, and `geoRegion`'s regions. Streets, borders, routes and a globe or model painted with a picture stay their own.
+- **Geography:** the sea and land of `geoGlobe`, and `geoRegion`'s regions. Borders and a globe or model painted with a picture stay their own.
 - **Math:** formulas, filled regions, plot backgrounds, and the solids and surfaces of `axes3d`.
