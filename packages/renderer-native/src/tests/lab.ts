@@ -104,6 +104,12 @@ export function lab(size = SIZE, page?: string) {
         backend.sync(ctx.doc);
         return backend.readPixels();
     };
+    /** A frame with no 3D scene in it. */
+    const flat = async (g: Graphics2D): Promise<Uint8Array> => {
+        ctx.execute(() => ctx.draw(g));
+        backend.sync(ctx.doc);
+        return backend.readPixels();
+    };
     /** Compiles what `scene` draws, as a clip does ahead of it. */
     const ahead = async (scene: Scene3D) => { for (const look of looksOf3D(scene)) await backend.prepare3d(readLook3D(look)); };
     /** `g` filling the canvas, seen straight on without perspective, in plain colours. */
@@ -121,7 +127,7 @@ export function lab(size = SIZE, page?: string) {
     };
     /** The passes the last frame ran; none where they can't be timed. */
     const passes = () => (ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.flatMap((image) => (image.scene3d ? renderer.scene3d_times(image.id).map((p) => p.pass) : []));
-    return { images: ctx.images, draw, ahead, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
+    return { images: ctx.images, draw, flat, ahead, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
 }
 
 /** Normals through pixel centres, over the side of the sphere that is seen. */

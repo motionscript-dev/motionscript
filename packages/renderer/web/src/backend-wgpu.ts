@@ -790,6 +790,11 @@ export class WgpuBackend {
         this.generation++;
         this.encode3dMs = 0;
         this.words3d = 0;
+        // Ids restart with every frame's doc: what an earlier frame's scene got wrong is not this one's.
+        for (const id of this.issues3d.keys()) {
+            const img = doc.images[id];
+            if (!img?.scene3d || img.dropped) this.issues3d.delete(id);
+        }
         // Images first: a GPU copy per new asset or video frame version.
         for (const img of doc.images) {
             if (img.dropped || this.uploaded.get(img.id) === img.version) continue;
