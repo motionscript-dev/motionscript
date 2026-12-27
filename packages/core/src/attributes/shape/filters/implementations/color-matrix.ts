@@ -16,4 +16,6 @@ export const colorMatrixFilter: FilterData<ColorMatrixFilter> = {
         matrix: from.matrix.map((v, i) => lerpNumber(v, to.matrix[i] ?? v, t)),
     }),
     equals: (a, b) => a.matrix.length === b.matrix.length && a.matrix.every((v, i) => v === b.matrix[i]),
+    // Identity: ones where a row meets its own channel.
+    vanished: (f) => ({ type: "colorMatrix", matrix: f.matrix.map((_, i) => (i % 6 === 0 ? 1 : 0)) }),
 };

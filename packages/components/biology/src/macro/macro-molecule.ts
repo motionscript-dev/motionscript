@@ -64,6 +64,8 @@ export const MacroMolecule = component3d({
         apartTo: { args: ["apart"] },
         openTo: { args: ["open"] },
         highlightFillTo: { args: ["highlightFill"] },
+        /** With `shading: "lit"`: change what it is made of. */
+        materialTo: { args: ["roughness", "metalness", "glass"] },
         progressTo: { args: ["start", "end"] },
     },
     render: (ctx, s) => ctx.draw(ctx.declaring ? new Graphics3D().sphere({ radius: 1 }) : drawMolecule(s)),
@@ -113,7 +115,7 @@ function drawModel(g3: Graphics3D, s: MoleculeValues, model: Model, shape: numbe
     if (grow <= 0) return
     const { store, copies, radius } = model
     const uniforms = {
-        ...inkUniforms(s.stroke, s.shading, s.finish),
+        ...inkUniforms(s),
         colors: slotColors(s.chainFills, flatColor(s.ligandFill)).flat(),
         picked: flatColor(s.highlightFill),
         atoms: s.atoms, apart: s.apart, open: s.open, start: s.start, end: s.end, shape, grow, radius, pieces: model.pieces,
@@ -124,13 +126,13 @@ function drawModel(g3: Graphics3D, s: MoleculeValues, model: Model, shape: numbe
     const balls = s.atoms > 0 ? model.balls : model.carried
     if (balls > 0) {
         const options = { uniforms: { ...uniforms, count: balls }, buffers: { atoms: store.buffers.atoms, chains: store.buffers.chains, copies: store.buffers.copies }, reach }
-        for (const pass of inkPasses(ballsWgsl(s.finish), options, weight)) {
+        for (const pass of inkPasses(ballsWgsl, s, options, weight)) {
             g3.particles({ count: balls * copies, geometry: s.atoms > 0 ? model.ball : model.carriedBall, ...pass })
         }
     }
     if (model.ribbon && s.atoms < 1) {
         const options = { uniforms: { ...uniforms, count: 1 }, buffers: { ribbon: store.buffers.ribbon, chains: store.buffers.chains, copies: store.buffers.copies }, reach }
-        for (const pass of inkPasses(ribbonWgsl(s.finish), options, weight)) g3.particles({ count: copies, geometry: model.ribbon, ...pass })
+        for (const pass of inkPasses(ribbonWgsl, s, options, weight)) g3.particles({ count: copies, geometry: model.ribbon, ...pass })
     }
 }
 

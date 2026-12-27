@@ -3,7 +3,6 @@ import { ClipTimeline, ManifestAssetCatalog, NullRenderContext, sampleTree } fro
 import { Canvas2D, ContextMap, Registry, type CompositionDocument, type Node3D, type Scene3D, type Scene3DOp } from "@motionscript/sdk"
 
 import { bioRegistry, clearBioFiles } from "../data"
-import { readSequence } from "../helix"
 import { NODES } from "../nodes"
 import { COMPOUND, mmcif } from "./samples"
 
@@ -58,7 +57,7 @@ describe("the components", () => {
     })
 
     it("hangs in the air, so it leaves no shadow unless asked", () => {
-        for (const type of ["macroMolecule", "dnaHelix", "smallMolecule"]) {
+        for (const type of ["macroMolecule", "smallMolecule"]) {
             expect(drawn({ id: "m", type }).node.shadow, type).toBe(false)
             expect(drawn({ id: "m", type, props: { shadow: true } }).node.shadow, type).toBe(true)
         }
@@ -88,16 +87,9 @@ describe("the components", () => {
         expect(drawn({ id: "c", type: "smallMolecule", props: { molecule: "form", stroke: [] } }).ops).toHaveLength(2)
     })
 
-    it("draws a helix from letters, and nothing from fewer than two", () => {
-        expect(drawn({ id: "h", type: "dnaHelix", props: { sequence: "ATGC", stroke: [] } }).ops).toHaveLength(2)
-        expect(drawn({ id: "h", type: "dnaHelix", props: { sequence: "A" } }).ops).toHaveLength(0)
-        expect(readSequence(" atg-c 10\nNNu")).toBe("ATGCNNU")
-    })
-
     it.each([
         ["macroMolecule", { structure: "one" }],
         ["smallMolecule", { molecule: "form" }],
-        ["dnaHelix", { sequence: "ATGC" }],
     ])("lays a finish on all of %s", (type, props) => {
         const finish = { source: "fn finish(f: Finish) -> vec4f { return vec4f(f.color, 1.0); }" }
         const programs = (more: object) =>
@@ -107,5 +99,57 @@ describe("the components", () => {
         expect(plain.some((source) => source.includes("fn finish("))).toBe(false)
         expect(laid).toHaveLength(plain.length)
         expect(laid.every((source) => source.includes("fn finish("))).toBe(true)
+    })
+
+    describe("shading `lit`", () => {
+        type Drawn = { source: string; toneMapped?: boolean; faces?: string; transparent?: boolean; glass?: { amount: number }; uniforms: Record<string, unknown> }
+        const materials = (type: string, props: object) =>
+            drawn({ id: "n", type, props: { structure: "one", molecule: "form", ...props } }).ops.map((op) => (op as unknown as { material: Drawn }).material)
+
+        it.each(["macroMolecule", "smallMolecule"])("hands the shapes of %s to the scene's lights, and leaves their outline ink", (type) => {
+            const all = materials(type, { shading: "lit", roughness: 0.2, metalness: 0.7 })
+            const [shapes, outlines] = [all.filter((m) => m.faces !== "back"), all.filter((m) => m.faces === "back")]
+            expect(shapes).not.toHaveLength(0)
+            expect(outlines).toHaveLength(shapes.length)
+            for (const m of shapes) {
+                expect(m.source).toContain("fn surface(")
+                expect(m.source).not.toContain("fn shade(")
+                expect(m.toneMapped).toBeUndefined()
+                expect(m.uniforms).toMatchObject({ roughness: 0.2, metalness: 0.7 })
+                expect(m.glass).toBeUndefined()
+            }
+            for (const m of outlines) {
+                expect(m.source).toContain("fn shade(")
+                expect(m.toneMapped).toBe(false)
+                expect(m.transparent).toBeUndefined()
+            }
+        })
+
+        it("makes the shapes glass, and draws their outlines after them", () => {
+            const all = materials("smallMolecule", { shading: "lit", glass: 0.8 })
+            for (const m of all.filter((m) => m.faces !== "back")) expect(m).toMatchObject({ glass: { amount: 0.8 }, depthWrite: true })
+            for (const m of all.filter((m) => m.faces === "back")) expect(m).toMatchObject({ transparent: true, depthWrite: true })
+        })
+
+        it("is not what a node wears unless asked, whatever its material values", () => {
+            for (const m of materials("smallMolecule", { glass: 1, roughness: 0 })) {
+                expect(m.source).not.toContain("fn surface(")
+                expect(m.glass).toBeUndefined()
+            }
+        })
+
+        it("gives way to a finish", () => {
+            const finish = { source: "fn finish(f: Finish) -> vec4f { return vec4f(f.color, 1.0); }" }
+            for (const m of materials("smallMolecule", { shading: "lit", glass: 1, finish })) {
+                expect(m.source).toContain("fn finish(")
+                expect(m.glass).toBeUndefined()
+            }
+        })
+
+        it("changes what they are made of with materialTo", () => {
+            const step: Step = { type: "materialTo", targetId: "n", args: { roughness: 0, metalness: 1, glass: 0.5 } }
+            const node = drawn({ id: "n", type: "smallMolecule", props: { molecule: "form", shading: "lit" } }, [step], 2).node
+            expect(node).toMatchObject({ roughness: 0, metalness: 1, glass: 0.5 })
+        })
     })
 })

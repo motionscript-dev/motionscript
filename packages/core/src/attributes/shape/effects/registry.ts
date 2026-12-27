@@ -178,6 +178,19 @@ export function declareEffect(effect: NodeEffect, assets: AssetScope): void {
     dataFor(effect.type)?.declare?.(effect, assets);
 }
 
+/** `effect` at the values where it draws nothing, or `null` where its type has none. */
+export function neutralEffect(effect: NodeEffect): NodeEffect | null {
+    const spec = SPECS.get(effect.type);
+    if (!spec?.neutral) return null;
+    const out: Record<string, unknown> = { ...effect };
+    for (const [name, value] of Object.entries(spec.neutral)) {
+        const normalize = spec.params[name]?.normalize;
+        out[name] = normalize ? normalize(value) : value;
+    }
+    const neutral = out as unknown as NodeEffect;
+    return spec.vanish ? spec.vanish(neutral) : neutral;
+}
+
 /** Interpolates two effects of the same type. The cross-cutting {@link EFFECT_OPTION_KEYS} (`mode`, `clip`) are carried here for every kind (switching at the midpoint), so an effect's own `lerp` only describes its parameters and a new option cannot be dropped by a hand-written copy. @internal */
 export function lerpEffect(from: NodeEffect, to: NodeEffect, t: number): NodeEffect {
     if (from.type !== to.type) return t < 0.5 ? from : to;

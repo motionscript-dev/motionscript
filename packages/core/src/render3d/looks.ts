@@ -104,9 +104,10 @@ const MOST_SURFACES = 256;
 
 /** What a surface's program is made from: its source, and the kind of each thing it names. */
 function bareSurface(material: SurfaceMaterial3D): SurfaceMaterial3D {
-    const { source, language, contract, textures, buffers, mirror } = material;
+    const { source, language, contract, textures, buffers, mirror, coat, glass } = material;
     const rest = {
         ...common(material), ...(below1(material.opacity) && { opacity: 0.5 }), ...(mirror === true && { mirror }),
+        ...(coat && (coat.amount ?? 1) > 0 && { coat: {} }), ...(glass && (glass.amount ?? 1) > 0 && { glass: {} }),
         ...(textures && { textures: Object.fromEntries(Object.entries(textures).map(([name, t]) => [name, isGpuTextureRef3D(t) ? bareRef(t) : PICTURE])) }),
         ...(buffers && { buffers: Object.fromEntries(Object.entries(buffers).map(([name, b]) => [name, bareRef(b)])) }),
     };

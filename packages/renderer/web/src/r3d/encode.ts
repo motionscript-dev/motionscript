@@ -29,7 +29,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 23;
+export const VERSION = 24;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;

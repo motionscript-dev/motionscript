@@ -231,25 +231,29 @@ function nativeOf(shape: ShapeGeometry<any, any>, full: Any, geo: Any): NativeSh
 }
 
 /** A path: data centred on its control-point bounds (or centerBounds), turned about the origin. */
-function pathShape(state: Any): ShapeOut {
+function pathShape(authored: Any): ShapeOut {
+    const held = Array.isArray(authored.data) && Object.isFrozen(authored.data) ? heldVariants(authored.data) : null;
+    const state = held ? { ...authored, ...flippedPlace(authored) } : negPathY(authored);
     const shape = new PathGeometry(state as never);
     const full = shape.fullState as Any;
-    const svg = shape.buildSVGPath(shape.geometry);
+    const svgOf = () => shape.buildSVGPath({ data: held ? negPathY(authored).data : full.data });
     const range = shape.needsTrim() ? shape.getTrimRange() : null;
     const place = `${full.centerBounds ?? ""}|${full.rotation}|${full.scale}|${full.pivot.x},${full.pivot.y}|${full.width},${full.height}`;
-    const variants = parsedVariants(svg);
+    const svg = held ? null : svgOf();
+    const variants = held ?? parsedVariants(svg!);
+    const keep = held ? keepVariant : keepParsed;
     let base = variants.get(place);
     if (!base) {
-        const raw = parseSvgPath(svg);
+        const raw = parseSvgPath(svg ?? svgOf());
         const [x0, y0, x1, y1] = full.centerBounds ?? pathBounds(raw);
         const ox = -(x0 + (x1 - x0) / 2), oy = -(y0 + (y1 - y0) / 2);
         base = shapeTransform({ ...full, x: 0, y: 0 }, transformPath(raw, [1, 0, 0, 1, ox, oy]));
-        keepParsed(variants, place, base, place);
+        keep(variants, place, base, place);
     }
     let fill = base;
     if (range) {
         const trim = `${place}|${range.start},${range.end}`;
-        fill = variants.get(trim) ?? keepParsed(variants, trim, trimPath(base, range.start, range.end), place);
+        fill = variants.get(trim) ?? keep(variants, trim, trimPath(base, range.start, range.end), place);
     }
     return { fill, stroke: fill, interior: range ? base : fill, bounds: null, trimmed: !!range, ...(range && { whole: { path: base, start: range.start, end: range.end } }) };
 }
@@ -271,17 +275,37 @@ function parsedVariants(svg: string): Map<string, PathData> {
     return variants;
 }
 
-function keepParsed(variants: Map<string, PathData>, key: string, path: PathData, base: string): PathData {
+/** The same by the list of commands itself, where it is frozen: nothing can have changed in it, so it needs no string to tell. */
+const heldPaths = new WeakMap<object, Map<string, PathData>>();
+
+function heldVariants(data: object): Map<string, PathData> {
+    let variants = heldPaths.get(data);
+    if (!variants) heldPaths.set(data, (variants = new Map()));
+    return variants;
+}
+
+/** Keeps `path` among a few placements; returns the one that went for it. */
+function keepPlacement(variants: Map<string, PathData>, key: string, path: PathData, base: string): PathData | undefined {
+    let gone: PathData | undefined;
     if (variants.size >= PLACEMENTS) {
         for (const [k, p] of variants) {
             if (k === base) continue;
             variants.delete(k);
-            parsedFloats -= p.points.length;
+            gone = p;
             break;
         }
     }
     variants.set(key, path);
-    parsedFloats += path.points.length;
+    return gone;
+}
+
+function keepVariant(variants: Map<string, PathData>, key: string, path: PathData, base: string): PathData {
+    keepPlacement(variants, key, path, base);
+    return path;
+}
+
+function keepParsed(variants: Map<string, PathData>, key: string, path: PathData, base: string): PathData {
+    parsedFloats += path.points.length - (keepPlacement(variants, key, path, base)?.points.length ?? 0);
     for (const [svg, old] of parsed) {
         if (parsed.size <= 1 || (parsed.size <= PARSED_STRINGS && parsedFloats <= PARSED_FLOATS)) break;
         parsed.delete(svg);
@@ -289,6 +313,16 @@ function keepParsed(variants: Map<string, PathData>, key: string, path: PathData
     }
     return path;
 }
+
+/** A path state's placement, y down. */
+const flippedPlace = (state: Any): Any => {
+    const out: Any = { y: negY(state.y) };
+    if (state.centerBounds) {
+        const [a, b, c, d] = state.centerBounds;
+        out.centerBounds = [a, -d, c, -b];
+    }
+    return out;
+};
 
 const negPathY = (state: Any): Any => {
     const out: Any = { ...state, y: negY(state.y) };
@@ -303,10 +337,7 @@ const negPathY = (state: Any): Any => {
                 default: return c;
             }
         });
-        if (state.centerBounds) {
-            const [a, b2, c2, d] = state.centerBounds;
-            out.centerBounds = [a, -d, c2, -b2];
-        }
+        Object.assign(out, flippedPlace(state));
     }
     return out;
 };
@@ -328,7 +359,7 @@ export function shapeOf(op: { kind: string; state: Any }): ShapeOut | null {
             const points = s.points ? s.points.map((p: { x: number; y: number }) => ({ x: p.x, y: -p.y })) : s.points;
             return viaGeometry(LineGeometry, { ...s, y: negY(s.y), points });
         }
-        case "path": return pathShape(negPathY(s));
+        case "path": return pathShape(s);
     }
     return null;
 }

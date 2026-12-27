@@ -3,6 +3,7 @@ import { FillResolved } from '../fill/union';
 import { Fill } from '../fill/chain';
 import { Vector2, lerpVector2 } from '@/attributes/layout/vector2';
 import type { AttributeOps } from '@/attributes/shared/operators';
+import { lerpList } from '@/attributes/shared/lerp-list';
 
 export interface ShadowProp {
     blur?: number;
@@ -44,7 +45,7 @@ export function resolveShadow(prop: ShadowProp, previous?: ShadowResolved): Shad
 
 function lerpShadow(from: ShadowResolved, to: ShadowResolved, t: number): ShadowResolved {
     return {
-        blur: from.blur + (to.blur - from.blur) * t,
+        blur: Math.max(0, from.blur + (to.blur - from.blur) * t),
         offset: lerpVector2(from.offset ?? { x: 0, y: 0 }, to.offset ?? { x: 0, y: 0 }, t),
         fill: fillOps.lerp(from.fill, to.fill, t),
         // inner/outer is a discrete kind — keep the start's until the tween completes.
@@ -53,23 +54,20 @@ function lerpShadow(from: ShadowResolved, to: ShadowResolved, t: number): Shadow
     };
 }
 
+/** What a shadow one side lacks fades from or to, as CSS pads a shorter `box-shadow` list: flat under its shape, unseen. */
+const vanished = (sh: ShadowResolved): ShadowResolved => ({
+    ...sh,
+    blur: 0,
+    offset: { x: 0, y: 0 },
+    spread: 0,
+    fill: sh.fill.map((f) => ({ ...f, opacity: 0 })),
+});
+
 export const shadowOps: AttributeOps<Shadow, ShadowResolved[]> = {
     resolve: (prop, previous) => {
         if (prop == null) return [];
         const arr = Array.isArray(prop) ? prop : [prop];
         return arr.map((p, i) => resolveShadow(p as ShadowProp, previous?.[i]));
     },
-    lerp: (from, to, t) => {
-        if (from === to) return from;
-        const len = Math.max(from.length, to.length);
-        const result: ShadowResolved[] = [];
-        for (let i = 0; i < len; i++) {
-            const f = from[i];
-            const tf = to[i];
-            if (!f) { result.push(tf); continue; }
-            if (!tf) { result.push(f); continue; }
-            result.push(lerpShadow(f, tf, t));
-        }
-        return result;
-    },
+    lerp: (from, to, t) => (from === to ? from : lerpList(from, to, t, lerpShadow, vanished)),
 };

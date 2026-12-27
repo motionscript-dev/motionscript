@@ -44,7 +44,7 @@ export interface BrowserEngineOptions extends Omit<EngineOptions, "nodes" | "dyn
 /** What a session's frames are drawn with, and the storage and measurement it reads from. */
 export interface BrowserRenderer<TStorage extends StorageAdapter = StorageAdapter> {
     createStorageAdapter(deps: PlatformDeps): TStorage;
-    createRenderContext(storage: TStorage): BrowserRenderContext;
+    createRenderContext(storage: TStorage, options?: { live?: boolean }): BrowserRenderContext;
     createMeasureContext(storage: TStorage): MeasureContext2D;
     dispose?(): void;
 }
@@ -203,7 +203,7 @@ export async function createBrowserEngine(
 
     const platform: EnginePlatform<WgpuStorageAdapter> = {
         createStorageAdapter: (deps) => renderer.createStorageAdapter(deps),
-        createRenderContext: (storage) => renderer.createRenderContext(storage),
+        createRenderContext: (storage) => renderer.createRenderContext(storage, { live: true }),
         createMeasureContext: (storage) => renderer.createMeasureContext(storage),
         createAudioSink(): AudioSink {
             return new WebAudioSink();

@@ -19,6 +19,7 @@ use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::float::single::SingleFloatOverlay;
 
 use crate::scene::{Dash, Member, Stroke};
+use crate::union::{merge, Contours, Unions};
 
 pub const VERB_MOVE: u8 = 0;
 pub const VERB_LINE: u8 = 1;
@@ -38,6 +39,7 @@ pub struct PathData {
 pub struct PathStore {
     paths: Vec<Option<PathData>>,
     next_version: u32,
+    unions: Unions,
 }
 
 impl PathStore {
@@ -218,8 +220,6 @@ pub fn push_segments(path: &BezPath, tolerance: f64, flip: bool, out: &mut Vec<[
     }
 }
 
-type Contours = Vec<Vec<[f64; 2]>>;
-
 /// Flattened closed contours of a path.
 fn contours(path: &BezPath, tolerance: f64) -> Contours {
     let mut out: Contours = Vec::new();
@@ -267,9 +267,7 @@ pub fn compound_outline(members: &[Member], store: &PathStore, tolerance: f64) -
         let t = m.transform.map(|v| v as f64);
         let path = Affine::new(t) * path;
         let raw = contours(&path, tolerance);
-        let rule = if m.even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
-        let empty: Contours = Vec::new();
-        let norm: Contours = raw.overlay(&empty, OverlayRule::Subject, rule).into_iter().flatten().collect();
+        let norm = if m.even_odd { merge(&raw, FillRule::EvenOdd) } else { store.unions.non_zero(raw, tolerance * tolerance) };
         acc = Some(match acc {
             // Nothing yet is the empty set: cutting or intersecting keeps it.
             None if m.op == 1 || m.op == 2 => continue,

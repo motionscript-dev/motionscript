@@ -297,6 +297,12 @@ export interface SurfaceMaterial3D extends MaterialCommon3D, ShaderSource3D {
     mirror?: boolean;
     /** How far `vertex` may move a point, in the mesh's own units: grows its bounds, so a displaced point is never culled. */
     reach?: number;
+    /** A clear layer over the surface, as a lit material's. For `fn surface`: `fn shade` draws none. */
+    coat?: Coat3D;
+    /** Light passes through the surface, as a lit material's, tinted by the colour `fn surface` returns. For `fn surface`: `fn shade` draws none. */
+    glass?: Glass3D;
+    /** How much it reflects and how far it bends light, as a lit material's. Default 1.5. */
+    ior?: number;
     /** Drawn instead when the source does not compile; without it nothing is. */
     fallback?: Material3D;
 }

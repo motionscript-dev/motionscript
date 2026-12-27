@@ -67,6 +67,12 @@ const OPTIONS = {
     body: { type: 'boolean' },
     detail: { type: 'string' },
     triangles: { type: 'string' },
+    steps: { type: 'string' },
+    css: { type: 'string' },
+    selector: { type: 'string' },
+    export: { type: 'string' },
+    dark: { type: 'boolean' },
+    'no-cursor': { type: 'boolean' },
 } as const;
 
 export type Flags = {

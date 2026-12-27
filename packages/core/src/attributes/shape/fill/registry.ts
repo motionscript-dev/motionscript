@@ -150,7 +150,7 @@ export const fillOps: AttributeOps<Fill, FillResolved[]> = {
                     if (clamped > 0) result.push(scaleOpacity(tf, clamped));
                 }
             } else if (f) {
-                result.push(lerpFill(f, { ...f, opacity: 0 }, clamped));
+                if (clamped < 1) result.push(lerpFill(f, { ...f, opacity: 0 }, clamped));
             } else if (tf) {
                 result.push(lerpFill({ ...tf, opacity: 0 }, tf, clamped));
             }

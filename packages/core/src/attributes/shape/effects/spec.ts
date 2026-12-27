@@ -91,6 +91,8 @@ export interface EffectSpec<T extends string = string, P extends EffectParamTabl
     readonly onlyOn?: EffectMode;
     /** Builder options at which the effect draws nothing, or `null` when it has none. */
     readonly neutral: Readonly<Record<string, unknown>> | null;
+    /** For a tween's fade, what more than `neutral` leaves nothing drawn. */
+    readonly vanish?: (neutral: any) => any;
     readonly surface?: EffectData<any>["surface"];
     readonly resolve?: (effect: any) => any;
     readonly declare?: (effect: any, assets: AssetScope) => void;

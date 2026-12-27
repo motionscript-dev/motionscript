@@ -166,7 +166,7 @@ describe.skipIf(!adapter)("NativeRenderer under the page's WgpuBackend", () => {
     it("reports its adapter and stats like the WASM renderer", () => {
         const r = NativeRenderer.create(8, 8);
         expect(r.adapter_info()).not.toBe("");
-        expect(r.stats().length).toBe(27);
+        expect(r.stats().length).toBe(28);
         expect(r.effect_names()).toContain("blur");
         r.free();
         expect(() => r.stats()).toThrow(/freed/);

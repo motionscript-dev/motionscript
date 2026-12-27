@@ -22,6 +22,7 @@
       "@motionscript/geography",
       "@motionscript/math",
       "@motionscript/sdk",
+      "@motionscript/ui-import",
       "@motionscript/renderer-native",
       "@motionscript/renderer-native-darwin-arm64",
       "@motionscript/renderer-native-darwin-x64",

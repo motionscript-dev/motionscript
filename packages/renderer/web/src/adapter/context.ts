@@ -685,8 +685,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     }
 
     /** A group whose children show only outside `g`. */
-    private clipOutside(parent: Node, g: Geom): Node {
-        const m = this.doc.group(parent, { mask: "invertAlpha" });
+    private clipOutside(parent: Node, g: Geom, blend?: BlendMode): Node {
+        const m = this.doc.group(parent, { mask: "invertAlpha", ...(blend && { blend }) });
         this.leaf(m, g, { fill: BLACK });
         return m;
     }
@@ -782,21 +782,30 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             this.leaf(this.cur, geom, { fill: BLACK });
             return;
         }
+        // A box's drop shadows show only outside it, as CSS box-shadow's do, so a
+        // see-through fill lets none through. Any other outline casts under its whole self.
+        const boxed = "path" in geom && all.some((sh) => !sh.inner) && this.shapes.every((s) => s.members || !s.fill?.verbs.length || s.spread);
+        const under = boxed ? this.clipOutside(this.cur, geom, this.blendOf(layers[0])) : this.cur;
+        const alpha = this.worldAlpha * ((layers[0] as any).opacity ?? 1);
         // Drop shadows with one solid fill ride the leaf (the renderer's
         // shadow paths); others are an offset, blurred copy painted with the
         // shadow's own fill, under the fill.
         const solid: Shadow[] = [];
         for (const sh of all) {
             if (sh.inner) continue;
+            // A box's spread outline is built here, keeping square corners square and able to shrink.
+            const cast = this.spreadGeom(geom, sh.spread ?? 0, boxed);
             const one = sh.fill.length === 1 && (sh.fill[0] as any).type === "solid";
             if (one) {
                 const s2 = shadowOf(sh, this.missing);
-                if (s2) solid.push(s2);
+                if (!s2) continue;
+                if (!boxed) solid.push(s2);
+                else if (cast) this.leaf(under, cast, { fill: CLEAR, opacity: alpha, shadows: [{ ...s2, spread: 0 }] });
                 continue;
             }
+            if (!cast) continue;
             const dx = sh.offset?.x ?? 0, dy = -(sh.offset?.y ?? 0);
-            const g = this.doc.group(this.cur, { transform: [1, 0, 0, 1, dx, dy], filter: sh.blur > 0 ? { kind: "blur", sigma: sh.blur / 2 } : undefined });
-            const cast = this.spreadGeom(geom, sh.spread ?? 0, false)!;
+            const g = this.doc.group(under, { transform: [1, 0, 0, 1, dx, dy], filter: sh.blur > 0 ? { kind: "blur", sigma: sh.blur / 2 } : undefined });
             for (const f of sh.fill) {
                 const paint = fillPaint(f, this.spaceBounds(f, bounds), this.missing, this.assets);
                 if (paint) this.leaf(g, cast, { fill: paint, opacity: this.worldAlpha * ((f as any).opacity ?? 1) });

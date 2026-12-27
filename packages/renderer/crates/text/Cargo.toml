@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 harfrust = "0.15"
 read-fonts = "0.46"
 unicode-linebreak = "0.1.5"
+wuff = "0.2.10"
 wasm-bindgen = { version = "=0.2.130", optional = true }
 
 [features]

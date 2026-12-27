@@ -28,4 +28,5 @@ export const curvesFilter: FilterData<CurvesFilter> = {
         a.channel === b.channel &&
         a.points.length === b.points.length &&
         a.points.every(([x, y], i) => x === b.points[i]?.[0] && y === b.points[i]?.[1]),
+    vanished: (f) => ({ ...f, points: f.points.map(([x]) => [x, x] as [number, number]) }),
 };

@@ -9,7 +9,7 @@ import { type BuildSolid, setModelerUrl } from "../r3d/modeler";
 import { type LocalBytes, type Shaper, WgpuStorageAdapter } from "./storage";
 import type { ImageDecoder } from "./images";
 import type { VideoOpener } from "./videos";
-import { WgpuSurfaceContext } from "./surface";
+import { type RenderContextOptions, WgpuSurfaceContext } from "./surface";
 import { measureContextFor } from "./text";
 
 export { modelInfo3D, sceneGlb, solidMesh } from "./scene";
@@ -18,7 +18,7 @@ export { onWgpuEvent } from "./faults";
 export type { WgpuEvent } from "./faults";
 export { ShaderPreview, validateShader, WGSL_PRELUDE } from "./shader-preview";
 export type { ShaderDiagnostic, ShaderField, ShaderPreviewInput, ShaderReport, ShaderScope, ShaderStatus } from "./shader-preview";
-export type { WgpuStorageAdapter, WgpuSurfaceContext, NativeExportContext, HostRenderContext, HostSurface, Shaper, ImageDecoder };
+export type { RenderContextOptions, WgpuStorageAdapter, WgpuSurfaceContext, NativeExportContext, HostRenderContext, HostSurface, Shaper, ImageDecoder };
 export type { DecodedSource, VectorImage } from "./images";
 export type { OpenedVideo, VideoAccess, VideoOpener } from "./videos";
 export type { FrameSource, ReaderSample } from "./video";
@@ -40,7 +40,7 @@ export interface WgpuRendererOptions {
 /** What a platform draws a session's frames with, and the storage and measurement they read from. */
 export interface WgpuRenderer {
     createStorageAdapter(deps: PlatformDeps): WgpuStorageAdapter;
-    createRenderContext(storage: WgpuStorageAdapter): WgpuSurfaceContext;
+    createRenderContext(storage: WgpuStorageAdapter, options?: RenderContextOptions): WgpuSurfaceContext;
     createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D;
     dispose?(): void;
 }
@@ -76,8 +76,8 @@ export async function createWgpuRenderer(options: WgpuRendererOptions): Promise<
         createStorageAdapter({ catalog, viewport, fps }: PlatformDeps): WgpuStorageAdapter {
             return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, localBytes, videos });
         },
-        createRenderContext(storage: WgpuStorageAdapter): WgpuSurfaceContext {
-            return new WgpuSurfaceContext(storage, storage.size);
+        createRenderContext(storage: WgpuStorageAdapter, options?: RenderContextOptions): WgpuSurfaceContext {
+            return new WgpuSurfaceContext(storage, storage.size, options);
         },
         createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D {
             return measureContextFor(storage);

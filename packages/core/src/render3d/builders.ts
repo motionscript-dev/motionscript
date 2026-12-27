@@ -49,7 +49,7 @@ for (const shape in MOVED_SHAPES) {
 }
 
 /** What {@link Mat.shader} takes beside its source. */
-export type SurfaceOptions3D = ShaderOptions3D & MaterialCommon3D & Pick<SurfaceMaterial3D, "mirror" | "reach">;
+export type SurfaceOptions3D = ShaderOptions3D & MaterialCommon3D & Pick<SurfaceMaterial3D, "mirror" | "reach" | "coat" | "glass" | "ior">;
 
 /** A builder's options split from what the shader reads. */
 function withoutInputs<T extends ShaderOptions3D>(o: T | undefined): Omit<T, keyof ShaderOptions3D> {

@@ -452,6 +452,9 @@ impl Renderer3D {
                     let soft = d.particles.as_ref().map_or(0.0, |p| p.soft);
                     item_uses = program.source.uses | if soft > 0.0 { user_programs::USES_DEPTH } else { 0 };
                     uses |= item_uses;
+                    if !surface.volume && program.source.uses & user_programs::IS_LIT == 0 && (m.coat.amount > 0.0 || m.glass.amount > 0.0) {
+                        self.issues.push("`coat` and `glass` are for a surface shader's `fn surface`: `fn shade` draws neither".into());
+                    }
                     if surface.mirror {
                         let normal = d.world.transform_vector3(Vec3::Z).normalize_or_zero();
                         mirror = Some([normal.x, normal.y, normal.z, normal.dot(d.world.w_axis.truncate())]);

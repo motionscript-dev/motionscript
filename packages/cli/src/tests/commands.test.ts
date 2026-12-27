@@ -892,7 +892,7 @@ describe('themes', () => {
     it('lists the built-in themes with their pictures, filtered by a tag', async () => {
         type Listed = { themes: Array<{ id: string; colors: Record<string, string>; finishes: string[]; sheet: string }> };
         const all = (await run(['themes'])).json as Listed;
-        expect(all.themes.map((t) => t.id)).toEqual(['printed-atlas', 'drafting-table', 'chalkboard', 'engraving', 'woodblock', 'field-notebook', 'darkroom', 'home-screen', 'signal', 'airbrush', 'mercado', 'soft-goods', 'desktop-95', 'pocket-screen']);
+        expect(all.themes.map((t) => t.id)).toEqual(['printed-atlas', 'drafting-table', 'chalkboard', 'engraving', 'woodblock', 'field-notebook', 'darkroom', 'home-screen', 'signal', 'airbrush', 'mercado', 'soft-goods', 'desktop-95', 'pocket-screen', 'realism']);
         for (const theme of all.themes) expect(fs.existsSync(theme.sheet), theme.id).toBe(true);
         const finance = (await run(['themes', '--tag', 'finance'])).json as Listed;
         expect(finance.themes.map((t) => t.id)).toContain('engraving');

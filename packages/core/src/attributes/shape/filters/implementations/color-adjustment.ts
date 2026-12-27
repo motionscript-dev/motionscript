@@ -54,4 +54,5 @@ export const colorAdjustmentFilter: FilterData<ColorAdjustmentFilter> = {
         a.temperature === b.temperature &&
         a.tint === b.tint &&
         a.vignette === b.vignette,
+    vanished: () => ({ type: "colorAdjustment" }),
 };

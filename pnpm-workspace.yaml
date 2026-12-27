@@ -15,6 +15,7 @@ packages:
   - "packages/components/code"
   - "packages/components/math"
   - "packages/sdk"
+  - "packages/ui-import"
   - "packages/docs"
   - "packages/renderer"
   - "packages/renderer-native"

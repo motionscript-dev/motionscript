@@ -2,7 +2,8 @@ import { NodeEffect } from "./union";
 import type { BlendMode } from "../fill/blend";
 import type { EffectOptions } from "./effect-data";
 import { scalarOptions, withEffectOptions } from "./effect-data";
-import { resolveEffect, lerpEffect } from "./registry";
+import { resolveEffect, lerpEffect, neutralEffect } from "./registry";
+import { lerpList } from "@/attributes/shared/lerp-list";
 import { buildEffect, type EffectOptionsOf } from "./spec";
 import { blurSpec } from "./implementations/blur";
 import { directionalBlurSpec } from "./implementations/directional-blur";
@@ -469,21 +470,5 @@ function resolveAll(list: NodeEffect[]): NodeEffect[] {
 
 export const effectsOps: AttributeOps<Effect, NodeEffect[]> = {
     resolve: (effects) => resolveChainEffects(effects),
-    lerp: (from, to, t) => {
-        if (from === to) return from;
-        const maxLen = Math.max(from.length, to.length);
-        const result: NodeEffect[] = [];
-        for (let i = 0; i < maxLen; i++) {
-            const a = from[i];
-            const b = to[i];
-            if (a && b) {
-                result.push(lerpEffect(a, b, t));
-            } else if (a) {
-                result.push(a);
-            } else if (b) {
-                result.push(b);
-            }
-        }
-        return result;
-    },
+    lerp: (from, to, t) => (from === to ? from : lerpList(from, to, t, lerpEffect, neutralEffect)),
 };

@@ -128,9 +128,14 @@ impl FontStore {
 
     /// Registers font bytes under `family` (the engine's `loadFont` alias).
     /// Weight and slant come from the font itself (`OS/2`, `fvar`). Returns
-    /// `None` if the bytes aren't a font.
+    /// `None` if the bytes aren't a font (TrueType, OpenType, WOFF or WOFF2).
     pub fn register(&mut self, bytes: Vec<u8>, family: &str) -> Option<FontId> {
-        let bytes = Arc::new(bytes);
+        // Shaping and outlines read the sfnt a web font wraps.
+        let bytes = Arc::new(match bytes.get(..4) {
+            Some(b"wOF2") => wuff::decompress_woff2(&bytes).ok()?,
+            Some(b"wOFF") => wuff::decompress_woff1(&bytes).ok()?,
+            _ => bytes,
+        });
         let font = Font::new(bytes.clone() as Arc<dyn AsRef<[u8]> + Send + Sync>, 0)?;
         let attrs = font.default_attributes();
         let wght = font

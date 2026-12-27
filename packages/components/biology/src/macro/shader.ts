@@ -83,7 +83,7 @@ fn vertex(in: VertexIn) -> Vertex {
   v.color = rest + in.position * size;
   return v;
 }
-fn shade(in: SurfaceIn) -> vec4f { return inked(color_of(in.uv.x), in.normal, in.uv.y, in); }
+fn painted(in: SurfaceIn) -> vec4f { return vec4f(color_of(in.uv.x), in.uv.y); }
 `)
 
 /** \`RIBBON_ROWS\` rows to a vertex: place, facing and the line it closes onto, for each shape. */
@@ -108,9 +108,9 @@ fn vertex(in: VertexIn) -> Vertex {
   v.color = line + out * size;
   return v;
 }
-fn shade(in: SurfaceIn) -> vec4f {
+fn painted(in: SurfaceIn) -> vec4f {
   let own = color_of(floor(in.uv.x + 0.5));
   // A base is its strand's colour, lighter.
-  return inked(mix(own, vec3f(1.0), 0.45 * in.uv.y), in.normal, 0.0, in);
+  return vec4f(mix(own, vec3f(1.0), 0.45 * in.uv.y), 0.0);
 }
 `)

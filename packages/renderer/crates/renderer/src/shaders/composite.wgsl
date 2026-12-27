@@ -238,12 +238,20 @@ fn fs_comp_advanced(in: VOut) -> @location(0) vec4f {
 // ── separable gaussian blur / 2x downsample ──────────────────────────────────
 // Reuses Comp: dst.x = src px per dst px (scale), dst.zw = src content size,
 // uv.xy = direction, uv.z = sigma, uv.w = radius in taps, tint.xy = src tex
-// size, back.xy = dst region origin, back.zw = src region origin (atlas px).
+// size, back.xy = dst region origin, back.zw = src region origin (atlas px),
+// params.x = mirror at the content's edges (a backdrop blur, as browsers do).
 
 @vertex
 fn vs_full(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4f {
     let p = vec2f(f32((vi << 1u) & 2u), f32(vi & 2u));
     return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// `p` folded back into the content, held to its texel centres.
+fn mirrored(p: vec2f, src0: vec2f, content: vec2f) -> vec2f {
+    let q = p - src0;
+    let wrapped = q - 2.0 * content * floor(q / (2.0 * content));
+    return src0 + clamp(content - abs(content - wrapped), vec2f(0.5), content - vec2f(0.5));
 }
 
 @fragment
@@ -256,21 +264,32 @@ fn fs_blur(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let radius = i32(cu.uv.w);
     let src0 = cu.back.zw;
     let center = (pos.xy - cu.back.xy) * scale + src0;
+    let mirror = cu.params.x > 0.5;
     if (radius == 0) {
-        return textureSampleLevel(src, samp, center / tex, 0.0);
+        let at = select(center, clamp(center, src0 + 0.5, src0 + content - 0.5), mirror);
+        return textureSampleLevel(src, samp, at / tex, 0.0);
     }
     var acc = vec4f(0.0);
     var wsum = 0.0;
     for (var i = -radius; i <= radius; i++) {
         let w = exp(-f32(i * i) / (2.0 * sigma * sigma));
-        let p = center + dir * f32(i);
+        var p = center + dir * f32(i);
         wsum += w;
+        if (mirror) {
+            p = mirrored(p, src0, content);
+        }
         // Decal: taps outside the content contribute transparent black.
         if (all(p >= src0) && all(p <= src0 + content)) {
             acc += w * textureSampleLevel(src, samp, p / tex, 0.0);
         }
     }
     return acc / wsum;
+}
+
+// A kept picture's texel for this one (keep.rs), its bits unchanged. back.xy: picture texel − pass texel.
+@fragment
+fn fs_copy(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    return textureLoad(src, vec2i(floor(pos.xy + cu.back.xy)), 0);
 }
 
 // ── final blit to the canvas / readback texture ──────────────────────────────

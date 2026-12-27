@@ -134,6 +134,11 @@ describe('fillOps.lerp', () => {
         expect(shrinking[1].opacity).toBeCloseTo(0.5);
     });
 
+    it('drops a faded-out layer at t = 1', () => {
+        expect(fillOps.lerp([solid(RED), solid(BLUE)], [solid(RED)], 1)).toHaveLength(1);
+        expect(fillOps.lerp([solid(RED)], [], 1)).toEqual([]);
+    });
+
     it('does not write to either array', () => {
         const from = [solid(RED)];
         const to = [solid(BLUE), solid(RED)];

@@ -7,6 +7,18 @@ interface CommandHelp {
 }
 
 export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
+    import: {
+        takes: '<url|page.html|Component.tsx> [file]',
+        does: `Web UI as a scene of editable layers with its own CSS motion: a browser on this machine lays
+the page out, and boxes, type, icons, shadows and transitions become nodes and commands. A .tsx
+file is bundled with the project's own React, components and Tailwind. --steps plays the UI
+('[{"action":"click","target":"text=Sign in"},{"action":"type","target":"#email","text":"a@b.co"}]'
+or a .json file; click, hover, type, press, scroll, wait; target: a CSS selector or text=Label),
+with a cursor (--no-cursor). --selector keeps one element, --dark, --css globals.css, --export
+<name>, --name the scene (importing the same name replaces it), --at <s>, --scale video px per
+CSS px. A new video.json is made when there is none (--size, --fps 60).`,
+        examples: ['motionscript import http://localhost:3000/pricing', `motionscript import src/components/login-form.tsx --steps steps.json --name login`],
+    },
     init: {
         takes: '[dir]',
         does: `Start a project: video.json, public/ (--size 1920x1080|short|square, --fps 30,

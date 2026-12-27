@@ -83,6 +83,21 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
         w.u(s.type === "surface" && s.mirror ? 1 : 0);
         w.f(s.type === "surface" ? s.reach : undefined);
         w.u(s.type === "volume" ? s.steps ?? 64 : 0);
+        if (s.type === "surface") writeClear(w, s, ctx, issue);
+    }
+}
+
+/** What a surface shader shares with a lit material: a coat over it, and light passing through. */
+function writeClear(w: MaterialWriter, { coat, glass, ior }: SurfaceMaterial3D, ctx: MaterialContext, issue: (at: string, message: string) => void): void {
+    const lit = resolveLitMaterial3D({ ...(coat && { coat }), ...(glass && { glass }), ...(ior !== undefined && { ior }) });
+    for (const { at, message } of lit.issues) issue(at, message);
+    w.f(lit.ior);
+    w.f(lit.coat.amount); w.f(lit.coat.roughness);
+    w.f(lit.glass.amount); w.f(lit.glass.thickness); w.color(lit.glass.tint); w.f(lit.glass.tint === undefined ? 0 : lit.glass.tintDepth);
+    if (ctx.glass && lit.glass.amount > 0) {
+        ctx.glass.any = true;
+        // Its colour is the shader's to say, so it is taken to have one.
+        ctx.glass.tinted ??= ctx.at.node;
     }
 }
 

@@ -65,6 +65,8 @@ crate under any other fails it); run it whenever `Cargo.lock` changes.
 `createWgpuRenderer({ wasmUrl, loadBytes, localBytes })` loads the WASM and returns a
 `WgpuRenderer`: `createStorageAdapter`, `createRenderContext` and
 `createMeasureContext` for a session, its exports and stills.
+`createRenderContext(storage, { live: true })` is for a canvas someone watches: it keeps
+what stays the same between frames ([DESIGN.md §4.4.2](DESIGN.md)). An export leaves it out.
 `isWgpuSupported()` says whether the browser has a WebGPU adapter, asked once per
 page; there is no other backend to fall back to.
 

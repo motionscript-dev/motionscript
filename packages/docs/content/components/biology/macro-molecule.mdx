@@ -10,8 +10,7 @@ it sits under a `canvas3d`. A structure is named by its Protein Data Bank code
 or a common name, and shown as a ribbon along each chain, as every atom, or
 anywhere between.
 
-It ships in `@motionscript/biology`, with [`DnaHelix`](./dna-helix) and
-[`SmallMolecule`](./small-molecule).
+It ships in `@motionscript/biology`, with [`SmallMolecule`](./small-molecule).
 
 ## Basic usage
 
@@ -70,13 +69,27 @@ Shipped: `hemoglobin`, `myoglobin`, `lysozyme`, `insulin`, `collagen`,
 | `chainFills` | `Fill[]` | theme series | A colour for each different chain in turn. Copies of one chain share it. |
 | `ligandFill` | `Fill` | `'#ff9d7e'` | What the chains carry: a heme, a drug, sugars. |
 | `stroke` | `Stroke` | `{ weight: 2, fill: '#16255c' }` | The outline, in pixels of a 1080-line picture. Empty for none. |
-| `shading` | `'print' \| 'soft' \| 'flat'` | `'print'` | Shade in printed dots, like matte clay, or none. |
+| `shading` | `'print' \| 'soft' \| 'flat' \| 'lit'` | `'print'` | Shade in printed dots, like matte clay, none, or as a material under the scene's lights. |
+| `roughness` | `number` | `0.5` | With `lit`: a mirror gloss at `0`, matt at `1`. |
+| `metalness` | `number` | `0` | With `lit`: plastic at `0`, metal at `1`. |
+| `glass` | `number` | `0` | With `lit`: how much light passes through, tinted by each part's colour. |
 | `start`, `end` | `number` | `0`, `1` | The part that is drawn: along every chain, or, for twenty pieces or more, piece by piece from the bottom. |
 
 Give the scene a light: shade falls away from it, and shadows with it.
 
 A structure too large to draw atom by atom (a ribosome, a virus) shows one bead
 for each residue at `atoms: 1`.
+
+## Materials
+
+`shading: 'lit'` lights the molecule as a mesh is lit: it takes every light,
+shadow and reflection in the scene, so give it an environment to reflect. Low
+`roughness` is a gloss. A theme's `finish` takes the place of `shading`, and of
+these.
+
+With `glass`, each part bends and tints what is behind it: the background and
+other solid things. The nearest part is the one seen, so one glass molecule does
+not show another, or its own far side.
 
 ## Commands
 
@@ -87,6 +100,7 @@ for each residue at `atoms: 1`.
 | `apartTo` | `apart` | `apart` |
 | `openTo` | `open` | `open` |
 | `highlightFillTo` | `highlightFill` | `highlightFill` |
+| `materialTo` | `roughness`, `metalness`, `glass` | With `lit`, what it is made of. |
 | `progressTo` | `start`, `end` | Builds it: a virus assembles from its pieces. |
 
 `morphTo` lays the second structure over the first and moves each atom to its

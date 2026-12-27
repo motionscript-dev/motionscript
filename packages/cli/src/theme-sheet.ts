@@ -11,7 +11,8 @@ interface Node {
 
 /** Colours shown as chips along the bottom; a theme with more shows its first ones. */
 const MAX_CHIPS = 14;
-const COLUMNS = 4;
+/** A theme with more styles than four rows of four gets narrower columns, so that a sample stays large enough to judge. */
+const columnsFor = (styles: number) => (styles > 20 ? 6 : 4);
 const MAX_TEXTS = 6;
 
 /**
@@ -37,13 +38,15 @@ export function specimenDocument(theme: Theme, tokens: ThemeTokens): object {
     }
 
     const styles = theme.styles ?? [];
-    const rows = Math.max(Math.ceil(styles.length / COLUMNS), 1);
-    const [cellWidth, cellHeight] = [270, Math.min(720 / rows, 300)];
+    const columns = columnsFor(styles.length);
+    const rows = Math.max(Math.ceil(styles.length / columns), 1);
+    const [cellWidth, cellHeight] = [1080 / columns, Math.min(720 / rows, 300)];
+    const lens = styles.find((style) => style.id === 'stage')?.props?.lens;
     styles.forEach((style, i) => {
-        const x = -140 + cellWidth * (i % COLUMNS);
-        const y = 460 - cellHeight * (Math.floor(i / COLUMNS) + 0.5) + 16;
-        sample(add, style, x, y, Math.min(cellHeight - 76, 190));
-        note(`style-${style.id}-name`, x, y - cellHeight / 2 + 6, style.id);
+        const x = -275 + cellWidth * (i % columns + 0.5);
+        const y = 460 - cellHeight * (Math.floor(i / columns) + 0.5) + 16;
+        sample(add, style, x, y, Math.min(cellHeight - 76, 190), lens);
+        note(`style-${style.id}-name`, x, y - cellHeight / 2 + 6, style.id, Math.min(cellWidth, 220));
     });
 
     const chips = Object.keys(tokens.colors ?? {}).filter((id) => !id.startsWith('series-')).slice(0, MAX_CHIPS);
@@ -70,13 +73,17 @@ function captionFill(theme: Theme, tokens: ThemeTokens, caption: string | undefi
 }
 
 /** The style on the plainest thing it suits: a stage, a solid, a line when it only draws one, else a shape. */
-function sample(add: (id: string, type: string, props: Record<string, unknown>, parentId?: string | null) => void, style: ThemeStyle, x: number, y: number, size: number): void {
+function sample(add: (id: string, type: string, props: Record<string, unknown>, parentId?: string | null) => void, style: ThemeStyle, x: number, y: number, size: number, stageLens: unknown): void {
     const id = `style-${style.id}`;
     const props = (style.props ?? {}) as Record<string, unknown>;
     const solid = style.id === 'solid' || style.id === 'stage' || Object.keys({ ...props, ...style.types }).some((key) => /3d$|^roughness$|^metalness$|^lights$/.test(key));
     if (solid) {
-        add(id, 'canvas3d', { variant: style.id === 'solid' ? 'stage' : style.id, x, y, width: size * 1.2, height: size * 1.2, orbit: 90, elevation: 14, distance: 4.6 });
-        add(`${id}-ball`, 'sphere3d', { variant: style.id === 'stage' ? 'solid' : style.id }, id);
+        // A material is shown on the theme's stage, and another stage with the plain solid on it.
+        const isStage = style.id === 'stage' || props.lights !== undefined;
+        // 4.6 m frames the ball in a 35 mm lens; a longer one stands farther off.
+        const lens = isStage ? props.lens : stageLens;
+        add(id, 'canvas3d', { variant: isStage ? style.id : 'stage', x, y, width: size * 1.2, height: size * 1.2, orbit: 90, elevation: 14, distance: 4.6 * (typeof lens === 'number' ? lens / 35 : 1) });
+        add(`${id}-ball`, 'sphere3d', { variant: isStage ? 'solid' : style.id }, id);
     } else if (props.fill === undefined && props.finish === undefined && props.stroke !== undefined) {
         add(id, 'path', { variant: style.id, x, y, width: size * 1.2, height: size * 0.5, data: 'M -0.5 -0.5 C -0.1 -0.5 0.1 0.5 0.5 0.5' });
     } else if (style.id === 'highlight') {

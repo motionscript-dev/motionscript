@@ -5,6 +5,7 @@ import { brushOps, declareBrush, type Brush, type BrushResolved } from './brush'
 import type { AssetScope } from '@/assets/scope';
 import { profileOps, type WidthProfile, type WidthProfileResolved } from './profile';
 import type { AttributeOps } from '@/attributes/shared/operators';
+import { lerpList } from '@/attributes/shared/lerp-list';
 
 /** Where the stroke sits relative to the shape's edge, in `[-1, 1]`: -1 fully inside, 0 centred (straddling), +1 fully outside; named values map to the endpoints, intermediate numbers bias partway (like Figma's stroke alignment). */
 export type StrokeAlign = number | 'inside' | 'center' | 'outside';
@@ -204,23 +205,14 @@ export function declareStroke(stroke: StrokeResolved, assets: AssetScope): void 
     declareBrush(stroke.brush, assets);
 }
 
+/** A stroke one side lacks fades from or to clear, keeping its width. */
+const vanished = (stroke: StrokeResolved): StrokeResolved => ({ ...stroke, fill: stroke.fill.map((f) => ({ ...f, opacity: 0 })) });
+
 export const strokeOps: AttributeOps<Stroke, StrokeResolved[]> = {
     resolve: (prop, previous) => {
         if (prop == null) return [];
         const arr = Array.isArray(prop) ? prop : [prop];
         return arr.map((p, i) => resolveStroke(p as StrokeProp, previous?.[i]));
     },
-    lerp: (from, to, t) => {
-        if (from === to) return from;
-        const len = Math.max(from.length, to.length);
-        const result: StrokeResolved[] = [];
-        for (let i = 0; i < len; i++) {
-            const f = from[i];
-            const tf = to[i];
-            if (!f) { result.push(tf); continue; }
-            if (!tf) { result.push(f); continue; }
-            result.push(lerpStroke(f, tf, t));
-        }
-        return result;
-    },
+    lerp: (from, to, t) => (from === to ? from : lerpList(from, to, t, lerpStroke, vanished)),
 };

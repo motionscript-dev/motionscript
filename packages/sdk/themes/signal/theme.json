@@ -373,14 +373,6 @@
           },
           "ligandFill": "accent"
         },
-        "dnaHelix": {
-          "fill": "primary",
-          "pairFill": "secondary",
-          "stroke": {
-            "weight": 0,
-            "fill": "ink"
-          }
-        },
         "geoGlobe": {
           "fill": "primary",
           "land": "secondary",
@@ -638,7 +630,6 @@
     "mesh3d": "solid",
     "smallMolecule": "solid",
     "macroMolecule": "solid",
-    "dnaHelix": "solid",
     "geoGlobe": "solid",
     "surfacePlot3d": "solid"
   }

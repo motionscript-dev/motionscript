@@ -2,7 +2,7 @@
   "name": "@motionscript/biology",
   "version": "1.12.0",
   "type": "module",
-  "description": "Biology for Motion Script: MacroMolecule, DnaHelix and SmallMolecule, drawn from measured atoms (Protein Data Bank, public domain) and typed sequences.",
+  "description": "Biology for Motion Script: MacroMolecule and SmallMolecule, drawn from measured atoms (Protein Data Bank, public domain).",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/motionscript-dev/motionscript.git",

@@ -505,6 +505,8 @@ struct TextCache {
 #[derive(Default)]
 pub struct FrameBuilder {
     world: Vec<Xf>,
+    /// The frame being built, device px.
+    screen: Rect,
     /// Per node: (largest, smallest) device px per local unit over its
     /// local bounds (see `scale_range`).
     scales: Vec<[f32; 2]>,
@@ -650,8 +652,8 @@ impl FrameBuilder {
         self.subs.resize_with(n, || None);
         let root_m = [scale, 0.0, 0.0, scale, 0.0, 0.0, 0.0, 0.0, 1.0];
         self.measure(scene, root, &root_m);
-        let screen = [0.0, 0.0, vw as f32, vh as f32];
-        let mut ctx = Ctx { cull: screen, alpha: 1.0 };
+        self.screen = [0.0, 0.0, vw as f32, vh as f32];
+        let mut ctx = Ctx { cull: self.screen, alpha: 1.0 };
         self.emit(scene, geom, out, root, &mut ctx);
     }
 
@@ -1634,7 +1636,9 @@ impl FrameBuilder {
         }
         let reach: f32 = s.effects[i].iter().filter(|e| is_backdrop(e)).map(|e| e.reach.max(0.0)).sum::<f32>() * max_scale(m);
         let reach = bounded_reach(cull, reach);
-        let r = intersect(outset(dev, reach), outset(cull, reach));
+        // Past the frame there is nothing to sample: the layer stops at its
+        // edges, where a backdrop blur mirrors instead of fading to it.
+        let r = intersect(intersect(outset(dev, reach), outset(cull, reach)), self.screen);
         let saved_clip = out.cur_clip;
         let inst = out.prims.len() as u32;
         mark_projective(&mut p);

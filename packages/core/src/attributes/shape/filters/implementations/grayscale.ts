@@ -11,4 +11,5 @@ export interface GrayscaleFilter {
 export const grayscaleFilter: FilterData<GrayscaleFilter> = {
     lerp: (from, to, t) => ({ type: "grayscale", amount: lerpNumber(from.amount, to.amount, t) }),
     equals: (a, b) => a.amount === b.amount,
+    vanished: () => ({ type: "grayscale", amount: 0 }),
 };

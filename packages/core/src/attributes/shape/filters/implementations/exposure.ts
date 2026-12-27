@@ -11,4 +11,5 @@ export interface ExposureFilter {
 export const exposureFilter: FilterData<ExposureFilter> = {
     lerp: (from, to, t) => ({ type: "exposure", amount: lerpNumber(from.amount, to.amount, t) }),
     equals: (a, b) => a.amount === b.amount,
+    vanished: () => ({ type: "exposure", amount: 1 }),
 };

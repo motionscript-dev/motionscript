@@ -1,5 +1,6 @@
 import { MediaAdjustment, VideoOnlyAdjustment } from "./union";
-import { declareEffect, effectSurface, hasEffect, lerpEffect } from "../effects/registry";
+import { declareEffect, effectSurface, hasEffect, lerpEffect, neutralEffect } from "../effects/registry";
+import { lerpList } from "@/attributes/shared/lerp-list";
 import type { NodeEffect } from "../effects/union";
 import type { AssetScope } from "@/assets/scope";
 
@@ -20,6 +21,8 @@ export type AnyFilter = MediaAdjustment | VideoOnlyAdjustment;
 export interface FilterData<T extends AnyFilter> {
     lerp(from: T, to: T, t: number): T;
     equals(a: T, b: T): boolean;
+    /** `filter` changing nothing, what a tween fades it from or to; left out, it switches at the midpoint. */
+    vanished?(filter: T): T;
 }
 
 /** Maps each filter `type` to its `FilterData` handler, as constants (no runtime registration step to forget). Holds only filters that exist *solely* as filters; most of the roster is {@link EffectAdjustment}, looked up in the effects registry so `dither` interpolates the same on a node or an image. */
@@ -54,6 +57,12 @@ export function lerpFilter(from: AnyFilter, to: AnyFilter, t: number): AnyFilter
     return lerpEffect(from as NodeEffect, to as NodeEffect, t) as AnyFilter;
 }
 
+function neutralFilter(filter: AnyFilter): AnyFilter | null {
+    const data = FILTERS.get(filter.type);
+    if (data) return data.vanished?.(filter) ?? null;
+    return neutralEffect(filter as NodeEffect) as AnyFilter | null;
+}
+
 /** An {@link EffectAdjustment} can reference assets (`lut` samples an image), and an undeclared one reads as "no lookup table". */
 export function declareFilter(filter: AnyFilter, assets: AssetScope): void {
     if (FILTERS.has(filter.type)) return;
@@ -75,23 +84,11 @@ export function lerpOptionalFilters<T extends AnyFilter>(
     t: number,
 ): T[] | undefined {
     if (!from?.length && !to?.length) return undefined;
-    return lerpFilterArray(from ?? [], to ?? [], t) as T[];
+    const out = lerpFilterArray(from ?? [], to ?? [], t) as T[];
+    return out.length ? out : undefined;
 }
 
-/** Interpolates two filter arrays of possibly different lengths: indices in only one array are kept, matched ones lerped pairwise. */
+/** Interpolates two filter arrays of possibly different lengths: matched ones lerped pairwise, one only one side has faded from or to changing nothing. */
 export function lerpFilterArray(from: AnyFilter[], to: AnyFilter[], t: number): AnyFilter[] {
-    const maxLen = Math.max(from.length, to.length);
-    const result: AnyFilter[] = [];
-    for (let i = 0; i < maxLen; i++) {
-        const a = from[i];
-        const b = to[i];
-        if (a && b) {
-            result.push(lerpFilter(a, b, t));
-        } else if (a) {
-            result.push(a);
-        } else if (b) {
-            result.push(b);
-        }
-    }
-    return result;
+    return lerpList(from, to, t, lerpFilter, neutralFilter);
 }

@@ -410,14 +410,6 @@
             "fill": "ink"
           }
         },
-        "dnaHelix": {
-          "stroke": {
-            "weight": 0,
-            "fill": "ink"
-          },
-          "fill": "primary",
-          "pairFill": "secondary"
-        },
         "geoGlobe": {
           "fill": "background",
           "land": "ink",
@@ -623,7 +615,6 @@
     "mesh3d": "solid",
     "smallMolecule": "solid",
     "macroMolecule": "solid",
-    "dnaHelix": "solid",
     "geoGlobe": "solid",
     "surfacePlot3d": "solid"
   }

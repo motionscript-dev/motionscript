@@ -29,4 +29,5 @@ export const echoFilter: FilterData<VideoEchoFilter> = {
         a.delay === b.delay &&
         (a.decay ?? 0.5) === (b.decay ?? 0.5) &&
         a.blend === b.blend,
+    vanished: (f) => ({ ...f, decay: 0 }),
 };

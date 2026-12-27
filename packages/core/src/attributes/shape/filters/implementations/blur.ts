@@ -11,4 +11,5 @@ export interface BlurFilter {
 export const blurFilter: FilterData<BlurFilter> = {
     lerp: (from, to, t) => ({ type: "blur", radius: lerpNumber(from.radius, to.radius, t) }),
     equals: (a, b) => a.radius === b.radius,
+    vanished: () => ({ type: "blur", radius: 0 }),
 };

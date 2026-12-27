@@ -4,15 +4,13 @@ import * as v1 from "../v1";
 import * as v2 from "../v2";
 import * as kit from "../unstable";
 import * as shared0 from "../macro";
-import * as shared1 from "../helix";
-import * as shared2 from "../small";
+import * as shared1 from "../small";
 
 /**
  * The root of `@motionscript/biology` is the promised surface, named one by one: a name leaving it breaks a host, a name
  * arriving widens what the package keeps. `./kit` (`unstable.ts`) is everything, and any release may change it.
  */
 const STABLE = [
-    "DnaHelix",
     "MacroMolecule",
     "NODES",
     "SmallMolecule",
@@ -39,7 +37,7 @@ describe("the package surface", () => {
     });
 
     it("carries everything a copied component imports from the kit", () => {
-        for (const module of [shared0, shared1, shared2]) {
+        for (const module of [shared0, shared1]) {
             for (const [name, value] of Object.entries(module)) expect(values(kit)[name], name).toBe(value);
         }
     });

@@ -337,6 +337,36 @@ the place on the whole contour. On an Apple M4 a 1,000 px stroke at 1080p adds
 0.4 ms (80 px airbrush, 54 px chalk with grain), 0.3 ms (60 px bristle, 58 px
 wash) or 0.15 ms (7 px pencil), CPU included.
 
+### 4.4.2 Kept pictures (`keep.rs`, 2026-12-26)
+
+A drawing of hundreds of strokes is the same from one frame to the next but for the stroke under the pen. A live
+surface keeps what a target begins with as a texture, copies it back and draws only what follows.
+
+- **Found by content.** Every op of a heavy target is hashed with all it draws from (paints, images, programs, clips,
+  layers, outlines), each hash folding in those before it. Equal hashes up to op k mean equal pixels up to op k. Nothing
+  is marked by the scene, and the delta protocol has no part in it.
+- **What is kept.** The ops the last frame drew too, up to its last heavy one (a ribbon, or a path of 4 bands over
+  4096 device px), once there are 12. A stroke that lands is drawn onto a copy of the picture before it, not over the
+  rest again. Layers found only inside pictures are not rendered.
+- **Exactness.** A picture has its target's own format, so going on from a copy rounds as drawing everything does.
+  Layer texels can still round the other way: where a layer lies in its atlas page depends on what else is drawn, with or
+  without pictures. That is one 8-bit step in a few channels, two in one or two of them, and three under a blur.
+- **Bounds.** At most 256 MiB, two pictures to a line of strokes; one goes after 240 frames unused (30 once nothing
+  heavy is drawn), and all go with the canvas size, `set_keep(false)` or the device. Textures are destroyed, not dropped.
+- **Off unless asked for.** `createRenderContext(storage, { live: true })`, which a browser session passes. Readbacks,
+  exports, stills, motion blur samples, surfaces and the native replay draw everything. So does a canvas that is encoded
+  or dithered.
+- **Redrawn whole:** a pan or zoom, anything that changes under the drawing, taking back several strokes at once, the
+  first frame of an eraser, and a sweep of the outline cache.
+- **A blend that reads what is under it** (multiply) has that drawn again in half floats, pictures or not, so a multiply
+  stroke over a full drawing stays slow.
+
+300 pencil and ink strokes at 1600×900 (Apple M4, Chrome, GPU included): 85–91 ms a frame before; 5–8 ms held still,
+6–9 ms with a stroke growing on top, 31–35 ms when that stroke multiplies, 75–97 ms in a pan or zoom.
+
+The adapter's half: a path whose command list is frozen (`Object.freeze`) is known by identity, so its string is
+neither built nor parsed again, and a spine is packed once per list of points.
+
 ### 4.5 Risks and decisions for Phase 1
 
 - **Path AA quality: done.** Analytic coverage (above). On a tile of 0.5–2 px
@@ -1106,8 +1136,9 @@ leaf's opacity folds into what its effects read.
   runs in the main-thread WASM instance (it's small, and font bytes are
   shared).
 - **State-keyed render cache**: component render results cached by state hash
-  (see 3.1), plus GPU-side retention of static layers. A layer whose subtree
-  revision didn't change keeps its atlas region across frames. That's the
+  (see 3.1), plus GPU-side retention of static layers. Heavy drawings have it
+  (§4.4.2); a layer of anything else whose subtree revision didn't change could
+  keep its atlas region across frames too. That's the
   next big win after the render graph. Build-side reuse is in (§4.1); with it
   the encode dominates partly animated frames: ~10.8k draws, per-layer
   composites, uniform writes and `CommandEncoder.finish` cost ~7 ms of the
@@ -1141,6 +1172,7 @@ crates/renderer/src/
   coverage_test.rs  CPU port of the shader's path coverage (native tests)
   frame.rs      measure/emit: instances, per-target op lists, layers
   field.rs      inside distance field of a node outline, for glass (§6.2)
+  keep.rs       pictures kept between frames on a live surface (§4.4.2)
   gpu.rs        shared device, pipelines, pool, render-graph executor (levels, atlas pages, backdrops, blur)
   layout_parity_test.rs  holds user-shaders.ts' USER_LAYOUTS equal to gpu.rs's bind group layouts
   fxhash.rs     hasher for the per-frame cache maps

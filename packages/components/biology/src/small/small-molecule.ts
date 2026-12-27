@@ -50,6 +50,8 @@ export const SmallMolecule = component3d({
         /** Change into another molecule: atoms both have slide across, the rest shrink and grow. */
         morphTo: { args: ["molecule"] },
         atomsTo: { args: ["atoms"] },
+        /** With `shading: "lit"`: change what it is made of. */
+        materialTo: { args: ["roughness", "metalness", "glass"] },
         progressTo: { args: ["start", "end"] },
     },
     render: (ctx, s) => ctx.draw(ctx.declaring ? new Graphics3D().sphere({ radius: 1 }) : drawCompound(s)),
@@ -84,7 +86,7 @@ fn vertex(in: VertexIn) -> Vertex {
   v.color = v.position;
   return v;
 }
-fn shade(in: SurfaceIn) -> vec4f { return inked(to_linear(u.colors[u32(in.uv.x + 0.5)].rgb), in.normal, 0.0, in); }
+fn painted(in: SurfaceIn) -> vec4f { return vec4f(to_linear(u.colors[u32(in.uv.x + 0.5)].rgb), 0.0); }
 `)
 
 const sticksWgsl = inkProgram((ink, functions) => `${shared(ink, functions)}
@@ -110,7 +112,7 @@ fn vertex(in: VertexIn) -> Vertex {
   v.color = v.position;
   return v;
 }
-fn shade(in: SurfaceIn) -> vec4f { return inked(to_linear(u.colors[u32(in.uv.x + 0.5)].rgb), in.normal, 0.0, in); }
+fn painted(in: SurfaceIn) -> vec4f { return vec4f(to_linear(u.colors[u32(in.uv.x + 0.5)].rgb), 0.0); }
 `)
 
 const FIXED: readonly Rgba[] = [...ELEMENT_COLORS.map(({ color }) => color), METAL_COLOR].map((color) => colorOps.resolve(color) as Rgba)
@@ -134,18 +136,18 @@ function turned(id: string, like: string | undefined): Compound | null {
 function drawModel(g3: Graphics3D, s: Values<typeof state>, model: CompoundModel, shape: number): void {
     const hydrogen = flatColor(s.hydrogenFill)
     const uniforms = {
-        ...inkUniforms(s.stroke, s.shading, s.finish),
+        ...inkUniforms(s),
         colors: [flatColor(s.fill), hydrogen, ...FIXED].flat(),
         atoms: s.atoms, start: s.start, end: s.end, shape, hydrogens: hydrogen[3] > 0,
     }
     const { store, radius } = model
     const weight = outlineWeight(s.stroke)
     const reach = radius * 2
-    for (const pass of inkPasses(atomsWgsl(s.finish), { uniforms, buffers: { atoms: store.buffers.atoms }, reach }, weight)) {
+    for (const pass of inkPasses(atomsWgsl, s, { uniforms, buffers: { atoms: store.buffers.atoms }, reach }, weight)) {
         g3.particles({ count: model.atoms, geometry: ballFor(model.atoms), ...pass })
     }
     if (model.sticks === 0) return
-    for (const pass of inkPasses(sticksWgsl(s.finish), { uniforms, buffers: { atoms: store.buffers.atoms, sticks: store.buffers.sticks }, reach }, weight)) {
+    for (const pass of inkPasses(sticksWgsl, s, { uniforms, buffers: { atoms: store.buffers.atoms, sticks: store.buffers.sticks }, reach }, weight)) {
         g3.particles({ count: model.sticks, geometry: ROD, ...pass })
     }
 }

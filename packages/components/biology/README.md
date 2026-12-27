@@ -1,9 +1,8 @@
 # @motionscript/biology
 
 Biology for [Motion Script](https://motionscript.dev), in 3D scenes: `MacroMolecule`, a protein, RNA,
-a complex or a whole virus from its measured atoms; `DnaHelix`, a double helix from a typed sequence;
-and `SmallMolecule`, anything from oxygen to penicillin by name. Hand `NODES` to the engine through your
-project entry, and a document can name `macroMolecule`, `dnaHelix` and `smallMolecule`:
+a complex or a whole virus from its measured atoms; and `SmallMolecule`, anything from oxygen to penicillin by name. Hand `NODES` to the engine through your
+project entry, and a document can name `macroMolecule` and `smallMolecule`:
 
 ```ts
 // src/project.ts
@@ -14,9 +13,7 @@ bioRegistry.use(bioUrlSource('https://data.example.com/bio'));
 export const nodes = NODES;
 ```
 
-`macroMolecule` and `smallMolecule` draw nothing until a source of molecules is registered; `dnaHelix`
-needs none. Docs: [MacroMolecule](https://motionscript.dev/docs/components/biology/macro-molecule),
-[DnaHelix](https://motionscript.dev/docs/components/biology/dna-helix),
+Both draw nothing until a source of molecules is registered. Docs: [MacroMolecule](https://motionscript.dev/docs/components/biology/macro-molecule),
 [SmallMolecule](https://motionscript.dev/docs/components/biology/small-molecule).
 
 This package is written against [`@motionscript/sdk`](https://github.com/motionscript-dev/motionscript/tree/main/packages/sdk),
@@ -36,7 +33,7 @@ npm install @motionscript/biology @motionscript/sdk
 | `@motionscript/biology/kit` | Everything (`src/unstable.ts`): the file readers, the catalogue, the geometry and the shaders. **Unstable**: any release may change it. |
 | `@motionscript/biology/data/*` | The molecules the package ships (see [The data](#the-data)). |
 
-## What holds for all three
+## What holds for both
 
 - **One scene unit is one nanometre**, so molecules in one scene are their true sizes beside each other.
   Fit one to the picture with the camera's `distance` or the node's `scale`.
@@ -44,6 +41,8 @@ npm install @motionscript/biology @motionscript/sdk
   zoom) and shade in printed dots. `shading: "soft"` is matte clay and `"flat"` is colour alone. The dots
   take the outline's colour. They fall away from the scene's main light, so give the scene one.
   A theme's `finish` takes the place of `shading`; the outline stays the node's own `stroke`.
+- **Or a material**: `shading: "lit"` lights a molecule as a mesh is lit, with `roughness`, `metalness`
+  and `glass`, and `materialTo` changes them.
 - **Chain colours follow the theme** (`series-1`…) and `highlightFill` its `accent`. The ink does not:
   a dark theme's `ink` is light, and shade is dark on any ground.
 - **Everything moves on the GPU.** A molecule's tables are built once and kept; a tween only changes the

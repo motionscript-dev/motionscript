@@ -1,4 +1,4 @@
-import type { ModedEffect, EffectData } from "../effect-data";
+import { resolveEffectColor, type ModedEffect, type EffectData } from "../effect-data";
 import { defineEffect, effectDataOf, param, type EffectFields } from "../spec";
 
 /** A shadow cast from the node's **alpha silhouette** rather than its geometry. A shape's `shadow` fills the node's outline, right for a rect or star but wrong for anything whose form comes from *pixels* (a cut-out PNG, alpha video, text, a subtree), which would cast a blurred rectangle. Computed from what the node drew, as {@link OutlineEffect} is to `stroke`. Offsets are in scene axes (positive `y` lifts the shadow), matching `ShadowProp.offset`, not the shader's y-down device space. */
@@ -15,6 +15,11 @@ export const dropShadowSpec = defineEffect({
     onlyOn: "foreground",
     // Nowhere to fall, no softness and no growth: nothing of it is ever visible.
     neutral: { offsetX: 0, offsetY: 0, blur: 0, spread: 0 },
+    // A shadow under its node still shows through what is see-through.
+    vanish: (e) => {
+        const [r, g, b] = resolveEffectColor(e.color);
+        return { ...e, color: [r, g, b, 0] };
+    },
     params: {
         /** Horizontal displacement in pixels. */
         offsetX: param.number({ default: 0, unit: "px", label: "shadowX" }),

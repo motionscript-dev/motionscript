@@ -57,6 +57,7 @@
     "@motionscript/runtime": "workspace:^",
     "@motionscript/sdk": "workspace:^",
     "@motionscript/server": "workspace:^",
+    "@motionscript/ui-import": "workspace:^",
     "esbuild": "catalog:"
   },
   "devDependencies": {

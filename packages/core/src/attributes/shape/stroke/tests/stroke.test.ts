@@ -295,19 +295,19 @@ describe('strokeOps.lerp', () => {
         expect(strokeOps.lerp(same, same, 0.5)).toBe(same);
     });
 
-    it('carries a layer the other side lacks, unchanged and un-faded', () => {
+    it('fades a layer the other side lacks, at its own width', () => {
         const one = strokeOps.resolve({ weight: 3 });
-        const two = strokeOps.resolve([{ weight: 5 }, { weight: 7 }]);
+        const two = strokeOps.resolve([{ weight: 3 }, { weight: 7, fill: 'black' }]);
         const grown = strokeOps.lerp(one, two, 0.25);
-        expect(grown).toHaveLength(2);
-        expect(grown[1]).toBe(two[1]);
-        const shrunk = strokeOps.lerp(two, one, 0.25);
-        expect(shrunk).toHaveLength(2);
-        expect(shrunk[1]).toBe(two[1]);
+        expect(grown[1].weight).toBe(7);
+        expect(grown[1].fill[0].opacity).toBeCloseTo(0.25);
+        expect(strokeOps.lerp(two, one, 0.25)[1].fill[0].opacity).toBeCloseTo(0.75);
     });
 
-    it('tweens an empty array to a layer by taking the layer as it is', () => {
-        const to = strokeOps.resolve({ weight: 4 });
-        expect(strokeOps.lerp([], to, 0.5)[0]).toBe(to[0]);
+    it('drops a faded layer at t = 1, down to none', () => {
+        const two = strokeOps.resolve([{ weight: 5 }, { weight: 7 }]);
+        expect(strokeOps.lerp(two, strokeOps.resolve({ weight: 5 }), 1)).toHaveLength(1);
+        expect(strokeOps.lerp(two, [], 1)).toEqual([]);
+        expect(strokeOps.lerp([], two, 1)).toEqual(two);
     });
 });

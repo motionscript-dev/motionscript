@@ -779,20 +779,27 @@ describe('effectsOps.lerp', () => {
         expect(out[2]).toMatchObject({ type: 'invert' });
     });
 
-    it('carries an effect present on one side only, unchanged, at any t', () => {
-        const only = Effects.invert(1).list;
+    it('fades an effect one side lacks from or to drawing nothing, gone at t = 1', () => {
         const from = [...blur(2)];
-        const to = [...blur(2), ...only];
-        for (const t of [0, 0.25, 1]) {
-            expect(effectsOps.lerp(from, to, t)[1]).toBe(only[0]);
-            expect(effectsOps.lerp(to, from, t)[1]).toBe(only[0]);
-        }
+        const to = [...blur(2), ...blur(8)];
+        expect(effectsOps.lerp(from, to, 0.25)[1]).toMatchObject({ type: 'blur', radius: 2 });
+        expect(effectsOps.lerp(to, from, 0.25)[1]).toMatchObject({ type: 'blur', radius: 6 });
+        expect(effectsOps.lerp(to, from, 1)).toHaveLength(1);
+        expect(effectsOps.lerp([], to, 0.5)[0]).toMatchObject({ radius: 1 });
+        expect(effectsOps.lerp(to, [], 1)).toEqual([]);
     });
 
-    it('takes an effect as it is when the other side has none', () => {
-        const to = blur(6);
-        expect(effectsOps.lerp([], to, 0.5)[0]).toBe(to[0]);
-        expect(effectsOps.lerp(to, [], 0.5)[0]).toBe(to[0]);
+    it('fades a drop shadow by its colour too, keeping its hue', () => {
+        const shadow = Effects.dropShadow({ color: 'red' }).list;
+        const [mid] = effectsOps.lerp([], shadow, 0.5) as Array<{ color: number[] }>;
+        expect(mid.color).toEqual([1, 0, 0, 0.5]);
+    });
+
+    it('switches an effect with no neutral form at the midpoint', () => {
+        const only = Effects.threshold(0.5).list;
+        expect(effectsOps.lerp(only, [], 0.49)).toEqual(only);
+        expect(effectsOps.lerp(only, [], 0.5)).toEqual([]);
+        expect(effectsOps.lerp([], only, 0.5)).toEqual(only);
     });
 
     it('gives an empty array for two distinct empty arrays', () => {

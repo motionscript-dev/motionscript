@@ -13,14 +13,6 @@
       ]
     },
     {
-      "name": "dna-helix",
-      "description": "A double helix built from a typed sequence, that twists, unzips, is cut and grows.",
-      "root": "src/helix",
-      "files": [
-        "dna-helix.ts"
-      ]
-    },
-    {
       "name": "small-molecule",
       "description": "A small molecule by name, as balls and sticks or full-size atoms, that changes into another.",
       "root": "src/small",

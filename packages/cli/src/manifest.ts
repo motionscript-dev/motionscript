@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { FONTS_DIR } from './paths.js';
 
 // The engine draws only what a manifest declares: an undeclared image draws nothing and an undeclared font shapes
@@ -74,7 +75,7 @@ export function scanAssets(publicDir: string, options: { ffprobe?: string | null
         const sizeBytes = fs.statSync(file).size;
         if (FONT.has(ext)) {
             const named = faceOf(path.basename(rel, path.extname(rel)));
-            const read = ext === '.ttf' || ext === '.otf' ? readFontFace(file) : null;
+            const read = readFontFace(file);
             const face = { family: read?.family ?? named.family, weight: read?.weight ?? named.weight, italic: named.italic || Boolean(read?.italic) };
             manifest.font[fontKey(face)] = { src, fontFamily: face.family, fontWeight: face.weight, sizeBytes };
             for (const family of new Set([baseFamily(face.family), named.family])) {
@@ -166,33 +167,27 @@ export function faceOf(name: string): FontFace {
 }
 
 /**
- * The family, weight and slant a TrueType or OpenType file declares (`name` IDs 16 then 1, `OS/2` weight class and
- * italic bit), or `null` for a file it cannot read. The engine matches a text's `fontFamily` against this family, so
- * `PlayfairDisplay-Bold.ttf` declares "Playfair Display" whatever the file is called.
+ * The family, weight and slant a TrueType, OpenType, WOFF or WOFF2 file declares (`name` IDs 16 then 1, `OS/2` weight
+ * class and italic bit), or `null` for a file it cannot read. The engine matches a text's `fontFamily` against this
+ * family, so `PlayfairDisplay-Bold.ttf` declares "Playfair Display" whatever the file is called.
  */
 export function readFontFace(file: string | Buffer): Partial<FontFace> | null {
     try {
-        const b = typeof file === 'string' ? fs.readFileSync(file) : file;
-        const tables = new Map<string, number>();
-        const count = b.readUInt16BE(4);
-        for (let i = 0; i < count; i++) {
-            const at = 12 + i * 16;
-            tables.set(b.toString('latin1', at, at + 4), b.readUInt32BE(at + 8));
-        }
+        const tables = fontTables(typeof file === 'string' ? fs.readFileSync(file) : file);
         const out: Partial<FontFace> = {};
         const name = tables.get('name');
         if (name !== undefined) {
-            const records = b.readUInt16BE(name + 2);
-            const strings = name + b.readUInt16BE(name + 4);
+            const records = name.readUInt16BE(2);
+            const strings = name.readUInt16BE(4);
             const found = new Map<number, string>();
             for (let i = 0; i < records; i++) {
-                const at = name + 6 + i * 12;
-                const platform = b.readUInt16BE(at);
-                const language = b.readUInt16BE(at + 4);
-                const id = b.readUInt16BE(at + 6);
+                const at = 6 + i * 12;
+                const platform = name.readUInt16BE(at);
+                const language = name.readUInt16BE(at + 4);
+                const id = name.readUInt16BE(at + 6);
                 if (id !== 1 && id !== 16) continue;
-                const start = strings + b.readUInt16BE(at + 10);
-                const raw = b.subarray(start, start + b.readUInt16BE(at + 8));
+                const start = strings + name.readUInt16BE(at + 10);
+                const raw = name.subarray(start, start + name.readUInt16BE(at + 8));
                 if (platform === 3 && (language === 0x409 || !found.has(id))) {
                     found.set(id, Buffer.from(raw).swap16().toString('utf16le'));
                 } else if (platform === 1 && !found.has(id)) {
@@ -204,14 +199,67 @@ export function readFontFace(file: string | Buffer): Partial<FontFace> | null {
         }
         const os2 = tables.get('OS/2');
         if (os2 !== undefined) {
-            const weight = b.readUInt16BE(os2 + 4);
+            const weight = os2.readUInt16BE(4);
             if (weight >= 1 && weight <= 1000) out.weight = weight;
-            out.italic = (b.readUInt16BE(os2 + 62) & 1) === 1;
+            out.italic = (os2.readUInt16BE(62) & 1) === 1;
         }
         return out;
     } catch {
         return null;
     }
+}
+
+// WOFF2 names these by index in its table directory; `glyf` and `loca` are the two it transforms by default.
+const WOFF2_TAGS: Record<number, string> = { 5: 'name', 6: 'OS/2', 10: 'glyf', 11: 'loca' };
+
+/** A font file's tables by tag; of a WOFF2, those in {@link WOFF2_TAGS}. */
+function fontTables(b: Buffer): Map<string, Buffer> {
+    const signature = b.toString('latin1', 0, 4);
+    const tables = new Map<string, Buffer>();
+    if (signature === 'wOF2') {
+        // A collection's directory has more after it: not read.
+        if (b.toString('latin1', 4, 8) === 'ttcf') return tables;
+        let at = 48;
+        const length = () => {
+            let value = 0, byte: number;
+            do {
+                byte = b.readUInt8(at++);
+                value = value * 128 + (byte & 0x7f);
+            } while (byte & 0x80);
+            return value;
+        };
+        const spans: Array<[string, number, number]> = [];
+        let offset = 0;
+        for (let i = b.readUInt16BE(12); i > 0; i--) {
+            const flags = b.readUInt8(at++);
+            let tag = WOFF2_TAGS[flags & 0x3f] ?? '';
+            if ((flags & 0x3f) === 0x3f) {
+                tag = b.toString('latin1', at, at + 4);
+                at += 4;
+            }
+            let size = length();
+            const transformed = tag === 'glyf' || tag === 'loca' ? flags >> 6 === 0 : flags >> 6 !== 0;
+            if (transformed) size = length();
+            spans.push([tag, offset, size]);
+            offset += size;
+        }
+        const data = zlib.brotliDecompressSync(b.subarray(at, at + b.readUInt32BE(20)));
+        for (const [tag, start, size] of spans) tables.set(tag, data.subarray(start, start + size));
+        return tables;
+    }
+    const woff = signature === 'wOFF';
+    const count = b.readUInt16BE(woff ? 12 : 4);
+    for (let i = 0; i < count; i++) {
+        const at = woff ? 44 + i * 20 : 12 + i * 16;
+        // Read first: a directory that runs past the file is not a font.
+        const offset = b.readUInt32BE(at + (woff ? 4 : 8));
+        const size = b.readUInt32BE(at + (woff ? 8 : 12));
+        const tag = b.toString('latin1', at, at + 4);
+        if (tag !== 'name' && tag !== 'OS/2') continue;
+        const raw = b.subarray(offset, offset + size);
+        tables.set(tag, woff && size < b.readUInt32BE(at + 12) ? zlib.inflateSync(raw) : raw);
+    }
+    return tables;
 }
 
 function listFiles(dir: string, prefix = ''): string[] {

@@ -25,21 +25,9 @@ function styleOver(runs: readonly ResolvedTextRun[], start: number, end: number)
     return out as RunStyle;
 }
 
-/** A shadow lying flat under its letters, unseen: where one a side lacks grows from. */
-const flat = (sh: ShadowResolved): ShadowResolved => ({ ...sh, blur: 0, offset: { x: 0, y: 0 }, fill: sh.fill.map((f) => ({ ...f, opacity: 0 }) as FillResolved) });
-
-function mixShadows(a: readonly ShadowResolved[], b: readonly ShadowResolved[], t: number): ShadowResolved[] {
-    const n = Math.max(a.length, b.length);
-    return shadowOps.lerp(
-        Array.from({ length: n }, (_, i) => a[i] ?? flat(b[i])),
-        Array.from({ length: n }, (_, i) => b[i] ?? flat(a[i])),
-        t,
-    );
-}
-
 function mixField(k: Field, a: unknown, b: unknown, t: number): unknown {
     if (k === "fill") return fillOps.lerp((a ?? []) as FillResolved[], (b ?? []) as FillResolved[], t);
-    if (k === "shadow") return mixShadows((a ?? []) as ShadowResolved[], (b ?? []) as ShadowResolved[], t);
+    if (k === "shadow") return shadowOps.lerp((a ?? []) as ShadowResolved[], (b ?? []) as ShadowResolved[], t);
     if (k === "stroke") return strokeOps.lerp((a ?? []) as StrokeResolved[], (b ?? []) as StrokeResolved[], t);
     if (typeof a === "number" && typeof b === "number") return lerpNumber(a, b, t);
     return t < 0.5 ? a : b;

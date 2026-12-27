@@ -310,6 +310,7 @@ export type {
 export { Canvas3D } from '../components/builtins/three/canvas3d';
 export type { Node3D } from '../components/trees';
 export { Callout3D, type Callout3DProps } from '../components/builtins/three/callout3d';
+export { Sketch3D, type Sketch3DProps } from '../components/builtins/three/sketch3d';
 // The 3D scene graph: components, each placed by its transform.
 export {
     Group3D,

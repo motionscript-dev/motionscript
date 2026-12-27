@@ -130,8 +130,10 @@ impl Renderer3D {
         }
 
         let metalness = if m.maps.metalness.is_some() && flags & F_METALNESS == 0 { 0.0 } else { m.metalness };
-        let coat = if lit { m.coat } else { Coat::default() };
-        let glass = if lit { m.glass } else { Glass::default() };
+        // A surface shader may be coated or of glass too; only one with `fn surface` is lit to show it.
+        let clear = lit || (m.kind == MaterialKind::User && !lines);
+        let coat = if clear { m.coat } else { Coat::default() };
+        let glass = if clear { m.glass } else { Glass::default() };
         let dash = m.dash.unwrap_or([0.0; 3]);
         Dressed {
             uniform: DrawU {

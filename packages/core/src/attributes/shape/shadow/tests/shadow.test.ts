@@ -175,20 +175,28 @@ describe('shadowOps.lerp – inner and one-sided layers', () => {
         expect(shadowOps.lerp(from, to, 1)[0].inner).toBe(true);
     });
 
-    it('carries a layer the other side lacks, unchanged', () => {
+    it('fades a layer the other side lacks in from flat and clear, as CSS pads a shorter list', () => {
         const one = shadowOps.resolve({ blur: 3 });
-        const two = shadowOps.resolve([{ blur: 5 }, { blur: 7 }]);
-        const grown = shadowOps.lerp(one, two, 0.25);
-        expect(grown).toHaveLength(2);
-        expect(grown[1]).toBe(two[1]);
-        const shrunk = shadowOps.lerp(two, one, 0.25);
-        expect(shrunk).toHaveLength(2);
-        expect(shrunk[1]).toBe(two[1]);
+        const two = shadowOps.resolve([{ blur: 3 }, { blur: 8, spread: 4, offset: { x: 0, y: -6 }, fill: 'black' }]);
+        const [, grown] = shadowOps.lerp(one, two, 0.25);
+        expect(grown).toMatchObject({ blur: 2, spread: 1, offset: { x: 0, y: -1.5 } });
+        expect(grown.fill[0].opacity).toBeCloseTo(0.25);
+        const [, shrunk] = shadowOps.lerp(two, one, 0.25);
+        expect(shrunk).toMatchObject({ blur: 6, spread: 3 });
+        expect(shrunk.fill[0].opacity).toBeCloseTo(0.75);
     });
 
-    it('takes a layer as it is when the other side is empty', () => {
-        const to = shadowOps.resolve({ blur: 4 });
-        expect(shadowOps.lerp([], to, 0.5)[0]).toBe(to[0]);
-        expect(shadowOps.lerp(to, [], 0.5)[0]).toBe(to[0]);
+    it('drops a faded layer at t = 1, down to none', () => {
+        const two = shadowOps.resolve([{ blur: 5 }, { blur: 7 }]);
+        expect(shadowOps.lerp(two, shadowOps.resolve({ blur: 5 }), 1)).toHaveLength(1);
+        expect(shadowOps.lerp(two, [], 1)).toEqual([]);
+        expect(shadowOps.lerp([], two, 1)).toEqual(two);
+    });
+
+    it('does not let an overshooting ease push a fading layer past its ends', () => {
+        const one = shadowOps.resolve({ blur: 4, fill: 'black' });
+        expect(shadowOps.lerp(one, [], 1.1)).toEqual([]);
+        expect(shadowOps.lerp([], one, 1.1)).toEqual(one);
+        expect(shadowOps.lerp([], one, -0.1)[0].blur).toBe(0);
     });
 });

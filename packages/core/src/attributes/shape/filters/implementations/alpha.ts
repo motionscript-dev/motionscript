@@ -11,4 +11,5 @@ export interface AlphaFilter {
 export const alphaFilter: FilterData<AlphaFilter> = {
     lerp: (from, to, t) => ({ type: "alpha", amount: lerpNumber(from.amount, to.amount, t) }),
     equals: (a, b) => a.amount === b.amount,
+    vanished: () => ({ type: "alpha", amount: 1 }),
 };

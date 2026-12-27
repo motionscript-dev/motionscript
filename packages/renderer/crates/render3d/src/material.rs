@@ -343,7 +343,7 @@ impl MaterialDesc {
 
     /// Whether there is more to its light than its own roughness and metalness.
     pub fn layered(&self, lines: bool) -> bool {
-        self.kind == MaterialKind::Lit
+        matches!(self.kind, MaterialKind::Lit | MaterialKind::User)
             && !lines
             && (self.sheen.color != Vec3::ZERO || self.brushed.amount != 0.0 || self.film.amount > 0.0 || self.coat.amount > 0.0 || self.glass.amount > 0.0)
     }
@@ -664,7 +664,15 @@ pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
                 read_maps(r, &mut m)?;
             }
         }
-        MaterialKind::User => m.surface = Some(SurfaceDesc { shader: read_shader(r)?, mirror: r.u()? != 0, reach: or(r.f()?, 0.0), steps: r.u()?, volume }),
+        MaterialKind::User => {
+            m.surface = Some(SurfaceDesc { shader: read_shader(r)?, mirror: r.u()? != 0, reach: or(r.f()?, 0.0), steps: r.u()?, volume });
+            // A surface may be coated or of glass, as a lit material is.
+            if !volume {
+                m.ior = r.f()?;
+                m.coat = Coat { amount: r.f()?, roughness: r.f()? };
+                m.glass = Glass { amount: r.f()?, thickness: r.f()?, tint: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE), depth: r.f()? };
+            }
+        }
         _ => {}
     }
     let blends = has(0)

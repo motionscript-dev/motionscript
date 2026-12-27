@@ -77,7 +77,7 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
         // Raw vertex data — the one case that is a walk, because there is nothing
         // else to read it off.
         case "buffer":
-            return positionBounds3(geometry.position);
+            return geometry.bounds ?? positionBounds3(geometry.position);
 
         // A derived geometry has its source's extent: an outline of a shape is
         // the same size as the shape.

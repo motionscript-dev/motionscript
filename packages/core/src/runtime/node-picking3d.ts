@@ -117,6 +117,8 @@ export interface Node3DFrame {
      * has an extent core can measure (a light; a model, whose file core never reads) or it is hidden.
      */
     bounds: Box3 | null;
+    /** The same, in the scene's own frame: where the node stands, for placing something beside or in front of it. */
+    sceneBounds: Box3 | null;
 }
 
 const ORIGIN_3D: Vector3 = { x: 0, y: 0, z: 0 };
@@ -156,6 +158,7 @@ export function projectNode3D(
         parentPoints: project(parent, placed),
         localPoints: project(own, localPoints),
         bounds: projection.localBounds,
+        sceneBounds: projection.boxes.get(entry.node.id) ?? null,
     };
 }
 

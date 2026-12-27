@@ -358,6 +358,16 @@ describe('projectNode3DAt', () => {
         expect(projected?.origin?.y).toBeCloseTo(box.center.y, 6);
     });
 
+    it("says where the node stands in the scene, through its own placement and its parents'", () => {
+        const canvas = viewport([
+            new SceneCamera({ position: [0, 0, 12], lookAt: 0 }),
+            new Group3D({ position: [1, 0, 0], children: [new Box3D({ y: 2, width: 2, height: 1, depth: 4 })] } as any),
+        ]);
+        const { bounds, sceneBounds } = projectNode3DAt(canvas, '1.0', [], [])!;
+        expect(bounds).toEqual({ min: { x: -1, y: -0.5, z: -2 }, max: { x: 1, y: 0.5, z: 2 } });
+        expect(sceneBounds).toEqual({ min: { x: 0, y: 1.5, z: -2 }, max: { x: 2, y: 2.5, z: 2 } });
+    });
+
     it("resolves parentPoints in the parent's frame and localPoints in the mesh's own", () => {
         // The box sits inside a `Group3D` with no transform of its own — so its
         // *parent* frame is world space — but is itself turned 90° about Y,

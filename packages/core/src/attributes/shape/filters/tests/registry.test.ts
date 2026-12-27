@@ -121,20 +121,26 @@ describe('lerpFilterArray', () => {
         expect(lerpFilterArray(from, to, 0.5)).toEqual([{ type: 'blur', radius: 4 }]);
     });
 
-    it('keeps extra source entries when the target is shorter', () => {
-        const from: AnyFilter[] = [{ type: 'blur', radius: 2 }, { type: 'alpha', amount: 1 }];
+    it('fades an extra source entry out, gone at t = 1', () => {
+        const from: AnyFilter[] = [{ type: 'blur', radius: 2 }, { type: 'alpha', amount: 0.5 }];
         const to: AnyFilter[] = [{ type: 'blur', radius: 2 }];
-        const out = lerpFilterArray(from, to, 0.5);
-        expect(out).toHaveLength(2);
-        expect(out[1]).toEqual({ type: 'alpha', amount: 1 });
+        expect(lerpFilterArray(from, to, 0.5)[1]).toEqual({ type: 'alpha', amount: 0.75 });
+        expect(lerpFilterArray(from, to, 1)).toEqual(to);
     });
 
-    it('keeps extra target entries when the source is shorter', () => {
+    it('fades an extra target entry in', () => {
         const from: AnyFilter[] = [{ type: 'blur', radius: 2 }];
         const to: AnyFilter[] = [{ type: 'blur', radius: 2 }, { type: 'alpha', amount: 0.5 }];
-        const out = lerpFilterArray(from, to, 0.5);
-        expect(out).toHaveLength(2);
-        expect(out[1]).toEqual({ type: 'alpha', amount: 0.5 });
+        expect(lerpFilterArray(from, to, 0.5)[1]).toEqual({ type: 'alpha', amount: 0.75 });
+        expect(lerpFilterArray(from, to, 1)).toEqual(to);
+    });
+
+    it('switches an entry with no neutral form at the midpoint', () => {
+        const only: AnyFilter[] = [{ type: 'posterizeTime', fps: 12 }];
+        expect(lerpFilterArray(only, [], 0.49)).toEqual(only);
+        expect(lerpFilterArray(only, [], 0.5)).toEqual([]);
+        expect(lerpFilterArray([], only, 0.49)).toEqual([]);
+        expect(lerpFilterArray([], only, 0.5)).toEqual(only);
     });
 });
 
@@ -214,11 +220,11 @@ describe('hasFilter', () => {
 });
 
 describe('lerpOptionalFilters – one-sided and matching', () => {
-    it('takes the filters of a side that has them when the other has none, unchanged and un-faded', () => {
+    it('fades the filters of the one side that has them', () => {
         const only: AnyFilter[] = [{ type: 'blur', radius: 8 }];
-        expect(lerpOptionalFilters(undefined, only, 0.25)).toEqual(only);
-        expect(lerpOptionalFilters(only, undefined, 0.75)).toEqual(only);
-        expect(lerpOptionalFilters([], only, 0.5)).toEqual(only);
+        expect(lerpOptionalFilters(undefined, only, 0.25)).toEqual([{ type: 'blur', radius: 2 }]);
+        expect(lerpOptionalFilters(only, undefined, 0.75)).toEqual([{ type: 'blur', radius: 2 }]);
+        expect(lerpOptionalFilters(only, undefined, 1)).toBeUndefined();
     });
 
     it('answers a new array rather than the one it was given', () => {
@@ -226,10 +232,10 @@ describe('lerpOptionalFilters – one-sided and matching', () => {
         expect(lerpOptionalFilters(undefined, only, 0.5)).not.toBe(only);
     });
 
-    it('lerps matched indices and keeps the rest, in one pass', () => {
+    it('lerps matched indices and fades the rest, in one pass', () => {
         const from: AnyFilter[] = [{ type: 'blur', radius: 0 }];
         const to: AnyFilter[] = [{ type: 'blur', radius: 10 }, { type: 'alpha', amount: 0.3 }];
-        expect(lerpOptionalFilters(from, to, 0.5)).toEqual([{ type: 'blur', radius: 5 }, { type: 'alpha', amount: 0.3 }]);
+        expect(lerpOptionalFilters(from, to, 0.5)).toEqual([{ type: 'blur', radius: 5 }, { type: 'alpha', amount: 0.65 }]);
     });
 
     it('switches two different types at t = 0.5', () => {
