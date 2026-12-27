@@ -6,7 +6,7 @@ import { worldAnchors } from "@/components/trees/2d/node-transform";
 import { spaceChildFrame, spaceChildOrder, spaceFrameForChildren, spaceFrameOf, spaceRootFrame } from "@/components/trees/2d/node-space";
 import { multiplyAffine3, spaceScreenMatrix } from "@/attributes/layout/space3d";
 import { nodePath } from "@/project/tree";
-import { collectBoxes3D, isViewport3D, pickNode3D, projectNode3D, type Canvas3DFrame, type Node3DFrame, type Viewport3D } from "./node-picking3d";
+import { collectBoxes3D, isViewport3D, pickNode3D, projectNode3D, projectScene3D, type Canvas3DFrame, type Node3DFrame, type Viewport3D } from "./node-picking3d";
 import type { Vector3 } from "@/render3d/vector3";
 
 /**
@@ -516,7 +516,26 @@ function childSlots(node: Node2D): readonly (Node2D | null)[] {
 }
 
 function canvas3DFrame(canvas: Viewport3D, path: string): Canvas3DFrame {
-    return { box: nodeBox(canvas, path), matrix: renderMatrix(canvas) };
+    const box = nodeBox(canvas, path);
+    const rect = canvas._sceneView?.rect;
+    if (!rect) return { box, matrix: renderMatrix(canvas) };
+    const b = canvas._localBounds();
+    const sx = rect.width / b.width, sy = rect.height / b.height;
+    return {
+        box: { ...box, rotation: 0, scale: sx, scaleX: sx, scaleY: sy },
+        matrix: { a: sx, b: 0, c: 0, d: sy, e: rect.x - sx * b.x, f: -rect.y + sy * b.y },
+    };
+}
+
+/** Points of the scene in the viewport at `path`; `null` when there is none. See {@link projectScene3D}. */
+export function projectScene3DAt(root: Node2D, path: string, points: readonly Vector3[]): (Vector2 | null)[] | null {
+    const node = nodeAt(root, path);
+    return isViewport3D(node) ? projectScene3D(node, canvas3DFrame(node, path), points) : null;
+}
+
+/** What a {@link SceneView} of `canvas` shows under `point`: one of its 3D nodes, or nothing. */
+export function pickSceneView(canvas: Viewport3D, path: string, point: Vector2, tolerance = 0): NodeBox | null {
+    return pickNode3D(canvas, canvas3DFrame(canvas, path), point, tolerance, path);
 }
 
 function containsPoint(node: Node2D, point: Vector2, tolerance: number): boolean {

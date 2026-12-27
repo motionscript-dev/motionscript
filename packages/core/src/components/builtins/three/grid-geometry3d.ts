@@ -31,11 +31,11 @@ export function gridGeometry3D(options: Grid3DOptions): BufferGeometry3D {
 
   const half = size / 2
   const step = size / divisions
-  const minor = rgb(options.minorColor)
-  const major = rgb(options.majorColor)
-  const axisX = rgb(options.axisXColor)
-  const axisZ = rgb(options.axisZColor)
-  const fadeTo = rgb(options.fadeTo)
+  const minor = linearRgb(options.minorColor)
+  const major = linearRgb(options.majorColor)
+  const axisX = linearRgb(options.axisXColor)
+  const axisZ = linearRgb(options.axisZColor)
+  const fadeTo = linearRgb(options.fadeTo)
 
   const position: number[] = []
   const color: number[] = []
@@ -118,7 +118,7 @@ function pushFaded(
 }
 
 /** A colour as the linear RGB triple a vertex attribute holds. `resolveColor3D` gives normalized sRGB but three reads vertex colours as **linear**; skipping the conversion paints an sRGB 0.16 at about 0.4 (a grid that shouts instead of whispering). */
-function rgb(value: Color): [number, number, number] {
+export function linearRgb(value: Color): [number, number, number] {
   const [r, g, b] = resolveColor3D(value)
   return [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b)]
 }

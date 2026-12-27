@@ -67,7 +67,7 @@ backdrop behind the graph.
 | Command | Args | Animates |
 |---|---|---|
 | `rangeTo` | `{ xRange?, yRange?, zRange? }` | The window of values shown; everything inside follows |
-| `orbitTo` | `{ orbit?, elevation?, zoom? }` | The default camera, from `canvas3d` |
+| `orbitTo` | `{ orbit?, elevation?, zoom?, target?, frustumHeight? }` | The default camera, from `canvas3d` |
 
 ```tsx
 { id: 'zoom', type: 'rangeTo', targetId: 'axes', at: 0, duration: 1,

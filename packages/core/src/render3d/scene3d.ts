@@ -173,6 +173,21 @@ export class Scene3D extends RenderContext3D {
         this.#origin = past && { viewport, past };
     }
 
+    /**
+     * What it recorded, seen by `camera` instead: fog and post passes are left out, which are tuned to where the
+     * scene's own camera stands. @internal
+     */
+    _seenBy(camera: CameraData3D): Scene3D {
+        const seen = new Scene3D();
+        seen.elapsed = this.elapsed;
+        seen.#origin = this.#origin;
+        seen._ops = this._ops.filter((op) => op.kind !== "camera");
+        seen._environment = this._environment;
+        seen._shadows = this._shadows;
+        seen._tone = this._tone;
+        return seen.camera(camera);
+    }
+
     /** The simulations this scene reads, each with the uniforms every step so far had: what a backend replays them from. A scene of no clip takes them as constant. */
     sims(): readonly Sim3D[] {
         const origin = this.#origin;
