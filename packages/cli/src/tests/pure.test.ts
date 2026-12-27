@@ -244,6 +244,24 @@ describe('the asset manifest', () => {
         expect(readFontFace(Buffer.from('not a font'))).toBeNull();
     });
 
+    it('reads the family inside a WOFF2', () => {
+        // One table, `name` or `OS/2` by its known index, in a single Brotli stream.
+        const ttf = fakeFont('DM Mono', 500);
+        const tables = Array.from({ length: ttf.readUInt16BE(4) }, (_, i) => {
+            const at = 12 + i * 16;
+            const from = ttf.readUInt32BE(at + 8);
+            return { tag: ttf.toString('latin1', at, at + 4), body: ttf.subarray(from, from + ttf.readUInt32BE(at + 12)) };
+        });
+        const data = zlib.brotliCompressSync(Buffer.concat(tables.map((t) => t.body)));
+        const header = Buffer.alloc(48);
+        header.write('wOF2');
+        header.writeUInt16BE(tables.length, 12);
+        header.writeUInt32BE(data.length, 20);
+        // Lengths under 128 are a UIntBase128 byte; the larger take two.
+        const directory = tables.flatMap((t) => [t.tag === 'name' ? 5 : 6, ...(t.body.length < 128 ? [t.body.length] : [0x80 | (t.body.length >> 7), t.body.length & 0x7f])]);
+        expect(readFontFace(Buffer.concat([header, Buffer.from(directory), data]))).toEqual({ family: 'DM Mono', weight: 500, italic: false });
+    });
+
     it('declares a static instance under the family a person writes, and under its file name', () => {
         expect(baseFamily('DM Sans 9pt')).toBe('DM Sans');
         expect(baseFamily('Space Grotesk Light')).toBe('Space Grotesk');

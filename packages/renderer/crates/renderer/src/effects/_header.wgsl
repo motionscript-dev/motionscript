@@ -96,7 +96,12 @@ fn src_with(p: vec2f, clamp_edge: bool, nearest: bool) -> vec4f {
 
 /// The blurred input (decal, bilinear) at device position `p`.
 fn blurred(p: vec2f) -> vec4f {
-    return sample_region(blur_tex, u.blur_rect, u.blur_page, (p - u.src_origin) / u.blur_scale, false, false);
+    let t = (p - u.src_origin) / u.blur_scale;
+    if (any(t < vec2f(0.0)) || any(t > u.blur_rect.zw)) {
+        return vec4f(0.0);
+    }
+    // Held to texel centres: half a texel out, bilinear would read the atlas neighbour.
+    return sample_region(blur_tex, u.blur_rect, u.blur_page, t, true, false);
 }
 
 /// The node outline's inside distance field at device position `p`: device

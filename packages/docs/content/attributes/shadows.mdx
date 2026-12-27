@@ -26,6 +26,8 @@ cast the picture above it rather than a flat smudge:
 Rect({ shadow: { blur: 24, offset: { x: 0, y: -16 }, fill: Fills.image('poster.jpg') } })
 ```
 
+A drop shadow on a filled `Rect` or `Ellipse` shows only outside the shape, as CSS `box-shadow` and Figma draw it, so a see-through fill is not greyed by its own shadow. Other outlines and text cast under their whole silhouette.
+
 ---
 
 ## Strength
@@ -87,7 +89,7 @@ Rect({ shadow: [
 
 ## Animating shadows
 
-All shadow props are animatable with a `to` command:
+All shadow props are animatable with a `to` command. Between lists of different lengths, a shadow only one side has grows from, or shrinks to, a clear shadow with no blur, offset or spread, as CSS transitions do.
 
 ```tsx
 export default {

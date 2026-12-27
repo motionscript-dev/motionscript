@@ -138,8 +138,8 @@ sent before rendering it.
 
 **Assets** go in `public/` and a document names them relative to it
 (`"src": "clips/intro.mp4"`). Every file there is declared to the engine for you:
-images by their header, video and audio through ffprobe, fonts by the family,
-weight and slant the file declares (falling back to its name:
+images by their header, video and audio through ffprobe, fonts (TrueType,
+OpenType, WOFF or WOFF2) by the family, weight and slant the file declares (falling back to its name:
 `public/fonts/Lora-Bold.ttf` is `Lora` at 700, `Lora-BoldItalic.ttf` its italic).
 An italic is a style, not a family: text names `fontFamily: "Lora"` and
 `fontStyle: "italic"`, and is set in a true italic when an italic face is

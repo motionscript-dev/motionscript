@@ -35,6 +35,7 @@ engine can draw with, so the page is laid out in the fallback instead.
 | --- | --- |
 | `.` | `importUi`, the converter and types. No Node APIs beyond what the caller passes in. |
 | `./chrome` | Launch the installed Chrome/Edge/Chromium, and serve a folder to it over loopback. |
+| `./styles` | shadcn's stock theme and class scanning, for a host that renders components itself. |
 | `./bundle` | A `.tsx` file or pasted code as a page, with the project's React and Tailwind (v4; v3 through `@config`). |
 
 ## What carries over

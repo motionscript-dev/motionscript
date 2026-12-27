@@ -8,7 +8,9 @@ import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, type Plugin } from 'esbuild';
 import { compile } from 'tailwindcss';
-import { stockTheme } from './theme.js';
+import { ROOT_CSS, candidatesIn, stockTheme } from './styles.js';
+
+export { candidatesIn };
 
 export interface BundleOptions {
     /** A `.tsx` or `.jsx` file. */
@@ -80,9 +82,6 @@ function inlined(path: string): string {
         return type && existsSync(file) ? `url("data:${type};base64,${readFileSync(file).toString('base64')}")` : whole;
     });
 }
-
-/** Every token that could be a utility class. Tailwind ignores the ones that are not. */
-export const candidatesIn = (source: string): string[] => [...new Set([...source.split(/[\s"`]+/), ...source.split(/[\s"'`]+/)])].filter((c) => c.length > 1 && c.length < 200);
 
 async function stylesheet(project: string, files: string[], extra: string, scripts: string, warnings: string[]): Promise<string> {
     let entry = [...files.map((f) => `@import "${f.replace(/\\/g, '/')}";`), extra].join('\n').trim();
@@ -183,7 +182,7 @@ if (Component) createRoot(document.getElementById('root')).render(createElement(
     const css = await stylesheet(project, files, options.cssCode ?? '', script, warnings);
 
     return {
-        html: `<!doctype html><html><head><meta charset="utf-8"><style>${[css, ...modules].join('\n')}</style></head><body><div id="root"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`,
+        html: `<!doctype html><html><head><meta charset="utf-8"><style>${[ROOT_CSS, css, ...modules].join('\n')}</style></head><body><div id="root"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`,
         roots: [join(project, 'public')],
         warnings,
     };

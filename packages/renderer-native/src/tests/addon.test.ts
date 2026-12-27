@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync } from "node:zlib";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildSolid, decodeImage, encodeJpeg, encodePng, MsText, rasterizeSvg, validate_shader } from "../index.js";
 
@@ -15,6 +16,36 @@ beforeAll(async () => {
     await wasm.default({ module_or_path: readFileSync(here("../../../renderer/web/pkg/ms_renderer_bg.wasm")) });
 });
 
+/** `ttf` as a WOFF2 that transforms no table. */
+function woff2(ttf: Buffer): Buffer {
+    const base128 = (n: number): number[] => {
+        const out = [n & 0x7f];
+        for (let rest = n >>> 7; rest > 0; rest >>>= 7) out.unshift(0x80 | (rest & 0x7f));
+        return out;
+    };
+    const tables = Array.from({ length: ttf.readUInt16BE(4) }, (_, i) => {
+        const at = 12 + i * 16;
+        const from = ttf.readUInt32BE(at + 8);
+        return { tag: ttf.toString("latin1", at, at + 4), body: ttf.subarray(from, from + ttf.readUInt32BE(at + 12)) };
+    });
+    // `loca` follows `glyf`, as the format asks.
+    const loca = tables.splice(tables.findIndex((t) => t.tag === "loca"), 1)[0];
+    tables.splice(tables.findIndex((t) => t.tag === "glyf") + 1, 0, loca);
+    // Each tag written out; version 3 is what leaves `glyf` and `loca` as they are.
+    const directory = Buffer.from(tables.flatMap((t) => [t.tag === "glyf" || t.tag === "loca" ? 0xff : 0x3f, ...Buffer.from(t.tag, "latin1"), ...base128(t.body.length)]));
+    const data = brotliCompressSync(Buffer.concat(tables.map((t) => t.body)));
+    const out = Buffer.alloc((48 + directory.length + data.length + 3) & ~3);
+    out.write("wOF2");
+    out.writeUInt32BE(ttf.readUInt32BE(0), 4);
+    out.writeUInt32BE(out.length, 8);
+    out.writeUInt16BE(tables.length, 12);
+    out.writeUInt32BE(ttf.length, 16);
+    out.writeUInt32BE(data.length, 20);
+    directory.copy(out, 48);
+    data.copy(out, 48 + directory.length);
+    return out;
+}
+
 describe("MsText", () => {
     const both = () => {
         const page = new wasm.MsText();
@@ -28,6 +59,14 @@ describe("MsText", () => {
         for (const [text, size, weight, spacing, slant] of [["Hello, world", 24, 400, 0, 0], ["Wide", 96, 700, 2, 1], ["", 12, 400, 0, 0]] as const) {
             expect(node.measure_text(text, size, "Inter", weight, spacing, slant)).toEqual(page.measure_text(text, size, "Inter", weight, spacing, slant));
         }
+    });
+
+    it("reads a WOFF2 as the font inside it, and refuses what is no font", () => {
+        const text = new MsText();
+        expect(text.register_font(INTER, "Inter")).toBeGreaterThanOrEqual(0);
+        expect(text.register_font(woff2(INTER), "Web")).toBeGreaterThanOrEqual(0);
+        expect(text.measure_text("Hamburg", 40, "Web", 400, 0, 0)).toEqual(text.measure_text("Hamburg", 40, "Inter", 400, 0, 0));
+        expect(text.register_font(woff2(INTER).subarray(0, 200), "Cut")).toBe(-1);
     });
 
     it("lays out a wrapped block exactly as the WASM build does", () => {

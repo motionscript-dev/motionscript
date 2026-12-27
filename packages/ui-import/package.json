@@ -35,6 +35,10 @@
       "types": "./dist/chrome.d.ts",
       "default": "./dist/chrome.js"
     },
+    "./styles": {
+      "types": "./dist/styles.d.ts",
+      "default": "./dist/styles.js"
+    },
     "./bundle": {
       "types": "./dist/bundle.d.ts",
       "default": "./dist/bundle.js"

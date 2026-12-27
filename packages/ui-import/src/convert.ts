@@ -257,6 +257,11 @@ export interface Converted {
     fonts: UiFont[];
 }
 
+type ScaleKeys = ['scale'] | ['scaleX', 'scaleY'];
+
+/** The engine multiplies `scale` by `scaleX`/`scaleY`, so one animation writes one or the others. */
+const scaleKeys = (poses: Array<Record<string, number>>): ScaleKeys => (poses.every((p) => p.scaleX === p.scaleY) ? ['scale'] : ['scaleX', 'scaleY']);
+
 export function convert(states: PageState[], o: ConvertOptions): Converted {
     const fonts = new Map<string, UiFont>();
     // A selection is centred in the frame; a whole page keeps the viewport's own coordinates.
@@ -303,11 +308,11 @@ export function convert(states: PageState[], o: ConvertOptions): Converted {
     };
 
     /** The commands taking a layer from one posed look to another. */
-    const tween = (key: string, at: number, from: Record<string, number>, to: Record<string, number>, t: Timing, loop?: UiCommand['loop']) => {
+    const tween = (key: string, at: number, from: Record<string, number>, to: Record<string, number>, size: ScaleKeys, t: Timing, loop?: UiCommand['loop']) => {
         if (from.opacity !== to.opacity) command('fadeTo', key, at, { opacity: to.opacity }, t, loop);
         if (from.x !== to.x || from.y !== to.y) command('moveTo', key, at, { x: to.x, y: to.y }, t, loop);
         if (from.scaleX !== to.scaleX || from.scaleY !== to.scaleY) {
-            command('scaleTo', key, at, to.scaleX === to.scaleY ? { scale: to.scaleX } : { scaleX: to.scaleX, scaleY: to.scaleY }, t, loop);
+            command('scaleTo', key, at, Object.fromEntries(size.map((k) => [k, k === 'scaleY' ? to.scaleY : to.scaleX])), t, loop);
         }
         if (from.rotation !== to.rotation) command('rotateTo', key, at, { rotation: to.rotation }, t, loop);
         if (from.height !== to.height) command('layoutTo', key, at, { height: to.height }, t, loop);
@@ -321,12 +326,15 @@ export function convert(states: PageState[], o: ConvertOptions): Converted {
         const node = nodes.get(key)!;
         const poses = a.frames.map((f) => posed(rest, f));
         const start = poses[0];
+        const size = scaleKeys(poses);
         const apply = (p: Record<string, number>) => {
             if (p.opacity !== 1 || node.props.opacity !== undefined) node.props.opacity = p.opacity;
             node.props.x = p.x;
             node.props.y = p.y;
-            node.props.scaleX = p.scaleX === 1 ? undefined : p.scaleX;
-            node.props.scaleY = p.scaleY === 1 ? undefined : p.scaleY;
+            for (const k of size) {
+                const value = k === 'scaleY' ? p.scaleY : p.scaleX;
+                node.props[k] = value === 1 ? undefined : value;
+            }
             if (p.rotation || node.props.rotation !== undefined) node.props.rotation = p.rotation;
             node.props.height = p.height;
         };
@@ -352,14 +360,14 @@ export function convert(states: PageState[], o: ConvertOptions): Converted {
             apply(start);
             const target = { ...poses[peak] };
             if (a.frames[peak].rotation === 0 && offset === 1 && a.frames.some((f) => f.rotation !== undefined)) target.rotation = start.rotation + 360;
-            tween(key, at, start, target, t, { count: null, ...(offset < 1 || a.alternate ? { direction: 'alternate' } : {}) });
+            tween(key, at, start, target, size, t, { count: null, ...(offset < 1 || a.alternate ? { direction: 'alternate' } : {}) });
             return;
         }
         apply(start);
         for (let i = 1; i < poses.length; i++) {
             const span = a.frames[i].offset - a.frames[i - 1].offset;
             const t: Timing = { delay: (a.delay + a.duration * a.frames[i - 1].offset) / 1000, duration: (a.duration * span) / 1000, easing: timingOf({ ...a, frames: [a.frames[i - 1]] }).easing };
-            tween(key, at, poses[i - 1], poses[i], t);
+            tween(key, at, poses[i - 1], poses[i], size, t);
             pinChildren(poses[i - 1], poses[i], t, at);
         }
         if (children.length && start.height !== (rest.height as number)) {
@@ -409,7 +417,7 @@ export function convert(states: PageState[], o: ConvertOptions): Converted {
                     let from = rest;
                     for (let f = 1; f < poses.length; f++) {
                         const span = a.frames[f].offset - a.frames[f - 1].offset;
-                        tween(key, state.at, from, poses[f], { delay: (a.delay + a.duration * a.frames[f - 1].offset) / 1000, duration: (a.duration * span) / 1000, easing: timingOf(a).easing });
+                        tween(key, state.at, from, poses[f], scaleKeys([rest, ...poses]), { delay: (a.delay + a.duration * a.frames[f - 1].offset) / 1000, duration: (a.duration * span) / 1000, easing: timingOf(a).easing });
                         from = poses[f];
                     }
                 }

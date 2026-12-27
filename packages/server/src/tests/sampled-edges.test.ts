@@ -10,6 +10,11 @@ const document = (nodes: object[]) => ({
     tracks: [{ id: 't', duration: 1, clip: { kind: 'composition', duration: 1, commands: [], nodes: nodes.map((node, layerOrder) => ({ parentId: null, layerOrder, ...node })) } }],
 });
 const page = document([{ id: 'page', type: 'rect', props: { width: WIDTH, height: HEIGHT, fill: '#b9b9b9' } }]);
+// Glass over the whole frame: its blur reads past every edge, and is wide enough to be blurred at a lower resolution.
+const glass = document([
+    { id: 'page', type: 'rect', props: { width: WIDTH, height: HEIGHT, fill: '#b9b9b9' } },
+    { id: 'glass', type: 'rect', props: { width: WIDTH, height: HEIGHT, fill: '#ffffff01', effects: [{ type: 'blur', radius: 24, mode: 'backdrop' }] } },
+]);
 // A stage with a casting soft box, whose wall glows alike all over and reaches past its edges.
 const stage = document([
     { id: 'view', type: 'canvas3d', props: { width: WIDTH, height: HEIGHT, fill: '#000000', distance: 4, elevation: 0, environment: { type: 'none' }, indirect: false, lights: [softBox] } },
@@ -26,7 +31,7 @@ describe('the edge of a sampled picture', () => {
 
     afterAll(() => engine?.close());
 
-    for (const [name, of, counts] of [['page', page, [2, 3, 16]], ['stage', stage, [16, undefined]]] as const) for (const samples of counts) {
+    for (const [name, of, counts] of [['page', page, [2, 3, 16]], ['blurred backdrop', glass, [undefined]], ['stage', stage, [16, undefined]]] as const) for (const samples of counts) {
         it(`is as bright as its middle: a plain ${name}, ${samples ?? 'its own'} samples`, async () => {
             const { bytes } = await engine.renderImage({ document: of, ...(samples && { sampling: { samples } }) } as never);
             const { pixel } = decodePng(bytes);

@@ -25,7 +25,7 @@ export interface ImportOptions {
     /** Prefixes every node and command id, so two imports never collide. */
     idPrefix?: string;
     /** The font that replaces system fonts, which the engine cannot use: given to the page so both lay out alike. */
-    fallbackFont?: { family: string; faces: Array<{ weight: number; base64: string }> };
+    fallbackFont?: { family: string; faces: Array<{ weight: number | string; base64: string }> };
     /** Seconds before the first step, between a step's motion and the next, and after the last. */
     lead?: number;
     gap?: number;

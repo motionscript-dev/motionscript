@@ -53,7 +53,9 @@ describe('convert', () => {
         const enter = animation('menu', { name: 'enter', frames: [{ offset: 0, easing: 'ease-out', opacity: 0, scaleX: 0.95, scaleY: 0.95 }, { offset: 1, easing: 'linear', opacity: 1, scaleX: 1, scaleY: 1 }] });
         const exit = animation('menu', { name: 'exit', duration: 100, frames: [{ offset: 0, easing: 'ease', opacity: 1 }, { offset: 1, easing: 'linear', opacity: 0 }] });
         const result = run(state(0, []), state(1, [element('menu')], [enter]), state(2, [], [exit]));
-        expect(node(result, 'menu')).toMatchObject({ startAt: 1, endAt: 2.1, props: { opacity: 0, scaleX: 0.95, blend: 'normal' } });
+        expect(node(result, 'menu')).toMatchObject({ startAt: 1, endAt: 2.1, props: { opacity: 0, scale: 0.95, blend: 'normal' } });
+        // `scaleTo` has to tween what the layer starts with: the engine multiplies `scale` by `scaleX`.
+        expect(result.commands[1].args).toEqual({ scale: 1 });
         expect(result.commands.map((c) => [c.type, c.at, c.duration])).toEqual([['fadeTo', 1, 0.2], ['scaleTo', 1, 0.2], ['fadeTo', 2, 0.1]]);
     });
 
