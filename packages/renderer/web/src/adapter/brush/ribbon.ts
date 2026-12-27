@@ -129,14 +129,21 @@ const MAKE: { readonly [T in RibbonBrush["type"]]: Make<T> } = {
 /** Steps of tilt a point carries, beside its pressure. */
 const TILT_STEPS = 255;
 
+/** By the points: a whole contour's are the same list while its stroke is (`spine.ts`). */
+const packed = new WeakMap<Spine["points"], RibbonSpine>();
+
 /** A spine as the renderer takes it; a point's last value is its pressure plus twice its tilt step, negated less one at a corner (ribbon.rs). */
 export function packSpine(s: Spine): RibbonSpine {
+    const known = packed.get(s.points);
+    if (known && known.closed === s.closed && known.length === s.length) return known;
     const points = new Float32Array(s.points.length * 8);
     s.points.forEach((p, i) => {
         const carried = Math.min(1, Math.max(0, p.pressure)) + 2 * Math.round(Math.min(1, Math.max(0, p.tilt)) * TILT_STEPS);
         points.set([p.x, p.y, p.tx, p.ty, p.left, p.right, p.d, p.corner ? -1 - carried : carried], i * 8);
     });
-    return { points, closed: s.closed, length: s.length };
+    const spine = { points, closed: s.closed, length: s.length };
+    packed.set(s.points, spine);
+    return spine;
 }
 
 const opaque = (p: Paint): boolean => p.kind === "solid" ? p.color[3] >= 1 : "stops" in p ? p.tile !== "decal" && p.stops.every((s) => s.color[3] >= 1) : false;

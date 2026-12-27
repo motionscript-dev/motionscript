@@ -46,6 +46,11 @@ export function missingMessage(kind: string): string {
     return prefix ? `${FEATURE_NAMES[prefix]} "${kind.slice(prefix.length)}" is not drawn by the WebGPU renderer.` : `Not drawn by the WebGPU renderer: ${kind}.`;
 }
 
+export interface RenderContextOptions {
+    /** For a surface someone watches: what stays the same between frames is kept on the GPU (`keep.rs`). */
+    live?: boolean;
+}
+
 export class WgpuSurfaceContext extends WgpuRenderContext {
     view: { zoom: number; x: number; y: number } = { zoom: 1, x: 0, y: 0 };
     frame: Size2D | null = null;
@@ -77,7 +82,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     /** The renderer panicked: nothing calls into it again. */
     private halted = false;
 
-    constructor(private readonly store: WgpuStorageAdapter, viewport: Size2D) {
+    constructor(private readonly store: WgpuStorageAdapter, viewport: Size2D, private readonly options: RenderContextOptions = {}) {
         const shaper = shaperFor(store);
         super(viewport.width, viewport.height, (text, size, family, weight, spacing, style) => measureText(shaper, text, size, family, weight, spacing, style));
         this.shaper = shaper;
@@ -128,6 +133,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
             // sRGB blending without dither: the engine's own look, and the canvas
             // pass draws straight into the output with no intermediate or blit.
             backend.setOptions(false, false);
+            backend.setKeep(this.options.live ?? false);
             // Every frame is a new document, so unused definitions can go.
             backend.collectUnused = true;
             // A user shader that finishes compiling shows on the next draw.

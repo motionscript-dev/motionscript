@@ -139,6 +139,11 @@ impl NativeRenderer {
         self.core.set_options(linear, dither);
     }
 
+    /// Whether `render_into` keeps what stays the same from one frame to the next (`keep.rs`). Off by default.
+    pub fn set_keep(&mut self, on: bool) {
+        self.core.set_keep(on);
+    }
+
     /// Validates and adds user program `id`; returns whether it compiled.
     /// Native pipelines are built synchronously by `shader_build`.
     pub fn shader_add(&mut self, id: u32, kind: u32, source: &str) -> bool {

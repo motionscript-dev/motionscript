@@ -17,6 +17,8 @@ mod frame;
 mod fxhash;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod gpu;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod keep;
 #[cfg(feature = "native")]
 pub mod native;
 mod paths;
@@ -276,6 +278,12 @@ mod api {
 
         pub fn set_options(&mut self, linear: bool, dither: bool) {
             self.core.set_options(linear, dither);
+        }
+
+        /// Whether `render` keeps what stays the same from one frame to the next (`keep.rs`). Off by default; a
+        /// readback never does.
+        pub fn set_keep(&mut self, on: bool) {
+            self.core.set_keep(on);
         }
 
         /// Renders the current scene to the canvas.

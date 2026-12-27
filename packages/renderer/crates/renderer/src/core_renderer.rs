@@ -49,6 +49,7 @@ pub(crate) struct CoreRenderer {
     /// Surfaces redrawn by the last frame.
     surfaces_drawn: u32,
     accum: accum::Accum,
+    keep: bool,
 }
 
 /// An offscreen frame on its way to the CPU: map `buffer`, then [`Readback::pack`].
@@ -93,6 +94,7 @@ impl CoreRenderer {
             scene3d_maps_ms: 0.0,
             surfaces_drawn: 0,
             accum: Default::default(),
+            keep: false,
         }
     }
 
@@ -218,6 +220,14 @@ impl CoreRenderer {
     pub fn set_options(&mut self, linear: bool, dither: bool) {
         self.gpu.linear = linear;
         self.gpu.dither = dither;
+    }
+
+    /// Whether `encode` keeps pictures between frames (`keep.rs`).
+    pub fn set_keep(&mut self, on: bool) {
+        self.keep = on;
+        if !on {
+            self.gpu.keep.clear();
+        }
     }
 
     /// Validates user shader `source` (`kind` 0 = fill, 1 = effect, 11 = brush) and, when
@@ -375,7 +385,8 @@ impl CoreRenderer {
             return;
         }
         let clear = self.clear_color();
-        self.gpu.render(&self.frame, &mut self.geom, view, rgba8, clear, extra);
+        let defs = self.keep.then_some(&self.scene.def_words);
+        self.gpu.render(&self.frame, &mut self.geom, view, rgba8, clear, extra, defs);
         self.last_encode_ms = now() - t0;
         self.last_scene3d_set_ms = std::mem::take(&mut self.scene3d_set_ms);
     }
@@ -432,7 +443,7 @@ impl CoreRenderer {
         let clear = self.clear_color();
         let dither = self.gpu.dither;
         self.gpu.dither = false;
-        self.gpu.render(&self.frame, &mut self.geom, view, true, clear, Some(extra));
+        self.gpu.render(&self.frame, &mut self.geom, view, true, clear, Some(extra), None);
         self.gpu.dither = dither;
     }
 
@@ -457,7 +468,7 @@ impl CoreRenderer {
         let clear = self.clear_color();
         let dither = self.gpu.dither;
         self.gpu.dither = false;
-        self.gpu.render(&self.frame, &mut self.geom, &view, true, clear, Some(add));
+        self.gpu.render(&self.frame, &mut self.geom, &view, true, clear, Some(add), None);
         self.gpu.dither = dither;
     }
 
@@ -492,7 +503,8 @@ impl CoreRenderer {
     ///  left on the GPU from the previous build, 3D decode + set ms, 3D draw
     ///  CPU ms, 3D map refresh ms, surfaces redrawn, surfaces, band sets built
     ///  this frame, 3D pipelines, 3D pictures held, MiB of those
-    ///  packed from others]
+    ///  packed from others, MiB of 3D targets, 3D copies, MiB of those, MiB
+    ///  of the 2D pictures kept between frames]
     pub fn stats(&self) -> Vec<f64> {
         vec![
             self.last_build_ms,
@@ -522,6 +534,7 @@ impl CoreRenderer {
             self.gpu.scenes3d().map(|s| s.target_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
             self.gpu.scenes3d().map(|s| s.stats.copies as f64).sum(),
             self.gpu.scenes3d().map(|s| s.copy_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
+            self.gpu.keep.bytes() as f64 / (1024.0 * 1024.0),
         ]
     }
 }

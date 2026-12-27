@@ -12,6 +12,7 @@ mod native;
 
 use crate::frame::{hardware_blend, DevFilter, Frame, Op};
 use crate::paths::GeomCache;
+use crate::keep::{Canvas, Cut, Keep, Plan, Sources};
 use crate::scene::{GpuPaint, GpuStop, BRUSH_UNION, NONE, USER_FILL};
 use crate::user_shader::{KIND_BRUSH, KIND_EFFECT, KIND_FILL};
 
@@ -322,6 +323,8 @@ struct Pipelines {
     blur: wgpu::RenderPipeline,
     blit_surface: wgpu::RenderPipeline,
     blit_rgba8: wgpu::RenderPipeline,
+    /// A kept picture's texels as they are, by target format.
+    copy: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The canvas pass drawn straight into an 8-bit output (surface or
     /// readback), by output format: prim ×3, comp ×3, comp-advanced.
     direct: Vec<(wgpu::TextureFormat, [wgpu::RenderPipeline; 7])>,
@@ -715,6 +718,10 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
     if format != wgpu::TextureFormat::Rgba8Unorm {
         direct_formats.push(wgpu::TextureFormat::Rgba8Unorm);
     }
+    let copy: Vec<_> = std::iter::once(WORK_FORMAT)
+        .chain(direct_formats.iter().copied())
+        .map(|f| (f, make("copy", &comp_pl, &comp_mod, "vs_full", "fs_copy", &[], out_target(f), None, ms1)))
+        .collect();
     let direct: Vec<(wgpu::TextureFormat, [wgpu::RenderPipeline; 7])> = direct_formats
         .into_iter()
         .filter(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
@@ -854,7 +861,7 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         sampler,
         sampler_nearest,
         image_sampler,
-        pipes: Pipelines { effects, prim, clip_mask, mip, mip_srgb, unpremul, normal, normal_mip, comp, comp_advanced, blur, blit_surface, blit_rgba8, direct },
+        pipes: Pipelines { effects, prim, clip_mask, mip, mip_srgb, unpremul, normal, normal_mip, comp, comp_advanced, blur, blit_surface, blit_rgba8, copy, direct },
         direct_formats,
     }
 }
@@ -884,6 +891,7 @@ pub struct Gpu {
     seg_buf: wgpu::Buffer,
     band_buf: wgpu::Buffer,
     pub pool: Pool,
+    pub keep: Keep,
     /// Composite bind groups by (source, backdrop, mask) texture ids.
     comp_groups: crate::fxhash::FxHashMap<(u64, u64, u64), wgpu::BindGroup>,
     comp_groups_gen: (u64, u64),
@@ -900,7 +908,7 @@ pub struct Gpu {
     mip_layout: wgpu::BindGroupLayout,
     image_sampler: wgpu::Sampler,
     images: Vec<Option<GpuImage>>,
-    /// The last image generation handed out.
+    /// The last image generation or program version handed out.
     changes: u64,
     /// 3D scenes drawn into image textures (by image id), on this device.
     scenes3d: std::collections::HashMap<u32, ms_render3d::Renderer3D>,
@@ -949,6 +957,8 @@ pub struct Gpu {
 /// output format). Until then its draws are skipped.
 struct UserProgram {
     kind: u32,
+    /// From `Gpu::changes`: another source under the same id is another program.
+    version: u64,
     module: wgpu::ShaderModule,
     pipes: Vec<wgpu::RenderPipeline>,
 }
@@ -974,6 +984,7 @@ impl Drop for Gpu {
         for t in &self.pool.items {
             t.tex.destroy();
         }
+        self.keep.clear();
         for img in self.images.iter().flatten() {
             img.tex.destroy();
         }
@@ -1105,6 +1116,7 @@ impl Gpu {
             seg_buf,
             band_buf,
             pool: Pool::default(),
+            keep: Keep::default(),
             comp_groups: Default::default(),
             comp_groups_gen: (0, 0),
             linear: false,
@@ -1173,7 +1185,8 @@ impl Gpu {
         if self.user.len() <= i {
             self.user.resize_with(i + 1, || None);
         }
-        self.user[i] = Some(UserProgram { kind, module, pipes: Vec::new() });
+        self.changes += 1;
+        self.user[i] = Some(UserProgram { kind, version: self.changes, module, pipes: Vec::new() });
     }
 
     /// Creates program `id`'s pipelines (after the browser compiled them
@@ -1258,6 +1271,11 @@ impl Gpu {
     fn user_pipe(&self, id: u32, kind: u32, k: usize) -> Option<&wgpu::RenderPipeline> {
         let p = self.user.get(id as usize)?.as_ref()?;
         (p.kind == kind).then(|| p.pipes.get(k)).flatten()
+    }
+
+    /// What a kept picture knows program `id` by: 0 while its draws are skipped.
+    fn program_version(&self, id: u32) -> u64 {
+        self.user.get(id as usize).and_then(|p| p.as_ref()).filter(|p| !p.pipes.is_empty()).map_or(0, |p| p.version)
     }
 
     /// Whether effect `index` (built-in or user) can run this frame.
@@ -1945,7 +1963,10 @@ impl Gpu {
     }
 
     /// Records and submits one frame. `out` is the final colour view (canvas or
-    /// readback texture) and `rgba8` selects the matching blit pipeline.
+    /// readback texture) and `rgba8` selects the matching blit pipeline. With
+    /// `defs` (`Scene::def_words`), what stays as it was is kept between
+    /// frames (`keep.rs`); without, everything is drawn.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         frame: &Frame,
@@ -1954,10 +1975,32 @@ impl Gpu {
         rgba8: bool,
         clear: [f32; 4],
         extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>,
+        defs: Option<&crate::fxhash::FxHashMap<(u32, u32), u64>>,
     ) {
         self.prepare3d();
         let (w, h) = self.size();
-        self.render_sized(frame, geom, out, w, h, rgba8, clear, extra);
+        self.render_sized(frame, geom, out, w, h, rgba8, clear, extra, defs);
+    }
+
+    fn plan_keep(&mut self, frame: &Frame, epoch: u64, canvas: &Canvas, defs: &crate::fxhash::FxHashMap<(u32, u32), u64>) -> Option<Plan> {
+        // An encoded or dithered canvas is drawn in the work format first; only one drawn as it is shown is kept.
+        if self.direct_set(canvas.format).is_none() {
+            self.keep.clear();
+            return None;
+        }
+        let mut keep = std::mem::take(&mut self.keep);
+        let sources = Sources { defs, image: &|id| self.image_generation(id), program: &|id| self.program_version(id), epoch };
+        let plan = keep.plan(&self.device, frame, &sources, canvas, WORK_FORMAT);
+        self.keep = keep;
+        plan
+    }
+
+    /// The pipelines that draw the canvas straight into its output, unless what is shown has to be encoded or dithered.
+    fn direct_set(&self, format: wgpu::TextureFormat) -> Option<usize> {
+        if self.linear || self.dither {
+            return None;
+        }
+        self.pipes.direct.iter().position(|(f, _)| *f == format)
     }
 
     /// A 2D subtree's frame into image `id` (a `Tex.surface` source), whose
@@ -1966,7 +2009,7 @@ impl Gpu {
         let Some(Some(img)) = self.images.get(id as usize) else { return };
         let (w, h) = (img.w, img.h);
         let view = img.tex.create_view(&Default::default());
-        self.render_sized(frame, geom, &view, w, h, true, [0.0; 4], None);
+        self.render_sized(frame, geom, &view, w, h, true, [0.0; 4], None, None);
         self.touch_image(id);
     }
 
@@ -2018,7 +2061,10 @@ impl Gpu {
         rgba8: bool,
         clear: [f32; 4],
         extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>,
+        defs: Option<&crate::fxhash::FxHashMap<(u32, u32), u64>>,
     ) {
+        let format = if rgba8 { wgpu::TextureFormat::Rgba8Unorm } else { self.config.format };
+        let plan = defs.and_then(|defs| self.plan_keep(frame, geom.epoch, &Canvas { size: [w, h], format, clear }, defs));
         self.upload_fields(frame);
         let pbytes = (frame.prims.len().max(1) * std::mem::size_of::<crate::frame::Prim>()) as u64;
         // First guess at uniform slots; `run` may need more (see the retry).
@@ -2049,9 +2095,10 @@ impl Gpu {
                 cur_pipe: usize::MAX,
                 cur_image: u32::MAX - 1,
                 direct: None,
+                plan: plan.as_ref(),
             };
             ex.clip_masks(frame, &clip_pages);
-            ex.run(frame, w, h, clear, out, rgba8);
+            ex.run(frame, w, h, clear, out, format);
             let Exec { enc, uniforms, passes, draws, .. } = ex;
             // Backdrop replays make the slot count data-dependent: if the arena
             // outgrew the buffer, grow it and record the frame again.
@@ -2070,6 +2117,9 @@ impl Gpu {
         self.queue.write_buffer(&self.uniform_buf, 0, &uniforms.bytes);
         self.queue.submit([enc.finish()]);
         self.pool.end_frame();
+        if defs.is_some() {
+            self.keep.submitted(plan);
+        }
         self.last_passes = passes;
         self.last_draws = draws;
     }
@@ -2177,6 +2227,8 @@ struct Exec<'g> {
     /// Set while the canvas pass draws straight into the output: which
     /// `Pipelines::direct` set to use.
     direct: Option<usize>,
+    /// Which targets start from a kept picture, and the layers then left to draw.
+    plan: Option<&'g Plan>,
 }
 
 /// A target's ops bucketed by the grid cells their bounds touch, for
@@ -2480,7 +2532,7 @@ impl Exec<'_> {
         pages.iter().map(|p| self.gpu.pool.acquire(&dev, p[0].max(1), p[1].max(1), TexClass::Single)).collect()
     }
 
-    fn run(&mut self, frame: &Frame, w: u32, h: u32, clear: [f32; 4], out: &wgpu::TextureView, rgba8: bool) {
+    fn run(&mut self, frame: &Frame, w: u32, h: u32, clear: [f32; 4], out: &wgpu::TextureView, format: wgpu::TextureFormat) {
         let c = wgpu::Color { r: clear[0] as f64, g: clear[1] as f64, b: clear[2] as f64, a: clear[3] as f64 };
         let bg = if self.flags[0] == 1 {
             let lin = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
@@ -2524,7 +2576,7 @@ impl Exec<'_> {
         let max_level = level.iter().copied().max().map(|m| m as i64).unwrap_or(-1);
 
         for k in 0..=max_level {
-            let layers: Vec<u32> = (0..n as u32).filter(|&l| level[l as usize] as i64 == k).collect();
+            let layers: Vec<u32> = (0..n as u32).filter(|&l| level[l as usize] as i64 == k && self.live(l)).collect();
             let targets: Vec<usize> = layers.iter().map(|&l| frame.layers[l as usize].target as usize).collect();
             self.backdrops(frame, &targets, wgpu::Color::TRANSPARENT);
             self.contents(frame, &layers, bg);
@@ -2539,13 +2591,9 @@ impl Exec<'_> {
         // blit does: linear → sRGB encode and dither. Without either, draw
         // straight into the output in its 8-bit format; that
         // saves a full-size half-float target and a full-screen pass.
-        let out_format = if rgba8 { wgpu::TextureFormat::Rgba8Unorm } else { self.gpu.config.format };
-        let direct = if self.flags[0] == 0 && self.flags[1] == 0 {
-            self.gpu.pipes.direct.iter().position(|(f, _)| *f == out_format)
-        } else {
-            None
-        };
-        if let Some(d) = direct {
+        if let Some(d) = self.gpu.direct_set(format) {
+            self.direct = Some(d);
+            self.bring_up(frame, 0, bg);
             let pass = self.enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("canvas-direct"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2563,9 +2611,7 @@ impl Exec<'_> {
             self.passes += 1;
             self.cur_image = u32::MAX - 1;
             self.cur_pipe = usize::MAX;
-            self.direct = Some(d);
-            self.begin_region(Region { tex: usize::MAX, x: 0, y: 0, w, h }, [0.0, 0.0]);
-            self.replay(frame, 0, 0..frame.targets[0].ops.len(), None);
+            self.draw_target(frame, 0, Region { tex: usize::MAX, x: 0, y: 0, w, h }, [0, 0]);
             self.end_pass();
             self.direct = None;
             return;
@@ -2595,13 +2641,96 @@ impl Exec<'_> {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(if rgba8 { &self.gpu.pipes.blit_rgba8 } else { &self.gpu.pipes.blit_surface });
+            pass.set_pipeline(if format == wgpu::TextureFormat::Rgba8Unorm { &self.gpu.pipes.blit_rgba8 } else { &self.gpu.pipes.blit_surface });
             pass.set_bind_group(0, &self.gpu.globals_bg, &[main_vp]);
             pass.set_bind_group(1, &bgp, &[blit_u]);
             pass.draw(0..3, 0..1);
         }
         self.passes += 1;
         // Every page goes back to the pool at end of frame (Pool::end_frame).
+    }
+
+    fn live(&self, l: u32) -> bool {
+        self.plan.is_none_or(|p| p.live[l as usize])
+    }
+
+    /// Draws the picture target `t` is planned to start from, if it is not up to date.
+    fn bring_up(&mut self, frame: &Frame, t: usize, clear: wgpu::Color) {
+        let Some(plan) = self.plan.and_then(|p| p.targets[t]) else { return };
+        let Some((i, to)) = plan.build else { return };
+        let pictures = &self.gpu.keep.pictures;
+        let pic = &pictures[i];
+        let (w, h) = (pic.tex.width(), pic.tex.height());
+        if let Some((b, _)) = plan.base {
+            self.enc.copy_texture_to_texture(pictures[b].tex.as_image_copy(), pic.tex.as_image_copy(), pic.tex.size());
+        }
+        let load = if plan.base.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
+        let origin = [pic.rect[0] as f32, pic.rect[1] as f32];
+        let pass = self.enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("keep"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &pic.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        self.pass = Some(pass.forget_lifetime());
+        self.passes += 1;
+        self.cur_image = u32::MAX - 1;
+        self.cur_pipe = usize::MAX;
+        self.begin_region(Region { tex: usize::MAX, x: 0, y: 0, w, h }, origin);
+        self.draw_between(frame, t, plan.base.map_or(Cut::default(), |b| b.1), to);
+        self.end_pass();
+    }
+
+    /// All of target `t` into `region` of the open pass: its kept picture first, if it has one.
+    fn draw_target(&mut self, frame: &Frame, t: usize, region: Region, origin: [i32; 2]) {
+        self.begin_region(region, origin.map(|v| v as f32));
+        let mut from = Cut::default();
+        if let Some(plan) = self.plan.and_then(|p| p.targets[t]) {
+            let (i, cut) = plan.start();
+            from = cut;
+            self.copy_picture(i, region, origin);
+        }
+        self.draw_between(frame, t, from, Cut { op: frame.targets[t].ops.len(), prim: 0 });
+    }
+
+    fn copy_picture(&mut self, i: usize, region: Region, origin: [i32; 2]) {
+        let pic = &self.gpu.keep.pictures[i];
+        let shift = [origin[0] - pic.rect[0] - region.x as i32, origin[1] - pic.rect[1] - region.y as i32];
+        let off = self.uniforms.push(&CompU { back: [shift[0] as f32, shift[1] as f32, 0.0, 0.0], ..Default::default() });
+        let group = self.comp_bind_group(&pic.view, &self.gpu.dummy);
+        let format = pic.tex.format();
+        let pipe = self.gpu.pipes.copy.iter().find(|(f, _)| *f == format).map(|(_, p)| p).expect("a copy pipeline per kept format");
+        let pass = self.pass.as_mut().unwrap();
+        pass.set_pipeline(pipe);
+        pass.set_bind_group(1, &group, &[off]);
+        pass.draw(0..3, 0..1);
+        self.draws += 1;
+        self.cur_pipe = usize::MAX;
+        self.cur_image = u32::MAX - 1;
+    }
+
+    /// Target `t`'s ops from one cut to another.
+    fn draw_between(&mut self, frame: &Frame, t: usize, from: Cut, to: Cut) {
+        for (k, op) in frame.targets[t].ops.iter().enumerate().take(to.op + 1).skip(from.op) {
+            match *op {
+                Op::Prims { start, count, image } => {
+                    let a = if k == from.op { from.prim } else { 0 };
+                    let b = if k == to.op { to.prim } else { count };
+                    if a < b {
+                        self.draw_op(frame, Op::Prims { start: start + a, count: b - a, image });
+                    }
+                }
+                op if k < to.op => self.draw_op(frame, op),
+                _ => {}
+            }
+        }
     }
 
     /// Backdrops for every advanced composite in `targets`. Jobs whose region
@@ -2618,6 +2747,9 @@ impl Exec<'_> {
             let first = jobs.len();
             for op in &frame.targets[t].ops {
                 let Op::Composite(l) = *op else { continue };
+                if !self.live(l) {
+                    continue;
+                }
                 let layer = &frame.layers[l as usize];
                 if hardware_blend(layer.blend).is_some() {
                     continue;
@@ -2706,6 +2838,9 @@ impl Exec<'_> {
                 [(r[2] - r[0]).max(1) as u32, (r[3] - r[1]).max(1) as u32]
             })
             .collect();
+        for &l in layers {
+            self.bring_up(frame, frame.layers[l as usize].target as usize, wgpu::Color::TRANSPARENT);
+        }
         let (place, pages) = pack(&sizes, self.gpu.device.limits().max_texture_dimension_2d);
         let texs = self.alloc_pages(&pages);
         for (p, &tex) in texs.iter().enumerate() {
@@ -2716,12 +2851,11 @@ impl Exec<'_> {
                 }
                 let layer = frame.layers[l as usize];
                 let region = Region { tex, x: place[i].1, y: place[i].2, w: sizes[i][0], h: sizes[i][1] };
-                self.begin_region(region, [layer.rect[0] as f32, layer.rect[1] as f32]);
                 if layer.backdrop {
+                    self.begin_region(region, [layer.rect[0] as f32, layer.rect[1] as f32]);
                     self.replay(frame, layer.parent as usize, 0..layer.prefix as usize, Some(layer.rect));
                 } else {
-                    let t = layer.target as usize;
-                    self.replay(frame, t, 0..frame.targets[t].ops.len(), None);
+                    self.draw_target(frame, layer.target as usize, region, [layer.rect[0], layer.rect[1]]);
                 }
                 // Keep a backdrop that was attached before the content existed.
                 let backdrop = self.ready[l as usize].and_then(|r| r.backdrop);
@@ -3091,35 +3225,37 @@ impl Exec<'_> {
 
     fn replay_op(&mut self, frame: &Frame, tidx: usize, k: usize, cull: Option<[i32; 4]>) {
         let ops = &frame.targets[tidx];
-        {
-            if let Some(c) = cull {
-                let b = ops.bounds[k];
-                if b[0] >= c[2] as f32 || b[2] <= c[0] as f32 || b[1] >= c[3] as f32 || b[3] <= c[1] as f32 {
-                    return;
-                }
+        if let Some(c) = cull {
+            let b = ops.bounds[k];
+            if b[0] >= c[2] as f32 || b[2] <= c[0] as f32 || b[1] >= c[3] as f32 || b[3] <= c[1] as f32 {
+                return;
             }
-            match ops.ops[k] {
-                Op::Prims { start, count, image } if image != NONE && image & USER_FILL != 0 => {
-                    self.user_fill(frame, image & !USER_FILL, start, count);
-                }
-                Op::Prims { start, count, image } => {
-                    self.set_pipe(PIPE_PRIM);
-                    if self.cur_image != image {
-                        let group = self
-                            .gpu
-                            .images
-                            .get(image as usize)
-                            .and_then(|i| i.as_ref())
-                            .map(|i| &i.group)
-                            .unwrap_or(&self.gpu.no_image);
-                        self.pass.as_mut().unwrap().set_bind_group(1, group, &[]);
-                        self.cur_image = image;
-                    }
-                    self.pass.as_mut().unwrap().draw(0..6, start..start + count);
-                    self.draws += 1;
-                }
-                Op::Composite(l) => self.draw_layer(frame, l),
+        }
+        self.draw_op(frame, ops.ops[k]);
+    }
+
+    fn draw_op(&mut self, frame: &Frame, op: Op) {
+        match op {
+            Op::Prims { start, count, image } if image != NONE && image & USER_FILL != 0 => {
+                self.user_fill(frame, image & !USER_FILL, start, count);
             }
+            Op::Prims { start, count, image } => {
+                self.set_pipe(PIPE_PRIM);
+                if self.cur_image != image {
+                    let group = self
+                        .gpu
+                        .images
+                        .get(image as usize)
+                        .and_then(|i| i.as_ref())
+                        .map(|i| &i.group)
+                        .unwrap_or(&self.gpu.no_image);
+                    self.pass.as_mut().unwrap().set_bind_group(1, group, &[]);
+                    self.cur_image = image;
+                }
+                self.pass.as_mut().unwrap().draw(0..6, start..start + count);
+                self.draws += 1;
+            }
+            Op::Composite(l) => self.draw_layer(frame, l),
         }
     }
 

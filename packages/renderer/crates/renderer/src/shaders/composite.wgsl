@@ -273,6 +273,12 @@ fn fs_blur(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     return acc / wsum;
 }
 
+// A kept picture's texel for this one (keep.rs), its bits unchanged. back.xy: picture texel − pass texel.
+@fragment
+fn fs_copy(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    return textureLoad(src, vec2i(floor(pos.xy + cu.back.xy)), 0);
+}
+
 // ── final blit to the canvas / readback texture ──────────────────────────────
 
 fn linear_to_srgb(c: vec3f) -> vec3f {

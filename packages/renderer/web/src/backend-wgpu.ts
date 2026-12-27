@@ -199,6 +199,11 @@ export class WgpuBackend {
         this.r.set_options(linear, dither);
     }
 
+    /** Whether `render` keeps what stays the same between frames (`crates/renderer/src/keep.rs`). */
+    setKeep(on: boolean) {
+        this.r.set_keep(on);
+    }
+
     resize(width: number, height: number) {
         this.r.resize(width, height);
         this.viewport = { w: width, h: height };
@@ -926,7 +931,7 @@ export class WgpuBackend {
             buildMs: s[0], encodeMs: s[1], applyMs: s[2], prims: s[3], ops: s[4], layers: s[5],
             passes: s[6], draws: s[7], culled: s[8], tessellated: s[9], poolTextures: s[10],
             poolMiB: s[11], geomVertices: s[12], reusedPrims: s[13], cleanPrims: s[14], deltaWords: this.lastDeltaWords,
-            scene3dEncodeMs: this.encode3dMs, scene3dWords: this.words3d, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20], pipelines3d: s[21], pictures3d: s[22], packed3dMiB: s[23], targets3dMiB: s[24], copies3d: s[25], copies3dMiB: s[26],
+            scene3dEncodeMs: this.encode3dMs, scene3dWords: this.words3d, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20], pipelines3d: s[21], pictures3d: s[22], packed3dMiB: s[23], targets3dMiB: s[24], copies3d: s[25], copies3dMiB: s[26], keptMiB: s[27],
         };
     }
 

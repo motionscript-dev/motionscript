@@ -43,6 +43,8 @@ function pathOf(item: Placed, size: Size2D): GraphicsOp {
     const known = pathCache.get(item.ink);
     if (known && known.width === size.width && known.height === size.height) return known.op;
     const [op] = Shapes.unitPath(size, item.ink.commands).ops();
+    // Frozen, a renderer can know the path again without reading it.
+    Object.freeze((op as { state: { data?: unknown } }).state.data);
     pathCache.set(item.ink, { width: size.width, height: size.height, op });
     return op;
 }

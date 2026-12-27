@@ -50,10 +50,19 @@ export type WgpuSurfaceContext = EngineRenderContext & {
     snapshotCanvas(): HTMLCanvasElement | undefined;
 };
 
+export interface RenderContextOptions {
+    /**
+     * For a surface someone watches: what stays the same from one frame to the next is kept as a picture on the GPU, so a
+     * drawing of hundreds of strokes costs only what changes over it. The pixels are the same; an export or a still, which
+     * draws a frame once, has nothing to gain. Off by default.
+     */
+    live?: boolean;
+}
+
 /** What a platform draws a session's frames with, and the storage and measurement they read from. */
 export interface WgpuRenderer {
     createStorageAdapter(deps: PlatformDeps): WgpuStorageAdapter;
-    createRenderContext(storage: WgpuStorageAdapter): WgpuSurfaceContext;
+    createRenderContext(storage: WgpuStorageAdapter, options?: RenderContextOptions): WgpuSurfaceContext;
     createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D;
     dispose?(): void;
 }
