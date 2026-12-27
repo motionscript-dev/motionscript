@@ -131,6 +131,9 @@ pub(super) struct DrawU {
     pub(super) through: [f32; 4],
     /// Of scattered copies (`Field::uniform`).
     pub(super) copies: [[f32; 4]; 6],
+    /// Where the colour picture lies by itself (`F_FILL`): rows of a 3x2, from uvs or (`F_FILL_OBJECT`) the mesh's own metres.
+    pub(super) fill0: [f32; 4],
+    pub(super) fill1: [f32; 4],
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.
@@ -174,6 +177,9 @@ pub(super) const F_METRES: u32 = 1 << 25;
 /// Added to what is behind it.
 pub(super) const F_LIGHT: u32 = 1 << 26;
 pub(super) const F_OPEN: u32 = 1 << 27;
+/// Its colour picture lies by itself, and over the mesh's box.
+pub(super) const F_FILL: u32 = 1 << 28;
+pub(super) const F_FILL_OBJECT: u32 = 1 << 29;
 
 pub(super) fn mat(m: Mat4) -> [[f32; 4]; 4] {
     m.to_cols_array_2d()

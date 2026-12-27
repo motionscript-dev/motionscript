@@ -130,7 +130,8 @@ export interface Relief3D {
 
 /**
  * The pictures a surface is made of, and how they lie on it. A scanned material is one of these, shared between
- * meshes: its pictures, and the `size` in metres that one tile covers.
+ * meshes: its pictures, and the `size` in metres that one tile covers. A picture in `fill` is placed by
+ * {@link MaterialOptions3D.fillSpan}, not by these.
  *
  *   const oak = { color: "oak/color.jpg", normal: "oak/normal.jpg", orm: "oak/orm.jpg", size: 1.2 };
  *   Box3D({ material: { maps: oak } })
@@ -175,8 +176,18 @@ export interface MaterialMaps3D {
     breakupGrid?: number | readonly [number, number];
 }
 
+/** What one picture in a `fill` is laid over: {@link MaterialOptions3D.fillSpan}. */
+export type FillSpan3D = "object" | "side";
+
 /** What a lit material has beside the six values a mesh takes itself: a group to each idea. A group that is there is on. */
 export interface MaterialOptions3D extends MaterialCommon3D {
+    /**
+     * What one picture in `fill` spans: the whole `"object"`, its 2D box laid over the mesh's `x` and `y` as seen from the
+     * front (top to bottom is one run over every side, and the parts share it), or each `"side"`, once, by the mesh's uvs.
+     * Unset, a gradient spans the object and any other picture each side. `maps` places neither. A colour and a noise are
+     * not pictures.
+     */
+    fillSpan?: FillSpan3D;
     maps?: MaterialMaps3D;
     relief?: Relief3D;
     coat?: Coat3D;

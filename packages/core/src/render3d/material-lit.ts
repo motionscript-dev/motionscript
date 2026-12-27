@@ -1,8 +1,8 @@
 import { isColorString, type Color } from "@/attributes/shape/fill/color/parser";
 import { colorOps } from "@/attributes/shape/fill/lerp";
 import { didYouMean } from "@/util/nearest-word";
-import { lerpFill3D, resolveFill3D, type Fill3D, type ResolvedFill3D } from "./fill3d";
-import type { LitMaterial3D, Material3D, MaterialOptions3D } from "./material";
+import { isGradientFill3D, lerpFill3D, resolveFill3D, type Fill3D, type ResolvedFill3D } from "./fill3d";
+import type { FillSpan3D, LitMaterial3D, Material3D, MaterialOptions3D } from "./material";
 import { checkMaterialLayers3D, lerpMaterialLayers3D, type ResolvedMaterialLayer3D } from "./material-layers";
 import { BASIC_FIELDS, COMMON_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, movedOption, MOVED_KINDS, OWN_FIELDS, unknownOfKind, type MaterialField, type MaterialGroup } from "./material-table";
 import { isNoiseTexture3D, type DataTexture3D, type ImageTexture3D, type NoiseTexture3D, type SurfaceTexture3D, type Texture3D, type TextureProjection3D } from "./texture";
@@ -185,6 +185,12 @@ export interface MaterialPlacement3D {
     readonly breakup: readonly [number, number] | null;
 }
 
+/** Where a picture in `fill` lies when not with the material's own. */
+export interface FillPlacement3D extends Pick<MaterialPlacement3D, "repeat" | "offset" | "rotation" | "center"> {
+    /** `"side"`: by the mesh's own uvs. `"object"`: over the mesh's box, seen from the front. */
+    readonly span: FillSpan3D;
+}
+
 /** A {@link LitMaterial3D} with everything it leaves out filled in, checked: what a backend draws. */
 export interface ResolvedLitMaterial3D {
     readonly shading: "lit" | "toon" | "unlit";
@@ -210,7 +216,9 @@ export interface ResolvedLitMaterial3D {
         readonly opacity?: Texture3D;
     };
     readonly placement: MaterialPlacement3D;
-    /** What a picture that doesn't say does past its edge: a `fill` shows once, a material's pictures repeat. */
+    /** Of `maps.color`, where it is a `fill`'s picture that {@link placement} doesn't move; `null` where it does. It ends at its edges. */
+    readonly fillPlace: FillPlacement3D | null;
+    /** What a picture that {@link placement} lays does past its edge, unless it says: a `fill` shows once, a material's pictures repeat. */
     readonly wrap: "clamp" | "repeat";
     readonly relief: { readonly normal: number; readonly occlusion: number; readonly height: number; readonly level: number };
     readonly coat: { readonly amount: number; readonly roughness: number };
@@ -289,6 +297,11 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
             color = fill.map;
         }
     }
+    const span = read("fillSpan", OWN_FIELDS.fillSpan, m.fillSpan) as FillSpan3D | undefined;
+    const fillPicture = color !== undefined && color === fill.map && !isNoiseTexture3D(color);
+    const across = fillPicture && (span ?? (isGradientFill3D(m.fill) ? "object" : "side")) === "object";
+    const shared = SHARED_PLACE.find((key) => maps[key] !== undefined);
+    const fillPlace: FillPlacement3D | null = fillPicture && (across || shared) ? { span: across ? "object" : "side", ...ownPlace(color) } : null;
     const orm = map("orm");
     const packed = {
         occlusion: map("occlusion") ?? orm,
@@ -339,6 +352,10 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
     if (mapped("height") && reliefs?.height === undefined) issue("maps.height", "`maps.height` moves nothing until `relief` says how far: add `relief: { height: … }` in the mesh's units, or leave the picture out.");
     const ramp = picture("ramp", m.ramp, "data");
     if (ramp && shading !== "toon") issue("ramp", "`ramp` is the light of a toon surface: add `shading: \"toon\"`.");
+    const others = (Object.keys(MATERIAL_GROUPS.maps) as (keyof typeof MATERIAL_GROUPS.maps)[]).some((key) => key !== "color" && MATERIAL_GROUPS.maps[key].kind === "texture" && mapped(key));
+    if (fillPlace && shared && !others && brushes?.map === undefined && films?.map === undefined) {
+        issue(`maps.${shared}`, `\`maps.${shared}\` places the pictures of \`maps\`, and there are none: a picture in \`fill\` lies once a side, or over the object (\`fillSpan\`). To tile it, give it as \`maps: { color }\`.`);
+    }
 
     return {
         shading,
@@ -351,8 +368,9 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         ior: own("ior") as number,
         environment: own("environment") as number,
         maps: { color, tint, normal, emission, height: relief.height !== 0 ? height : undefined, ...packed },
-        placement: placementOf(maps, tint === undefined ? fill.map : color, read, issue),
-        wrap: fill.map !== undefined && fill.map !== tint && !SHARED_PLACE.some((key) => maps[key] !== undefined) ? "clamp" : "repeat",
+        placement: placementOf(maps, fillPlace ? undefined : tint === undefined ? fill.map : color, read, issue),
+        fillPlace,
+        wrap: fill.map !== undefined && fill.map !== tint && !fillPlace && !shared ? "clamp" : "repeat",
         relief,
         coat: { amount: coats ? number("coat", coats, "amount") : 0, roughness: coats ? number("coat", coats, "roughness") : 0 },
         sheen: { amount: sheens ? number("sheen", sheens, "amount") : 0, color: color3("sheen.color", sheens?.color) ?? "#ffffff", roughness: sheens ? number("sheen", sheens, "roughness") : 1 },
@@ -405,11 +423,16 @@ function colorOf(at: string, value: unknown, issue: (at: string, message: string
     return undefined;
 }
 
+/** A picture's place as it says it itself. */
+function ownPlace(picture: Texture3D | undefined): Pick<MaterialPlacement3D, "repeat" | "offset" | "rotation" | "center"> {
+    const own = (typeof picture === "object" ? picture : NONE) as Bag;
+    return { repeat: pairOf(own.repeat, 1), offset: pairOf(own.offset, 0), rotation: (own.rotation as number | undefined) ?? 0, center: pairOf(own.center, 0) };
+}
+
 function placementOf(maps: Bag, fill: Texture3D | undefined, read: (at: string, field: MaterialField, value: unknown) => unknown, issue: (at: string, message: string) => void): MaterialPlacement3D {
     const fields = MATERIAL_GROUPS.maps;
     if (!SHARED_PLACE.some((key) => maps[key] !== undefined)) {
-        const own = (typeof fill === "object" ? fill : NONE) as Bag;
-        return { projection: "uv", size: null, repeat: pairOf(own.repeat, 1), offset: pairOf(own.offset, 0), rotation: (own.rotation as number | undefined) ?? 0, center: pairOf(own.center, 0), sharpness: 4, breakup: null };
+        return { projection: "uv", size: null, ...ownPlace(fill), sharpness: 4, breakup: null };
     }
     const projection = read("maps.projection", fields.projection, maps.projection) as TextureProjection3D;
     let size = maps.size === undefined ? null : pairOf(read("maps.size", fields.size, maps.size), 1);

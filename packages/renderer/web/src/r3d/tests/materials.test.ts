@@ -74,6 +74,18 @@ describe("a lit material", () => {
         expect(misplaced.report.issues).toMatchObject([{ kind: "missing", feature: "material:maps.emission", message: expect.stringContaining("can't be a noise") }]);
     });
 
+    it("writes a `fill`'s own place beside theirs, where it has one", () => {
+        const gradient = [{ type: "linear-gradient", colors: ["#f00", "#00f"] }] as never;
+        const across = written({ fill: gradient }).out;
+        // How, the shared rows and sharpness, then the span and the colour's rows.
+        expect(across.slice(GROUPS + 1, GROUPS + 16)).toEqual([64, 1, 0, 0, -0, 1, 0, 4, 1, 1, 0, 0, -0, 1, 0]);
+        const side = written({ fill: "c.jpg", maps: { normal: "n.jpg", size: 0.5 } }).out;
+        expect(side.slice(GROUPS + 1, GROUPS + 16)).toEqual([16 | 64, 2, 0, 0, -0, 2, 0, 4, 0, 1, 0, 0, -0, 1, 0]);
+        // The colour ends at its edges, the normal map repeats.
+        expect(side.slice(GROUPS + 16, GROUPS + 21)).toEqual([1 | 2, 1, 16, 2, REPEAT]);
+        expect(written({ fill: "c.jpg" }).out[GROUPS + 1]).toBe(0);
+    });
+
     it("writes how it hides their repeat, unless they have none", () => {
         const maps = { color: { src: "c.jpg", wrapS: "repeat", wrapT: "repeat" }, size: 1, breakup: true } as const;
         const places = (more: object) => { const { out } = written({ maps: { ...maps, ...more } }); return [out[GROUPS + 1], ...out.slice(GROUPS + 9, GROUPS + 11)]; };
@@ -125,6 +137,17 @@ describe("a mesh without uvs", () => {
         expect(issues({ color: "a.png" }, [0, 0, 1, 0, 0, 1])).toEqual([]);
         expect(issues({ color: "a.png", projection: "object", size: 1 })).toEqual([]);
         expect(issues({ color: { noise: "fbm" } })).toEqual([]);
+    });
+
+    it("asks for them for a `fill` once a side, and none over the object", () => {
+        const of = (material: object) => {
+            const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+            const geometry = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0] };
+            encodeScene3D(new Scene3D().draw(new Graphics3D().shape(geometry, material as never)), report, new TextureTable());
+            return report.issues.map((i) => i.feature);
+        };
+        expect(of({ fill: "a.png", material: { maps: { normal: "n.png", projection: "object", size: 1 } } })).toEqual(["material:maps.projection"]);
+        expect(of({ fill: "a.png", fillSpan: "object" })).toEqual([]);
     });
 });
 

@@ -17,7 +17,7 @@ import { Types } from "@/components/factory/types";
 import * as Material from "@/components/modules/material";
 import type { StageShader3D } from "@/components/modules/shader3d";
 import * as Paint3D from "@/components/modules/paint3d";
-import { defined, optional, optionalBoolean, optionalExtent, optionalNumber, optionalNumeric, optionalPath, optionalPoints } from "@/components/modules/three-entries";
+import { choice, defined, optional, optionalBoolean, optionalExtent, optionalNumber, optionalNumeric, optionalPath, optionalPoints } from "@/components/modules/three-entries";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { resolveVector3 } from "@/render3d/vector3";
 import type { Node3DProps } from "@/components/trees/three/node3d";
@@ -64,10 +64,20 @@ function shape3d<const K extends string, const S extends Record<string, Type<unk
     });
 }
 
-export const Box3D = shape3d("box3d", Solid.box, {
+type BoxCorners3D = { cornerStyle?: "rounded" | "angled" };
+
+/** A box's `"angled"` corners are its sharp ones bevelled flat, since the mesher only rounds. */
+function box({ cornerStyle, ...o }: BoxShape3D & BoxCorners3D): Solid {
+    if (cornerStyle !== "angled" || !o.cornerRadius) return Solid.box(o);
+    const { cornerRadius, ...sharp } = o;
+    const half = Math.min(o.width ?? 1, o.height ?? 1, o.depth ?? 1) / 2;
+    return Solid.box(sharp).bevel({ width: Math.min(cornerRadius, half * 0.999), segments: 1, profile: 0 });
+}
+
+export const Box3D = shape3d("box3d", box, {
     width: extent(), height: extent(), depth: extent(),
-    cornerRadius: optionalNumber({ min: 0, step: 0.01 }), segments: segments(),
-}, ["width", "height", "depth", "cornerRadius", "segments"]);
+    cornerRadius: optionalNumber({ min: 0, step: 0.01 }), cornerStyle: choice<"rounded" | "angled" | undefined>(undefined, ["rounded", "angled"]), segments: segments(),
+}, ["width", "height", "depth", "cornerRadius", "cornerStyle", "segments"]);
 export type Box3D = NodeOf<typeof Box3D>;
 
 export const Sphere3D = shape3d("sphere3d", Solid.sphere, {

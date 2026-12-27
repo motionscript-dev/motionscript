@@ -554,6 +554,12 @@ impl Renderer3D {
                     dressed.uniform.copies = fields[f].uniform();
                 }
                 dressed.uniform.unit = v4(d.unit, if m.flat { 0.0 } else { 1.0 });
+                // The whole mesh's box, so that its parts share one picture.
+                if let (true, Some((lo, hi))) = (m.place.fill.is_some_and(|f| f.object), g.bounds) {
+                    let (lo, hi) = (lo * d.unit, hi * d.unit);
+                    dressed.uniform.fill0 = materials::over_box(dressed.uniform.fill0, lo, hi);
+                    dressed.uniform.fill1 = materials::over_box(dressed.uniform.fill1, lo, hi);
+                }
                 if kind == 1 && user.is_none() && !lines {
                     let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds, d.unit, r.folds.is_some(), &mut dressed.keys);
                     dressed.uniform.feat[2] = at;

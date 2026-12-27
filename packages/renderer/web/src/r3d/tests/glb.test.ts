@@ -145,6 +145,19 @@ describe("what glTF asks of a file", () => {
         expect(json.meshes[0].primitives[0].attributes.POSITION).toBe(json.meshes[1].primitives[0].attributes.POSITION);
     });
 
+    it("lays a picture in `fill` by its own uvs beside maps that have a size, and leaves out one over the object", () => {
+        const sized = { normal: checks, size: 0.5 };
+        const side = write(new Graphics3D().shape(plane, { material: { fill: checks, maps: sized } }));
+        expect(side.left).toEqual([]);
+        expect(side.json.materials[0].pbrMetallicRoughness.baseColorTexture.texCoord).toBe(1);
+        // glTF counts v from the top.
+        expect(side.of("TEXCOORD_1")).toEqual(plane.uv.map((v, i) => (i % 2 ? 1 - v : v)));
+        expect(side.of("TEXCOORD_0")).not.toEqual(plane.uv);
+        const over = write(new Graphics3D().shape(plane, { material: { fill: checks, fillSpan: "object" } }));
+        expect(over.left).toEqual(["pictures laid over a whole object"]);
+        expect(over.json.materials[0].pbrMetallicRoughness).not.toHaveProperty("baseColorTexture");
+    });
+
     it("has the colours of points, and of each copy", () => {
         const color = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.5, 0.5];
         expect(write(new Graphics3D().shape({ ...plane, color }, { material: { vertexColors: true } })).of("COLOR_0")).toEqual(color);

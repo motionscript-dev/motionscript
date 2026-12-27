@@ -76,6 +76,8 @@ const WRAPS = { clamp: 33071, repeat: 10497, mirror: 33648 } as const;
 /** A material's pictures as glTF names them, and where they all lie; null where there are none. */
 interface Pictures {
     place: MaterialPlacement3D | null;
+    /** Where the colour picture lies, when not with the others: its own set of UVs. */
+    colorPlace?: MaterialPlacement3D;
     color?: Json;
     normal?: Json;
     emission?: Json;
@@ -210,15 +212,17 @@ class Glb {
         const primitives = runs.flatMap(({ name, start, count }) => {
             const m = parts.get(name) ?? base;
             if (m.visible === false || m.type === "shadow") return [];
-            const { material, place } = this.material(m, name, left, uv !== undefined, tint);
+            const { material, place, colorPlace } = this.material(m, name, left, uv !== undefined, tint);
             const attributes: Json = { POSITION: once(`position ${where}`, () => this.floats(at ? moved(position, at) : position, 3, true)) };
             // Seen from behind only: the same turned inside out.
             const back = m.faces === "back";
             // A reader makes flat normals where a file has none.
             if (normal && !("flat" in m && m.flat)) attributes.NORMAL = once(`normal ${where} ${back}`, () => this.floats(turnedBy(normal, at, back), 3));
             // glTF counts v downwards.
-            if (place) attributes.TEXCOORD_0 = once(`uv ${JSON.stringify(place)}`, () => this.floats(placedUvs({ ...g, position, normal, uv }, index, place, this.host!), 2));
+            const placed = (at: MaterialPlacement3D) => once(`uv ${JSON.stringify(at)}`, () => this.floats(placedUvs({ ...g, position, normal, uv }, index, at, this.host!), 2));
+            if (place) attributes.TEXCOORD_0 = placed(place);
             else if (uv) attributes.TEXCOORD_0 = once("uv", () => this.floats(Float32Array.from(uv, (v, i) => (i % 2 ? 1 - v : v)), 2));
+            if (colorPlace) attributes.TEXCOORD_1 = placed(colorPlace);
             if (m.vertexColors && color) {
                 if (color.some((v) => v > 1)) left.add(BRIGHT);
                 attributes.COLOR_0 = once("color", () => this.floats(color.map(share), 3));
@@ -241,8 +245,8 @@ class Glb {
     }
 
     /** Its number, and where its pictures lie if it has any. */
-    private material(given: Material3D, name: string, left: Set<string>, hasUvs: boolean, tint?: readonly number[]): { material: number; place: MaterialPlacement3D | null } {
-        const { json, place } = isLitMaterial3D(given) ? this.lit(given, left, hasUvs) : { json: plain(given, left), place: null };
+    private material(given: Material3D, name: string, left: Set<string>, hasUvs: boolean, tint?: readonly number[]): { material: number; place: MaterialPlacement3D | null; colorPlace?: MaterialPlacement3D } {
+        const { json, place, colorPlace } = isLitMaterial3D(given) ? this.lit(given, left, hasUvs) : { json: plain(given, left), place: null, colorPlace: undefined };
         const pbr = json.pbrMetallicRoughness as { baseColorFactor: number[] };
         if (tint) pbr.baseColorFactor = pbr.baseColorFactor.map((v, i) => (i < 3 ? v * tint[i] : v));
         if (pbr.baseColorFactor.some((v) => v > 1)) left.add(BRIGHT);
@@ -250,15 +254,15 @@ class Glb {
         const of: Json = { ...(name && { name }), ...json };
         const key = JSON.stringify(of);
         const known = this.known.get(key);
-        if (known !== undefined) return { material: known, place };
+        if (known !== undefined) return { material: known, place, colorPlace };
         for (const used of Object.keys((of.extensions ?? {}) as Json)) this.extensions.add(used);
         const id = this.materials.push(of) - 1;
         this.known.set(key, id);
-        return { material: id, place };
+        return { material: id, place, colorPlace };
     }
 
     /** Every group of a lit material that glTF has a word for. */
-    private lit(given: LitMaterial3D, left: Set<string>, hasUvs: boolean): { json: Json; place: MaterialPlacement3D | null } {
+    private lit(given: LitMaterial3D, left: Set<string>, hasUvs: boolean): { json: Json; place: MaterialPlacement3D | null; colorPlace?: MaterialPlacement3D } {
         const m = resolveLitMaterial3D(given);
         const { coat, sheen, glass, brushed, film } = m;
         const lit = m.shading !== "unlit";
@@ -303,7 +307,7 @@ class Glb {
             if (m.environment !== 1) left.add("how much of the surroundings its materials take");
         }
         if (Object.keys(extensions).length > 0) out.extensions = extensions;
-        return { json: out, place: maps.place };
+        return { json: out, place: maps.place, colorPlace: maps.colorPlace };
     }
 
     /** The pictures of a material that glTF has a place for, and where they all lie. */
@@ -322,18 +326,22 @@ class Glb {
             left.add(host ? "pictures on meshes without UVs" : "the pictures on its materials");
             return none;
         }
-        if (m.placement.projection !== "uv") {
-            left.add("pictures projected onto a mesh, which glTF lays by UVs");
-            return none;
-        }
+        // A `fill` that lies by itself: by its own UVs on each side, while over the whole mesh it has no place in a file.
+        const own: MaterialPlacement3D | undefined = m.fillPlace?.span === "side" ? { ...m.fillPlace, projection: "uv", size: null, sharpness: 4, breakup: null } : undefined;
+        const projected = m.placement.projection !== "uv";
         const of = new Map<string, Readable>();
         for (const [key, t] of pictures) {
             const read = readable(t);
             if (!read) left.add("pictures drawn as the scene is, such as gradients and surfaces");
             else if ("src" in read && !host.image(read.src)) left.add(`the picture "${read.src}", which isn't loaded`);
+            else if (key === "color" && m.fillPlace?.span === "object") left.add("pictures laid over a whole object");
+            else if (projected && !(key === "color" && own)) left.add("pictures projected onto a mesh, which glTF lays by UVs");
             else of.set(key, read);
         }
         if (of.size === 0) return none;
+        // The colour alone takes the first set of UVs; beside others it needs one of its own.
+        const alone = own !== undefined && of.has("color") && [...of.keys()].every((key) => key === "color" || key === "opacity");
+        const apart = own !== undefined && of.has("color") && !alone ? own : undefined;
         const pixels = (key: string) => pixelsOf(of.get(key)!, host, key === "normal" || key === "brushed")!;
         const coloured = (key: string) => (of.get(key)!.colorSpace === "linear" ? encoded(pixels(key)) : pixels(key));
         /** A picture made of those called `keys`. */
@@ -341,7 +349,7 @@ class Glb {
             const there = keys.filter((key) => of.has(key));
             if (there.length === 0) return undefined;
             const first = of.get(there[0])!;
-            const id = this.texture([role, ...keys.map((key) => (of.has(key) ? this.idOf(of.get(key)!) : "-"))].join(), first, m.wrap, make);
+            const id = this.texture([role, ...keys.map((key) => (of.has(key) ? this.idOf(of.get(key)!) : "-"))].join(), first, own && keys[0] === "color" ? "clamp" : m.wrap, make);
             return { index: id };
         };
         const colour = texture(["color", "opacity"], "color", () => {
@@ -363,8 +371,9 @@ class Glb {
         const orm = surface.length === 0 ? undefined : shared ? one("roughness") : texture(["occlusion", "roughness", "metalness"], "orm", () =>
             pack([of.has("occlusion") ? [pixels("occlusion"), 0] : 255, of.has("roughness") ? [pixels("roughness"), 1] : 255, of.has("metalness") ? [pixels("metalness"), 2] : 255, 255]));
         return {
-            place: m.placement,
-            color: colour,
+            place: alone ? own : m.placement,
+            colorPlace: apart,
+            color: colour && (apart ? { ...colour, texCoord: 1 } : colour),
             normal: one("normal"), emission: one("emission"), brushed: one("brushed"), film: one("film"),
             metalRough: of.has("roughness") || of.has("metalness") ? orm : undefined,
             occlusion: of.has("occlusion") ? orm : undefined,

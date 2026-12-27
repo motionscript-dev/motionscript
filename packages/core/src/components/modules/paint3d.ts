@@ -4,8 +4,9 @@ import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import type { Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Solid } from "@/render3d/solid/solid";
-import type { Graphics3D } from "@/render3d/graphics3d";
+import type { Graphics3D, MaterialParts3D } from "@/render3d/graphics3d";
 import type { LitMaterial3D, Material3D } from "@/render3d/material";
+import { lerpParts3D } from "@/render3d/material-lit";
 import type { Transform3D } from "@/render3d/transform";
 import type { Quaternion } from "@/render3d/vector3";
 import { Types } from "@/components/factory/types";
@@ -21,6 +22,12 @@ export const state = {
     // `lines` reads each layer's first solid colour, and a blended one is no colour.
     stroke: Types.stroke(undefined, { types: ["solid"], blend: false }),
 };
+
+/**
+ * What a component's named parts are made of, for those a person changed: `parts: Paint3D.parts`, then lay
+ * `s.parts?.name` over that part's own material. The component says which names there are.
+ */
+export const parts = Types.custom<MaterialParts3D | undefined>(undefined, { lerp: (from, to, t) => lerpParts3D(from, to, t), kind: "materialParts3d" });
 
 /** `fillTo` and `strokeTo`, the same commands `Paint` has. */
 export const commands = {

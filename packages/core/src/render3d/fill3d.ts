@@ -1,5 +1,7 @@
 import { type Color, type NormalizedColor, parseColor } from "@/attributes/shape/fill/color/parser";
 import { lerpColor } from "@/attributes/shape/fill/lerp";
+import { isGradientType } from "@/attributes/shape/fill/coerce";
+import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { Fill } from "@/attributes/shape/fill/chain";
 // A value import, unlike the type-only ones in `texture.ts`: building the rect a fill chain paints into needs the
 // recorder. Safe because `render/graphics2d` reaches only the effects chain at runtime, never back into `render3d`.
@@ -62,6 +64,21 @@ export function resolveFill3D(
     }
 
     return { map: rasterized(fill as Fill, options) };
+}
+
+/** Whether `fill` is gradients, with or without flat colours among them: what a mesh lays over the whole of itself unless told. */
+export function isGradientFill3D(fill: unknown): boolean {
+    if (typeof fill !== "object" || fill === null) return false;
+    const { list } = fill as { list?: unknown };
+    const layers: readonly unknown[] = Array.isArray(fill) ? fill : Array.isArray(list) ? list : [fill];
+    let gradient = false;
+    for (const layer of layers) {
+        if (typeof layer === "string" ? !looksLikeAssetPath(layer) : Array.isArray(layer)) continue;
+        const type = (layer as { type?: FillResolved["type"] } | null)?.type;
+        if (type !== undefined && isGradientType(type)) gradient = true;
+        else if (type !== "solid") return false;
+    }
+    return gradient;
 }
 
 /** A surface texture painting `source` directly. Identity comes from the source object, which `Tex.surface` already requires to be hoisted, so a source that goes out of scope stops being cached. */

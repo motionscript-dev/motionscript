@@ -134,6 +134,9 @@ struct DrawU {
     // of it is and how high it is in the world, the time; (5) the wind's way, its strength, how many gusts have
     // gone by, how long one is
     copies: array<vec4<f32>, 6>,
+    // where the colour picture lies by itself (`F_FILL`): rows of a 3x2, from uvs or (`F_FILL_OBJECT`) `local_pos.xy`
+    fill0: vec4<f32>,
+    fill1: vec4<f32>,
 };
 
 const F_VERTEX_COLORS: u32 = 1u;
@@ -170,6 +173,9 @@ const F_STRAIGHT: u32 = 16777216u;
 const F_LIGHT: u32 = 67108864u;
 // Nobody can say how thick it is: it shuts nothing in.
 const F_OPEN: u32 = 134217728u;
+// Its colour picture lies by itself, not with the others, and over the mesh's box.
+const F_FILL: u32 = 268435456u;
+const F_FILL_OBJECT: u32 = 536870912u;
 // Its pictures lie by metres on its surface.
 const F_METRES: u32 = 33554432u;
 

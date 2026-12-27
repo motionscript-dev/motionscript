@@ -3,7 +3,7 @@
 
 import {
     depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
-    type Color, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
+    type Color, type FillPlacement3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ShaderScope3D, ShaderWriter, WordWriter } from "./programs";
@@ -147,7 +147,7 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
     w.f(m.environment);
     w.f(m.ior);
     w.u(bits(...Object.values(groups)));
-    if (groups.maps) writeMaps(w, maps, m.placement, m.wrap, ctx);
+    if (groups.maps) writeMaps(w, maps, m.placement, m.wrap, ctx, m.fillPlace);
     if (groups.relief) { w.f(relief.normal); w.f(relief.occlusion); w.f(relief.height); w.f(relief.level); }
     if (groups.coat) { w.f(coat.amount); w.f(coat.roughness); }
     if (groups.sheen) { w.color(sheen.color); w.f(sheen.amount); w.f(sheen.roughness); }
@@ -163,9 +163,10 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
 /** Where the pictures of `material` lie on uvs: whether it needs any, and whether it measures them. */
 export function uvsOf(material: AnyMaterial): { readonly read: boolean; readonly measured: boolean } {
     if (!isLitMaterial3D(material as Material3D)) return { read: false, measured: false };
-    const { maps, brushed, film, placement } = resolveLitMaterial3D(material as LitMaterial3D);
-    const read = placement.projection === "uv" && [...Object.values(maps), brushed.map, film.map].some(isPicture3D);
-    return { read, measured: read && placement.size !== null };
+    const { maps, brushed, film, placement, fillPlace } = resolveLitMaterial3D(material as LitMaterial3D);
+    const placed = Object.entries(maps).flatMap(([key, map]) => (fillPlace && key === "color" ? [] : [map]));
+    const read = placement.projection === "uv" && [...placed, brushed.map, film.map].some(isPicture3D);
+    return { read: read || (fillPlace?.span === "side" && isPicture3D(maps.color)), measured: read && placement.size !== null };
 }
 
 /** The pictures of a material, in the renderer's order. */
@@ -179,18 +180,22 @@ function texelsOf(key: (typeof PICTURES)[number], texture: Exclude<Texture3D, No
     return key === "normal" ? "normal" : "data";
 }
 
-/** Where the pictures lie, those there are, and what is noise. */
-function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D, wrap: "clamp" | "repeat", { textures, report, here = () => true }: MaterialContext): void {
+/** Where the pictures lie, those there are, and what is noise. `fill`: the colour picture's own place, where it has one. */
+function writeMaps(w: MaterialWriter, maps: Pictures, place: MaterialPlacement3D, wrap: "clamp" | "repeat", { textures, report, here = () => true }: MaterialContext, fill?: FillPlacement3D | null): void {
     // What ends at a picture's edge has no repeat to hide.
     const breakup = wrap === "repeat" ? place.breakup : null;
-    w.u(PROJECTION[place.projection] | (place.size && place.projection === "uv" ? 16 : 0) | (breakup ? 32 : 0));
+    w.u(PROJECTION[place.projection] | (place.size && place.projection === "uv" ? 16 : 0) | (breakup ? 32 : 0) | (fill ? 64 : 0));
     placementRows(place).forEach((v) => w.f(v));
     w.f(place.sharpness);
     if (breakup) breakup.forEach((n) => w.f(n));
+    if (fill) {
+        w.u(fill.span === "object" ? 1 : 0);
+        placementRows({ ...fill, size: null }).forEach((v) => w.f(v));
+    }
     const given = PICTURES.map((key) => (isPicture3D(maps[key]) && here(maps[key]) ? { key, texture: maps[key] } : undefined));
     if (!textures && given.some(Boolean)) report.unsupported.add("texture:map");
     w.u(textures ? bits(...given.map(Boolean)) : 0);
-    if (textures) for (const p of given) if (p) writePicture(w, p.texture, texelsOf(p.key, p.texture), textures, wrap);
+    if (textures) for (const p of given) if (p) writePicture(w, p.texture, texelsOf(p.key, p.texture), textures, fill && p.key === "color" ? "clamp" : wrap);
     const noises = NOISY.map((key) => (isNoiseTexture3D(maps[key]) ? maps[key] : key === "color" ? maps.tint : undefined));
     w.u(bits(...noises.map(Boolean)));
     for (const n of noises) if (n) { w.f(n.scale ?? 4); w.f(n.octaves ?? 4); w.f(n.seed ?? 0); w.f(NOISE_KIND[n.noise] ?? 0); }

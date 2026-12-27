@@ -12,7 +12,7 @@ Box3D({ width: 1, height: 1, depth: 1, fill: '#7a1f12', roughness: 0.4 })
 
 | Value | Default | Description |
 |---|---|---|
-| `fill` | white | What the surface is made of: a colour, a picture, a gradient, 2D content |
+| `fill` | white | What the surface is made of: a colour, a picture, a gradient, 2D content. [`fillSpan`](#gradients-and-pictures-in-fill) says what one of those spans |
 | `roughness` | `1` | `0` mirror-smooth to `1` fully matt |
 | `metalness` | `0` | `1` is bare metal, which tints what it reflects by `fill` |
 | `opacity` | `1` | Fades the whole surface. Blending turns on by itself |
@@ -84,6 +84,19 @@ Model3D({ src: 'chair.glb', parts: { seat: { fill: 'crimson' } } })
 ```
 
 A part takes everything it doesn't mention from the mesh. So a part with only a `fill` keeps the mesh's pictures and tints them, as a red one on a brick wall shows dark red brick: `{ fill: 'tomato', maps: { color: undefined } }` is plain tomato that keeps the bricks' relief, and `maps: {}` takes them all away. A group it does mention replaces the mesh's whole group: beside a mesh with `coat: { roughness: 0.4 }`, a part's `coat: { amount: 0.5 }` is a coat with a `roughness` of `0`, so say again what should stay. `materialTo` is the other way round, and changes only the values it names. A part written as `Mat.lit({ … })`, or any other material with a `type`, stands on its own.
+
+## Gradients and pictures in `fill`
+
+A gradient runs once over the whole object, seen from the front: its box lies over the mesh's own `x` and `y`, so one from top to bottom puts its first colour on the top face, its last on the bottom one, and runs unbroken over every side. A picture, a video, a pattern or other 2D content is laid once on each side, by the mesh's texture coordinates. `fillSpan` chooses the other:
+
+```ts
+Box3D({ width: 1, height: 1, depth: 1, fill: sunset })                       // over the object
+Box3D({ width: 1, height: 1, depth: 1, fill: sunset, fillSpan: 'side' })     // once on each side
+Box3D({ width: 1, height: 1, depth: 1, fill: 'logo.png' })                   // once on each side
+Box3D({ width: 1, height: 1, depth: 1, fill: 'logo.png', fillSpan: 'object' }) // once, over the object
+```
+
+The object is the one mesh: its named parts share its box, a part with a `fill` of its own included, and two meshes each have their own. Neither placement is moved by the `maps` of a [scanned material](#scanned-materials), so a gradient or a logo lies over brick as it does over a plain surface. What faces up, down or sideways takes what is at that edge of the picture: the top of a box has the colour of a gradient's top. To tile a picture, give it as `maps: { color }`.
 
 ## Scanned materials
 

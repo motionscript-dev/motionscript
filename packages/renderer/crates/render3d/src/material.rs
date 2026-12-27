@@ -80,11 +80,22 @@ pub struct Placement {
     pub sharpness: f32,
     /// How many places in a tile, across and up, patches of the surface are read from, so its repeat doesn't show.
     pub breakup: Option<[u32; 2]>,
+    /// Where the colour picture lies, when not with the others.
+    pub fill: Option<FillPlace>,
+}
+
+/// A colour picture laid by itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FillPlace {
+    /// Over the mesh's box, seen from the front; else by the mesh's own uvs.
+    pub object: bool,
+    /// Rows of a 3x2, from the box's 0 to 1 or from uvs.
+    pub rows: [f32; 6],
 }
 
 impl Default for Placement {
     fn default() -> Self {
-        Placement { projection: Projection::Uv, rows: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0], metres: false, sharpness: 4.0, breakup: None }
+        Placement { projection: Projection::Uv, rows: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0], metres: false, sharpness: 4.0, breakup: None, fill: None }
     }
 }
 
@@ -564,6 +575,7 @@ fn read_maps(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
         rows: read_rows(r)?,
         sharpness: r.f()?.max(1.0),
         breakup: if how & 32 != 0 { Some([r.f()?, r.f()?].map(|n| n.clamp(1.0, 1000.0) as u32)) } else { None },
+        fill: if how & 64 != 0 { Some(FillPlace { object: r.u()? != 0, rows: read_rows(r)? }) } else { None },
     };
     let pictures = r.u()?;
     let maps = &mut m.maps;

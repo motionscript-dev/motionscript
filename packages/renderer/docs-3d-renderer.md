@@ -434,6 +434,10 @@ fragment reads eleven textures of the sixteen a stage may: **five are free**. (T
   `stats().packed3dMiB`). So an animated picture beside a still one holds one pack, not one per frame.
 - **One place** for all of them (`draw.map0`, `map1`, `spot_at` and `look` in `mesh/pattern.wgsl`): the mesh's uvs, or its
   own position or the world's projected along three axes, weighted `|n|^sharpness`.
+- **Or one of its own for the colour** (`F_FILL`, `draw.fill0`, `fill1`, `mesh/surface.wgsl`): a `fill`'s picture that
+  the others' place would move. It is read by the mesh's plain uvs, or (`F_FILL_OBJECT`) by the fragment's `local_pos.xy`
+  across the whole geometry's box (`over_box`, set per draw in `renderer/draws.rs`), so every part of a mesh reads one
+  picture. It clamps at its edges and no repeat of it is hidden.
 - **Metres on uvs** (`charts.rs`). A `size`, or `brushed`, has the mesh measured, once, into a third vertex buffer
   (24 bytes a vertex: `lay` and `tangent`): for each chart (triangles that share edges, uvs and all) the metres a unit
   of u, and of v, covers, the median by area so that a few slivers can't lead it, and how far u and v go once around
@@ -542,7 +546,8 @@ lit         f roughness, f metalness, colour emission, f its strength, f environ
             3 sheen colour, f amount, f roughness | 4 glass f amount, f thickness, colour tint, f tintDepth |
             5 brushed f amount, f angle (deg), f 1 where its map's green points the way v runs, else -1 | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
             8 layers | 9 ramp picture | 10 subsurface f amount, colour, f radius (v20)
-maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in metres | 32 breakup (v23), f rows (a b c, d e f), f sharpness, [32: f places in a tile across, f up],
+maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in metres | 32 breakup (v23) | 64 the colour picture lies by itself (v25), f rows (a b c, d e f), f sharpness, [32: f places in a tile across, f up],
+            [64: u over the mesh's box, else by its uvs, f rows*6 of the colour picture],
             u which pictures (bits: color normal emission height occlusion roughness metalness opacity brushed film),
             picture each, u which noises (bits: color roughness normal height), (f scale octaves seed kind
             (0 fbm 1 ridged 2 turbulence 3 cells)) each, [a noise colour: colour low, colour high]
@@ -575,7 +580,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)

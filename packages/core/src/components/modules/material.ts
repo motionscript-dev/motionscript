@@ -55,6 +55,7 @@ type Groups = { [K in MaterialGroup]: Type<LitMaterial3D[K]> };
 const { roughness, metalness, opacity, emission, emissionStrength } = state;
 const OPTION_ARGS = {
     ...Object.fromEntries(GROUP_NAMES.map((name) => [name, Types.custom<unknown>(undefined, { kind: "object", properties: materialProperties()[name].properties })])) as Groups,
+    fillSpan: Types.custom<LitMaterial3D["fillSpan"]>(undefined, materialProperties().fillSpan),
     layers: Types.custom<LitMaterial3D["layers"]>(undefined, { kind: "materialLayers3d" }),
     ior: optionalNumber(OWN_FIELDS.ior as { min: number }),
     environment: optionalNumber(OWN_FIELDS.environment as { min: number }),
@@ -113,7 +114,7 @@ export function shorthand(s: MaterialState): MaterialShorthand3D {
 }
 
 /** What of a `material` says how a surface is drawn and not what it is made of: a finish keeps it. */
-const UNDER_A_FINISH: ReadonlySet<string> = new Set(["faces", "blend", "wireframe", "vertexColors"]);
+const UNDER_A_FINISH: ReadonlySet<string> = new Set(["faces", "blend", "wireframe", "vertexColors", "fillSpan"]);
 
 type Coloured = Pick<MaterialState, "fill" | "opacity" | "material" | "surface">;
 

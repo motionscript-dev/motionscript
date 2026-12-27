@@ -53,6 +53,9 @@ impl Renderer3D {
             if let Some(o) = loaded(&m.maps.color) {
                 flags |= F_MAP;
                 bind(S_COLOR, o);
+                if let Some(fill) = m.place.fill {
+                    flags |= if fill.object { F_FILL | F_FILL_OBJECT } else { F_FILL };
+                }
             }
             if let Some(p) = self.packs.surface(m, shaded, &self.textures) {
                 flags |= p.has;
@@ -135,6 +138,7 @@ impl Renderer3D {
         let coat = if clear { m.coat } else { Coat::default() };
         let glass = if clear { m.glass } else { Glass::default() };
         let dash = m.dash.unwrap_or([0.0; 3]);
+        let fill = m.place.fill.map_or([0.0; 6], |f| f.rows);
         Dressed {
             uniform: DrawU {
                 color: v4(m.color, m.opacity),
@@ -158,10 +162,20 @@ impl Renderer3D {
                 within: v4(m.subsurface.reach(), m.subsurface.amount),
                 through: v4(m.subsurface.color, 0.0),
                 copies: [[0.0; 4]; 6],
+                fill0: [fill[0], fill[1], fill[2], 0.0],
+                fill1: [fill[3], fill[4], fill[5], 0.0],
             },
             keys,
         }
     }
+}
+
+/// A row of a 3x2 that reads 0 to 1 across the box from `lo` to `hi`, made to read what lies there. A box with no
+/// width reads its middle.
+pub(super) fn over_box([a, b, c, _]: [f32; 4], lo: Vec3, hi: Vec3) -> [f32; 4] {
+    let size = (hi - lo).abs();
+    let [x, y] = [(a, lo.x, size.x), (b, lo.y, size.y)].map(|(k, lo, size)| if size > 1e-9 { (k / size, -k * lo / size) } else { (0.0, k * 0.5) });
+    [x.0, y.0, c + x.1 + y.1, 0.0]
 }
 
 impl Shared3D {

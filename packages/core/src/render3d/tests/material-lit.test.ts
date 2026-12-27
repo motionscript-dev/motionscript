@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { Fills } from "@/attributes/shape/fill/chain";
+import { Graphics2D } from "@/render/graphics2d";
 import { Mat } from "@/render3d/builders";
 import { bareMaterial3D } from "@/render3d/looks";
 import type { LitMaterial3D } from "@/render3d/material";
@@ -147,6 +149,54 @@ describe("resolveLitMaterial3D", () => {
     });
 });
 
+describe("what a picture in `fill` spans", () => {
+    const sunset = [{ type: "linear-gradient", colors: ["#f00", "#00f"] }] as never;
+    const resolve = (material: object) => resolveLitMaterial3D(material as LitMaterial3D);
+    const span = (material: object) => resolve(material).fillPlace?.span ?? null;
+
+    it("is the whole object for gradients, with or without colours among them", () => {
+        for (const type of ["linear-gradient", "radial-gradient", "conic-gradient"]) expect(span({ fill: [{ type, colors: ["#f00", "#00f"] }] }), type).toBe("object");
+        expect(span({ fill: Fills.linearGradient(["red", "blue"]) })).toBe("object");
+        expect(span({ fill: { type: "linear-gradient", colors: ["red", "blue"] } })).toBe("object");
+        expect(span({ fill: ["#fff", { type: "solid", color: "#000" }, ...(sunset as object[])] })).toBe("object");
+    });
+
+    it("is each side for any other picture, which lies with the material's", () => {
+        for (const fill of ["a.png", { src: "a.png" }, [{ type: "image", src: "a.png" }], [{ type: "stripe", gap: 4 }], [...(sunset as object[]), { type: "image", src: "a.png" }], new Graphics2D().rect({ width: 4, height: 4 })]) {
+            expect(resolve({ fill }).fillPlace).toBeNull();
+            expect(resolve({ fill }).wrap).toBe("clamp");
+        }
+    });
+
+    it("is what `fillSpan` says", () => {
+        expect(span({ fill: sunset, fillSpan: "side" })).toBeNull();
+        expect(span({ fill: "a.png", fillSpan: "object" })).toBe("object");
+        expect(resolve({ fill: { src: "a.png", repeat: 2 }, fillSpan: "object" })).toMatchObject({ fillPlace: { span: "object", repeat: [2, 2] }, placement: { repeat: [1, 1] }, wrap: "repeat" });
+        expect(said({ fill: "a.png", fillSpan: "face" })).toEqual([expect.stringMatching(/^fillSpan: .*not "object" or "side"/)]);
+    });
+
+    it("leaves `maps` where they are, and isn't moved by them", () => {
+        const maps = { normal: "n.png", size: 0.5, projection: "object" };
+        expect(resolve({ fill: "a.png", maps })).toMatchObject({ maps: { color: "a.png" }, fillPlace: { span: "side", repeat: [1, 1] }, placement: { size: [0.5, 0.5], projection: "object" }, wrap: "repeat", issues: [] });
+        expect(resolve({ fill: sunset, maps })).toMatchObject({ fillPlace: { span: "object" }, placement: { size: [0.5, 0.5] }, issues: [] });
+    });
+
+    it("says that `maps` places nothing where there are none", () => {
+        expect(said({ fill: "a.png", maps: { size: 0.5 } })).toEqual([expect.stringMatching(/^maps\.size: .*`maps: \{ color \}`/)]);
+    });
+
+    it("is nothing to a colour, a noise or a picture of `maps`", () => {
+        for (const material of [{ fill: "#f00" }, { fill: { noise: "fbm" } }, { maps: { color: "c.png" } }, { fill: { noise: "fbm" }, maps: { color: "c.png", size: 1 } }]) {
+            expect(resolve({ ...material, fillSpan: "object" })).toMatchObject({ fillPlace: null, issues: [] });
+        }
+    });
+
+    it("changes at the end of a tween, and a part takes the mesh's", () => {
+        expect(lerpMaterial3D<LitMaterial3D>({ fillSpan: "side" }, { fillSpan: "object" }, 0.5)).toEqual({ fillSpan: "side" });
+        expect(partMaterial3D({ type: "lit", fillSpan: "side" }, { fill: "red" })).toMatchObject({ fillSpan: "side" });
+    });
+});
+
 describe("hiding a repeat", () => {
     it("moves patches anywhere, or by whole steps of what is in the pictures", () => {
         const breakup = (maps: object) => resolveLitMaterial3D({ maps: { color: "c.png", ...maps } } as LitMaterial3D).placement.breakup;
@@ -230,6 +280,7 @@ describe("materialProperties", () => {
         const properties = materialProperties();
         expect(properties.coat.properties!.roughness).toEqual({ kind: "number", default: 0, min: 0, max: 1, step: 0.01 });
         expect(properties.shading).toMatchObject({ kind: "enum", options: ["lit", "toon", "unlit"] });
+        expect(properties.fillSpan).toEqual({ kind: "enum", options: ["object", "side"] });
         expect(properties).not.toHaveProperty("roughness");
     });
 });

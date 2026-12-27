@@ -11,7 +11,12 @@ fn base_color(in: VsOut) -> vec4<f32> {
         spot = broken_up(spot);
     }
     if (has(F_MAP)) {
-        c = c * look(map_tex, map_sampler, S_COLOR);
+        if (has(F_FILL)) {
+            let at = vec3<f32>(select(in.uv, in.local_pos.xy, has(F_FILL_OBJECT)), 1.0);
+            c = c * textureSample(map_tex, map_sampler, flipped(S_COLOR, vec2<f32>(dot(draw.fill0.xyz, at), dot(draw.fill1.xyz, at))));
+        } else {
+            c = c * look(map_tex, map_sampler, S_COLOR);
+        }
     }
     if (MAPPED) {
         if (feat(G_NOISE)) {
