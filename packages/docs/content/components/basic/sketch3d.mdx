@@ -1,0 +1,72 @@
+---
+sidebar_position: 16
+---
+
+# Sketch 3D
+
+A freehand drawing on a sheet that stands in a 3D scene. It takes the pens and strokes of a [Sketch](./sketch), so the same drawing works on both, and can be walked around, hidden behind solid things and placed among them. Use it inside a `canvas3d` or a `group3d`.
+
+## Usage
+
+```tsx
+export default {
+  kind: 'still',
+  nodes: [
+    { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
+      props: { width: 960, height: 540, fill: '#fdfdfb', orbit: 65, elevation: 10, distance: 6 } },
+    { id: 'box', type: 'box3d', parentId: 'view', layerOrder: 0,
+      props: { width: 0.6, height: 0.6, depth: 0.6, x: 0.8, y: -0.5, z: 0.8, fill: '#f2b632' } },
+    { id: 'note', type: 'sketch3d', parentId: 'view', layerOrder: 1,
+      props: {
+        width: 4, height: 2.25,
+        pens: { ink: { weight: 12, fill: '#23262b' }, marker: { weight: 24, fill: 'rgba(47, 111, 237, 0.4)' } },
+        strokes: [
+          { pen: 'ink', points: [[-0.4, 0.1, 0.3], [-0.2, -0.2, 0.9], [0.1, 0.15, 1], [0.4, -0.1, 0.4]] },
+          { pen: 'marker', points: [[-0.3, 0.2], [0.3, 0.1]] },
+        ],
+      } },
+  ],
+};
+```
+
+## Props
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `width` | `number` | `4` | The sheet's width, in world units |
+| `height` | `number` | `2.25` | The sheet's height, in world units |
+| `pens` | `Record<string, StrokeProp>` | `{}` | The pens, by name |
+| `strokes` | `SketchStroke[]` | `[]` | The strokes, in the order they were drawn |
+| `start` | `number` | `0` | Where the drawing starts to show, 0–1 |
+| `end` | `number` | `1` | Where it stops, 0–1 |
+| `pace` | `'length' \| 'recorded'` | `'length'` | What `start` and `end` count |
+
+It also takes the placement props of any 3D node: `x`, `y`, `z`, `rotationX`, `rotationY`, `rotationZ`, `scaleX`, `lookAt`, `visible`, …
+
+### The sheet
+
+The sheet is the node's own xy plane, centred on its origin and facing +z. [Points](./sketch#points) are written as in a `sketch`: `x` runs from -0.5 at the left to 0.5 at the right, and `y` from -0.5 at the top to 0.5 at the bottom. The sheet itself is not drawn, only the ink on it.
+
+A pen's `weight` is in hundredths of a world unit: `12` is a line 0.12 wide where the pressure is full. Strokes with no recorded `ms` are drawn at 5 world units a second under `pace: 'recorded'`.
+
+### Ink
+
+Ink is flat colour. Lights don't change it, and it casts and takes no shadow. It shows from both sides, mirrored from behind, and solid things in front of it hide it. Where strokes cross, the later one is on top; a see-through stroke is no darker where it crosses itself.
+
+What a pen can do here is less than in a `sketch`:
+
+- The colour is the pen's topmost solid fill and its opacity. A gradient gives its first colour. A pen painted only with a picture, a pattern or a shader draws nothing.
+- A `brush` is drawn as plain ink of the pen's width. Its data is kept.
+- Ends and joins are always round, and `dash`, `align` and markers are ignored.
+- Erasers cut nothing. They still take their turn in `start` and `end`, so a drawing keeps its timing. Remove or shorten strokes instead.
+
+Leave a gap between a sheet and a surface it lies on, at least the camera's distance ÷ 2000, or the two flicker.
+
+## Animating
+
+The 3D commands `moveTo`, `rotateTo` and `scaleTo` move the sheet. `progressTo` reveals the drawing, as it does for a [`sketch`](./sketch#animating):
+
+```tsx
+{ id: 'write', type: 'progressTo', targetId: 'note', at: 0, duration: 3,
+  args: { start: 0, end: 1, pace: 'recorded' } },
+```

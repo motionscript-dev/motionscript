@@ -13,6 +13,7 @@ export * from './components/builtins/audio/audio';
 export * from './components/builtins/media/media';
 export * from './components/builtins/three/three';
 export * from './components/builtins/three/callout3d';
+export * from './components/builtins/three/sketch3d';
 export * from './components/builtins/three/canvas3d';
 export { stageRig } from './components/modules/lights3d';
 export { LIGHT_DEFAULTS as STAGE_LIGHT_DEFAULTS, LIGHT_TYPES as STAGE_LIGHT_TYPES } from './render3d/light';

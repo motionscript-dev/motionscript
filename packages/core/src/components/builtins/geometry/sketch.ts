@@ -1,20 +1,16 @@
-import type { StrokeProp, StrokeResolved } from "@/attributes/shape/stroke/stroke";
+import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import { resolveStroke } from "@/attributes/shape/stroke/stroke";
 import type { NodeOf } from "@/components/factory/api";
 import { component2d } from "@/components/factory/component2d";
-import { Types } from "@/components/factory/types";
 import * as Flow from "@/components/modules/flow";
 import * as Shapes from "@/components/modules/shapes";
 import type { Size2D } from "@/attributes/layout/size";
 import type { FlowProps } from "@/layout/types";
 import type { Node2DProps } from "@/components/trees/2d/node2d";
 import { Graphics2D, type GraphicsOp } from "@/render/graphics2d";
-import {
-    inkStroke, lerpSketchPens, place, resolveSketchPens, resolveSketchStrokes, reveal,
-    type InkPath, type Placed, type Shown, type SketchPace, type SketchStroke, type SketchStrokeInput,
-} from "@/components/builtins/geometry/sketch-ink";
-
-const FRACTION = { min: 0, max: 1, step: 0.01, scale: 100, unit: "%" } as const;
+import { inkStroke, place, reveal, type InkPath, type Placed, type Shown, type SketchStroke } from "@/components/builtins/geometry/sketch-ink";
+import * as Drawing from "@/components/builtins/geometry/sketch-state";
+import type { SketchDrawingProps } from "@/components/builtins/geometry/sketch-state";
 
 // A sketch is laid out, painted and pathed again only when its strokes, pens or size change; a frame of a still
 // drawing reads all three back.
@@ -87,32 +83,11 @@ export const Sketch = component2d({
     key: "sketch",
     state: {
         ...Flow.state,
-        pens: Types.custom<Readonly<Record<string, StrokeProp>>, Record<string, StrokeResolved>>({}, {
-            resolve: resolveSketchPens, lerp: lerpSketchPens,
-        }),
-        strokes: Types.custom<readonly SketchStrokeInput[], SketchStroke[]>([], { resolve: resolveSketchStrokes }),
-        start: Types.number(0, FRACTION),
-        end: Types.number(1, FRACTION),
-        pace: Types.oneOf(["length", "recorded"] as const, { default: "length" }),
+        ...Drawing.state,
     },
     commands: {
         ...Flow.commands,
-        /** Reveals more or less of the drawing. A `pace` given takes hold from the command's first frame. */
-        progressTo: {
-            args: {
-                start: Types.custom<number | undefined>(undefined),
-                end: Types.custom<number | undefined>(undefined),
-                pace: Types.custom<SketchPace | undefined>(undefined),
-            },
-            run: (timeline, state) => {
-                const { start, end, pace } = timeline.args;
-                return timeline.animate((t) => ({
-                    ...(start !== undefined ? { start: state.start + (start - state.start) * t } : {}),
-                    ...(end !== undefined ? { end: state.end + (end - state.end) * t } : {}),
-                    ...(pace === "length" || pace === "recorded" ? { pace } : {}),
-                }));
-            },
-        },
+        ...Drawing.commands,
     },
     load: (loader, state) => {
         loader.stroke(Object.values(state.pens));
@@ -135,15 +110,4 @@ export const Sketch = component2d({
 
 export type Sketch = NodeOf<typeof Sketch>;
 
-export interface SketchProps extends Node2DProps, FlowProps {
-    /** The pens, by name: each a stroke (`weight`, `fill`, `cap`, `brush`, `profile`, …). */
-    pens?: Readonly<Record<string, StrokeProp>>;
-    /** The strokes in order: `{ pen, points }`, or `{ erase: true, weight, points }` to cut what was drawn before it. A point is `[x, y, pressure = 1, ms, tilt = 0]` in the node's unit box. */
-    strokes?: readonly SketchStrokeInput[];
-    /** Where the drawing starts to show, 0–1 of its ink. */
-    start?: number;
-    /** Where it stops, 0–1. */
-    end?: number;
-    /** What `start` and `end` count: ink `'length'` (default), or the `'recorded'` milliseconds of the points. */
-    pace?: SketchPace;
-}
+export interface SketchProps extends Node2DProps, FlowProps, SketchDrawingProps { }

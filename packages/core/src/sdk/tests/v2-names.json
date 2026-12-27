@@ -79,6 +79,7 @@
         "SeedGenerator",
         "Shapes",
         "Sketch",
+        "Sketch3D",
         "Solid",
         "Sound",
         "SoundNode",

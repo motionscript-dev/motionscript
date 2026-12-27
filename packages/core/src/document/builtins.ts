@@ -21,6 +21,7 @@ import { Canvas2D } from "@/components/trees/root/canvas2d-node";
 import { Provider, ThemeProvider } from "@/components/builtins/providers/providers";
 import { DefaultTextStyle, NumberNode, Text } from "@/components/builtins/text/text";
 import { Callout3D } from "@/components/builtins/three/callout3d";
+import { Sketch3D } from "@/components/builtins/three/sketch3d";
 import { Canvas3D } from "@/components/builtins/three/canvas3d";
 import {
     Box3D, Capsule3D, Circle3D, Cone3D, Cylinder3D, Extrude3D, Group3D, Instances3D, Lathe3D, Line3D, Mesh3D, Model3D, Scatter3D,
@@ -103,6 +104,7 @@ const NODE_TYPES: Record<string, NodeConstructor> = {
     points3d: Points3D as unknown as NodeConstructor,
     line3d: Line3D as unknown as NodeConstructor,
     callout3d: Callout3D as unknown as NodeConstructor,
+    sketch3d: Sketch3D as unknown as NodeConstructor,
     sprite3d: Sprite3D as unknown as NodeConstructor,
     instances3d: Instances3D as unknown as NodeConstructor,
     scatter3d: Scatter3D as unknown as NodeConstructor,

@@ -55,6 +55,11 @@ fn floored(bodies: &[shadows::Body], level: f32) -> bool {
     (0..121).all(|k| under(lo + (hi - lo) * (0.04 + 0.92 * Vec3::new((k % 11) as f32, 0.0, (k / 11) as f32) / 10.0)))
 }
 
+/// Whether nothing says a thing stands on anything, as ink and labels do not: flat colour, and no shadow (`r3d/ground.ts`).
+fn hangs(d: &Draw) -> bool {
+    d.cast_shadow == Casts::No && !d.receive_shadow && d.materials.iter().all(|m| m.kind == MaterialKind::Unlit)
+}
+
 /// The ground as something to draw, or nothing where it would show nothing. `near`: how far off a thing dims the indirect light.
 pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: &[shadows::Body], casting: &[(usize, &Light)], near: Option<f32>, order: u32) -> Option<Draw> {
     let asked = scene.settings.ground?;
@@ -62,7 +67,7 @@ pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: 
         return None;
     }
     let span = span?;
-    let lowest = placed.iter().filter(|p| !p.sky).filter_map(|p| Some(p.within?.0.y)).reduce(f32::min);
+    let lowest = placed.iter().filter(|p| !p.sky && !hangs(&scene.draws[p.draw])).filter_map(|p| Some(p.within?.0.y)).reduce(f32::min);
     let level = level(asked, lowest, span);
     if floored(bodies, level) {
         return None;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 
 import type { EngineRenderContext, Size2D } from "@motionscript/core";
 
@@ -100,7 +100,7 @@ export function MotionStage({
     // A ref because the context is mutable external state whose knobs are
     // written; writing through the `player` prop trips the immutability lint.
     const ctxRef = useRef<StageRenderContext | null>(null);
-    useEffect(() => {
+    useLayoutEffect(() => {
         viewRef.current = activeView;
         frameRectRef.current = activeFrame;
         clipToFrameRef.current = activeClipToFrame;
@@ -111,10 +111,12 @@ export function MotionStage({
     // Bind the surface and rebuild it when the backing store changes. An effect,
     // not a callback, because React has written the canvas's new `width`/`height`
     // by the time effects run and the renderer reads them when it builds the
-    // surface: mounting before the resize would build the previous size.
+    // surface: mounting before the resize would build the previous size. A layout
+    // effect, because a repaint a parent asks for in its own would otherwise land
+    // on the old surface, which sizes the canvas back to what it was.
     // `repaint()` because a new surface starts blank and a paused clock would not
     // fill it.
-    useEffect(() => {
+    useLayoutEffect(() => {
         const canvas = canvasRef.current;
         const ctx = ctxRef.current;
         // A replayed effect can hold a session its player has since disposed.
@@ -132,7 +134,7 @@ export function MotionStage({
 
     // Keyed on the view's fields, not the object: callers pass a fresh
     // `{zoom, x, y}` every render, which would repaint every render.
-    useEffect(() => {
+    useLayoutEffect(() => {
         const ctx = ctxRef.current;
         if (!session || !ctx || isSessionDisposed(session)) return;
         ctx.view = { zoom: activeView.zoom, x: activeView.x, y: activeView.y };

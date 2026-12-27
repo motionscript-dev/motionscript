@@ -99,7 +99,7 @@ Terms that carry a specific meaning in this repo.
 | **Registry** | The per-engine table that turns `"rect"` into a node type, `"fillTo"` into an animation, `"color"` into a lerp and `"swirl"` into a shader. `engine.registry`. |
 | **Profile** | A stroke's `profile`: how thick it is along its path, in multiples of `weight`, as stops that ease without overshooting. A profiled or brushed stroke is centred on its path. `profileOps` resolves, tweens and reads it. |
 | **Brush** | A stroke's `brush`: how its band is drawn (a nib, rough lines, stretched or repeated artwork, stamps, bristles, a wash, or WGSL `fn brush(in: BrushIn)`). Plain data built with `Brushes`, resolved and tweened by `brushOps`. |
-| **Sketch** | The `sketch` node: a freehand drawing of named pens and strokes through pressured points, each stroke one smooth path with a pressure profile, erasers cutting what came before. |
+| **Sketch** | The `sketch` node: a freehand drawing of named pens and strokes through pressured points, each stroke one smooth path with a pressure profile, erasers cutting what came before. `sketch3d` is the same drawing on a sheet standing in a 3D scene, as flat ink. |
 | **Ops value** | The one implementation of an attribute's semantics (`fillOps`, `strokeOps`, `flowOps`, …): `resolve`/`lerp` plus the attribute's own helpers. Renderers, hosts and kits consume it, never re-derive it. |
 | **Engine** | What a host constructs to open documents (`createBrowserEngine`, `createServerEngine`). Owns a registry and the platform seams. |
 | **Session** | An opened project: one clip instance per track, its playback controller and asset timeline. |

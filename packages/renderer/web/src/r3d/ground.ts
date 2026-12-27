@@ -66,8 +66,10 @@ export function lowestAtRest(rest: Scene3D, measuring: Measuring): number | unde
                 }
             }
         } else {
-            const box = drawnBox3D(op, world, measure);
-            if (box) things.push({ box, ...looksOf("material" in op ? op.material : undefined) });
+            const looks = looksOf("material" in op ? op.material : undefined);
+            // Ink and labels hang in the air: with no light on them and no shadow, nothing says they stand on anything.
+            const box = looks.glows && "transform" in op && op.transform?.shadow === false ? null : drawnBox3D(op, world, measure);
+            if (box) things.push({ box, ...looks });
         }
     }, (id, _, inside) => {
         if (id === undefined) return;

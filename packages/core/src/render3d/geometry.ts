@@ -30,6 +30,8 @@ export interface BufferGeometry3D {
      * and skips the per-frame re-upload. Only safe when you never mutate in place.
      */
     staticData?: boolean;
+    /** The box of what is seen of it, in its own space, for picking and measuring. Default the box of all its vertices, whether a triangle has them or not. */
+    bounds?: Box3;
 }
 
 /** One evaluated vertex of a {@link ParametricGeometry3D} surface. */

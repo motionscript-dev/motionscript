@@ -1884,6 +1884,12 @@
     "description": "Thin plates, grid bars and beams a hair apart, seen from about 20 units: depth precision"
   },
   {
+    "id": "sketch3d-sheets",
+    "name": "Sketch3dSheets",
+    "section": "3D",
+    "description": "Sheets of flat ink among solids: crossing and see-through strokes, from in front, from the side and from behind"
+  },
+  {
     "id": "view3d-extrude",
     "name": "View3dExtrude",
     "section": "3D",

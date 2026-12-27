@@ -441,6 +441,7 @@ Coordinate systems, plots and marks from `@motionscript/math`; the gallery scene
 - [ ] `view3d-simulation`: A simulation with an animated wind, drawn as a lit volume in volumetric fog, with bloom (wgpu lane)
 - [ ] `view3d-environment`: An HDR panorama reflected at every roughness, lighting what is matt, blurred behind and turned (wgpu lane)
 - [ ] `view3d-model`: A glTF model: materials and textures, skinning and morphs posed at a time, copies, replaced materials, its geometry reused (wgpu lane)
+- [ ] `sketch3d-sheets`: Sheets of flat ink among solids: crossing and see-through strokes, from in front, from the side and from behind
 - [ ] `view3d-post`: Ambient occlusion, depth of field and outlines over one scene (wgpu lane)
 - [ ] `view3d-stage-entries`: A stage written as data: thick fog that clears, a WGSL sky behind, bloom, and glass, lacquer, toon and WGSL surfaces (wgpu lane)
 - [ ] `math-plane-transform`: A number plane with basis arrows and a circle, sheared by a matrix over its ghost and then bent by a function (Manim's linear transformations and OpeningManim)
