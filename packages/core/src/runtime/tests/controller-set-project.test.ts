@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 
 import { Fills } from "@/attributes/shape/fill/chain";
 import type { AssetTimelineResult } from "@/runtime/asset-timeline";
+import { arrived } from "@/runtime/arrivals";
 import type { PlaybackController } from "@/runtime/playback-controller";
 import { comp, node, openController, probeRegistry, project, track } from "@/runtime/document.fixtures";
 
@@ -250,6 +251,62 @@ describe("PlaybackController.setProject", () => {
             expect(taken).toBe(false);
             land(10);
             await shot;
+            controller.dispose();
+        });
+
+        it("never holds a playing clock, and is drawn once it pauses", async () => {
+            const { controller, clock, rc, at, land } = await sliding("export");
+            controller.setProject(at(10));
+            await controller.whenReplaced();
+            controller.play();
+            const before = rc.renderCount;
+            for (const frame of [3, 4, 5]) {
+                await clock.simulateTick(frame / 10);
+            }
+            expect(rc.renderCount).toBe(before + 3);
+
+            land(10);
+            await wait(5);
+            expect(rc.renderCount).toBe(before + 3);
+            controller.pause();
+            await wait(5);
+            expect(rc.renderCount).toBe(before + 4);
+            controller.dispose();
+        });
+
+        it("comes in over a moment where a paint went ahead of it, and is whole in a capture", async () => {
+            const seen: number[] = [];
+            const landings = new Map<string, () => void>();
+            const { registry } = probeRegistry((assets, _call, probed) => {
+                const key = `tile:${Math.round(probed.x)}`;
+                assets.loader(key, () => new Promise<void>((resolve) => { landings.set(key, resolve); }), { gate: "export" });
+            }, () => seen.push(arrived("tile:10")));
+            const at = (x: number) => project([track("a", comp([probe({ x })], [1]))]);
+            const { controller, rc } = openController(at(0), { registry });
+            await settle(controller);
+            const first = controller.seek(2);
+            await flush();
+            landings.get("tile:0")!();
+            await first;
+            controller.setProject(at(10));
+            await controller.whenReplaced();
+
+            seen.length = 0;
+            landings.get("tile:10")!();
+            await wait(300);
+            expect(seen[0]).toBe(0);
+            expect(seen.length).toBeGreaterThan(3);
+            expect([...seen].sort((a, b) => a - b)).toEqual(seen);
+            expect(seen.at(-1)).toBeLessThan(1);
+
+            await controller.screenshot();
+            expect(seen.at(-1)).toBe(1);
+
+            await wait(800);
+            expect(arrived("tile:10")).toBe(1);
+            const painted = rc.renderCount;
+            await wait(150);
+            expect(rc.renderCount).toBe(painted);
             controller.dispose();
         });
 

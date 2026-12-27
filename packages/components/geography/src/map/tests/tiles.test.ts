@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { buildings, clearGeoTiles, heights, mapGround, relief } from "../cache"
+import { footprintsOf, heights } from "../bake"
+import { clearGeoTiles, landforms, mapGround, names } from "../cache"
 import { geoPmtilesSource, geoTiles, httpRange } from "../tiles"
 import { box, mvt, png, terrarium } from "./make"
 
@@ -143,8 +144,28 @@ describe("a map's tiles", () => {
         const high = png(8, 8, () => terrarium(1200))
         geoTiles.use({ terrain: { maxZoom: 13, tile: async (z, x) => (z <= 6 || x === 40 ? high : null) } })
         expect(new Set((await heights.get("9/41/20"))!.data)).toEqual(new Set([1200]))
-        const shade = await relief.get("9/40/20")
-        expect(new Set(shade!.data as Uint8Array)).toEqual(new Set([128]))
+        const land = await landforms.get("9/40/20")
+        const slopes = land!.slopes.data as Uint8Array
+        expect(new Set(slopes.filter((_, i) => i % 4 < 2))).toEqual(new Set([128]))
+        expect(new Set(land!.heights)).toEqual(new Set([1200]))
+    })
+
+    it("reads the names of places in their languages, each in the tile it stands on, and of streets long enough", async () => {
+        const tile = mvt({
+            places: [
+                { type: 1, parts: [[[1000, 1000]]], properties: { kind: "locality", name: "Wien", "name:en": "Vienna", min_zoom: 5, population_rank: 12 } },
+                { type: 1, parts: [[[-50, 1000]]], properties: { kind: "locality", name: "Next door" } },
+                { type: 1, parts: [[[2000, 1000]]], properties: { kind: "locality" } },
+            ],
+            roads: [
+                { type: 2, parts: [[[0, 2000], [4096, 2000]]], properties: { kind: "major_road", kind_detail: "primary", name: "Ringstrasse" } },
+                { type: 2, parts: [[[0, 3000], [200, 3000]]], properties: { kind: "minor_road", kind_detail: "residential", name: "Gasse" } },
+            ],
+        })
+        geoTiles.use({ map: { maxZoom: 15, tile: async () => tile } })
+        const found = await names.get("15/100/100")
+        expect(found!.places.map((p) => [p.kind, p.names.en, p.names[""]])).toEqual([["city", "Vienna", "Wien"]])
+        expect(found!.streets.map((s) => s.name)).toEqual(["Ringstrasse"])
     })
 
     it("enlarges elevation inside its own edges", async () => {
@@ -161,7 +182,7 @@ describe("a map's tiles", () => {
         const quarter = mvt({ buildings: [{ type: 3, parts: [box(1000, 1000, 2000, 2000)], properties: { height: 20 } }, { type: 3, parts: [box(4090, 0, 4200, 50)], properties: { height: 20 } }] })
         geoTiles.use({ map: { maxZoom: 15, tile: async (z) => (z === 15 ? quarter : null) } })
         // One in each quarter; the one past a quarter's edge is its neighbour's to draw.
-        expect((await buildings.get("14/3/3"))!.buildings).toHaveLength(4)
+        expect(await footprintsOf(14, 3, 3)).toHaveLength(4)
     })
 
     it("leaves a tile that cannot be read empty, says why once, and asks again next time", async () => {

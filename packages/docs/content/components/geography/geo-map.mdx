@@ -4,12 +4,11 @@ sidebar_position: 18
 
 # GeoMap
 
-`GeoMap` draws a map of anywhere: water, parks, streets, borders and mountains
-in the colours you choose, buildings that stand up as it tilts, and a camera
-that flies from one place to the next in one move. It is drawn from map tiles
-you host, so there is no map service in the picture and an export never waits on
-one. [`GeoMap3d`](./geo-map3d) models a place from the same tiles, for a 3D
-scene.
+`GeoMap` draws a map of anywhere, near or far. Straight down it is a street
+map. Tilted, it is a city under a sky, with sun and shadows, that runs off into
+the haze. Zoomed out, it is the Earth. One camera flies between them in one
+move. It is drawn from map tiles you host, so there is no map service in the
+picture.
 
 It ships in `@motionscript/geography`, and draws bare land until it is told
 where its tiles are: see [Map tiles](./map-tiles).
@@ -21,13 +20,14 @@ export default {
   kind: 'composition',
   nodes: [
     { id: 'map', type: 'geoMap', parentId: null, layerOrder: 0,
-      props: { width: 1920, height: 1080, longitude: -40, latitude: 35, zoom: 2.4 } },
+      props: { width: 1920, height: 1080, longitude: -40, latitude: 35, zoom: 2.4, tilt: 0 } },
     { id: 'label', type: 'text', parentId: 'map', layerOrder: 0,
       props: { x: -71.0655, y: 42.355, text: 'Boston Common', fontSize: 32, fill: '#2b2b2b' } },
   ],
   commands: [
     { id: 'fly', type: 'flyTo', targetId: 'map', at: 1, duration: 6,
-      args: { longitude: -71.0655, latitude: 42.355, zoom: 15.4, tilt: 55, bearing: 30 } },
+      args: { longitude: -71.0655, latitude: 42.355, zoom: 15.4, tilt: 74, bearing: 30 } },
+    { id: 'dusk', type: 'hourTo', targetId: 'map', at: 7, duration: 4, args: { hour: 20.5 } },
   ],
 };
 ```
@@ -35,20 +35,52 @@ export default {
 Give the map a width and a height in pixels where you can. Only the tiles it
 shows are loaded, and the ones it is about to show are fetched ahead.
 
+### A flat map
+
+A drawn map in exactly the colours you pick is the same component with no tilt
+and no light:
+
+```tsx
+{ type: 'geoMap', props: { zoom: 13, tilt: 0, lighting: 0, globe: 0 } }
+```
+
+`lighting: 0` leaves out the sun, its shadows, the night and the snow, and
+`globe: 0` keeps the whole world flat when you zoom out. Both animate, so a flat
+map can tilt up into a lit city.
+
 ## Props
+
+### Camera
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `longitude`, `latitude` | `number` | `-71.064`, `42.3555` | The place in the middle, in degrees. |
-| `zoom` | `number` | `12` | Doublings of a world 512 px wide: `4` is a country, `10` a city, `15` a neighbourhood. Up to `22`. |
-| `bearing` | `number` | `0` | The direction that is up, in degrees clockwise from north. |
-| `tilt` | `number` | `0` | How far the camera leans from straight above, up to `60`. |
-| `fill` | `Fill` | `'#f1e7db'` | The land. |
+| `zoom` | `number` | `15` | Doublings of a world 512 px wide: `2` is the globe, `6` a country, `10` a city, `16` a street. Up to `22`. |
+| `bearing` | `number` | `0` | The direction that is ahead, in degrees clockwise from north. |
+| `tilt` | `number` | `70` | How far the camera leans from straight above, up to `85`. From about `70` the horizon is in sight. |
+| `globe` | `number` | `1` | How round the Earth is from afar. It opens into a flat map between zoom 5 and 6.5. |
+
+### Light and air
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `hour` | `number` | `13` | The time of day, `0` to `24`: the sun's place, the colour of the light and sky, and lit windows at night. Try `6.7` for dawn, `18.1` for dusk and `22` for night. |
+| `lighting` | `number` | `1` | How much of that light falls on the map. `0` is the paints exactly as picked. |
+| `haze` | `number` | `0.35` | How thick the air is: `0` sees far, `1` hides all but the near. |
+
+### Paint
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `fill` | `Fill` | `'#d9d6cb'` | The land. |
 | `water`, `park`, `road`, `highway` | `Fill` | map colours | One colour each. `highway` is motorways and trunk roads. |
-| `border` | `Fill` | `'#a89aa8'` | Lines between countries and, from zoom 4, between states. |
-| `building` | `Fill` | `'#f3ebe1'` | From about zoom 14. A linear gradient runs from the lowest roof to the tallest. |
-| `rise` | `number` | `1` | How far the buildings stand: `0` is a flat map, and between they rise in a wave from the middle. |
-| `relief` | `number` | `0.5` | Light and shade over mountains, where there are `terrain` tiles. |
+| `border` | `Fill` | `'#9a8fa6'` | Lines between countries and, from zoom 4, between states. |
+| `building` | `Fill` | `'#ece7de'` | From about zoom 14, and the towers of a city from further. A linear gradient runs from the lowest roof to the tallest. |
+| `names` | `Fill` | `'#2a3347'` | The names of places and streets. Empty leaves them out; at night they turn light. |
+| `language` | `string` | `'en'` | The language of the names, where the tiles have it. Empty is the one spoken there. |
+| `fontFamily` | `string` | the document's | The names' font. |
+| `rise` | `number` | `1` | How far the buildings stand: `0` is level ground, and between they rise in a wave from the middle. |
+| `relief` | `number` | `1` | How steep the land stands, where there are `terrain` tiles: `1` is as it is, `0` is flat. |
 | `highlight` | `[longitude, latitude][]` | `[]` | Up to eight places whose buildings take `highlightFill`. |
 | `highlightFill` | `Fill` | `'#e4572e'` | The theme's `accent` in a themed document. |
 | `route` | `[longitude, latitude][]` or a GeoJSON `LineString` | `[]` | Places a line runs through, in order. A long leg bends with the Earth. |
@@ -61,8 +93,9 @@ An empty fill leaves that part of the map out. `stroke`, `shadow` and
 ## Placing things on it
 
 A child's `x` is its longitude and its `y` its latitude, so a label, a pin or a
-picture stays on its place through every move. It keeps its own size and faces
-the viewer; the map does not scale it.
+picture stays on its place through every move, up hills too. It keeps its own
+size and faces the viewer; the map does not scale it, and a child on the far
+side of the globe is out of the picture.
 
 ## Commands
 
@@ -71,10 +104,14 @@ Beside `fillTo`, `strokeTo` and the rest every shape has:
 | Command | Args | Animates |
 |---|---|---|
 | `flyTo` | `longitude`, `latitude`, `zoom`, `bearing`, `tilt` | The camera, as one move: out until both places are near, across the shorter way round the world, and in. A value left out stays as it is |
+| `hourTo` | `hour` | The time of day |
+| `hazeTo` | `haze` | The air |
+| `lightingTo` | `lighting` | The light, on or off |
+| `globeTo` | `globe` | The world, round or flat |
 | `progressTo` | `start`, `end` | Draws the route on |
 | `riseTo` | `rise` | Raises the buildings, or lays them flat |
-| `reliefTo` | `relief` | `relief` |
-| `waterTo`, `parkTo`, `roadTo`, `highwayTo`, `borderTo`, `buildingTo`, `highlightFillTo`, `routeStrokeTo` | the paint | That paint |
+| `reliefTo` | `relief` | Raises the mountains, or levels them |
+| `waterTo`, `parkTo`, `roadTo`, `highwayTo`, `borderTo`, `buildingTo`, `namesTo`, `highlightFillTo`, `routeStrokeTo` | the paint | That paint |
 
 A `flyTo` crossing half the world shows hundreds of tiles for a moment each. The
 export fetches them ahead of the frames that need them, so its speed depends on

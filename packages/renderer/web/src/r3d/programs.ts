@@ -105,9 +105,10 @@ function pack(items: string[], types: Iterable<string>, source: string): string 
 /** A shader with its inputs named: what a host validates. Textures come first, then buffers, as they are written. */
 export function packShader(shader: Pick<ShaderSource3D, "source" | "textures" | "buffers">): string {
     const items = Object.entries(shader.textures ?? {}).map(([name, t]) => textureItem(name, t));
-    const own = structsOf(shader.source);
+    const buffers = Object.entries(shader.buffers ?? {});
+    const own = buffers.length ? structsOf(shader.source) : new Map<string, string>();
     const types = new Map<string, string>();
-    for (const [name, ref] of Object.entries(shader.buffers ?? {})) items.push(["buf", name, elementType(ref, name, own, types)].join(SEP.field));
+    for (const [name, ref] of buffers) items.push(["buf", name, elementType(ref, name, own, types)].join(SEP.field));
     return pack(items, types.values(), shader.source);
 }
 

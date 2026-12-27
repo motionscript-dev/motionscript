@@ -21,10 +21,30 @@ export interface Boundary {
     readonly lines: readonly Float32Array[]
 }
 
+/** What a name on the map belongs to. */
+export type NameKind = "country" | "state" | "city" | "district" | "sea" | "water" | "sight"
+
+export interface PlaceName {
+    readonly kind: NameKind
+    readonly x: number
+    readonly y: number
+    /** The zoom from which it is worth showing, and how much it matters among its kind, 0 to 1. */
+    readonly from: number
+    readonly weight: number
+    /** Its name by language, `""` being the one used there. */
+    readonly names: Readonly<Record<string, string>>
+}
+
+export interface StreetName {
+    readonly kind: RoadKind
+    readonly name: string
+    readonly lines: readonly Float32Array[]
+}
+
 export interface MapFeatures {
+    readonly places: readonly PlaceName[]
+    readonly streets: readonly StreetName[]
     readonly water: readonly Float32Array[][]
-    /** The part of `water` that is sea, whose ground elevation data gives as the sea floor. */
-    readonly sea: readonly Float32Array[][]
     readonly park: readonly Float32Array[][]
     readonly roads: readonly Road[]
     readonly boundaries: readonly Boundary[]
@@ -43,6 +63,7 @@ export interface Footprint {
 const MAP_LAYERS: ReadonlySet<string> = new Set([
     "water", "landcover", "landuse", "park", "transportation", "boundary",
     "roads", "boundaries",
+    "places", "place", "pois", "poi", "transportation_name", "water_name",
 ])
 const BUILDING_LAYERS: ReadonlySet<string> = new Set(["building", "buildings", "building_part"])
 
@@ -52,7 +73,6 @@ const PARKS: ReadonlySet<string> = new Set([
     // Protomaps: `landuse` kinds.
     "park", "forest", "garden", "golf_course", "grassland", "meadow", "scrub", "zoo", "recreation_ground", "village_green",
 ])
-const SEAS: ReadonlySet<string> = new Set(["ocean", "sea"])
 
 /** OpenMapTiles' `class`, and Protomaps' `kind_detail`, to the road drawn. */
 const ROADS: Readonly<Record<string, RoadKind>> = {
@@ -103,22 +123,71 @@ function levelOf(p: MvtFeature["properties"]): Boundary["level"] | null {
     return null
 }
 
+/** Protomaps' `kind`, and OpenMapTiles' `class`, of the sights worth a name. */
+const SIGHTS: ReadonlySet<string> = new Set([
+    "museum", "stadium", "attraction", "zoo", "aquarium", "monument", "castle", "university", "college", "park", "theatre", "town_hall", "station", "aerodrome", "airport",
+])
+
+const PLACES: Readonly<Record<string, NameKind>> = {
+    country: "country",
+    region: "state", state: "state", province: "state",
+    locality: "city", city: "city", town: "city", village: "city",
+    macrohood: "district", neighbourhood: "district", borough: "district", suburb: "district", quarter: "district",
+    ocean: "sea", sea: "sea",
+    bay: "water", strait: "water", lake: "water", river: "water", canal: "water", water: "water", channel: "water",
+}
+
+function namesOf(p: MvtFeature["properties"]): Record<string, string> | null {
+    const out: Record<string, string> = {}
+    for (const key in p) {
+        if (key !== "name" && !key.startsWith("name:")) continue
+        const value = p[key]
+        if (typeof value === "string" && value !== "") out[key.slice(5)] = value
+    }
+    return out[""] || out.en ? out : null
+}
+
+function placeOf(layer: string, f: MvtFeature): PlaceName | null {
+    if (f.type !== 1 || f.parts.length === 0) return null
+    const p = f.properties
+    const what = String(p.class ?? p.kind ?? "")
+    const sight = layer === "pois" || layer === "poi"
+    const kind = sight ? (SIGHTS.has(what) ? "sight" : undefined) : PLACES[what]
+    if (!kind) return null
+    const names = namesOf(p)
+    if (!names) return null
+    // Protomaps ranks a place by its population, 0 to 17 up; OpenMapTiles counts down from 1.
+    const people = number(p.population_rank)
+    const rank = number(p.rank)
+    const weight = people !== undefined ? people / 17 : rank !== undefined ? 1 - Math.min(rank, 20) / 20 : 0.4
+    const [x, y] = f.parts[0]
+    return { kind, x, y, from: number(p.min_zoom) ?? (sight ? 14 : 0), weight: Math.max(0, Math.min(1, weight)), names }
+}
+
 /** Everything a map paints on the ground, from one tile's bytes. */
 export function mapFeatures(bytes: Uint8Array): MapFeatures {
     const layers = decodeMvt(bytes, MAP_LAYERS)
+    const places: PlaceName[] = []
+    const streets: StreetName[] = []
     const water: Float32Array[][] = []
-    const sea: Float32Array[][] = []
     const park: Float32Array[][] = []
     const roads = new Map<string, { kind: RoadKind; link: boolean; lines: Float32Array[] }>()
     const boundaries: Record<Boundary["level"], Float32Array[]> = { country: [], state: [] }
     for (const [name, features] of layers) {
         for (const f of features) {
             const p = f.properties
+            if (f.type === 1) {
+                const place = placeOf(name, f)
+                if (place) places.push(place)
+            }
+            if (f.type === 2 && (name === "roads" || name === "transportation_name") && (typeof p["name:en"] === "string" || typeof p.name === "string")) {
+                const road = roadOf(p)
+                if (road && !road.link) streets.push({ kind: road.kind, name: String(p.name ?? p["name:en"]), lines: f.parts })
+            }
             if (name === "water") {
                 if (f.type !== 3 || truthy(p.intermittent) || p.brunnel === "tunnel") continue
                 const polygons = polygonsOf(f.parts)
                 water.push(...polygons)
-                if (SEAS.has(String(p.class ?? p.kind ?? ""))) sea.push(...polygons)
             } else if (name === "landcover" || name === "landuse") {
                 // Protomaps' own `landcover` paints whole continents and ends at zoom 7, a flight's worth of green gone at once.
                 if (name === "landcover" && p.class === undefined) continue
@@ -140,8 +209,9 @@ export function mapFeatures(bytes: Uint8Array): MapFeatures {
         }
     }
     return {
+        places,
+        streets,
         water,
-        sea,
         park,
         roads: [...roads.values()],
         boundaries: (["country", "state"] as const).filter((l) => boundaries[l].length > 0).map((level) => ({ level, lines: boundaries[level] })),

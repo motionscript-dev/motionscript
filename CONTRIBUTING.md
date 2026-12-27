@@ -281,7 +281,7 @@ changeset should say the same thing.
 A branch is named for the kind of change it carries:
 
 ```text
-<type>/<short-kebab-description>          feat/geo-border-cache
+<type>/<short-kebab-description>          feat/geo-region-cache
 <type>/<issue>-<short-kebab-description>  fix/123-export-audio-drift
 release/<version>                         release/0.1.0-alpha.8
 ```

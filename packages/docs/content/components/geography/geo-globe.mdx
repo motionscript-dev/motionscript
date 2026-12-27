@@ -8,12 +8,12 @@ sidebar_position: 17
 node's box, turned so a longitude and latitude face the viewer. There is no list
 of countries to give it: it reads every country file the data ships
 (`GEO_WORLD`). It turns with commands, so a globe that swings round to a place,
-or spins slowly behind a title, is one node and two rows. `GeoGlobe3d` is the
-same globe as a node of a 3D scene (see [In a 3D scene](#in-a-3d-scene)).
+or spins slowly behind a title, is one node and two rows. For the real
+Earth, which a camera can fly down into, zoom a [`GeoMap`](./geo-map) out.
 
-It ships in `@motionscript/geography` beside [`GeoBorder`](./geo-border), and
+It ships in `@motionscript/geography` beside [`GeoRegion`](./geo-region), and
 draws nothing until the data is registered the same way (see
-[Registering the data](./geo-border#registering-the-data)). Like `GeoBorder`, it
+[Registering the data](./geo-region#registering-the-data)). Like `GeoRegion`, it
 draws once every file it needs has loaded.
 
 ## Basic usage
@@ -48,7 +48,7 @@ export default {
 | `graticuleStep` | `number` | `30` | Degrees between graticule lines. |
 | `longitude` | `number` | `0` | The longitude facing the viewer, in degrees. |
 | `latitude` | `number` | `20` | The latitude facing the viewer, from `-90` to `90`. |
-| `detail` | `number` | `0.45` | As on `GeoBorder`, relative to the whole world. |
+| `detail` | `number` | `0.45` | As on `GeoRegion`, relative to the whole world. |
 | `highlight` | `string \| string[]` | `[]` | ISO 3166 codes painted with `highlightFill`. |
 | `highlightFill` | `Fill` | `'#e4572e'` | The highlighted countries. |
 | `shading` | `'flat' \| 'lit'` | `'flat'` | `'flat'` shows every colour exactly as set; `'lit'` shades the ball under a light. |
@@ -82,20 +82,3 @@ Its own commands, beside `fillTo`, `strokeTo`, `shadowTo` and `progressTo`:
 
 The picture and the lines are built once, so turning only turns the sphere. A
 tween of `fill`, `land` or `highlightFill` paints the picture again each frame.
-
-## In a 3D scene
-
-`geoGlobe3d` is the same globe as a child of a `canvas3d`: placed, rotated and
-scaled like any 3D node, lit with the rest of the scene, and seen through its
-camera. It takes every prop above except `stroke`, plus `radius` (scene units,
-default `1`). `turnTo` brings a place round to face +z before the node's own
-rotation, so `rotationZ: -23.4` tilts it like the Earth. A line's `weight` and a
-fill's pixels are thousandths of a scene unit, as for every 3D line.
-
-```tsx
-{ id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
-  props: { width: 1920, height: 1080, orbit: 90, elevation: 0, zoom: 6 } },
-{ id: 'earth', type: 'geoGlobe3d', parentId: 'view', layerOrder: 0,
-  props: { rotationZ: -23.4, shading: 'lit', fill: '#1c4572', land: '#5c8c52',
-           coast: { weight: 4, fill: '#e8f0e0' } } },
-```

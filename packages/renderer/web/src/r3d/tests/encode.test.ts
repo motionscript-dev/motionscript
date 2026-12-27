@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Mat, Post, Scene3D, type Material3D } from "@motionscript/core";
+import { Geo, Graphics3D, Mat, Post, Scene3D, type Material3D } from "@motionscript/core";
 
 import { encodeScene3D, GeometryTable, TextureTable, VERSION } from "../encode";
 
@@ -96,5 +96,26 @@ describe("an extrusion", () => {
         const deeper = encodeScene3D(scene(0.8), undefined, undefined, table);
         expect(again.length).toBeLessThan(first.length / 4);
         expect(deeper.length).toBeGreaterThan(first.length / 2);
+    });
+
+    it("is not sent again when a like one joins the scene before it", () => {
+        const sheet = (z: number) => Geo.buffer({ position: Float32Array.from({ length: 900 }, (_, i) => (i % 3 === 2 ? z : i)), staticData: true });
+        const [a, b, c] = [sheet(1), sheet(2), sheet(3)];
+        const of = (...sheets: ReturnType<typeof sheet>[]) => {
+            const g = new Graphics3D();
+            for (const s of sheets) g.mesh(s, Mat.basic());
+            const s = new Scene3D();
+            s.draw(g);
+            return s;
+        };
+        const table = new GeometryTable();
+        encodeScene3D(of(b, c), undefined, undefined, table);
+        expect(table.sent).toBe(2);
+        encodeScene3D(of(a, b, c), undefined, undefined, table);
+        expect(table.sent).toBe(1);
+        encodeScene3D(of(c, a), undefined, undefined, table);
+        expect(table.sent).toBe(0);
+        encodeScene3D(of(b), undefined, undefined, table);
+        expect(table.sent).toBe(1);
     });
 });

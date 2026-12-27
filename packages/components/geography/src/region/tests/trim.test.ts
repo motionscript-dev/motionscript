@@ -8,7 +8,7 @@ import {
 } from "@motionscript/sdk"
 import { CanvasRenderContext2D, ManifestAssetCatalog } from "@motionscript/core"
 
-import { GeoBorder } from "../geo-border"
+import { GeoRegion } from "../geo-region"
 import { countryFileKey, loadGeoFile } from "../loader"
 import { geoRegistry } from "../registry"
 import { fixtureSource } from "./fixture-source"
@@ -46,7 +46,7 @@ type Pass = "fill" | "overlay" | "stroke"
 
 /** The path ops one pass of a drawn node records. */
 function pathsOf(pass: Pass, props: Record<string, unknown>) {
-    const node = new GeoBorder({ iso: "FR", frame: "mainland", detail: 0.3, ...props } as never)
+    const node = new GeoRegion({ iso: "FR", frame: "mainland", detail: 0.3, ...props } as never)
     node.attach({
         assets: new ManifestAssetCatalog({ image: {}, video: {}, audio: {}, font: {} }),
         context: ContextMap.EMPTY,
@@ -68,7 +68,7 @@ function pathsOf(pass: Pass, props: Record<string, unknown>) {
 
 const PAINT = { fill: "#1d3557", overlay: "#ffffff40", stroke: { weight: 3, fill: "#f1faee" } }
 
-describe("GeoBorder start and end", () => {
+describe("GeoRegion start and end", () => {
     // `start` and `end` draw the borders on; the fill and the overlay stay whole,
     // so a filled region never shows partial polygons closed by a chord.
     it("trims what the stroke pass draws", () => {
@@ -87,9 +87,9 @@ describe("GeoBorder start and end", () => {
     })
 })
 
-describe("GeoBorder's fill", () => {
+describe("GeoRegion's fill", () => {
     it("is one shape measured against the node's box, so a pattern runs on across parts", () => {
-        const node = new GeoBorder({ iso: "FR", frame: "all", detail: 0.3, fill: "#1d3557" } as never)
+        const node = new GeoRegion({ iso: "FR", frame: "all", detail: 0.3, fill: "#1d3557" } as never)
         node.attach({
             assets: new ManifestAssetCatalog({ image: {}, video: {}, audio: {}, font: {} }),
             context: ContextMap.EMPTY,

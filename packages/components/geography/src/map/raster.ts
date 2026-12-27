@@ -33,11 +33,15 @@ export interface TileWindow {
 export type RoadWidths = (kind: RoadKind, link: boolean) => number
 
 class Field {
-    private readonly distance = new Float32Array(TILE_SIDE * TILE_SIDE).fill(FIELD_REACH)
+    private known: Float32Array | null = null
     private inside: Uint8Array | null = null
     empty = true
 
     constructor(private readonly window: TileWindow) {}
+
+    private get distance(): Float32Array {
+        return (this.known ??= new Float32Array(TILE_SIDE * TILE_SIDE).fill(FIELD_REACH))
+    }
 
     private point(v: number, from: number): number {
         return ((v - from) / this.window.size) * TILE_TEXELS + TILE_BORDER
@@ -56,9 +60,15 @@ class Field {
         const length2 = dx * dx + dy * dy
         const within = reach * reach
         const distance = this.distance
+        // A row only meets the strip `reach` either side of the line, which a long slope crosses in a few texels.
+        const strip = dy !== 0 ? (reach * Math.sqrt(length2)) / Math.abs(dy) : Infinity
+        const slope = dy !== 0 ? dx / dy : 0
         for (let y = y0; y <= y1; y++) {
             const py = y + 0.5 - ay
-            for (let x = x0; x <= x1; x++) {
+            const middle = ax + py * slope - 0.5
+            const from = strip < TILE_SIDE ? Math.max(x0, Math.floor(middle - strip)) : x0
+            const to = strip < TILE_SIDE ? Math.min(x1, Math.ceil(middle + strip)) : x1
+            for (let x = from; x <= to; x++) {
                 const px = x + 0.5 - ax
                 let t = length2 > 0 ? (px * dx + py * dy) / length2 : 0
                 t = t < 0 ? 0 : t > 1 ? 1 : t
@@ -106,13 +116,17 @@ class Field {
                 const nx = ((by - ay) / length) * 0.75
                 const ny = ((ax - bx) / length) * 0.75
                 const pieces = Math.max(1, Math.ceil(length / 4))
-                for (let k = 0; k < pieces; k++) {
-                    const t0 = k / pieces
-                    const t1 = (k + 1) / pieces
-                    const mx = ax + ((bx - ax) * (t0 + t1)) / 2
-                    const my = ay + ((by - ay) * (t0 + t1)) / 2
-                    if (holds(mx + nx, my + ny) && holds(mx - nx, my - ny)) continue
+                // Pieces that follow one another are drawn as one.
+                let start = -1
+                for (let k = 0; k <= pieces; k++) {
+                    const t = (k + 0.5) / pieces
+                    const [mx, my] = [ax + (bx - ax) * t, ay + (by - ay) * t]
+                    const edge = k < pieces && !(holds(mx + nx, my + ny) && holds(mx - nx, my - ny))
+                    if (edge && start < 0) start = k
+                    if (edge || start < 0) continue
+                    const [t0, t1] = [start / pieces, k / pieces]
                     this.segment(ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * t1, ay + (by - ay) * t1, 0)
+                    start = -1
                 }
             }
         }
@@ -121,11 +135,21 @@ class Field {
 
     /** Writes the field into every fourth byte of `out`, from `channel`. */
     write(out: Uint8Array, channel: number): void {
+        // Nowhere near an edge is 0, as `out` starts.
+        if (this.empty) return
         const { distance, inside } = this
         const scale = 127.5 / FIELD_REACH
-        for (let i = 0; i < distance.length; i++) {
-            const d = inside !== null && inside[i] === 1 ? distance[i] : -distance[i]
-            out[i * 4 + channel] = 127.5 + Math.max(-FIELD_REACH, Math.min(FIELD_REACH, d)) * scale + 0.5
+        const [middle, top] = [128, 255.5]
+        if (inside === null) {
+            for (let i = 0, at = channel; i < distance.length; i++, at += 4) {
+                const v = middle - distance[i] * scale
+                if (v >= 1) out[at] = v > top ? top : v
+            }
+            return
+        }
+        for (let i = 0, at = channel; i < distance.length; i++, at += 4) {
+            const d = distance[i] * scale
+            out[at] = inside[i] === 1 ? middle + (d < -127.5 ? -127.5 : d) : middle - d
         }
     }
 }

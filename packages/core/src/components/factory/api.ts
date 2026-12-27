@@ -246,7 +246,7 @@ export interface Loader {
     /**
      * Async setup. `before: "layout"` holds measuring too (a font engine, MathJax); the default holds only the frame.
      * `before: "export"` is for what the component can be drawn without: a preview shows the frame and then again once
-     * it is in, while an export, a still and a screenshot wait for it.
+     * it is in, while an export, a still and a screenshot wait for it. `arrived(key)` eases it in there.
      * A function `load` resolves to frees what it loaded when the asset's window is evicted.
      */
     task(key: string, load: LoadTask, options?: { readonly before?: "layout" | "render" | "export" }): void;

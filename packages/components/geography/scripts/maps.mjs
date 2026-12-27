@@ -1,5 +1,5 @@
 /**
- * Cuts the tiles `geoMap` and `geoMap3d` read for one part of the world out of the public sets, into two files to put
+ * Cuts the tiles `geoMap` reads for one part of the world out of the public sets, into two files to put
  * on Cloudflare R2 (or in a project's `public/geo/`):
  *
  *   node scripts/maps.mjs --center "-71.064,42.3555" --span 40 --out boston

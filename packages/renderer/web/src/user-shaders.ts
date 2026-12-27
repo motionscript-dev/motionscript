@@ -88,7 +88,7 @@ export function packParams(fields: readonly ShaderField[], size: number, values:
     for (const f of fields) {
         const v = values[f.name];
         if (v === undefined) continue;
-        const flat = typeof v === "number" ? [v] : v.flat(Infinity as 1) as number[];
+        const flat = typeof v === "number" ? [v] : v.some(Array.isArray) ? v.flat(Infinity as 1) as number[] : v;
         for (let e = 0; e < f.elements; e++) {
             for (let c = 0; c < f.components; c++) {
                 const x = flat[e * f.components + c];

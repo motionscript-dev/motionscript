@@ -116,11 +116,13 @@ class Writer {
     v3(v: Vec): void { this.f(v.x); this.f(v.y); this.f(v.z); }
     floats(a: ArrayLike<number>): void {
         this.room(a.length);
-        for (let i = 0; i < a.length; i++) this.f32[this.n++] = a[i];
+        this.f32.set(a, this.n);
+        this.n += a.length;
     }
     words(a: ArrayLike<number>): void {
         this.room(a.length);
-        for (let i = 0; i < a.length; i++) this.u32[this.n++] = a[i] >>> 0;
+        this.u32.set(a, this.n);
+        this.n += a.length;
     }
     color(c: Color | undefined): void {
         if (c === undefined) { this.u(0); this.f(0); this.f(0); this.f(0); this.f(0); return; }
@@ -366,17 +368,23 @@ function arraysOf(g: Geometry3D): readonly unknown[] {
  * is keyed by its slot, as the reconciler keys a drawable
  * (`<node>|<kind>|<signature>|<nth>`): an unchanged `revision` (and, for a
  * buffer, the same arrays) reuses the def without evaluating or copying it;
- * otherwise its fresh words are compared with the slot's last ones.
+ * otherwise its fresh words are compared with the slot's last ones. A
+ * `staticData` buffer is keyed by its arrays alone, so drawables that come and
+ * go around it never move it to another slot.
  */
 export class GeometryTable {
     private next = 1;
     private byKey = new Map<string, number>();
     private slots = new Map<string, Slot>();
     private models = new Map<ModelGeometry, number>();
+    private statics = new Map<unknown, { id: number; arrays: readonly unknown[] }>();
     private live = new Set<number>();
     private nth = new Map<string, number>();
     private defs = new Writer();
     private count = 0;
+
+    /** How many defs the last frame sent. */
+    get sent(): number { return this.count; }
 
     /** Starts a frame. */
     begin(): void {
@@ -392,6 +400,7 @@ export class GeometryTable {
         w.append(this.defs);
         for (const [k, id] of this.byKey) if (!this.live.has(id)) this.byKey.delete(k);
         for (const [k, s] of this.slots) if (!this.live.has(s.id)) this.slots.delete(k);
+        for (const [k, s] of this.statics) if (!this.live.has(s.id)) this.statics.delete(k);
         for (const [k, id] of this.models) if (!this.live.has(id)) this.models.delete(k);
     }
 
@@ -418,6 +427,19 @@ export class GeometryTable {
             const id = this.add(start);
             this.byKey.set(key, id);
             return id;
+        }
+        if (g.type === "buffer" && g.staticData === true) {
+            const arrays = arraysOf(g);
+            const known = this.statics.get(g.position);
+            if (known && arrays.every((a, i) => a === known.arrays[i])) return this.use(known.id);
+            if (!known || !this.live.has(known.id)) {
+                const start = d.n;
+                d.u(0);
+                writeGeometry(d, g, report);
+                const id = this.add(start);
+                this.statics.set(g.position, { id, arrays });
+                return id;
+            }
         }
         const base = `${scope}|${kind}|${signature(g)}`;
         const n = this.nth.get(base) ?? 0;
