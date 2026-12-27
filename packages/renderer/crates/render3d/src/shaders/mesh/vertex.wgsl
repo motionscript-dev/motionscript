@@ -356,6 +356,10 @@ fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, model: mat4x4<f32>)
         let g = k.yzw * draw.disp.x;
         bent = select(normal, normalize(n - (g - n * dot(n, g))) * unit * len, len > 0.0);
     } else {
+        // Faces meeting at a hard edge read a picture at different places: the edge stays put.
+        if (!has(F_PROJECTED) && dot(normal, normal) > 2.25) {
+            return Displaced(p, bent);
+        }
         let world = has(F_WORLD);
         var q = spot_at(uv, select(p * unit, (model * vec4<f32>(p, 1.0)).xyz, world), select(normal, (model * vec4<f32>(normal, 0.0)).xyz, world));
         if (draw.flags.w != 0u) {

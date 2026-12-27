@@ -29,6 +29,10 @@ pub struct MeshData {
     pub flaw: Option<String>,
 }
 
+/// A pushed mesh has no edge longer than this share of its size, while it stays within so many triangles.
+const FINEST_PUSHED: f32 = 1.0 / 32.0;
+const MOST_PUSHED: usize = 150_000;
+
 impl MeshData {
     /// The error says why there is nothing to draw.
     pub fn of_shape(desc: &ShapeDesc) -> Result<MeshData, String> {
@@ -204,6 +208,90 @@ impl MeshData {
         most
     }
 
+    /// Ready to be moved by heights: cut fine enough to take their shape, and the corners of a hard edge given one way to go,
+    /// so its faces stay joined. A normal of length 2 marks such a corner (`mesh/vertex.wgsl`).
+    pub fn pushed(&self) -> MeshData {
+        let Some((lo, hi)) = self.bounds() else { return self.clone() };
+        let extent = (hi - lo).max_element();
+        if !(extent > 0.0 && extent.is_finite()) || self.normals.len() != self.positions.len() {
+            return self.clone();
+        }
+        let mut out = self.clone();
+        let mut indices = out.indices.take().unwrap_or_else(|| (0..out.vertex_count()).collect());
+        let longest = |m: &MeshData, ix: &[u32]| {
+            let p = |i: u32| Vec3::from(m.positions[i as usize]);
+            ix.chunks_exact(3).map(|t| p(t[0]).distance(p(t[1])).max(p(t[1]).distance(p(t[2]))).max(p(t[2]).distance(p(t[0])))).fold(0.0, f32::max)
+        };
+        while indices.len() / 3 * 4 <= MOST_PUSHED && longest(&out, &indices) > extent * FINEST_PUSHED {
+            indices = out.halved(&indices);
+        }
+        out.indices = Some(indices);
+        out.join_edges(extent);
+        out
+    }
+
+    /// Every triangle as four, in order, so the parts stay runs of them.
+    fn halved(&mut self, indices: &[u32]) -> Vec<u32> {
+        let mut seen: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut middle = |m: &mut MeshData, a: u32, b: u32| {
+            *seen.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                let (i, j) = (a as usize, b as usize);
+                let half = |x: [f32; 3], y: [f32; 3]| ((Vec3::from(x) + Vec3::from(y)) * 0.5).to_array();
+                m.positions.push(half(m.positions[i], m.positions[j]));
+                m.normals.push(Vec3::from(half(m.normals[i], m.normals[j])).normalize_or_zero().to_array());
+                if m.uvs.len() > i.max(j) {
+                    let (u, v) = (m.uvs[i], m.uvs[j]);
+                    m.uvs.push([(u[0] + v[0]) * 0.5, (u[1] + v[1]) * 0.5]);
+                }
+                if let Some(colors) = &mut m.colors {
+                    let color = half(colors[i], colors[j]);
+                    colors.push(color);
+                }
+                m.positions.len() as u32 - 1
+            })
+        };
+        let mut out = Vec::with_capacity(indices.len() * 4);
+        for t in indices.chunks_exact(3) {
+            let (a, b, c) = (t[0], t[1], t[2]);
+            let (ab, bc, ca) = (middle(self, a, b), middle(self, b, c), middle(self, c, a));
+            out.extend_from_slice(&[a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca]);
+        }
+        for group in &mut self.groups {
+            group.start *= 4;
+            group.count *= 4;
+        }
+        out
+    }
+
+    fn join_edges(&mut self, extent: f32) {
+        let mut at: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+        for (i, p) in self.positions.iter().enumerate() {
+            at.entry(p.map(|v| (v / (extent * 1e-5)).round() as i64)).or_default().push(i);
+        }
+        for n in &mut self.normals {
+            *n = Vec3::from(*n).normalize_or_zero().to_array();
+        }
+        for corner in at.into_values().filter(|c| c.len() > 1) {
+            let mut ways: Vec<Vec3> = Vec::new();
+            for &i in &corner {
+                let n = Vec3::from(self.normals[i]);
+                if ways.iter().all(|w| w.dot(n) < 0.999) {
+                    ways.push(n);
+                }
+            }
+            let way = ways.iter().copied().sum::<Vec3>().normalize_or_zero();
+            if ways.len() < 2 {
+                continue;
+            }
+            // The two faces of a sheet face away from each other and keep their own.
+            for &i in &corner {
+                if Vec3::from(self.normals[i]).dot(way) > 0.1 {
+                    self.normals[i] = (way * 2.0).to_array();
+                }
+            }
+        }
+    }
+
     /// three's `computeVertexNormals`: area-weighted face normals summed per
     /// vertex (indexed), or flat per triangle (non-indexed).
     pub fn compute_normals(&mut self) {
@@ -371,6 +459,28 @@ mod tests {
             normals: vec![[0.0, 0.0, 1.0]; 4],
             indices: Some(vec![0, 1, 2, 0, 2, 3]),
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_pushed_mesh_keeps_its_faces_joined() {
+        // A floor and a wall meeting along x, each with its own vertices there.
+        let mut m = quad();
+        m.positions.extend([[0.0; 3], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0], [0.0, 0.0, 1.0]]);
+        m.uvs.extend(quad().uvs);
+        m.normals.extend([[0.0, -1.0, 0.0]; 4]);
+        m.indices.as_mut().unwrap().extend([4, 5, 6, 4, 6, 7]);
+        m.groups = vec![Group { start: 0, count: 6, part: "back".into() }, Group { start: 6, count: 6, part: "floor".into() }];
+        let pushed = m.pushed();
+        assert!(pushed.element_count() > 12 * 64);
+        assert_eq!(pushed.groups[1].start + pushed.groups[1].count, pushed.element_count());
+        for (p, n) in pushed.positions.iter().zip(&pushed.normals) {
+            let edge = p[1] == 0.0 && p[2] == 0.0;
+            let length = Vec3::from(*n).length();
+            assert!((length - if edge { 2.0 } else { 1.0 }).abs() < 1e-5, "{p:?} {n:?}");
+            if edge {
+                assert!((Vec3::from(*n) - Vec3::new(0.0, -1.0, 1.0).normalize() * 2.0).length() < 1e-5);
+            }
         }
     }
 

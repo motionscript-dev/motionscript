@@ -243,7 +243,9 @@ impl Renderer3D {
             let measured = mode == Mode::Tri && !matches!(d.geometry, GeometryDesc::Gpu { .. }) && d.materials.iter().any(MaterialDesc::reads_lay);
             let mesh = d.kind == DrawKind::Mesh;
             let folds = (mesh && !matches!(d.geometry, GeometryDesc::Gpu { .. })).then_some((&d.materials[..], d.unit));
-            let Kept { geom, laid, folds } = self.ensure_geometry(&d.geometry, mode, measured.then_some(d.unit), scene.settings.shadows, mesh && d.materials.iter().any(|m| m.scatters(m.wireframe)), folds);
+            // A body that moves keeps the vertices it was weighted by.
+            let pushed = mesh && d.deform.is_none() && d.materials.iter().any(|m| m.moves(false));
+            let Kept { geom, laid, folds } = self.ensure_geometry(&d.geometry, mode, measured.then_some(d.unit), scene.settings.shadows, mesh && d.materials.iter().any(|m| m.scatters(m.wireframe)), folds, pushed);
             if folds.is_some_and(|f| self.lies_nowhere(&d.materials, &f)) {
                 self.issues.push("a layer lies on `edges` or in `creases` of a mesh that has none: it is not seen".into());
             }
@@ -294,7 +296,7 @@ impl Renderer3D {
     /// The scene's last draw is its ground, which came after all else was placed.
     pub(super) fn place_ground(&mut self, scene: &Scene, placed: &mut Vec<Placed>, extent: &mut Extent) -> shadows::Body {
         let d = scene.draws.last().unwrap();
-        let Kept { geom, laid, folds } = self.ensure_geometry(&d.geometry, Mode::Tri, None, false, false, None);
+        let Kept { geom, laid, folds } = self.ensure_geometry(&d.geometry, Mode::Tri, None, false, false, None, false);
         let own = (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0));
         let (lo, hi) = boxed(own, &d.world);
         extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));

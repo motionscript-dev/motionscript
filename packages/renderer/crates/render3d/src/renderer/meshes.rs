@@ -67,6 +67,9 @@ pub(super) struct GpuFolds {
 
 pub(super) type FoldsKey = (u64, Asked);
 
+/// Keeps a mesh cut up to be pushed apart from the same one as it is.
+const PUSHED: u64 = 0x9e37_79b9_7f4a_7c15;
+
 /// What was kept of a draw's geometry, by key.
 pub(super) struct Kept {
     pub(super) geom: u64,
@@ -264,14 +267,14 @@ impl Renderer3D {
 
     /// `desc` on the GPU, and where `unit` says how long its units are, how its uvs lie on it. `shadows`: some may fall on it; `inner`: light gets into it;
     /// `folds`: the materials on it, which may lie where it folds, and how long its units are.
-    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, shadows: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>) -> Kept {
+    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, shadows: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
         let defs = std::mem::take(&mut self.defs);
-        let keys = self.ensure_geometry_of(&defs, desc, mode, unit, shadows && mode == Mode::Tri, inner && mode == Mode::Tri, folds.filter(|_| mode == Mode::Tri));
+        let keys = self.ensure_geometry_of(&defs, desc, mode, unit, shadows && mode == Mode::Tri, inner && mode == Mode::Tri, folds.filter(|_| mode == Mode::Tri), pushed && mode == Mode::Tri);
         self.defs = defs;
         keys
     }
 
-    fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>) -> Kept {
+    fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
         let id = match desc {
@@ -283,7 +286,11 @@ impl Renderer3D {
             (Some(id), None) => Self::geometry_key(&GeometryDesc::Unsupported(u32::MAX - id), mode),
             _ => Self::geometry_key(desc, mode),
         };
-        let build = || Self::build_mesh(def.unwrap_or(desc), matches!(mode, Mode::Tri | Mode::Wire));
+        let key = if pushed { key ^ PUSHED } else { key };
+        let build = || {
+            let m = Self::build_mesh(def.unwrap_or(desc), matches!(mode, Mode::Tri | Mode::Wire));
+            if pushed { m.pushed() } else { m }
+        };
         let mut built = None;
         if let Some(g) = self.geoms.get_mut(&key) {
             g.used = self.frame_no;
