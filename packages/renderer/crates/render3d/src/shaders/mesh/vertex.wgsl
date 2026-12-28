@@ -46,6 +46,8 @@ struct VsOut {
     // in the mesh's own metres, where it was before anything moved it, and which way it faced; last, which of its copies it is
     @location(9) still_pos: vec3<f32>,
     @location(10) still_normal: vec4<f32>,
+    // `VsIn.lay`, the same all over a chart
+    @location(11) @interpolate(flat) lay: vec4<f32>,
     // @end
     // the model matrix's axis lengths (transmission thickness)
     @location(6) model_scale: vec3<f32>,
@@ -123,6 +125,7 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.local_normal = v.normal;
     // @maps
     out.place = vec3<f32>(laid_uv(v.uv, v.lay), stood_aside);
+    out.lay = v.lay;
     let axes = mat3x3<f32>(v.m0.xyz, v.m1.xyz, v.m2.xyz);
     let across = axes * cross(v.normal, v.tangent.xyz) * v.tangent.w;
     out.tangent = vec4<f32>(axes * v.tangent.xyz, select(1.0, -1.0, dot(cross(n, axes * v.tangent.xyz), across) < 0.0));
@@ -168,6 +171,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     out.still_pos = vec3<f32>(0.0);
     out.felt = vec3<f32>(0.0);
     out.still_normal = vec4<f32>(0.0);
+    out.lay = vec4<f32>(0.0);
     // @end
     out.model_scale = vec3<f32>(1.0);
     return out;
@@ -328,11 +332,16 @@ fn laid_uv(uv: vec2<f32>, lay: vec4<f32>) -> vec2<f32> {
     if (!has(F_METRES)) {
         return uv;
     }
-    let around = lay.zw * lay.xy * vec2<f32>(length(vec2<f32>(draw.map0.x, draw.map1.x)), length(vec2<f32>(draw.map0.y, draw.map1.y)));
+    return uv * laid_by(lay, draw.map0.xy, draw.map1.xy);
+}
+
+// What `uv` is multiplied by for that, where these rows make tiles of metres.
+fn laid_by(lay: vec4<f32>, row0: vec2<f32>, row1: vec2<f32>) -> vec2<f32> {
+    let around = lay.zw * lay.xy * vec2<f32>(length(vec2<f32>(row0.x, row1.x)), length(vec2<f32>(row0.y, row1.y)));
     let tiles = round(around);
     let stretch = tiles / max(around, vec2<f32>(1e-6));
     let closes = (tiles >= vec2<f32>(1.0)) & (abs(stretch - 1.0) <= vec2<f32>(MOST_STRETCH));
-    return uv * select(vec2<f32>(1.0), lay.xy * select(vec2<f32>(1.0), stretch, closes), lay.xy > vec2<f32>(0.0));
+    return select(vec2<f32>(1.0), lay.xy * select(vec2<f32>(1.0), stretch, closes), lay.xy > vec2<f32>(0.0));
 }
 
 // ─── Displacement (vertex) ──────────────────────────────────────────────────

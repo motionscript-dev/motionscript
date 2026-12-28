@@ -20,7 +20,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Materials | `web/src/r3d/materials.ts`, `web/src/r3d/textures.ts` → `crates/render3d/src/material.rs` → `renderer/materials.rs` | a material into words, and out of them; its pictures, and which the scene has stopped drawing; what a draw binds for it |
 | Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | plain shapes, made by the modeler's own generators (`ms-model` without its `boolean` feature, so that a shape is the same mesh alone and as a step of a solid), placed and with their faces named; `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
-| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `indirect`, `panels` (soft boxes' shadows), `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `textures`, `uniforms`, `user` |
+| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `indirect`, `panels` (soft boxes' shadows), `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `covers`, `textures`, `uniforms`, `user` |
 | Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur) and the one buffer their uniforms go through |
 | Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `reduce.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `panel` (a soft box's), `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`), in one texture with the soft boxes' |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
@@ -255,14 +255,14 @@ Every scene then goes through the same passes, in linear light until the last.
 - **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.
   With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:
   without, `real-product` takes 0.7 ms less at 1080p on an M4.
-- **Five switches** beside `REFLECTIONS` compile out what no material of a pipeline has: `MAPPED` (pictures beyond the
-  colour's own, and noise), `LAYERED` (coat, sheen, glass, brushed, film), `STACKED` (layers), `WORN` (a layer on top, edges or creases)
+- **Six switches** beside `REFLECTIONS` compile out what no material of a pipeline has: `MAPPED` (pictures beyond the
+  colour's own, and noise), `LAYERED` (coat, sheen, glass, brushed, film), `STACKED` (layers), `RICH` (more in them than a colour, a roughness and a metalness), `WORN` (a layer on top, edges or creases)
   and `BROKEN` (`maps.breakup`). `renderer/materials.rs` sets them
   per draw, so a plain surface pays for neither, and a scene has at most four of its other variants each. A switch has no
   default in WGSL, and `Switches` in `renderer/pipelines.rs` names them all: a pipeline that leaves one out isn't made.
 - A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh/stack.wgsl`; lit surfaces only): after
-  the maps and before lighting, each layer bottom first moves the colour toward its colour, roughness and metalness
-  toward 1, by `strength` × region × pattern × the change's amount. Regions: `rim` `reach(1 - N·V)`, `facing`
+  the maps and before lighting, each layer bottom first moves the colour, roughness and metalness toward its own
+  by `strength` × region × pattern, all of them where it has a colour, else those it states. Regions: `rim` `reach(1 - N·V)`, `facing`
   `reach(N·V)`, `bottom` `reach(1 - h)` with `h` the mesh's own y across its bounds, where `reach(x)` is
   `smoothstep(1 - spread, 1 - 0.4·spread, x)`. Noise is the fbm above at the layer's scale and seed, contrasted by
   `smoothstep(0.38, 0.62)`. One loop over the draw's layers, not a shader per stack shape: the loop count and every
@@ -274,6 +274,16 @@ Every scene then goes through the same passes, in linear light until the last.
   samples with the unwrapped uv's gradients (no seam), and never coarser than the last mip, whose gutter is one
   texel. `top`, `edges` and `creases` are in [Worn edges](#worn-edges). An atlas is keyed by its pictures and wraps, redrawn when one of them is replaced, and freed 120 frames
   after its last draw. A picture not loaded yet changes nothing.
+- **All of a layer's material** (`renderer/covers.rs`, `mesh/covers.wgsl`; `RICH`). What a fragment is made of besides colour,
+  roughness and metalness is in one private struct, `made`: it starts as the draw's own values and `cover_rest` moves it layer by
+  layer, so lighting reads one material however many there are. An amount is mixed as it is; what only says how the amount looks (a
+  coat's roughness, a glass's tint) by the share of the amount the layer brings (`share_of`), so a layer without a coat
+  leaves none of its roughness behind. A brushed direction has no front, so its angle is mixed doubled. A layer with a colour
+  replaces the bumps under it, one without adds its own. Without `RICH` a layer is 8 vec4s and `made` stays the draw's.
+  The layers' pictures are slices of one `Rgba8Unorm` array, two a layer (colour with what is cut out of it; normal, roughness and
+  metalness), read as sRGB and as they are through two views, at most 2048 texels wide and 1024 past four slices.
+  It is keyed by its pictures, redrawn when one is replaced, and freed 120 frames after its last draw. Slices
+  repeat, and the shader holds one that ends. All gradients are taken before the first branch.
 - **One brightness scale** (`scene.rs`, where the lights are decoded). Core's `intensity` 1 lights a white card that faces
   the light to white where it is measured, and `Light.color` is that times what makes the shader's `radiance·N·L/π` come
   to it: π for a sun, a sky and an ambient light; π·d² for a lamp (d = 1 in its node's units) and a spot (d to its
@@ -420,10 +430,10 @@ Every scene then goes through the same passes, in linear light until the last.
 
 ### A material's pictures
 
-Seven slots, one sampler each, in bind group 2: 0 colour, 1 the toon ramp or a layer stack's atlas, 2 normal, 3 occlusion,
+Nine slots, one sampler each, in bind group 2: 0 colour, 1 the toon ramp or a layer stack's atlas, 2 normal, 3 occlusion,
 roughness and metalness in red, green and blue with opacity in alpha (`orm_tex`), 4 emission, 5 the finish (brushed
-direction and strength in rgb, film in alpha), 6 height, which only the vertex stage reads. With the frame's five a
-fragment reads eleven textures of the sixteen a stage may: **five are free**. (The vertex stage reads six.)
+direction and strength in rgb, film in alpha), 6 height, which only the vertex stage reads, 7 and 8 the pictures of a stack's layers. With the frame's five a
+fragment reads thirteen textures of the sixteen a stage may: **three are free**. (The vertex stage reads six.)
 
 - **Packing** (`renderer/packs.rs`). A picture that already holds what the shader reads, as glTF's `orm` does, is bound
   as it is. Pictures given apart are drawn into one `Rgba8Unorm` texture, as large as the largest of them, with white
@@ -553,8 +563,8 @@ maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in me
             (0 fbm 1 ridged 2 turbulence 3 cells)) each, [a noise colour: colour low, colour high]
 layers      u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom 4 top 5 edges 6 creases)
             | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale (below 0: as large as it is wide), f seed, u has, [picture, f rows*6],
-            colour change, f its amount, f roughness, f metal,
-            f width, f how much of the width that suits the mesh there is besides, f softness, f height, f what roughness goes toward, f metal (v23)
+            f width, f how much of the width that suits the mesh there is besides, f softness, f height, u what it states (bits: whole, roughness, metalness,
+            ior, emission, coat, sheen, glass, brushed, film, subsurface), colour, then a lit material's words from its strength on (v26)
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
             u n + texture*n (u kind: 0 none | 1 picture | 2 u program slot, u resource, u sampler),
             u n + buffer*n (u program slot, u resource; 0xffffffff none)
@@ -580,7 +590,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -839,6 +849,15 @@ joints' own boxes, moved, since the vertices where the mesh was bound say nothin
 gathers over a disc in HDR; `outline` draws the opaque and blended meshes again into object ids at twice the size (the
 same vertex stage, `hooks::identified`, so what a shader displaces is outlined where it is) and lays a line over the
 tone-mapped picture. An object is a draw, an instance of one, or a whole model.
+
+**Which material is where** (`renderer/traced.rs`). `pick` draws the scene's opaque and blended meshes into one pixel,
+through a projection narrowed to the point asked about, and reads back whose draw it is and which layer shows the most
+there; `draw_mark` draws the share one layer has of each pixel, at the picture's samples, and lays the mark's color
+over the finished picture by it. Both run a module of their own (`hooks::traced`): the mesh shaders with a call per layer
+in `paint_stack` and the entries of `shaders/traced.part.txt`. The module that draws has neither, so a scene without a
+mark and an export compile what they did before. Pipelines are made at the first pick or mark.
+An op is named by its place in the stream and a mesh of it by its place in the op, which `encodeScene3D` lists as
+`drawn` for the page to turn into a node, a part and a layer.
 
 ## User shaders and GPU programs
 

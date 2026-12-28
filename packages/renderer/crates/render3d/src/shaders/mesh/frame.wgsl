@@ -186,6 +186,8 @@ const G_BRUSHED_MAP: u32 = 4u;
 const G_FILM: u32 = 8u;
 const G_FILM_MAP: u32 = 16u;
 const G_HEIGHT: u32 = 32u;
+// Of glass, or a layer on it is.
+const G_GLASS: u32 = 64u;
 // Noise, shifted by what it is of (colour 0, roughness 1, normal 2, height 3).
 const G_NOISE: u32 = 256u;
 // No shadow map has it in it.
@@ -210,6 +212,8 @@ override MAPPED: bool;
 override LAYERED: bool;
 // Layers over it (`stack.wgsl`).
 override STACKED: bool;
+// One of them, or what they lie on, has more than a colour, a roughness and a metalness (`covers.wgsl`).
+override RICH: bool;
 // Those on its edges, in its creases or on top.
 override WORN: bool;
 // Its pictures' repeat is hidden (`pattern.wgsl`).
@@ -256,6 +260,11 @@ override COPIES: bool;
 @group(2) @binding(11) var finish_sampler: sampler;
 @group(2) @binding(12) var height_tex: texture_2d<f32>;
 @group(2) @binding(13) var height_sampler: sampler;
+// The pictures of its layers, as colours and as measurements.
+@group(2) @binding(14) var cover_color: texture_2d_array<f32>;
+@group(2) @binding(15) var cover_color_sampler: sampler;
+@group(2) @binding(16) var cover_data: texture_2d_array<f32>;
+@group(2) @binding(17) var cover_data_sampler: sampler;
 // The frame's material layers (paint_stack); their pictures are an atlas in the ramp's slot.
 @group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
 // Where the mesh folds (`folds.rs`).
@@ -267,4 +276,38 @@ override COPIES: bool;
 
 fn has(bit: u32) -> bool {
     return (draw.flags.y & bit) != 0u;
+}
+
+// What a fragment is made of besides its colour, roughness and metalness: what the mesh is, then with its layers on it.
+struct Made {
+    // amount, roughness
+    coat: vec2<f32>,
+    ior: f32,
+    // 1 where its colour is measured without a sheen, as a picture's is and glass's
+    measured: f32,
+    // amount, thickness, the depth its tint is for (0: its thickness)
+    glass: vec3<f32>,
+    tint: vec3<f32>,
+    // colour times amount, roughness
+    sheen: vec4<f32>,
+    // amount times (cos, sin) of the angle
+    brushed: vec2<f32>,
+    // amount, ior, thickness
+    film: vec3<f32>,
+    // the tint of what comes through, how much light gets in
+    body: vec4<f32>,
+    // and only with layers
+    emission: vec3<f32>,
+    occlusion: f32,
+    solid: f32,
+    // how much rougher the bumps a pixel can't show make it
+    unseen: f32,
+};
+var<private> made: Made;
+
+fn made_itself() -> Made {
+    return Made(
+        draw.layer0.xy, draw.layer1.x, select(0.0, 1.0, has(F_MAP) || draw.layer0.z != 0.0), vec3<f32>(draw.layer0.zw, draw.layer1.y), draw.layer2.rgb,
+        draw.sheen, draw.brushed.xy, draw.film.xyw, vec4<f32>(draw.through.rgb, draw.within.w), draw.emissive.rgb, 1.0, 1.0, 0.0,
+    );
 }

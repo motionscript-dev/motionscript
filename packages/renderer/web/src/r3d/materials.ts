@@ -2,7 +2,7 @@
 // material has, then what its kind has, and of a lit one's groups only those that are there.
 
 import {
-    depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
+    LAYER_STATES, depthNudge3D, isLitMaterial3D, isNoiseTexture3D, materialKindIssue3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
     type Color, type FillPlacement3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
@@ -60,9 +60,10 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
         for (const { at, message } of lit.issues) issue(at, message);
         writeCommon(w, SHADING[lit.shading], material as LitMaterial3D, lit.color, lit.opacity, { flat: lit.flat });
         writeLit(w, lit, ctx);
-        if (ctx.glass && lit.shading === "lit" && lit.glass.amount > 0) {
+        for (const m of ctx.glass && lit.shading === "lit" ? [lit, ...lit.layers.map((l) => l.material)] : []) {
+            if (!ctx.glass || m.glass.amount <= 0) continue;
             ctx.glass.any = true;
-            if (lit.glass.tint !== undefined || lit.maps.color || !isWhite(lit.color)) ctx.glass.tinted ??= ctx.at.node;
+            if (m.glass.tint !== undefined || m.maps.color || !isWhite(m.color)) ctx.glass.tinted ??= ctx.at.node;
         }
         return;
     }
@@ -140,6 +141,7 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
         ramp: toon,
         subsurface: lit && subsurface.amount > 0 && subsurface.radius > 0,
     };
+    w.f(m.strength);
     w.f(m.roughness);
     w.f(m.metalness);
     w.color(m.emission);
@@ -163,10 +165,13 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
 /** Where the pictures of `material` lie on uvs: whether it needs any, and whether it measures them. */
 export function uvsOf(material: AnyMaterial): { readonly read: boolean; readonly measured: boolean } {
     if (!isLitMaterial3D(material as Material3D)) return { read: false, measured: false };
-    const { maps, brushed, film, placement, fillPlace } = resolveLitMaterial3D(material as LitMaterial3D);
-    const placed = Object.entries(maps).flatMap(([key, map]) => (fillPlace && key === "color" ? [] : [map]));
-    const read = placement.projection === "uv" && [...placed, brushed.map, film.map].some(isPicture3D);
-    return { read: read || (fillPlace?.span === "side" && isPicture3D(maps.color)), measured: read && placement.size !== null };
+    const lit = resolveLitMaterial3D(material as LitMaterial3D);
+    const all = [lit, ...lit.layers.map((l) => l.material)].map(({ maps, brushed, film, placement, fillPlace }) => {
+        const placed = Object.entries(maps).flatMap(([key, map]) => (fillPlace && key === "color" ? [] : [map]));
+        const read = placement.projection === "uv" && [...placed, brushed.map, film.map].some(isPicture3D);
+        return { read: read || (fillPlace?.span === "side" && isPicture3D(maps.color)), measured: read && placement.size !== null };
+    });
+    return { read: all.some((m) => m.read), measured: all.some((m) => m.measured) };
 }
 
 /** The pictures of a material, in the renderer's order. */
@@ -229,8 +234,9 @@ function writeOwnPicture(w: MaterialWriter, map: Texture3D | undefined, ctx: Mat
     if (map) writeMaps(w, { color: map }, placeOf(map), "clamp", ctx);
 }
 
-/** Bottom first: where and pattern, strength, spread, scale, seed, the picture and its place, the colour change, roughness, metal; then width, softness, height, and what roughness and metalness move toward. */
-function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D[], { textures, report, here = () => true }: MaterialContext): void {
+/** Bottom first: where and pattern, strength, spread, scale, seed, the picture and its place, width, softness, height; then what its material states, and that. */
+function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D[], ctx: MaterialContext): void {
+    const { textures, report, here = () => true } = ctx;
     w.u(layers.length);
     for (const l of layers) {
         w.u(WHERE[l.where] | (PATTERN[l.pattern] << 4));
@@ -245,10 +251,10 @@ function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D
             writePicture(w, picture, "data", textures, "repeat");
             placementRows(placeOf(picture)).forEach((v) => w.f(v));
         }
-        w.color(l.color?.color);
-        w.f(l.color?.amount ?? 0);
-        w.f(l.roughness);
-        w.f(l.metal);
-        for (const v of [l.width, l.sized, l.softness, l.height, l.to.roughness, l.to.metal]) w.f(v);
+        for (const v of [l.width, l.sized, l.softness, l.height]) w.f(v);
+        w.u(bits(l.whole, ...LAYER_STATES.map((state) => l.states[state])));
+        w.color(l.material.color);
+        // A packed picture brings an occlusion that a layer has no use for.
+        writeLit(w, { ...l.material, maps: { ...l.material.maps, occlusion: undefined } }, ctx);
     }
 }

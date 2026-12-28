@@ -236,7 +236,7 @@ function appendSegment(map: Map<string, AssetSegment[]>, segment: AssetSegment):
     else map.set(segment.key, [segment]);
 }
 
-function recordOf(decl: AssetDecl, startFrame: number, endFrame: number, behind: boolean): AssetRecord {
+export function recordOf(decl: AssetDecl, startFrame: number, endFrame: number, behind: boolean): AssetRecord {
     switch (decl.type) {
         case "image":
             return { type: "image", startFrame, endFrame, src: decl.src };

@@ -100,6 +100,7 @@ export const GROUP_NAMES = Object.keys(MATERIAL_GROUPS) as MaterialGroup[];
 export const OWN_FIELDS: { readonly [K in Exclude<keyof MaterialOptions3D, MaterialGroup | keyof MaterialCommon3D>]-?: MaterialField } = {
     fillSpan: { kind: "enum", options: ["object", "side"] },
     layers: { kind: "other", editor: "materialLayers3d" },
+    strength: share(1),
     ior: { kind: "number", default: 1.5, min: 1, max: 3, step: 0.01 },
     environment: { kind: "number", default: 1, min: 0, step: 0.05 },
     shading: { kind: "enum", options: ["lit", "toon", "unlit"], default: "lit" },

@@ -178,6 +178,14 @@ export class NativeRenderer {
         this.r.scene3DSample(id, of, jx, jy, lx, ly, gx, gy, part);
     }
 
+    scene3d_mark(id: number, made: Uint32Array, entry: number, r: number, g: number, b: number, a: number): void {
+        this.r.scene3DMark(id, made, entry, r, g, b, a);
+    }
+
+    scene3d_at(id: number, u: number, v: number): Promise<Uint32Array | null> {
+        return new Promise((resolve) => resolve(this.r.scene3DAt(id, u, v) ?? null));
+    }
+
     wait_gpu(): Promise<void> {
         return new Promise((resolve) => {
             this.r.waitGpu();

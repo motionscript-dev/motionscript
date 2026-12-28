@@ -80,7 +80,7 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
     };
 
     it('is compiled before the frame that first draws it', async () => {
-        const changes = [{ coat: { amount: 1 } }, { maps: { color: 'scratches.png' } }, { glass: { amount: 1 } }, { opacity: 0.4 }, { layers: [{ changes: [{ slot: 'color', color: 'red' }] }] }];
+        const changes = [{ coat: { amount: 1 } }, { maps: { color: 'scratches.png' } }, { glass: { amount: 1 } }, { opacity: 0.4 }, { layers: [{ material: { fill: 'red' } }] }];
         const after = await played(project(
             changes.map((_, i) => ({ id: `ball${i}`, type: 'sphere3d', props: { radius: 0.4, x: i - 2 } })),
             changes.map((args, i) => ({ id: `c${i}`, type: 'materialTo', targetId: `ball${i}`, at: 0.3 + i * 0.1, duration: 0.1, args })),

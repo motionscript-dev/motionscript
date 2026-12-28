@@ -134,6 +134,11 @@ export class Renderer {
     render(): void;
     resize(width: number, height: number): void;
     /**
+     * Which material of 3D scene `id` is at a point of its image, across and down from 0 to 1. The promise yields the op of the stream
+     * that drew it, which of that op's materials it is, and which entry of it (as `scene3d_mark`), or null.
+     */
+    scene3d_at(id: number, u: number, v: number): Promise<any>;
+    /**
      * Scene `scene`'s texture `tex` (an encoder texture id) is image
      * `image`: an uploaded image or a surface.
      */
@@ -146,6 +151,11 @@ export class Renderer {
      * What 3D scenes' user shaders could not do since the last call.
      */
     scene3d_issues(): string[];
+    /**
+     * Marks a material over 3D scene `id` until told otherwise: `made` names what it is among, as `scene3d_at`
+     * answers, flat pairs (none clears the mark), and `entry` which of its layers, from 1 at the bottom; 0 is its own.
+     */
+    scene3d_mark(id: number, made: Uint32Array | number[], entry: number, r: number, g: number, b: number, a: number): void;
     /**
      * Scene `scene`'s texture `tex` from straight RGBA8 rows (a data texture).
      */
@@ -287,9 +297,11 @@ export interface InitOutput {
     readonly renderer_register_font: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly renderer_render: (a: number) => [number, number];
     readonly renderer_resize: (a: number, b: number, c: number) => void;
+    readonly renderer_scene3d_at: (a: number, b: number, c: number, d: number) => any;
     readonly renderer_scene3d_bind: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly renderer_scene3d_env: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly renderer_scene3d_issues: (a: number) => [number, number];
+    readonly renderer_scene3d_mark: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly renderer_scene3d_pixels: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly renderer_scene3d_sample: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly renderer_scene3d_skipped: (a: number, b: number) => [number, number];
@@ -311,8 +323,8 @@ export interface InitOutput {
     readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___js_sys_dadc682b05a6b77c___Function_fn_wasm_bindgen_cf73be30b03cae03___JsValue_____wasm_bindgen_cf73be30b03cae03___sys__Undefined___js_sys_dadc682b05a6b77c___Function_fn_wasm_bindgen_cf73be30b03cae03___JsValue_____wasm_bindgen_cf73be30b03cae03___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__59: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__60: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__61: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__62: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

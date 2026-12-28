@@ -144,21 +144,7 @@ impl Renderer3D {
             );
             pass.set_bind_group(0, &f.standins, &[]);
             for it in f.draws.items().filter(|it| it.solid) {
-                match it.user {
-                    Some(u) => {
-                        let Some(d) = &f.users[u] else { continue };
-                        let made = self.accepted(&d.program, ("ids", it.pipe), || self.shared.make_id_pipeline(it.pipe, &self.shared.user_pipe_layout(&d.program), Ok(&d.program)));
-                        let Some(pipeline) = made else { continue };
-                        pass.set_pipeline(&pipeline);
-                        pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
-                        pass.set_bind_group(2, &self.user_map_groups[&it.maps], &[]);
-                    }
-                    None => {
-                        pass.set_pipeline(&self.shared.id_pipeline(it.pipe));
-                        pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
-                    }
-                }
-                self.draw_mesh(&mut pass, f, it, copies::View::Picture);
+                self.draw_told(&mut pass, f, it, Told::Object);
             }
         }
         let u = [[width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, 0.0, 0.0], color.to_array()];

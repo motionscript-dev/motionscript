@@ -2,7 +2,7 @@
 // deltas. Paints, paths and dash patterns are interned so each distinct value
 // crosses into WASM once.
 
-import { encodeScene3D, GeometryTable } from "./r3d/encode";
+import { type DrawnMaterials, encodeScene3D, GeometryTable } from "./r3d/encode";
 import { grayOf } from "./r3d/mask-picture";
 import { texelBytes, TextureTable } from "./r3d/textures";
 import { Pipelines3D, type ReadLook3D } from "./r3d/looks";
@@ -12,7 +12,7 @@ import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
-import { type EnvironmentData3D, isWgslShader, normalizeUniforms, type RenderIssue, type Solid, withTheme } from "@motionscript/core";
+import { checkMaterialLayers3D, type DrawnMaterialPlace, type EnvironmentData3D, isWgslShader, type LitMaterial3D, type Material3D, normalizeUniforms, type RenderIssue, type Solid, withTheme } from "@motionscript/core";
 import { EFFECT_BLEND, packParams, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
@@ -48,6 +48,26 @@ export function prewarmDevice(): Promise<void> {
 export function forgetDevice(): void {
     device = null;
     if (wasm) Renderer.forget_device();
+}
+
+/** Where each layer of `material` that is drawn is in its list, bottom first. */
+const layersOf = (material: Material3D): readonly number[] => checkMaterialLayers3D((material as LitMaterial3D).layers).places;
+
+/** What `place` is among what a scene drew, as the renderer names it; nothing where it isn't drawn. */
+function placeOf(drawn: ReadonlyMap<number, DrawnMaterials>, place: DrawnMaterialPlace): { made: Uint32Array; entry: number } {
+    const made: number[] = [];
+    let entry = 0;
+    for (const [op, { node, materials }] of drawn) {
+        if (node !== place.nodeId) continue;
+        materials.forEach(({ part, material }, nth) => {
+            if (part !== place.part) return;
+            const at = place.layer === null ? 0 : layersOf(material).indexOf(place.layer) + 1;
+            if (place.layer !== null && at === 0) return;
+            entry = at;
+            made.push(op, nth);
+        });
+    }
+    return { made: Uint32Array.from(made), entry };
 }
 
 const JOIN = { miter: 0, round: 1, bevel: 2 } as const;
@@ -672,6 +692,8 @@ export class WgpuBackend {
      *  an image; the renderer drops that scene, and so must what is kept for it. */
     private forgetScene3d(id: number) {
         this.sampled3d.delete(id);
+        this.marked3d.delete(id);
+        this.drawn3d.delete(id);
         this.textures3d.delete(id);
         this.geometries3d.delete(id);
         this.programs3d.delete(id);
@@ -681,6 +703,8 @@ export class WgpuBackend {
     }
     /** Scenes last told a subframe of their own, which must be told when there is none. */
     private sampled3d = new Set<number>();
+    private marked3d = new Set<number>();
+    private drawn3d = new Map<number, ReadonlyMap<number, DrawnMaterials>>();
     /** The last sync's 3D encode (and signature) time and words. */
     private encode3dMs = 0;
     private words3d = 0;
@@ -808,7 +832,7 @@ export class WgpuBackend {
                 this.r.set_surface(img.id, img.surface.id, img.width, img.height);
             } else if (img.scene3d) {
                 const k = this.viewport.w / doc.width;
-                const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+                const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[], drawn: new Map<number, DrawnMaterials>() };
                 let programs = this.programs3d.get(img.id);
                 if (!programs) this.programs3d.set(img.id, (programs = new ProgramTable()));
                 let table = this.textures3d.get(img.id);
@@ -832,6 +856,7 @@ export class WgpuBackend {
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
                 const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: { program: (scope, packed) => this.shaders.now(scope, packed) }, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
                 this.issues3d.set(img.id, report.issues);
+                this.drawn3d.set(img.id, report.drawn);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.
                 // One that sends geometry has changed, and its words are many: they aren't read through.
@@ -860,6 +885,11 @@ export class WgpuBackend {
                     this.r.scene3d_sample(img.id, boxes ? 2 : 1, jx, jy, lx, ly, gx, gy, part);
                     this.sampled3d.add(img.id);
                 } else if (this.sampled3d.delete(img.id)) this.r.scene3d_sample(img.id, 0, 0, 0, 0, 0, 0, 0, 0);
+                if (img.mark3d) {
+                    const { made, entry } = placeOf(report.drawn, img.mark3d);
+                    this.r.scene3d_mark(img.id, made, entry, ...img.mark3d.color);
+                    this.marked3d.add(img.id);
+                } else if (this.marked3d.delete(img.id)) this.r.scene3d_mark(img.id, new Uint32Array(0), 0, 0, 0, 0, 0);
                 this.bindTextures3d(img, table);
             } else {
                 this.forgetScene3d(img.id);
@@ -890,6 +920,18 @@ export class WgpuBackend {
     render() {
         this.r.render();
         void this.pipelines3d.compile();
+    }
+
+    /** Which material shows at a point of 3D scene `id`, `u` and `v` across and down it from 0 to 1. */
+    async materialAt(id: number, u: number, v: number): Promise<DrawnMaterialPlace | null> {
+        const drawn = this.drawn3d.get(id);
+        if (!drawn || !(u >= 0 && u < 1 && v >= 0 && v < 1)) return null;
+        const found = (await this.r.scene3d_at(id, u, v)) as Uint32Array | null;
+        if (!found) return null;
+        const [op, nth, entry] = found;
+        const op3d = drawn.get(op), made = op3d?.materials[nth];
+        if (!op3d || !made) return null;
+        return { nodeId: op3d.node, ...(made.part !== undefined && { part: made.part }), layer: entry === 0 ? null : layersOf(made.material)[entry - 1] ?? null };
     }
 
     invalidate() {

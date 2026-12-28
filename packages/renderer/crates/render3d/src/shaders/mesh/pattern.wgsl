@@ -64,11 +64,14 @@ fn lumps(p: vec2<f32>, seed: i32) -> f32 {
 
 // Which two places a patch at `uv` reads, as moves from its own, and how much of the second.
 fn patch_at(uv: vec2<f32>, side: i32) -> Patch {
+    return patch_of(uv, side, vec2<f32>(vec2<u32>(draw.flags.w & 0xffffu, draw.flags.w >> 16u)));
+}
+
+fn patch_of(uv: vec2<f32>, side: i32, grid: vec2<f32>) -> Patch {
     // Across the tiles' own rows, or a patch's border would follow them; and ragged, or it would be seen as a line.
     let p = vec2<f32>(0.8 * uv.x - 0.6 * uv.y, 0.6 * uv.x + 0.8 * uv.y) * PATCHES;
     let k = (lumps(p, side) * 0.5 + 0.5) * KINDS + 0.7 * lumps(p * 5.3, side + 3) + 0.35 * lumps(p * 17.0, side + 6);
     let kind = i32(floor(k));
-    let grid = vec2<f32>(vec2<u32>(draw.flags.w & 0xffffu, draw.flags.w >> 16u));
     let one = lattice(vec3<i32>(kind, 71, side)).xy * 0.5 + 0.5;
     let two = lattice(vec3<i32>(kind + 1, 71, side)).xy * 0.5 + 0.5;
     return Patch(vec4<f32>(floor(one * grid) / grid, floor(two * grid) / grid), smoothstep(0.5 - 0.5 * SEAM, 0.5 + 0.5 * SEAM, fract(k)));
@@ -162,10 +165,11 @@ fn look(t: texture_2d<f32>, sm: sampler, slot: u32) -> vec4<f32> {
 
 // `n` tilted as a picture says at `uv`, whose rows run down: a tangent frame from the coordinates' own derivatives.
 fn tilted(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>, tilt: vec3<f32>) -> vec3<f32> {
-    let q0 = dpdx(p);
-    let q1 = -dpdy(p);
-    let st0 = dpdx(uv);
-    let st1 = -dpdy(uv);
+    return tilted_by(n, dpdx(p), -dpdy(p), dpdx(uv), -dpdy(uv), tilt);
+}
+
+// The same where the position and the coordinates go by these from pixel to pixel, across and up.
+fn tilted_by(n: vec3<f32>, q0: vec3<f32>, q1: vec3<f32>, st0: vec2<f32>, st1: vec2<f32>, tilt: vec3<f32>) -> vec3<f32> {
     let q1perp = cross(q1, n);
     let q0perp = cross(n, q0);
     let t = q1perp * st0.x + q0perp * st1.x;

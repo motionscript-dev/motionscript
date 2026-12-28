@@ -2,7 +2,7 @@
 // context mounted on a <canvas>, with the preview knobs a host sets (pixel
 // ratio, view, frame, clipToFrame, frameBackground).
 
-import { renderIssueKey, type RenderIssue, type Size2D, type SvgExport, type SvgExportOptions, type TextBlockLayout, type TextState } from "@motionscript/core";
+import { type DrawnMaterialPlace, renderIssueKey, type RenderIssue, type Size2D, type SvgExport, type SvgExportOptions, type TextBlockLayout, type TextState } from "@motionscript/core";
 import { WgpuRenderContext } from "../adapter/context";
 import { WgpuBackend } from "../backend-wgpu";
 import { Doc, type Node, type Xform } from "../doc";
@@ -238,6 +238,15 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         } catch (e) {
             console.error("[wgpu] frame failed:", e);
         }
+    }
+
+    override async materialAt(nodeId: string, u: number, v: number): Promise<DrawnMaterialPlace | null> {
+        const backend = this.halted ? null : this.backend;
+        // A view of the scene is drawn after the frame it is in.
+        const image = this.lastDoc?.images.filter((i) => i.scene3d && !i.dropped && i.of3d?.nodeId === nodeId).at(-1);
+        if (!backend || !image) return null;
+        const [across, down] = image.of3d?.box ?? [1, 1];
+        return backend.materialAt(image.id, 0.5 + (u - 0.5) * across, 0.5 + (v - 0.5) * down);
     }
 
     /** Settles once every user shader the last frames used has compiled (or failed); an export waits on it. */

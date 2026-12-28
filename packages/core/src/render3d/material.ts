@@ -197,8 +197,10 @@ export interface MaterialOptions3D extends MaterialCommon3D {
     brushed?: Brushed3D;
     film?: Film3D;
     mirror?: Mirror3D;
-    /** Partial changes painted over the surface, **topmost first**, at most 8 (`MAX_MATERIAL_LAYERS`): dirt toward the bottom, wear on the rims, smudges where it faces you. */
+    /** Materials that lie over this one, **topmost first**, at most 8 (`MAX_MATERIAL_LAYERS`): rust on its edges over mud toward the bottom. They are blended point by point, then lit once. */
     layers?: readonly MaterialLayer3D[];
+    /** 0–1, how solid this material is: below 1 it is seen through where no layer lies on it, and what lies on it stays. `opacity` fades both. Default 1. */
+    strength?: number;
     /** Index of refraction: how much the surface reflects head on, and how glass bends light. 1.33 water, 1.5 glass, plastic and most of what isn't metal, 2.42 diamond. Default 1.5. */
     ior?: number;
     /** Multiplies the light it takes from the environment. Default 1. */
@@ -230,6 +232,15 @@ export interface MaterialBasics3D {
 export interface LitMaterial3D extends MaterialBasics3D, MaterialOptions3D {
     type?: "lit";
 }
+
+/**
+ * What a {@link MaterialLayer3D} is made of: everything of a surface that can differ from one point to the next. A mesh
+ * has one shape, one plane it mirrors and one way of being shaded, so `relief.height`, `mirror`, `shading` and the like
+ * are the mesh's own.
+ */
+export type LayerMaterial3D = Pick<LitMaterial3D,
+    | "fill" | "fillSpan" | "roughness" | "metalness" | "ior" | "emission" | "emissionStrength"
+    | "maps" | "relief" | "coat" | "sheen" | "subsurface" | "glass" | "brushed" | "film">;
 
 /** Surface normals as RGB. A debugging workhorse. */
 export interface NormalMaterial3D extends MaterialCommon3D {

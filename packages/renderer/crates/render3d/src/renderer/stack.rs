@@ -13,8 +13,9 @@ const COLUMNS: u32 = 4;
 const ATLAS_LEVELS: u32 = 6;
 /// Atlas ids, above any the host hands out.
 const ATLAS_IDS: u32 = 0xF000_0000;
-/// Vec4s of one layer in the stack buffer, after the stack's own two.
+/// Vec4s of one layer in the stack buffer, after the stack's own two, and with all of its material (`RICH`).
 const LAYER_VEC4S: usize = 8;
+const RICH_VEC4S: usize = 26;
 const OWN_VEC4S: usize = 2;
 
 /// How wide a layer on edges and in creases is where nobody says, of the thing's middle side, and at most.
@@ -251,7 +252,8 @@ impl Renderer3D {
 
 /// Stages `m`'s stack for a lit draw whose mesh spans `bounds`, with its atlas in the ramp's slot of `keys`:
 /// (first vec4, layers), or (0, 0) without one. `unit`: how long the mesh's units are; `folds`: where it folds is known.
-pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::TextureView>, m: &MaterialDesc, bounds: Option<(Vec3, Vec3)>, unit: Vec3, folds: bool, keys: &mut MapKey) -> (u32, u32) {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn stack_block(stacks: &mut Stacks, covers: &covers::Covers, textures: &HashMap<u32, wgpu::TextureView>, m: &MaterialDesc, bounds: Option<(Vec3, Vec3)>, unit: Vec3, folds: bool, keys: &mut MapKey) -> (u32, u32) {
         if m.layers.is_empty() {
             return (0, 0);
         }
@@ -259,6 +261,12 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
         let atlas = stacks.atlases.get(&key).filter(|_| !key.is_empty());
         if let Some(a) = atlas {
             keys[S_RAMP] = (a.id, 0);
+        }
+        let rich = m.rich(false);
+        let covers = covers.find(m, textures).filter(|_| rich);
+        if let Some(c) = &covers {
+            keys[S_COVER_COLOR] = c.color;
+            keys[S_COVER_DATA] = c.data;
         }
         let staged = &mut stacks.staged;
         let at = staged.len() as u32;
@@ -268,11 +276,15 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
         let bends = m.layers.iter().all(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases));
         let [edges, creases] = if folds { reaches(m, bounds, unit) } else { [0.0; 2] };
         staged.push([lo.y, hi.y, bends as u32 as f32, 1.0 / one]);
-        staged.push([edges, creases, 0.0, 0.0]);
+        staged.push([edges, creases, m.strength, 0.0]);
         let mut tile = 0;
-        for l in &m.layers {
-            let (color, amount) = l.color.unwrap_or((Vec3::ZERO, 0.0));
-            let mut strength = l.strength;
+        for (i, l) in m.layers.iter().enumerate() {
+            let of = &l.material;
+            let states = |bit: u32| (l.states & bit != 0) as u32 as f32;
+            let mut strength = if l.whole { l.strength * of.opacity } else { l.strength };
+            if l.whole && of.maps.color.is_some_and(|p| !textures.contains_key(&p.texture)) {
+                strength = 0.0;
+            }
             let mut picture = [[0.0f32; 4]; 3];
             if l.pattern == LayerPattern::Picture {
                 match (&l.picture, atlas) {
@@ -308,15 +320,20 @@ pub(super) fn stack_block(stacks: &mut Stacks, textures: &HashMap<u32, wgpu::Tex
                 LayerPattern::Noise => 1.0,
                 LayerPattern::Picture => 2.0,
             };
-            staged.push(v4(color, amount));
-            staged.push([l.roughness, l.metal, strength, l.spread]);
+            staged.push(v4(of.color, l.whole as u32 as f32));
+            staged.push([states(STATES_ROUGHNESS), states(STATES_METALNESS), strength, l.spread]);
             let scale = if l.scale < 0.0 { 1.0 / width.max(1e-6) } else if l.pattern == LayerPattern::Picture { l.scale } else { l.scale / share.max(1e-6) };
             staged.push([place, pattern, scale, l.seed]);
             staged.extend(picture);
             staged.push([one / width.max(1e-9), l.softness, l.height * share, 0.0]);
-            staged.push([l.to[0], l.to[1], 0.0, 0.0]);
+            // Metal that waits for its picture isn't there yet.
+            let metalness = if of.maps.metalness.is_some_and(|p| !textures.contains_key(&p.texture)) { 0.0 } else { of.metalness };
+            staged.push([of.roughness, metalness, 0.0, 0.0]);
+            if rich {
+                covers::cover_block(staged, l, covers.as_ref().map(|c| c.layers[i]).unwrap_or_default(), (lo, hi));
+            }
         }
-        debug_assert_eq!(staged.len() as u32 - at, OWN_VEC4S as u32 + (m.layers.len() * LAYER_VEC4S) as u32);
+        debug_assert_eq!(staged.len() as u32 - at, OWN_VEC4S as u32 + (m.layers.len() * if rich { RICH_VEC4S } else { LAYER_VEC4S }) as u32);
         (at, m.layers.len() as u32)
 }
 

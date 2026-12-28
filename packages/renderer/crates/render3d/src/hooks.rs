@@ -19,6 +19,7 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/layers.wgsl"),
     include_str!("shaders/mesh/pattern.wgsl"),
     include_str!("shaders/mesh/folds.wgsl"),
+    include_str!("shaders/mesh/covers.wgsl"),
     include_str!("shaders/mesh/stack.wgsl"),
     include_str!("shaders/mesh/subsurface.wgsl"),
     include_str!("shaders/mesh/surface.wgsl"),
@@ -116,6 +117,7 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
                  base_roughness = us.roughness;\n    base_metalness = us.metalness;\n    base_emission = us.emission;\n{view_n}"));
         }
     }
+    s.push_str(&lf(include_str!("shaders/traced_user.part.txt")));
     s.push_str("\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    return vec4<f32>(f32(select(draw.flags.z >> 8u, in.user_instance + engine.first_instance + 1u, draw.flags.z < 256u)), 0.0, 0.0, 1.0);\n}\n");
     // The shadow pass draws through the same vertex stage, so a displaced surface casts its own shadow.
     s.push_str(
@@ -149,6 +151,19 @@ fn identified_in(mesh: &str) -> String {
     s
 }
 
+/// The mesh module whose fragments write which of their materials shows, or how much of one (`traced.part.txt`): only its
+/// stack keeps count.
+pub fn traced() -> String {
+    traced_in(MESH_WGSL)
+}
+
+fn traced_in(mesh: &str) -> String {
+    let mesh = lf(mesh);
+    let from = "        let metal = mix(out.metalness, to.y, mask * amounts.y);\n";
+    assert_eq!(mesh.matches(from).count(), 1, "the mesh shaders changed under a hook: {from}");
+    mesh.replace(from, &format!("        laid(f32(i + 1u), mask);\n{from}")) + &lf(include_str!("shaders/traced.part.txt"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +171,7 @@ mod tests {
     #[test]
     fn every_hook_lands() {
         assert!(identified().contains("out.object ="));
+        assert!(traced().contains("laid(f32(i + 1u), mask);"));
         for f in [Fragment::Surface, Fragment::Shade] {
             let s = hooked(f);
             assert!(s.contains("let v = user_vertex(stood(raw), ii, vi);"));
@@ -171,6 +187,7 @@ mod tests {
         let windows = unix.replace('\n', "\r\n");
         assert_eq!(without_maps_in(&windows), without_maps_in(&unix));
         assert_eq!(identified_in(&windows), identified_in(&unix));
+        assert_eq!(traced_in(&windows), traced_in(&unix));
         for f in [Fragment::Surface, Fragment::Shade] {
             assert_eq!(hooked_in(&windows, f), hooked_in(&unix, f));
         }

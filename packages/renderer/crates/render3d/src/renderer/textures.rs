@@ -31,9 +31,9 @@ pub(crate) fn sampler_key(m: &MapDesc) -> u8 {
 /// A material's textures by slot: (id, sampler key), `WHITE` where there is none.
 pub(super) type MapKey = [(u32, u8); MAP_SLOTS];
 
-pub(super) const NO_MAPS: MapKey = [WHITE; MAP_SLOTS];
+pub(super) const NO_MAPS: MapKey = [WHITE, WHITE, WHITE, WHITE, WHITE, WHITE, WHITE, NO_ARRAY, NO_ARRAY];
 
-/// As `mesh/frame.wgsl` numbers them. The last is read by the vertex stage.
+/// As `mesh/frame.wgsl` numbers them.
 pub(super) const S_COLOR: usize = 0;
 /// A toon surface's ramp, or the atlas of a lit one's layers.
 pub(super) const S_RAMP: usize = 1;
@@ -41,10 +41,16 @@ pub(super) const S_NORMAL: usize = 2;
 pub(super) const S_ORM: usize = 3;
 pub(super) const S_EMISSION: usize = 4;
 pub(super) const S_FINISH: usize = 5;
+/// Read by the vertex stage.
 pub(super) const S_HEIGHT: usize = 6;
-pub(super) const MAP_SLOTS: usize = 7;
+/// The pictures of a lit one's layers, as colours and as measurements (`covers.rs`): arrays.
+pub(super) const S_COVER_COLOR: usize = 7;
+pub(super) const S_COVER_DATA: usize = 8;
+pub(super) const MAP_SLOTS: usize = 9;
 
 pub(super) const WHITE: (u32, u8) = (u32::MAX, 0);
+/// An array with nothing in it.
+pub(super) const NO_ARRAY: (u32, u8) = (u32::MAX - 1, 0);
 
 impl Renderer3D {
     /// Uploads straight-alpha RGBA8 rows (first row at v = 0) as texture `id`, with its smaller levels. The 2D graph's
@@ -61,17 +67,18 @@ impl Renderer3D {
         self.let_go(id);
         self.textures.insert(id, view);
         self.packs.changed(id);
+        self.covers.changed(id);
         let gone = self.stacks.retire(self.frame_no, Some(id), &mut self.textures);
         self.forget_textures(&gone);
         self.forget_textures(&[id]);
     }
 
     pub fn remove_texture(&mut self, id: u32) {
-        if id == WHITE.0 {
+        if id >= NO_ARRAY.0 {
             return;
         }
         self.let_go(id);
-        for gone in [self.stacks.retire(self.frame_no, Some(id), &mut self.textures), self.packs.drop_of(id, &mut self.textures)] {
+        for gone in [self.stacks.retire(self.frame_no, Some(id), &mut self.textures), self.packs.drop_of(id, &mut self.textures), self.covers.retire(self.frame_no, Some(id), &mut self.textures)] {
             self.forget_textures(&gone);
         }
         self.forget_textures(&[id]);
@@ -86,7 +93,7 @@ impl Renderer3D {
 
     /// How many textures this renderer holds: the host's, and those it packed from them.
     pub fn texture_count(&self) -> usize {
-        self.textures.len() - 1
+        self.textures.len() - 2
     }
 
     /// Drops the bind groups that bind any of `ids`.

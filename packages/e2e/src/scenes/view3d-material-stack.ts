@@ -5,15 +5,15 @@ import { holdTail } from './_lib';
 // Masks drawn by scripts/layer-pictures.mjs.
 const wear: MaterialLayer3D = {
     name: 'Worn rim', where: 'rim', spread: 0.7, pattern: 'picture', picture: 'scratches.png', scale: 1,
-    changes: [{ slot: 'color', color: '#d4d7dd' }, { slot: 'metal' }],
+    material: { fill: '#d4d7dd', metalness: 1, roughness: 0.25 },
 };
 const dirt: MaterialLayer3D = {
     name: 'Dirt', where: 'bottom', spread: 0.6, pattern: 'noise', scale: 3,
-    changes: [{ slot: 'color', color: '#3a2a1c', amount: 0.9 }, { slot: 'roughness', amount: 0.8 }],
+    material: { fill: '#3a2a1c', roughness: 0.85 },
 };
 const prints: MaterialLayer3D = {
     name: 'Fingerprints', where: 'facing', spread: 0.9, pattern: 'picture', picture: 'smudges.png',
-    changes: [{ slot: 'color', color: '#b4bcc8', amount: 0.22 }, { slot: 'roughness', amount: 1 }],
+    material: { roughness: 0.6 },
 };
 const all = [prints, wear, dirt];
 const faded = all.map((l) => ({ ...l, strength: 0 }));

@@ -330,6 +330,29 @@ mod api {
             self.core.scene3d_sample(id, ms_render3d::Sample3D { active: of > 0, boxes: of == 2, jitter: [jx, jy], lens: [lx, ly], light: [gx, gy], part });
         }
 
+        /// Marks a material over 3D scene `id` until told otherwise: `made` names what it is among, as `scene3d_at`
+        /// answers, flat pairs (none clears the mark), and `entry` which of its layers, from 1 at the bottom; 0 is its own.
+        #[allow(clippy::too_many_arguments)]
+        pub fn scene3d_mark(&mut self, id: u32, made: &[u32], entry: u32, r: f32, g: f32, b: f32, a: f32) {
+            self.core.scene3d_mark(id, made, entry, [r, g, b, a]);
+        }
+
+        /// Which material of 3D scene `id` is at a point of its image, across and down from 0 to 1. The promise yields the op of the stream
+        /// that drew it, which of that op's materials it is, and which entry of it (as `scene3d_mark`), or null.
+        pub fn scene3d_at(&mut self, id: u32, u: f32, v: f32) -> js_sys::Promise {
+            let Some(picked) = self.core.gpu.scene3d_at(id, u, v) else { return js_sys::Promise::resolve(&JsValue::NULL) };
+            let picked = Rc::new(picked);
+            js_sys::Promise::new(&mut |resolve, _| {
+                let picked = picked.clone();
+                picked.buffer.clone().slice(..).map_async(wgpu::MapMode::Read, move |res| {
+                    let found = res.ok().and_then(|_| picked.buffer.slice(..).get_mapped_range().ok().map(|bytes| picked.read(&bytes)));
+                    picked.buffer.destroy();
+                    // A device lost meanwhile has no answer; the next frame starts a new one.
+                    let _ = resolve.call1(&JsValue::NULL, &found.flatten().map_or(JsValue::NULL, |f| js_sys::Uint32Array::from(&f[..]).into()));
+                });
+            })
+        }
+
         /// Renders the scene offscreen and resolves to RGBA8 pixels (row-major,
         /// tightly packed). The promise yields a `Uint8Array`.
         pub fn read_pixels(&mut self) -> js_sys::Promise {

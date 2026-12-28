@@ -48,9 +48,9 @@ fn v_neubelt(dot_nv: f32, dot_nl: f32) -> f32 {
 
 // Adds what a sheen sends back of a light, and says what that leaves for the layers under it.
 fn under_sheen_light(irr: vec3<f32>, l: vec3<f32>, v: vec3<f32>, n: vec3<f32>) -> f32 {
-    let roughness = draw.sheen.w;
-    g_sheen_light = g_sheen_light + irr * brdf_sheen(l, v, n, draw.sheen.rgb, roughness);
-    return 1.0 - max3(draw.sheen.rgb) * max(ibl_sheen(n, v, roughness), ibl_sheen(n, l, roughness));
+    let roughness = made.sheen.w;
+    g_sheen_light = g_sheen_light + irr * brdf_sheen(l, v, n, made.sheen.rgb, roughness);
+    return 1.0 - max3(made.sheen.rgb) * max(ibl_sheen(n, v, roughness), ibl_sheen(n, l, roughness));
 }
 
 fn brdf_sheen(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, color: vec3<f32>, roughness: f32) -> vec3<f32> {
@@ -86,11 +86,30 @@ fn d_ggx_anisotropic(alpha_t: f32, alpha_b: f32, dot_nh: f32, dot_th: f32, dot_b
     return RECIPROCAL_PI * a2 * pow2(w2);
 }
 
+// What the mesh's own pictures say of how it is brushed and of its film.
+fn read_finish() {
+    if (feat(G_BRUSHED_MAP)) {
+        let dir = draw.brushed.xy;
+        let turn = mat2x2<f32>(dir.x, dir.y, -dir.y, dir.x);
+        let polar = look(finish_tex, finish_sampler, S_FINISH).rgb;
+        let d2 = (2.0 * polar.rg - vec2<f32>(1.0)) * vec2<f32>(1.0, draw.brushed.z);
+        let dl = length(d2);
+        made.brushed = turn * select(vec2<f32>(1.0, 0.0), d2 / dl, dl > 1e-5) * polar.b;
+    }
+    if (feat(G_FILM_MAP)) {
+        made.film.z = (draw.film.w - draw.film.z) * look(finish_tex, finish_sampler, S_FINISH).a + draw.film.z;
+    }
+}
+
 // The direction the highlight stretches along: the way u runs on the unperturbed normal, turned by the rotation or the
 // map. The mesh says which way that is, smoothly from vertex to vertex; where it doesn't (a program made it), the uvs'
 // own derivatives do (three's getTangentFrame).
-fn setup_brushed(in: VsOut, roughness: f32, front: bool) {
-    let n = g_geometry_n;
+fn setup_brushed(in: VsOut, seen: vec3<f32>, roughness: f32, front: bool) {
+    var n = g_geometry_n;
+    if (RICH) {
+        // Where a layer that isn't brushed lies over it, it ends as one that never was.
+        n = normalize(mix(seen, n, smoothstep(0.0, 0.2, length(made.brushed))));
+    }
     let q0 = dpdx(in.world_pos);
     let q1 = -dpdy(in.world_pos);
     let st0 = dpdx(in.uv);
@@ -108,14 +127,7 @@ fn setup_brushed(in: VsOut, roughness: f32, front: bool) {
         t = -t;
         b = -b;
     }
-    var dir = draw.brushed.xy;
-    if (feat(G_BRUSHED_MAP)) {
-        let turn = mat2x2<f32>(dir.x, dir.y, -dir.y, dir.x);
-        let polar = look(finish_tex, finish_sampler, S_FINISH).rgb;
-        let d2 = (2.0 * polar.rg - vec2<f32>(1.0)) * vec2<f32>(1.0, draw.brushed.z);
-        let dl = length(d2);
-        dir = turn * select(vec2<f32>(1.0, 0.0), d2 / dl, dl > 1e-5) * polar.b;
-    }
+    var dir = made.brushed;
     var s = length(dir);
     if (s == 0.0) {
         dir = vec2<f32>(1.0, 0.0);
@@ -218,14 +230,11 @@ fn schlick_to_f0(f: vec3<f32>, f90: f32, dot_vh: f32) -> vec3<f32> {
 }
 
 fn setup_film(n: vec3<f32>, v: vec3<f32>, m: Material) {
-    var thickness = draw.film.w;
-    if (feat(G_FILM_MAP)) {
-        thickness = (draw.film.w - draw.film.z) * look(finish_tex, finish_sampler, S_FINISH).a + draw.film.z;
-    }
-    g_film = saturate(draw.film.x) * smoothstep(0.0, 10.0, thickness);
+    let thickness = made.film.z;
+    g_film = saturate(made.film.x) * smoothstep(0.0, 10.0, thickness);
     let dot_nv = saturate(dot(n, v));
-    let dielectric = film_fresnel(1.0, draw.film.y, dot_nv, thickness, m.specular_color);
-    let metal = film_fresnel(1.0, draw.film.y, dot_nv, thickness, m.diffuse_color);
+    let dielectric = film_fresnel(1.0, made.film.y, dot_nv, thickness, m.specular_color);
+    let metal = film_fresnel(1.0, made.film.y, dot_nv, thickness, m.diffuse_color);
     g_film_fresnel = mix(dielectric, metal, m.metalness);
     g_film_f0_dielectric = schlick_to_f0(dielectric, 1.0, dot_nv);
     g_film_f0_metal = schlick_to_f0(metal, 1.0, dot_nv);

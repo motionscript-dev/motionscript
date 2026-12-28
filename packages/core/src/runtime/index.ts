@@ -1,5 +1,6 @@
 /** @internal */ export * from './playback-controller';
 export * from './node-picking';
+export type { DrawnMaterialPlace, MaterialMark, MaterialMarkDraw, MaterialPlace } from './material-place';
 export type { SceneView, SceneViewDraw } from './scene-view';
 /** @internal */ export * from './node-picking3d';
 export * from './text-geometry';

@@ -40,7 +40,7 @@ impl Look {
             (Blend::Subtractive, _) => 3,
             (Blend::Multiply, _) => 4,
         };
-        let reads = m.glass.amount > 0.0 || (!m.transparent && own & (user_programs::USES_COLOR | user_programs::USES_DEPTH) != 0);
+        let reads = m.glassy() || (!m.transparent && own & (user_programs::USES_COLOR | user_programs::USES_DEPTH) != 0);
         let prepass = !reads && !m.transparent && blend == 0 && !lines && m.depth_write && m.depth_test;
         let smooth = if uses.is_some() { own & user_programs::IS_LIT != 0 } else { m.varies() || m.roughness < SSR_ROUGHEST };
         Look {
@@ -80,6 +80,7 @@ impl Look {
                 mapped: m.mapped(lines),
                 layered: m.layered(lines),
                 stacked: m.stacked(lines),
+                rich: m.rich(lines),
                 worn: m.worn(lines),
                 broken: m.broken(),
                 scatter: m.scatters(lines),
@@ -117,6 +118,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     mapped: false,
     layered: false,
     stacked: false,
+    rich: false,
     worn: false,
     broken: false,
     scatter: false,

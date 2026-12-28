@@ -49,12 +49,12 @@ fn enter_body(curved: vec2<f32>, n: vec3<f32>, face: vec3<f32>, color: vec3<f32>
     body_n = n;
     let thick = max(body_depth, 0.0) / body_reach;
     let deep = saturate(max(body_depth, 0.0) / max3(body_reach));
-    body_tint = mix(draw.through.rgb, vec3<f32>(1.0), deep);
+    body_tint = mix(made.body.rgb, vec3<f32>(1.0), deep);
     // What sends less light back lets more of it on, for as far as its light goes (`scripts/light-in-a-body.mjs`): 2.4 times what it
     // keeps. Against the colour that goes farthest, which is as bright as it says.
     let keeps = 1.0 - min(color, vec3<f32>(0.99));
     let farthest = step(vec3<f32>(max3(body_reach) * 0.999), body_reach);
-    body_through = mix(draw.through.rgb, clamp(keeps * (dot(farthest, vec3<f32>(1.0)) / dot(farthest, keeps)), vec3<f32>(0.5), vec3<f32>(2.0)), deep);
+    body_through = mix(made.body.rgb, clamp(keeps * (dot(farthest, vec3<f32>(1.0)) / dot(farthest, keeps)), vec3<f32>(0.5), vec3<f32>(2.0)), deep);
     let through = select((1.0 - (1.0 + thick) * exp(-thick)) / max(thick * thick, vec3<f32>(1e-6)), 0.5 - thick / 3.0, thick < vec3<f32>(0.02));
     body_front = 1.0 - select(through, vec3<f32>(0.0), body_depth < 0.0);
 }
@@ -339,6 +339,6 @@ fn body_matt(direct: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> vec3<f32> {
             }
         }
     }
-    return direct * mix(vec3<f32>(1.0), body_front, draw.within.w) + through * (draw.within.w * RECIPROCAL_PI);
+    return direct * mix(vec3<f32>(1.0), body_front, made.body.w) + through * (made.body.w * RECIPROCAL_PI);
 }
 // @end

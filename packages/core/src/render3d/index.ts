@@ -100,14 +100,15 @@ export { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./materia
 export type { FillPlacement3D, MaterialIssue3D, MaterialPlacement3D, ResolvedLitMaterial3D } from "./material-lit";
 /** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D, unknownInMaterial3D } from "./material-lit";
 /** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
-export { MAX_MATERIAL_LAYERS, checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-layers";
-/** @internal */ export { onFolds3D } from "./material-layers";
+export { LAYER_STATES, MAX_MATERIAL_LAYERS } from "./material-layers";
+export { checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-lit";
+/** @internal */ export { onFolds3D } from "./material-lit";
 export type {
-    MaterialLayer3D, MaterialLayerChange3D, MaterialLayerWhere3D, MaterialLayerPattern3D,
+    MaterialLayer3D, MaterialLayerWhere3D, MaterialLayerPattern3D,
     ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
 } from "./material-layers";
 export type {
-    Material3D, MaterialCommon3D, MaterialBasics3D, MaterialOptions3D, LitMaterial3D, Uniform3D, Shading3D, FillSpan3D,
+    Material3D, MaterialCommon3D, MaterialBasics3D, MaterialOptions3D, LitMaterial3D, LayerMaterial3D, Uniform3D, Shading3D, FillSpan3D,
     MaterialMaps3D, Relief3D, Coat3D, Sheen3D, Subsurface3D, Glass3D, Brushed3D, Film3D, Mirror3D,
     NormalMaterial3D, DepthMaterial3D, PointsMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D,
     SpriteMaterial3D, ShadowMaterial3D, SurfaceMaterial3D, VolumeMaterial3D,

@@ -25,10 +25,11 @@ pub(super) struct PipeKey {
     pub(super) shadows: bool,
     /// The scene has soft boxes; off, `AREA` compiles them out.
     pub(super) areas: bool,
-    /// What its materials have, compiled out where they don't: `MAPPED`, `LAYERED`, `STACKED`, `WORN`, `BROKEN` and `SCATTER` in `mesh/frame.wgsl`.
+    /// What its materials have, compiled out where they don't: `MAPPED`, `LAYERED`, `STACKED`, `RICH`, `WORN`, `BROKEN` and `SCATTER` in `mesh/frame.wgsl`.
     pub(super) mapped: bool,
     pub(super) layered: bool,
     pub(super) stacked: bool,
+    pub(super) rich: bool,
     pub(super) worn: bool,
     pub(super) broken: bool,
     pub(super) scatter: bool,
@@ -46,6 +47,7 @@ pub(super) struct Switches {
     pub mapped: bool,
     pub layered: bool,
     pub stacked: bool,
+    pub rich: bool,
     pub worn: bool,
     pub broken: bool,
     pub scatter: bool,
@@ -56,16 +58,16 @@ pub(super) struct Switches {
 impl Switches {
     /// For what is drawn for its place alone, or for where its colour lets light through (`base_color`), whichever material it has.
     pub fn colour(shape: VertexShape) -> Switches {
-        Switches { reflections: false, shadows: false, areas: false, mapped: true, layered: false, stacked: false, worn: false, broken: true, scatter: false, cuts: true, copies: shape.copies }
+        Switches { reflections: false, shadows: false, areas: false, mapped: true, layered: false, stacked: false, rich: false, worn: false, broken: true, scatter: false, cuts: true, copies: shape.copies }
     }
 
     /// For an author's pass over the picture, which may light what it likes.
     pub fn all() -> Switches {
-        Switches { reflections: true, shadows: true, areas: true, mapped: true, layered: true, stacked: true, worn: true, broken: true, scatter: true, cuts: true, copies: false }
+        Switches { reflections: true, shadows: true, areas: true, mapped: true, layered: true, stacked: true, rich: true, worn: true, broken: true, scatter: true, cuts: true, copies: false }
     }
 
     /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
-    pub fn told(&self, prefix: &str) -> [(String, f64); 11] {
+    pub fn told(&self, prefix: &str) -> [(String, f64); 12] {
         [
             ("REFLECTIONS", self.reflections),
             ("SHADOWS", self.shadows),
@@ -73,6 +75,7 @@ impl Switches {
             ("MAPPED", self.mapped),
             ("LAYERED", self.layered),
             ("STACKED", self.stacked),
+            ("RICH", self.rich),
             ("WORN", self.worn),
             ("BROKEN", self.broken),
             ("SCATTER", self.scatter),
@@ -101,6 +104,27 @@ pub(super) enum Into {
     Through,
 }
 
+/// What a fragment writes of what it is part of, in the modules that tell (`hooks::identified`, `hooks::traced`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Told {
+    /// Which object.
+    Object,
+    /// Which draw, and which of its material's entries shows the most.
+    Material,
+    /// How much of the entry asked for shows, times the blend constant; multisampled.
+    Share,
+}
+
+impl Told {
+    pub(super) fn format(self) -> wgpu::TextureFormat {
+        match self {
+            Told::Object => wgpu::TextureFormat::R32Float,
+            Told::Material => wgpu::TextureFormat::Rg32Uint,
+            Told::Share => wgpu::TextureFormat::R8Unorm,
+        }
+    }
+}
+
 /// What a source is laid over in linear light: premultiplied, except a blend by colour alone.
 fn blend_state(blend: u8) -> Option<wgpu::BlendState> {
     use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
@@ -123,24 +147,24 @@ fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
 
 impl PipeKey {
     fn switches(self) -> Switches {
-        let PipeKey { reflections, shadows, areas, mapped, layered, stacked, worn, broken, scatter, cuts, shape, .. } = self;
-        Switches { reflections, shadows, areas, mapped, layered, stacked, worn, broken, scatter, cuts, copies: shape.copies }
+        let PipeKey { reflections, shadows, areas, mapped, layered, stacked, rich, worn, broken, scatter, cuts, shape, .. } = self;
+        Switches { reflections, shadows, areas, mapped, layered, stacked, rich, worn, broken, scatter, cuts, copies: shape.copies }
     }
 
     /// What draws it in the wide view, where all is opaque.
     pub(super) fn wide(self, lit: bool) -> PipeKey {
         let into = if lit { Into::WideLit } else { Into::Wide };
-        PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, layered: self.layered && lit, stacked: self.stacked && lit, worn: self.worn && lit, scatter: self.scatter && lit, ..self }
+        PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, layered: self.layered && lit, stacked: self.stacked && lit, rich: self.rich && lit, worn: self.worn && lit, scatter: self.scatter && lit, ..self }
     }
 
     /// What draws the side of it that is turned away from the wide view.
     pub(super) fn far_sides(self) -> PipeKey {
-        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, stacked: false, worn: false, bias: (0, 0), ..self }
+        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, stacked: false, rich: false, worn: false, bias: (0, 0), ..self }
     }
 
     /// What draws it in the pass of what is seen though it left no depth.
     pub(super) fn through(self) -> PipeKey {
-        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, stacked: false, worn: false, scatter: false, ..self }
+        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, stacked: false, rich: false, worn: false, scatter: false, ..self }
     }
 }
 
@@ -224,17 +248,25 @@ impl Shared3D {
         program.map_or_else(|| (self.module.clone(), told), |p| p.told(&self.device, told))
     }
 
-    /// What draws `key` into the object ids: opaque, unsampled.
-    pub(super) fn make_id_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Result<&Program3D, &wgpu::ShaderModule>) -> wgpu::RenderPipeline {
+    /// What draws `key` as what is `asked` of it: opaque.
+    pub(super) fn make_id_pipeline(&self, asked: Told, key: PipeKey, layout: &wgpu::PipelineLayout, program: Result<&Program3D, &wgpu::ShaderModule>) -> wgpu::RenderPipeline {
         let layouts = user::vertex_layouts(key.shape);
-        let (prefix, vs, fs) = if program.is_ok() { ("ms_", "ms_vs_main", "ms_fs_id") } else { ("", "vs_main", "fs_id") };
-        let told = Switches::colour(key.shape).told(prefix);
+        let prefix = if program.is_ok() { "ms_" } else { "" };
+        let fs = match asked {
+            Told::Object => "fs_id",
+            Told::Material => "fs_picked",
+            Told::Share => "fs_share",
+        };
+        let colour = Switches::colour(key.shape);
+        let told = if asked == Told::Object { colour } else { Switches { stacked: key.stacked, rich: key.rich, worn: key.worn, ..colour } }.told(prefix);
+        // One where the thing asked about is, 0 where another is in front of it.
+        let counted = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Constant, dst_factor: wgpu::BlendFactor::Zero, operation: wgpu::BlendOperation::Add };
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let (module, told) = program.map_or_else(|own| (own.clone(), &told[..]), |p| p.told(&self.device, &told));
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-ids"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() }, buffers: &layouts },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some(&format!("{prefix}vs_main")), compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() }, buffers: &layouts },
             primitive: wgpu::PrimitiveState {
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
                 cull_mode: match key.cull {
@@ -251,26 +283,28 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState { count: if asked == Told::Share { SAMPLE_COUNT } else { 1 }, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some(fs),
+                entry_point: Some(&format!("{prefix}{fs}")),
                 compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() },
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R32Float, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format: asked.format(), blend: (asked == Told::Share).then_some(wgpu::BlendState { color: counted, alpha: counted }), write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
             cache: None,
         })
     }
 
-    pub(super) fn id_pipeline(&self, key: PipeKey) -> wgpu::RenderPipeline {
-        let module = self.id_module.get_or_init(|| {
-            self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-ids"), source: wgpu::ShaderSource::Wgsl(crate::hooks::identified().into()) })
-        });
+    pub(super) fn id_pipeline(&self, asked: Told, key: PipeKey) -> wgpu::RenderPipeline {
+        let over = asked != Told::Object;
+        let made = |label, source: fn() -> String| self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(source().into()) });
+        let module = if over { self.traced_module.get_or_init(|| made("r3d-traced", crate::hooks::traced)) } else { self.id_module.get_or_init(|| made("r3d-ids", crate::hooks::identified)) };
+        let (stacked, rich, worn) = (key.stacked && over, key.rich && over, key.worn && over);
+        let key = PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, mapped: false, layered: false, stacked, rich, worn, broken: false, scatter: false, cuts: false, ..key };
         self.id_pipelines
             .borrow_mut()
-            .entry(PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, mapped: false, layered: false, stacked: false, worn: false, broken: false, scatter: false, cuts: false, ..key })
-            .or_insert_with(|| self.make_id_pipeline(key, &self.pipe_layout, Err(module)))
+            .entry((asked, key))
+            .or_insert_with(|| self.make_id_pipeline(asked, key, &self.pipe_layout, Err(module)))
             .clone()
     }
 

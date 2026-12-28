@@ -1,3 +1,4 @@
+import type { DrawnMaterialPlace, MaterialMarkDraw } from "../runtime/material-place";
 import { Graphics2D } from "./graphics2d";
 import type { Clip } from "./clip";
 import type { RenderIssue } from "./render-issue";
@@ -130,6 +131,17 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
      */
     drawSceneView(view: SceneViewDraw, draw: () => void): boolean {
         return false;
+    }
+
+    /** What the next {@link execute}s mark over 3D scenes, or `null` for nothing. A backend that cannot ignores it. */
+    markMaterial(mark: MaterialMarkDraw | null): void { }
+
+    /**
+     * Which material shows at a point of the 3D scene `nodeId` drew last, `u` and `v` across and down its box from 0 to 1.
+     * `null` where there is none, and from a backend that cannot tell.
+     */
+    materialAt(nodeId: string, u: number, v: number): Promise<DrawnMaterialPlace | null> {
+        return Promise.resolve(null);
     }
 
     /** Capture the current frame as a base-64 PNG data URL, or `undefined` if unsupported. */

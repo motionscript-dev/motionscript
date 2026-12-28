@@ -52,10 +52,10 @@ describe("a 3D node's own commands", () => {
         expect([box.rotationX, box.rotationY, box.rotationZ]).toEqual([30, 90, 0]);
     });
 
-    it("tweens a material layer's strength and amounts with materialTo", () => {
-        const dirt = (strength: number, amount: number) => [{ where: "bottom", strength, changes: [{ slot: "roughness", amount }] }];
+    it("tweens a material layer's strength and what it is made of with materialTo", () => {
+        const dirt = (strength: number, roughness: number) => [{ where: "bottom", strength, material: { roughness } }];
         const { box } = after([command("materialTo", "box", { layers: dirt(1, 0.8) })], 0.5, { box: { material: { layers: dirt(0, 0) } } });
-        expect((box.material as LitMaterial3D).layers).toEqual([{ where: "bottom", strength: 0.5, spread: 0.5, scale: 4, seed: 0, changes: [{ slot: "roughness", amount: 0.4 }] }]);
+        expect((box.material as LitMaterial3D).layers).toEqual([{ where: "bottom", strength: 0.5, spread: 0.5, scale: 4, seed: 0, material: { roughness: 0.4 } }]);
     });
 
     it("brings a group up from nothing with materialTo, and changes one that is there value by value", () => {

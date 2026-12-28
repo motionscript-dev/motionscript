@@ -1537,6 +1537,25 @@ impl Gpu {
         }
     }
 
+    /// Marks a material over scene `id`, or nothing; a change redraws it.
+    pub fn scene3d_mark(&mut self, id: u32, mark: Option<ms_render3d::Mark3D>) {
+        if let Some(r) = self.scenes3d.get_mut(&id)
+            && r.mark != mark
+        {
+            r.mark = mark;
+            if !self.dirty3d.contains(&id) {
+                self.dirty3d.push(id);
+            }
+        }
+    }
+
+    /// Asks which material of scene `id` is at a point of its image, across and down from 0 to 1.
+    pub fn scene3d_at(&mut self, id: u32, u: f32, v: f32) -> Option<ms_render3d::Picked> {
+        self.refresh_maps3d();
+        let Some(Some(img)) = self.images.get(id as usize) else { return None };
+        Some(self.scenes3d.get_mut(&id)?.pick(u * img.w as f32, v * img.h as f32, img.w, img.h, &self.programs3d))
+    }
+
     /// The format the canvas (or a native target) is configured with.
     pub fn output_format(&self) -> wgpu::TextureFormat {
         self.config.format

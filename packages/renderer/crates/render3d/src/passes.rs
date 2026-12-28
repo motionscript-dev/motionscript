@@ -129,6 +129,11 @@ pub fn end(picture: bool, marks: bool, format: wgpu::TextureFormat) -> Over {
     Over::End(entry, format)
 }
 
+/// Whether `entry` of `post.wgsl` is drawn over what is there.
+fn onto(entry: &str) -> bool {
+    matches!(entry, "fs_outline" | "fs_mark")
+}
+
 pub type Pass = (wgpu::BindGroupLayout, wgpu::RenderPipeline);
 
 pub struct Passes {
@@ -198,8 +203,8 @@ impl Passes {
                 self.post.get_or_init(|| source("r3d-post", include_str!("shaders/post.wgsl"))),
                 entry,
                 format,
-                // A line goes onto the picture, the rest in its place.
-                (entry == "fs_outline").then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                // A line and a mark go onto the picture, the rest in its place.
+                onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             ),
             Over::End(entry, format) => {
                 let picture = entry.starts_with("fs_picture");
@@ -224,14 +229,14 @@ impl Passes {
         cover(&self.device, enc, entry, target, false, &layout, &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(sampler)), (3, TextureView(base))]);
     }
 
-    /// Draws `entry` of `post.wgsl` over `target`, reading `src` and `data` (view distance, or object ids). An outline is
-    /// put onto what is there.
+    /// Draws `entry` of `post.wgsl` over `target`, reading `src` and `data` (view distance, or object ids, or how much of a mark
+    /// there is). An outline and a mark are put onto what is there.
     #[allow(clippy::too_many_arguments)]
     pub fn post(&self, scratch: &Scratch, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, format: wgpu::TextureFormat, src: &wgpu::TextureView, data: &wgpu::TextureView, uniforms: [[f32; 4]; 3]) {
         let (layout, pipeline) = self.pass(Over::Post(entry, format));
         let u = scratch.push(bytemuck::cast_slice(&uniforms));
         use wgpu::BindingResource::{Sampler, TextureView};
-        cover(&self.device, enc, entry, target, entry == "fs_outline", &layout, &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&self.linear)), (3, TextureView(data))]);
+        cover(&self.device, enc, entry, target, onto(entry), &layout, &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&self.linear)), (3, TextureView(data))]);
     }
 
     /// Copies a multisampled depth buffer into `target` (R32Float) as view distance: a pixel's first sample, or its
