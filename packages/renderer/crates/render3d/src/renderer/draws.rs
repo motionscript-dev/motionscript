@@ -21,6 +21,8 @@ pub(super) struct Item {
     pub(super) z: f32,
     pub(super) render_order: f32,
     pub(super) order: u32,
+    /// `Draw::made`, of this material.
+    pub(super) made: (u32, u32),
     /// A user shader, by place in the frame's list.
     pub(super) user: Option<usize>,
     /// The scattered copies it is drawn for, by place in the frame's list.
@@ -208,7 +210,7 @@ impl Draws<'_> {
     }
 
     pub(super) fn refracts(&self) -> bool {
-        self.readers.iter().any(|it| self.uniforms[it.uniform as usize].layer0[2] > 0.0)
+        self.readers.iter().map(|it| &self.uniforms[it.uniform as usize]).any(|u| u.layer0[2] > 0.0 || u.feat[0] & G_GLASS != 0)
     }
 }
 
@@ -335,6 +337,7 @@ impl Renderer3D {
                 z: f32::NEG_INFINITY,
                 render_order: f32::NEG_INFINITY,
                 order: 0,
+                made: (u32::MAX, 0),
                 user: None,
                 field: None,
                 mesh: None,
@@ -404,6 +407,7 @@ impl Renderer3D {
                 self.pack(encoder, m);
                 if !m.layers.is_empty() {
                     self.stack_atlas(encoder, m);
+                    self.cover(encoder, m);
                 }
                 if let Some(folds) = r.folds.filter(|_| m.folds(lines)) {
                     self.feel(encoder, felt_key(folds, stack::reaches(m, self.geoms[&r.geom].bounds, d.unit)));
@@ -563,7 +567,7 @@ impl Renderer3D {
                     dressed.uniform.fill1 = materials::over_box(dressed.uniform.fill1, lo, hi);
                 }
                 if kind == 1 && user.is_none() && !lines {
-                    let (at, count) = stack::stack_block(&mut self.stacks, &self.textures, m, g.bounds, d.unit, r.folds.is_some(), &mut dressed.keys);
+                    let (at, count) = stack::stack_block(&mut self.stacks, &self.covers, &self.textures, m, g.bounds, d.unit, r.folds.is_some(), &mut dressed.keys);
                     dressed.uniform.feat[2] = at;
                     dressed.uniform.feat[3] = count;
                 }
@@ -596,6 +600,7 @@ impl Renderer3D {
                         z,
                         render_order: d.render_order,
                         order: d.order,
+                        made: (d.made.0, d.made.1 + mi as u32),
                         user,
                         field,
                         mesh,

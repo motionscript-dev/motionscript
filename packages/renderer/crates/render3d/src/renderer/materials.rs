@@ -9,6 +9,7 @@ pub(super) const G_BRUSHED_MAP: u32 = 4;
 pub(super) const G_FILM: u32 = 8;
 pub(super) const G_FILM_MAP: u32 = 16;
 pub(super) const G_HEIGHT: u32 = 32;
+pub(super) const G_GLASS: u32 = 64;
 /// Per source (colour 0, roughness 1, normal 2, height 3), shifted by its index.
 pub(super) const G_NOISE: u32 = 256;
 pub(super) const G_CASTS_NONE: u32 = 4096;
@@ -80,15 +81,18 @@ impl Renderer3D {
 
         let mut brushed = [0.0; 4];
         if lit {
-            if m.sheen.color != Vec3::ZERO {
+            if m.any(|m| m.sheen.color != Vec3::ZERO) {
                 feat |= G_SHEEN;
             }
-            if m.brushed.amount != 0.0 {
+            if m.glassy() {
+                feat |= G_GLASS;
+            }
+            if m.any(|m| m.brushed.amount != 0.0) {
                 feat |= G_BRUSHED;
                 let (sin, cos) = m.brushed.angle.sin_cos();
                 brushed = [m.brushed.amount * cos, m.brushed.amount * sin, m.brushed.up, 0.0];
             }
-            if m.film.amount > 0.0 {
+            if m.any(|m| m.film.amount > 0.0) {
                 feat |= G_FILM;
             }
             if let Some(p) = self.packs.finish(m, &self.textures) {
@@ -139,9 +143,14 @@ impl Renderer3D {
         let glass = if clear { m.glass } else { Glass::default() };
         let dash = m.dash.unwrap_or([0.0; 3]);
         let fill = m.place.fill.map_or([0.0; 6], |f| f.rows);
+        // Where only a layer has one, there is none of the mesh's own, but of a kind that can be worked out.
+        let sheen = if m.sheen.color == Vec3::ZERO { Sheen { roughness: 1.0, ..m.sheen } } else { m.sheen };
+        let film = if m.film.amount > 0.0 { m.film } else { Film { amount: 0.0, ior: 1.3, thickness: [400.0; 2] } };
+        // Its layers aren't seen through with it (`paint_stack`).
+        let opacity = if m.stacked(lines) { m.opacity } else { m.opacity * m.strength };
         Dressed {
             uniform: DrawU {
-                color: v4(m.color, m.opacity),
+                color: v4(m.color, opacity),
                 emissive: v4(m.emission, m.environment),
                 pbr: [m.roughness, metalness, m.alpha_test, if m.kind == MaterialKind::Sprite { m.turn } else { m.size }],
                 flags: [shader_kind(m.kind), flags, flips, m.place.breakup.map_or(0, |[x, y]| x | y << 16)],
@@ -151,15 +160,15 @@ impl Renderer3D {
                 layer1: [m.ior, glass.depth.max(0.0), dash[0], dash[1]],
                 layer2: v4(glass.tint, if lines { dash[2] } else { 0.0 }),
                 feat: [feat, wraps, 0, 0],
-                sheen: v4(m.sheen.color, m.sheen.roughness),
+                sheen: v4(sheen.color, sheen.roughness),
                 brushed,
-                film: [m.film.amount, m.film.ior, m.film.thickness[0], m.film.thickness[1]],
+                film: [film.amount, film.ior, film.thickness[0], film.thickness[1]],
                 disp: [m.relief.height, -m.relief.level * m.relief.height, m.place.sharpness, 0.0],
                 noise,
                 noise_lo: m.noise.colors[0].to_array(),
                 noise_hi: m.noise.colors[1].to_array(),
                 unit: [1.0, 1.0, 1.0, 0.0],
-                within: v4(m.subsurface.reach(), m.subsurface.amount),
+                within: v4(m.inside().reach(), m.subsurface.amount),
                 through: v4(m.subsurface.color, 0.0),
                 copies: [[0.0; 4]; 6],
                 fill0: [fill[0], fill[1], fill[2], 0.0],

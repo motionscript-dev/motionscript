@@ -185,6 +185,19 @@ impl Renderer {
         Ok(())
     }
 
+    #[napi]
+    #[allow(clippy::too_many_arguments)]
+    pub fn scene3d_mark(&mut self, id: u32, made: Uint32Array, entry: u32, r: f64, g: f64, b: f64, a: f64) -> Result<()> {
+        self.r_mut()?.scene3d_mark(id, &made, entry, [r, g, b, a].map(|v| v as f32));
+        Ok(())
+    }
+
+    /// As the WASM `scene3d_at`, at once.
+    #[napi]
+    pub fn scene3d_at(&mut self, id: u32, u: f64, v: f64) -> Result<Option<Uint32Array>> {
+        Ok(self.r_mut()?.scene3d_at(id, u as f32, v as f32).map_err(err)?.map(|f| Uint32Array::new(f.to_vec())))
+    }
+
     /// Starts averaging a frame's samples; false when this size's sum does not fit in one GPU buffer.
     #[napi]
     pub fn accum_begin(&mut self) -> Result<bool> {

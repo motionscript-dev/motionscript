@@ -42,9 +42,11 @@ pub struct Shared3D {
     /// A layer stack's atlas: a picture into its tile, a level from the one above.
     pub(super) atlas: std::cell::OnceCell<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     pub(super) packs: std::cell::OnceCell<packs::PackPasses>,
+    pub(super) covers: std::cell::OnceCell<covers::CoverPasses>,
     pub(super) dressed_shadow_pipelines: RefCell<HashMap<(bool, VertexShape), wgpu::RenderPipeline>>,
     pub(super) id_module: std::cell::OnceCell<wgpu::ShaderModule>,
-    pub(super) id_pipelines: std::cell::RefCell<HashMap<PipeKey, wgpu::RenderPipeline>>,
+    pub(super) traced_module: std::cell::OnceCell<wgpu::ShaderModule>,
+    pub(super) id_pipelines: std::cell::RefCell<HashMap<(Told, PipeKey), wgpu::RenderPipeline>>,
     pub(super) white: wgpu::TextureView,
     /// Layers with nothing in them, and a depth nothing is nearer than.
     pub(super) no_layers: wgpu::TextureView,
@@ -166,7 +168,8 @@ impl Shared3D {
                 .flat_map(|i| {
                     // Heights move vertices.
                     let stage = if i as usize == S_HEIGHT { wgpu::ShaderStages::VERTEX } else { fs };
-                    [texture_entry(i * 2, stage, float, d2), sampler_entry(i * 2 + 1, stage, wgpu::SamplerBindingType::Filtering)]
+                    let dim = if i as usize >= S_COVER_COLOR { wgpu::TextureViewDimension::D2Array } else { d2 };
+                    [texture_entry(i * 2, stage, float, dim), sampler_entry(i * 2 + 1, stage, wgpu::SamplerBindingType::Filtering)]
                 })
                 .collect::<Vec<_>>(),
         });
@@ -305,12 +308,14 @@ impl Shared3D {
             felt: Default::default(),
             atlas: Default::default(),
             packs: Default::default(),
+            covers: Default::default(),
             indirect: Default::default(),
             panels: Default::default(),
             environment: Default::default(),
             dressed_shadow_layout: Default::default(),
             dressed_shadow_pipelines: Default::default(),
             id_module: Default::default(),
+            traced_module: Default::default(),
             id_pipelines: Default::default(),
             // A panorama's left edge meets its right one.
             sky_sampler: device.create_sampler(&wgpu::SamplerDescriptor {

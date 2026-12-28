@@ -1,0 +1,43 @@
+
+// ─── Which material shows ───────────────────────────────────────────────────
+// 0 is the material's own, 1 on the layers over it, bottom first.
+
+// How much of `frame.reflections.x` shows here; the most any one shows, and which that is.
+var<private> shares: vec3<f32>;
+
+// A layer hides as much of all under it as there is of it.
+fn laid(entry: f32, mask: f32) {
+    shares.x = select(shares.x * (1.0 - mask), mask, entry == frame.reflections.x);
+    let most = shares.y * (1.0 - mask);
+    shares.y = max(most, mask);
+    shares.z = select(shares.z, entry, mask >= most);
+}
+
+fn trace(in: VsOut, front: bool) {
+    let c = base_color(in);
+    if (c.a < draw.pbr.z) {
+        discard;
+    }
+    shares = vec3<f32>(f32(frame.reflections.x == 0.0), 1.0, 0.0);
+    if (STACKED && draw.feat.w > 0u) {
+        var n = geometry_normal(in, front);
+        g_geometry_n = n;
+        if (MAPPED && has(F_NORMAL_MAP)) {
+            n = mapped_normal(n, in.world_pos).xyz;
+        }
+        made = made_itself();
+        _ = paint_stack(Painted(c.rgb, draw.pbr.x, draw.pbr.y, n), in, true);
+    }
+}
+
+@fragment
+fn fs_picked(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec2<u32> {
+    trace(in, front);
+    return vec2<u32>(draw.flags.z >> 8u, u32(shares.z));
+}
+
+@fragment
+fn fs_share(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    trace(in, front);
+    return vec4<f32>(shares.x);
+}

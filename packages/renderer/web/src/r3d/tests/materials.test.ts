@@ -23,14 +23,16 @@ function written(material: Material3D) {
 
 /** After the kind: flags, colour, opacity, faces and blend, alpha test. */
 const COMMON = 6;
-/** After those: roughness, metalness, emission, its strength, environment, ior, the groups. */
-const GROUPS = COMMON + 6;
+/** After those: strength, roughness, metalness, emission, its strength, environment, ior, the groups. */
+const GROUPS = COMMON + 7;
 const REPEAT = 1 | (1 << 2) | 16;
+/** What a layer writes of a material with no groups. */
+const plain = (roughness: number, metalness: number) => [1, roughness, metalness, null, 1, 1, 1.5, 0];
 const groupsOf = (material: Material3D) => written(material).out.slice(GROUPS);
 
 describe("a lit material", () => {
     it("writes no more than its first values when it has no more", () => {
-        expect(written({ fill: "#fff", roughness: 0.5 }).out).toEqual([0, 0, "#fff", null, 0, null, 0.5, 0, null, 1, 1, 1.5, 0]);
+        expect(written({ fill: "#fff", roughness: 0.5 }).out).toEqual([0, 0, "#fff", null, 0, null, 1, 0.5, 0, null, 1, 1, 1.5, 0]);
         expect(groupsOf({ sheen: { amount: 0 }, layers: [], maps: {} })).toEqual([0]);
     });
 
@@ -95,18 +97,18 @@ describe("a lit material", () => {
     });
 
     it("writes a layer on edges with its width in metres", () => {
-        const { out } = written({ layers: [{ where: "edges", width: 0.05, softness: 0.25, height: -0.5, seed: 2, changes: [{ slot: "roughness", to: 0.5 }, { slot: "metal", to: 0 }] }] });
-        expect(out.slice(GROUPS)).toEqual([1 << 8, 1, 5 | (1 << 4), 1, 0.4, -1, 2, 0, null, 0, 1, 1, 0.05, 0, 0.25, -0.5, 0.5, 0]);
+        const { out } = written({ layers: [{ where: "edges", width: 0.05, softness: 0.25, height: -0.5, seed: 2, material: { roughness: 0.5, metalness: 0 } }] });
+        expect(out.slice(GROUPS)).toEqual([1 << 8, 1, 5 | (1 << 4), 1, 0.4, -1, 2, 0, 0.05, 0, 0.25, -0.5, 2 | 4, null, ...plain(0.5, 0)]);
     });
 
     it("writes its layers bottom first", () => {
-        const dirt = { where: "bottom", pattern: "noise", scale: 3, strength: 0.8, changes: [{ slot: "color", color: "#ff0000", amount: 0.5 }, { slot: "roughness", amount: 0.6 }] } as const;
-        const wear = { where: "rim", pattern: "picture", picture: "/scratches.png", scale: 2, changes: [{ slot: "metal" }] } as const;
+        const dirt = { where: "bottom", pattern: "noise", scale: 3, strength: 0.8, material: { fill: "#ff0000", roughness: 0.6 } } as const;
+        const wear = { where: "rim", pattern: "picture", picture: "/scratches.png", scale: 2, material: { metalness: 1, coat: { amount: 0 } } } as const;
         const { out, textures } = written({ layers: [wear, dirt] });
         expect(out.slice(GROUPS)).toEqual([
             1 << 8, 2,
-            3 | (1 << 4), 0.8, 0.5, 3, 0, 0, [1, 0, 0, 1], 0.5, 0.6, 0, 0, 0, 0, 0, 1, 1,
-            1 | (2 << 4), 1, 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, null, 0, 0, 1, 0, 0, 0, 0, 1, 1,
+            3 | (1 << 4), 0.8, 0.5, 3, 0, 0, 0, 0, 0, 0, 2047, "#ff0000", ...plain(0.6, 0),
+            1 | (2 << 4), 1, 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, 0, 0, 0, 0, 4 | 32, null, ...plain(1, 1),
         ]);
         expect(textures.pending.map((r) => r.kind)).toEqual([TEXELS.data]);
         const unlit = written({ shading: "unlit", layers: [dirt] });
@@ -119,7 +121,7 @@ describe("what is wrong with a mesh's material", () => {
     it("is said once, though each of its parts has it", () => {
         const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
         const parts = { left: { fill: "#00ff00" }, right: { fill: "#0000ff" }, top: { fill: "#ff0000" } } as never;
-        encodeScene3D(new Scene3D().draw(new Graphics3D().box({ material: Mat.lit({ shading: "unlit", layers: [{ changes: [{ slot: "color", color: "#fff" }] }] }), parts } as never)), report);
+        encodeScene3D(new Scene3D().draw(new Graphics3D().box({ material: Mat.lit({ shading: "unlit", layers: [{ material: { fill: "#fff" } }] }), parts } as never)), report);
         expect(report.issues.filter((i) => i.feature === "material:shading")).toHaveLength(1);
     });
 });

@@ -98,8 +98,8 @@ const SHALLOW: f32 = 0.05;
 // How steep a layer's border may be.
 const STEEPEST: f32 = 0.7;
 
-// The material's stack painted over its base, bottom layer first: each change moves its slot by the layer's
-// strength x region x pattern x the change's amount. `near_too`: also what lies on edges and in creases.
+// The material's stack painted over its base, bottom layer first: at each point there is a layer's strength x region x
+// pattern of it. With `RICH` what else it is goes into `made`. `near_too`: also what lies on edges and in creases.
 fn paint_stack(base: Painted, in: VsOut, near_too: bool) -> Painted {
     var out = base;
     let n = base.normal;
@@ -164,18 +164,24 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool) -> Painted {
         off_dy = dpdy(off);
         pixel = sqrt(max(dot(local_dx, local_dx), dot(local_dy, local_dy)));
     }
+    var s: Step;
+    if (RICH) {
+        s = Step(uv, duv_dx, duv_dy, dpdx(in.world_pos), dpdy(in.world_pos), dpdx(in.local_pos), dpdy(in.local_pos));
+        made.solid = stack[first + 1u].z;
+    }
     // Most of a thing is far from its edges and creases, and nothing else may be painted.
     if (WORN && span.z > 0.0 && max(near.x, near.y) <= -1.0) {
         return out;
     }
     let height = saturate((in.local_pos.y - span.x) / max(span.y - span.x, 1e-6));
     for (var i = 0u; i < draw.feat.w; i = i + 1u) {
-        let l = first + 2u + i * 8u;
+        let l = first + 2u + i * select(8u, 26u, RICH);
         let amounts = stack[l + 1u];
         let kinds = stack[l + 2u];
         let place = u32(kinds.x);
         let pattern_kind = u32(kinds.y);
         var mask = amounts.z;
+        var turn = vec2<f32>(0.0);
         if (WORN && place >= 4u) {
             if (mask <= 0.0 || amounts.w <= 0.0) {
                 continue;
@@ -272,7 +278,11 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool) -> Painted {
                 var d = slope * (border.z * metre * amounts.z * falls / wide);
                 // No steeper than a pixel shows.
                 d = d * min(1.0, STEEPEST * pixel * metre / max(length(d), 1e-12));
-                out.normal = bent(out.normal, world_dx, world_dy, d.x, d.y);
+                if (RICH) {
+                    turn = d;
+                } else {
+                    out.normal = bent(out.normal, world_dx, world_dy, d.x, d.y);
+                }
             }
         } else {
             if (place == 1u) { // rim
@@ -291,8 +301,22 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool) -> Painted {
         if (mask <= 0.0) {
             continue;
         }
-        let color = stack[l];
-        let to = stack[l + 7u];
+        var color = stack[l];
+        var to = stack[l + 7u];
+        if (RICH) {
+            let cover = cover_at(l, in, select(out.normal, g_geometry_n, color.w > 0.0), s);
+            mask = mask * cover.color.a;
+            if (mask <= 0.0) {
+                continue;
+            }
+            color = vec4<f32>(cover.color.rgb, color.w);
+            to = vec4<f32>(cover.roughness, cover.metalness, 0.0, 0.0);
+            out.normal = normalize(mix(out.normal, cover.normal, mask));
+            if (WORN && any(turn != vec2<f32>(0.0))) {
+                out.normal = bent(out.normal, world_dx, world_dy, turn.x, turn.y);
+            }
+            cover_rest(l, mask);
+        }
         let metal = mix(out.metalness, to.y, mask * amounts.y);
         var tinted = mix(out.color, color.rgb, mask * color.w);
         if (WORN && metal < 1.0) {

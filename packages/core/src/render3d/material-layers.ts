@@ -1,6 +1,6 @@
-import { type Color, type NormalizedColor, parseColor } from "@/attributes/shape/fill/color/parser";
-import { lerpColor } from "@/attributes/shape/fill/lerp";
 import { didYouMean } from "@/util/nearest-word";
+import type { LayerMaterial3D } from "./material";
+import type { ResolvedLitMaterial3D } from "./material-lit";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
 
 /**
@@ -13,22 +13,17 @@ export type MaterialLayerWhere3D = "all" | "rim" | "facing" | "bottom" | "top" |
 /** How a layer breaks up inside its region: evenly, by procedural noise, or by a picture's light and dark. */
 export type MaterialLayerPattern3D = "even" | "noise" | "picture";
 
-/** One slot a layer changes, by `amount` (0–1, default 1) where it lands. Each touches one slot. */
-export type MaterialLayerChange3D =
-    /** Moves the colour toward `color`. */
-    | { slot: "color"; color: Color; amount?: number }
-    /** Moves roughness toward `to`, by default 1, fully rough. */
-    | { slot: "roughness"; amount?: number; to?: number }
-    /** Moves metalness toward `to`, by default 1, fully metal. */
-    | { slot: "metal"; amount?: number; to?: number };
-
 /**
- * A partial change painted over a lit material: the material itself is the base and stays as
- * it is; a layer changes some of its slots where it lands. How much it changes a point is `strength` times its
- * region (`where`) times its pattern, times each change's `amount`.
+ * A material that lies over a lit one, somewhere on it. At each point there is `strength` times its region (`where`)
+ * times its pattern of it.
  *
- *   { name: "Dirt", where: "bottom", pattern: "noise", changes: [{ slot: "color", color: "#3b2a1a", amount: 0.8 }, { slot: "roughness", amount: 0.6 }] }
- *   { name: "Chipped", where: "edges", width: 0.01, height: -0.0003, changes: [{ slot: "color", color: "#9a9a98" }, { slot: "metal" }, { slot: "roughness", to: 0.35 }] }
+ * With a colour (`fill` or `maps.color`) it is a whole material: what it doesn't state has its default, as on a mesh, so
+ * mud over a coated paint is dull. Without one it is a mark on what lies below, and changes only what it states: a wet
+ * edge states a `coat`, scratches a `roughness`, and the colour under them shows.
+ *
+ *   { name: "Mud", where: "bottom", pattern: "noise", material: { fill: "#3b2a1a" } }
+ *   { name: "Chipped", where: "edges", width: 0.01, height: -0.0003, material: { fill: "#9a9a98", metalness: 1, roughness: 0.35 } }
+ *   { name: "Scratches", pattern: "picture", picture: "scratches.png", material: { roughness: 0.8 } }
  */
 export interface MaterialLayer3D {
     /** For a host's list only. */
@@ -37,8 +32,8 @@ export interface MaterialLayer3D {
     hidden?: boolean;
     /** 0–1, default 1. */
     strength?: number;
-    /** At most one per slot. */
-    changes: readonly MaterialLayerChange3D[];
+    /** What it is made of. */
+    material: LayerMaterial3D;
     /** Default `"all"`. `"edges"` and `"creases"` need triangles to be measured, so they draw on a `Solid`, a mesh or a model, not on what a GPU program makes. */
     where?: MaterialLayerWhere3D;
     /** 0–1: how far the region reaches (the rim's width, how much faces the camera, how high up the mesh, how steep a side `"top"` still covers), softly. On `"edges"` and `"creases"`, how much of the `width` is covered, and how much of an edge at all. Default 0.5, on `"edges"` 0.4, which leaves three quarters of them as they were, and in `"creases"` 0.6. */
@@ -57,7 +52,7 @@ export interface MaterialLayer3D {
     scale?: number;
     /** `"noise"`: picks the pattern; tweening it makes the noise flow. */
     seed?: number;
-    /** `"picture"`: an image whose light parts take the change and dark parts don't (luminance times alpha). Its `repeat`, `offset`, `flipY` and wraps apply; wraps default to `"repeat"`. */
+    /** `"picture"`: an image whose light parts are covered and dark parts aren't (luminance times alpha). Its `repeat`, `offset`, `flipY` and wraps apply; wraps default to `"repeat"`. */
     picture?: Texture3D;
 }
 
@@ -79,7 +74,10 @@ const bends = (where: unknown) => where === "edges" || where === "creases";
 /** Features per metre, or below 0 as many as make them as large as the layer is wide. */
 const scaleOf = (l: { where?: unknown; pattern?: unknown }) => (patternOf(l) === "picture" ? 1 : bends(l.where) ? -1 : 4);
 const PATTERN: readonly MaterialLayerPattern3D[] = ["even", "noise", "picture"];
-const SLOTS = ["color", "roughness", "metal"] as const;
+
+/** What of a material a layer may state by itself. */
+export const LAYER_STATES = ["roughness", "metalness", "ior", "emission", "coat", "sheen", "glass", "brushed", "film", "subsurface"] as const;
+export type LayerState3D = (typeof LAYER_STATES)[number];
 
 /** A drawn layer with every default filled in. */
 export interface ResolvedMaterialLayer3D {
@@ -97,48 +95,79 @@ export interface ResolvedMaterialLayer3D {
     scale: number;
     seed: number;
     picture?: Exclude<Texture3D, { noise: string }>;
-    /** Gamma-encoded, as `parseColor` gives it, and how far toward it; unset is no colour change. */
-    color?: { color: NormalizedColor; amount: number };
-    /** How far toward `to`; 0 is no change. */
-    roughness: number;
-    metal: number;
-    to: { roughness: number; metal: number };
+    /** It has a colour, so all of `material` is what is there; else only what is in `states`, and its bumps. */
+    whole: boolean;
+    states: Readonly<Record<LayerState3D, boolean>>;
+    material: ResolvedLitMaterial3D;
 }
 
 /** A stack as it draws: the layers to paint, **bottom first**, and what was wrong with the rest. */
 export interface CheckedMaterialLayers3D {
     layers: ResolvedMaterialLayer3D[];
+    /** Where each of `layers` is in the list given. */
+    places: number[];
     issues: string[];
 }
 
 const unit = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
-const isColor = (v: unknown): v is Color => typeof v === "string" || (Array.isArray(v) && v.length === 4 && v.every((c) => typeof c === "number"));
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** What a layer needs of a whole material, which has layers itself. */
+export interface LayerMaterials {
+    resolve(material: LayerMaterial3D): ResolvedLitMaterial3D;
+    lerp(from: LayerMaterial3D, to: LayerMaterial3D, t: number): LayerMaterial3D;
+}
 
 /**
- * Checks a material's `layers` and resolves the ones that draw, bottom first. Never throws: a layer or change it can't
+ * Checks a material's `layers` and resolves the ones that draw, bottom first. Never throws: a layer it can't
  * draw is left out and said why in `issues`, so a host or an agent can show the reason; past
  * {@link MAX_MATERIAL_LAYERS} the bottom ones are left out.
  */
-export function checkMaterialLayers3D(layers: unknown): CheckedMaterialLayers3D {
+export function checkLayers(layers: unknown, materials: LayerMaterials): CheckedMaterialLayers3D {
     const issues: string[] = [];
-    if (layers === undefined || layers === null) return { layers: [], issues };
-    if (!Array.isArray(layers)) return { layers: [], issues: ["`layers` is a list of layers, topmost first."] };
+    if (layers === undefined || layers === null) return { layers: [], places: [], issues };
+    if (!Array.isArray(layers)) return { layers: [], places: [], issues: ["`layers` is a list of layers, topmost first."] };
     let list = layers as unknown[];
     if (list.length > MAX_MATERIAL_LAYERS) {
         issues.push(`A material takes at most ${MAX_MATERIAL_LAYERS} layers; ${list.length - MAX_MATERIAL_LAYERS} at the bottom of its ${list.length} are not drawn.`);
         list = list.slice(0, MAX_MATERIAL_LAYERS);
     }
-    const out: ResolvedMaterialLayer3D[] = [];
+    const out: ResolvedMaterialLayer3D[] = [], places: number[] = [];
     list.forEach((raw, i) => {
-        const layer = resolveLayer(raw, i, issues);
-        if (layer) out.push(layer);
+        const layer = resolveLayer(raw, i, issues, materials);
+        if (!layer) return;
+        out.push(layer);
+        places.push(i);
     });
-    return { layers: out.reverse(), issues };
+    return { layers: out.reverse(), places: places.reverse(), issues };
 }
 
-const LAYER_WORDS = ["name", "hidden", "strength", "changes", "where", "spread", "pattern", "scale", "seed", "picture", "width", "softness", "height"] as const satisfies readonly (keyof MaterialLayer3D)[];
-const ELSEWHERE: Readonly<Record<string, string>> = { amount: "write it in a change, as `changes: [{ slot: \"metal\", amount: 0.5 }]`, or `strength` for the whole layer." };
-const CHANGE_WORDS = ["slot", "color", "to", "amount"] as const;
+const LAYER_WORDS = ["name", "hidden", "strength", "material", "where", "spread", "pattern", "scale", "seed", "picture", "width", "softness", "height"] as const satisfies readonly (keyof MaterialLayer3D)[];
+const IN_MATERIAL = "it is what the layer is made of: write it in `material: { … }`.";
+const ELSEWHERE: Readonly<Record<string, string>> = {
+    amount: "write `strength`, how much of the layer there is.",
+    opacity: "write `strength`, how much of the layer there is.",
+    changes: "a layer is a whole material now: write `material: { fill, roughness, metalness }`, and leave `fill` out to keep the colour under it.",
+    ...Object.fromEntries(["fill", "roughness", "metalness", "emission", "maps", "coat", "sheen", "subsurface", "glass", "brushed", "film"].map((key) => [key, IN_MATERIAL])),
+};
+const MATERIAL_WORDS = ["fill", "fillSpan", "roughness", "metalness", "ior", "emission", "emissionStrength", "maps", "relief", "coat", "sheen", "subsurface", "glass", "brushed", "film"] as const satisfies readonly (keyof LayerMaterial3D)[];
+const OF_THE_MESH = "it is the mesh's own, and the same all over: write it in the mesh's `material`.";
+const NOT_OF_A_LAYER: Readonly<Record<string, string>> = {
+    opacity: "write the layer's `strength`.",
+    layers: "a layer has none of its own: put them all in one list, topmost first.",
+    ...Object.fromEntries(["mirror", "shading", "ramp", "flat", "environment", "faces", "blend", "strength", "alphaTest", "transparent", "wireframe", "vertexColors", "toneMapped", "depthWrite", "depthTest"].map((key) => [key, OF_THE_MESH])),
+};
+/** What of a group only the mesh's own material draws, and why. */
+const NOT_IN_A_GROUP: Readonly<Record<string, string>> = {
+    "relief.height": "moves the points of the mesh, which has one shape",
+    "relief.level": "goes with `relief.height`, which is the mesh's own",
+    "relief.occlusion": "goes with `maps.occlusion`, which is the mesh's own",
+    "maps.height": "moves the points of the mesh, which has one shape",
+    "maps.occlusion": "is drawn of the mesh's own material only",
+    "maps.emission": "is drawn of the mesh's own material only",
+    "brushed.map": "is drawn of the mesh's own material only",
+    "film.map": "is drawn of the mesh's own material only",
+};
 
 function unknownWords(name: string, given: Record<string, unknown>, words: readonly string[], issues: string[], elsewhere: Readonly<Record<string, string>> = {}): void {
     for (const key in given) {
@@ -160,7 +189,7 @@ function number(name: string, key: string, value: unknown, fallback: number, iss
 }
 const SHARE = [0, 1] as const, SIZE = [0, Infinity] as const;
 
-function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMaterialLayer3D | null {
+function resolveLayer(raw: unknown, index: number, issues: string[], materials: LayerMaterials): ResolvedMaterialLayer3D | null {
     const name = typeof raw === "object" && raw !== null && typeof (raw as MaterialLayer3D).name === "string" && (raw as MaterialLayer3D).name
         ? `Layer ${index + 1} ("${(raw as MaterialLayer3D).name}")`
         : `Layer ${index + 1}`;
@@ -183,7 +212,17 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
         if (picture === undefined || picture === null || picture === "") return fail('has pattern "picture" and no picture');
         if (isNoiseTexture3D(picture)) return fail('has a noise as its picture: use pattern "noise" instead');
     }
-    if (!Array.isArray(l.changes)) return fail("has no `changes` list");
+    if (l.material === undefined && l.changes !== undefined) return null;
+    if (!isObject(l.material)) return fail("has no `material`, what it is made of, as `material: { fill: \"#3b2a1a\" }`");
+    const given = layerMaterial(name, l.material, issues);
+    const material = materials.resolve(given);
+    for (const { at, message } of material.issues) issues.push(`${name}, \`material.${at}\`: ${message}`);
+    const { maps } = material;
+    const whole = given.fill !== undefined || maps.color !== undefined;
+    const states = Object.fromEntries(LAYER_STATES.map((key) => [key, whole || given[key] !== undefined || ((key === "roughness" || key === "metalness") && maps[key] !== undefined)])) as Record<LayerState3D, boolean>;
+    if (!Object.values(states).some(Boolean) && !maps.normal) {
+        return fail("has a `material` that states nothing: give it a `fill`, or what it changes of the material under it");
+    }
 
     const own = REGION[where];
     const read = (key: "strength" | "spread" | "width" | "softness" | "height" | "scale" | "seed", fallback: number, range?: readonly [number, number], metres = false) => number(name, key, l[key], fallback, issues, range, metres);
@@ -200,64 +239,45 @@ function resolveLayer(raw: unknown, index: number, issues: string[]): ResolvedMa
         pattern,
         scale: read("scale", scaleOf(l), SIZE),
         seed: read("seed", 0),
-        roughness: 0,
-        metal: 0,
-        to: { roughness: 1, metal: 1 },
+        whole,
+        states,
+        material,
     };
     for (const key of ["width", "softness", "height"] as const) {
         if (l[key] === undefined || (key === "width" ? bends(where) : own)) continue;
         issues.push(`${name} has \`${key}\`, which only ${key === "width" ? "" : '"top", '}"edges" and "creases" take; it is ignored.`);
     }
     if (pattern === "picture") resolved.picture = picture as ResolvedMaterialLayer3D["picture"];
-    const seen = new Set<string>();
-    let any = false;
-    (l.changes as unknown[]).forEach((c, k) => {
-        const at = `${name}, change ${k + 1}`;
-        if (typeof c !== "object" || c === null) {
-            issues.push(`${at} is not a change object; it is not drawn.`);
-            return;
-        }
-        const change = c as Record<string, unknown>;
-        unknownWords(at, change, CHANGE_WORDS, issues);
-        const slot = change.slot as (typeof SLOTS)[number];
-        if (!SLOTS.includes(slot)) {
-            issues.push(`${at} has slot ${JSON.stringify(change.slot)}, not one of ${SLOTS.join(", ")}; it is not drawn.`);
-            return;
-        }
-        if (seen.has(slot)) {
-            issues.push(`${at} changes ${slot} again: a layer changes each slot once, so only the first is drawn.`);
-            return;
-        }
-        seen.add(slot);
-        const amount = number(at, "amount", change.amount, 1, issues, SHARE);
-        if (slot === "color") {
-            if (!isColor(change.color)) {
-                issues.push(`${at} changes color with no colour; it is not drawn.`);
-                return;
-            }
-            resolved.color = { color: typeof change.color === "string" ? parseColor(change.color) : change.color, amount };
-        } else {
-            if (change.color !== undefined) issues.push(`${at} changes ${slot}, which takes no colour; the colour is ignored.`);
-            resolved[slot] = amount;
-            resolved.to[slot] = number(at, "to", change.to, 1, issues, SHARE);
-        }
-        any = true;
-    });
     // An edge no wider than nothing has nothing on it.
-    return any && !(bends(where) && resolved.width === 0 && resolved.sized === 0) ? resolved : null;
+    return !(bends(where) && resolved.width === 0 && resolved.sized === 0) ? resolved : null;
 }
 
-/** Whether something of a material lies on a mesh's edges or in its creases. */
-export function onFolds3D(material: unknown): boolean {
-    const layers = (material as { layers?: unknown } | null | undefined)?.layers;
-    return Array.isArray(layers) && layers.some((l) => bends((l as MaterialLayer3D | null)?.where)) && checkMaterialLayers3D(layers).layers.some((l) => bends(l.where));
+/** Without what only a mesh's own material has, each told of. */
+function layerMaterial(name: string, given: Record<string, unknown>, issues: string[]): LayerMaterial3D {
+    const at = `${name}, \`material\``;
+    unknownWords(at, given, [...MATERIAL_WORDS, "type"], issues, NOT_OF_A_LAYER);
+    const out: Record<string, unknown> = {};
+    for (const key of MATERIAL_WORDS) if (given[key] !== undefined) out[key] = given[key];
+    for (const [path, why] of Object.entries(NOT_IN_A_GROUP)) {
+        const [group, key] = path.split(".");
+        const values = out[group];
+        if (!isObject(values) || values[key] === undefined) continue;
+        issues.push(`${at} has \`${path}\`, which ${why}; it is ignored.`);
+        const { [key]: _left, ...rest } = values;
+        out[group] = rest;
+    }
+    return out as LayerMaterial3D;
 }
 
-/** Tweens a stack: layers at the same place with the same region, pattern, picture and slots blend their numbers and colours; a layer only one side has fades from or to strength 0; anything else switches at the end. */
-export function lerpMaterialLayers3D(
+/** Whether a layer lies on edges or in creases. */
+export const liesOnFolds = (layer: { readonly where?: unknown } | null | undefined): boolean => bends(layer?.where);
+
+/** Tweens a stack: layers at the same place with the same region, pattern and picture, both whole or both marks, blend their numbers and materials; a layer only one side has fades from or to strength 0; anything else switches at the end. */
+export function lerpLayers(
     from: readonly MaterialLayer3D[] | undefined,
     to: readonly MaterialLayer3D[] | undefined,
     t: number,
+    materials: LayerMaterials,
 ): readonly MaterialLayer3D[] | undefined {
     if (t >= 1) return to;
     if (t <= 0) return from;
@@ -269,19 +289,21 @@ export function lerpMaterialLayers3D(
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
         const x = a[i] ?? (b[i] && { ...b[i], strength: 0 });
         const y = b[i] ?? (a[i] && { ...a[i], strength: 0 });
-        out.push(lerpLayer(x, y, t));
+        out.push(lerpLayer(x, y, t, materials));
     }
     return out;
 }
 
 function sameShape(a: MaterialLayer3D | null | undefined, b: MaterialLayer3D | null | undefined): boolean {
-    if (!Array.isArray(a?.changes) || !Array.isArray(b?.changes)) return false;
+    if (!isObject(a?.material) || !isObject(b?.material) || hasColor(a.material) !== hasColor(b.material)) return false;
     if ((a.where ?? "all") !== (b.where ?? "all") || patternOf(a) !== patternOf(b) || !!a.hidden !== !!b.hidden) return false;
     if (a.picture !== b.picture && JSON.stringify(a.picture) !== JSON.stringify(b.picture)) return false;
-    return a.changes.length === b.changes.length && a.changes.every((c, i) => c && c.slot === b.changes[i]?.slot);
+    return true;
 }
 
-function lerpLayer(a: MaterialLayer3D, b: MaterialLayer3D, t: number): MaterialLayer3D {
+const hasColor = ({ fill, maps }: LayerMaterial3D) => fill !== undefined || maps?.color !== undefined;
+
+function lerpLayer(a: MaterialLayer3D, b: MaterialLayer3D, t: number, materials: LayerMaterials): MaterialLayer3D {
     if (!sameShape(a, b)) return t < 1 ? a : b;
     const num = (x: number | undefined, y: number | undefined, fallback: number) => {
         const p = x ?? fallback;
@@ -301,18 +323,6 @@ function lerpLayer(a: MaterialLayer3D, b: MaterialLayer3D, t: number): MaterialL
         ...(own && { softness: num(a.softness, b.softness, own.softness), height: num(a.height, b.height, 0) }),
         ...(scales && { scale: num(about(a), about(b), 0) }),
         seed: num(a.seed, b.seed, 0),
-        changes: a.changes.map((c, i) => {
-            const d = b.changes[i];
-            const amount = num(c.amount, d.amount, 1);
-            if (c.slot === "color" && d.slot === "color" && isColor(c.color) && isColor(d.color)) {
-                return { slot: "color", amount, color: lerpColor(normalize(c.color), normalize(d.color), t) };
-            }
-            const to = c.slot !== "color" && d.slot !== "color" && (c.to !== undefined || d.to !== undefined) ? { to: num(c.to, d.to, 1) } : {};
-            return { ...d, amount, ...to } as MaterialLayerChange3D;
-        }),
+        material: materials.lerp(a.material, b.material, t),
     };
-}
-
-function normalize(color: Color): NormalizedColor {
-    return typeof color === "string" ? parseColor(color) : color;
 }

@@ -11,7 +11,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 25;
+pub const VERSION: u32 = 26;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -309,6 +309,8 @@ pub struct Draw {
     pub render_order: f32,
     /// Index in recording order (three's object id tiebreak).
     pub order: u32,
+    /// Which op of the stream drew it, and which of that op's materials is its first.
+    pub made: (u32, u32),
     pub particles: Option<ParticlesDesc>,
     /// A volume's box.
     pub size: Vec3,
@@ -1165,7 +1167,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     // Shadow flags ride on each drawable's own transform (core copies the
     // scope's onto ops that state none), so groups don't pass them down.
     let mut order = 0u32;
-    for _ in 0..count {
+    for at in 0..count as u32 {
         let op = r.u()?;
         let top = stack.last().map(|f| (f.world, f.visible)).unwrap_or((Mat4::IDENTITY, true));
         match op {
@@ -1319,6 +1321,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),
                     order,
+                    made: (at, 0),
                     particles: None,
                     size: Vec3::ONE,
                     indirect,
@@ -1357,6 +1360,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),
                     order,
+                    made: (at, 0),
                     indirect: particles.indirect,
                     particles: Some(particles),
                     size: Vec3::ONE,
@@ -1386,6 +1390,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     receive_shadow: false,
                     render_order: t.render_order.unwrap_or(0.0),
                     order,
+                    made: (at, 0),
                     particles: None,
                     size,
                     indirect: None,
@@ -1401,7 +1406,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let world = top.0 * t.local(&top.0, false);
                 let (cast, receive) = t.shadows();
                 let first = order;
-                for _ in 0..r.u()? {
+                for nth in 0..r.u()? {
                     let kind = match r.u()? {
                         1 => DrawKind::Points,
                         2 => DrawKind::Line(1),
@@ -1444,6 +1449,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         receive_shadow: receive,
                         render_order: t.render_order.unwrap_or(0.0),
                         order,
+                        made: (at, nth),
                         particles: None,
                         size: Vec3::ONE,
                         indirect: None,
@@ -1510,6 +1516,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),
                     order,
+                    made: (at, 0),
                     particles: None,
                     size: Vec3::ONE,
                     indirect: None,

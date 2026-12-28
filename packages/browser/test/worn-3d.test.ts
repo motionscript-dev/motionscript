@@ -20,9 +20,9 @@ const DOCUMENT: CompositionDocument = comp(
             lights: [{ type: "sun", intensity: 0.8, orbit: 60, elevation: 40 }, { type: "ambient", intensity: 0.2 }] }),
         node("wall", "plane3d", { width: 16, height: 8, position: [0, 0, -3], fill: "#ffffff", material: { maps: { color: checks, size: 1, breakup: true, breakupGrid: 2 } } }, "view"),
         node("thing", "mesh3d", { geometry: recessed, fill: "#206040", roughness: 0.6, material: { layers: [
-            { where: "top", changes: [{ slot: "color", color: "#c0b8a8" }] },
-            { where: "edges", width: 0.25, height: -0.01, changes: [{ slot: "color", color: "#f0f0f0" }] },
-            { where: "creases", width: 0.4, changes: [{ slot: "color", color: "#603010" }] },
+            { where: "top", material: { fill: "#c0b8a8" } },
+            { where: "edges", width: 0.25, height: -0.01, material: { fill: "#f0f0f0" } },
+            { where: "creases", width: 0.4, material: { fill: "#603010" } },
         ] } }, "view"),
     ] as never,
     [],

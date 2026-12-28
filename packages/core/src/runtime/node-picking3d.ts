@@ -61,6 +61,12 @@ export interface Canvas3DFrame {
     matrix: Matrix2D;
 }
 
+/** @internal */
+/** The ids of the 3D nodes in the viewport, as a backend tells of them, and where each is. */
+export function drawnIds3D(canvas: Viewport3D, path: string): Map<string, string> {
+    return new Map(nodes3DOf(canvas, path).map((entry) => [entry.node.id, entry.path]));
+}
+
 /**
  * Ordered by depth, not draw order (the one divergence from {@link collectBoxes}): a 3D scene has no draw
  * order to speak of, so "topmost" means "nearest". Empty when the scene has no camera that resolves, the

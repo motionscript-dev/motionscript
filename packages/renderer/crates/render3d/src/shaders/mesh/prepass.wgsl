@@ -59,6 +59,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     let face = own_face(in);
     // @end
     var glow = seen.glow;
+    made = made_itself();
     // @maps
     if (MAPPED && has(F_EMISSION_MAP)) {
         glow = glow * look(emission_tex, emission_sampler, S_EMISSION).rgb;
@@ -66,7 +67,11 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     if (STACKED && draw.feat.w > 0u) {
         g_geometry_n = n;
         // Chips and dirt are too small to tell in the light a surface sends on.
+        made.emission = glow;
         color = paint_stack(Painted(color, draw.pbr.x, draw.pbr.y, n), in, false).color;
+        if (RICH) {
+            glow = made.emission;
+        }
     }
     // @end
     var direct = vec3<f32>(0.0);
@@ -125,7 +130,7 @@ fn fs_through(in: VsOut, @builtin(front_facing) front: bool) {
     if (covers < 0.5) {
         discard;
     }
-    if (draw.flags.x == 1u && draw.layer0.z > 0.0) {
+    if (draw.flags.x == 1u && (draw.layer0.z > 0.0 || (draw.feat.x & G_GLASS) != 0u)) {
         // Glass shows itself and what is behind it: neither may blur the other when that is the one in focus.
         let behind = max(textureLoad(depth_tex, vec2<i32>(in.clip.xy), 0).r, 1e-4);
         let focus = frame.reflections.x;

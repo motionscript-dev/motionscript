@@ -228,6 +228,8 @@ pub struct MaterialDesc {
     /// Linear.
     pub color: Vec3,
     pub opacity: f32,
+    /// How solid it is where no layer lies on it.
+    pub strength: f32,
     /// Blended, and sorted back to front.
     pub transparent: bool,
     pub depth_write: bool,
@@ -271,7 +273,7 @@ pub struct MaterialDesc {
     pub brushed: Brushed,
     pub film: Film,
     pub mirror: Reflect,
-    /// Partial changes painted over the material, bottom first.
+    /// Materials laid over this one, bottom first.
     pub layers: Vec<StackLayer>,
     /// Toon: its light from dark to bright, in red.
     pub ramp: Option<MapDesc>,
@@ -283,6 +285,7 @@ impl Default for MaterialDesc {
             kind: MaterialKind::Lit,
             color: Vec3::ONE,
             opacity: 1.0,
+            strength: 1.0,
             transparent: false,
             depth_write: true,
             depth_write_set: false,
@@ -331,7 +334,7 @@ impl MaterialDesc {
 
     /// Whether it asks how the mesh's uvs lie on it (`charts`).
     pub fn reads_lay(&self) -> bool {
-        self.in_metres() || (self.surface.is_none() && self.kind == MaterialKind::Lit && self.brushed.amount != 0.0)
+        self.in_metres() || (self.surface.is_none() && self.kind == MaterialKind::Lit && self.brushed.amount != 0.0) || self.layers.iter().any(|l| l.material.reads_lay())
     }
 
     fn shades(&self, lines: bool) -> bool {
@@ -356,7 +359,32 @@ impl MaterialDesc {
     pub fn layered(&self, lines: bool) -> bool {
         matches!(self.kind, MaterialKind::Lit | MaterialKind::User)
             && !lines
-            && (self.sheen.color != Vec3::ZERO || self.brushed.amount != 0.0 || self.film.amount > 0.0 || self.coat.amount > 0.0 || self.glass.amount > 0.0)
+            && self.any(|m| m.sheen.color != Vec3::ZERO || m.brushed.amount != 0.0 || m.film.amount > 0.0 || m.coat.amount > 0.0 || m.glass.amount > 0.0)
+    }
+
+    /// Whether it, or a material laid over it, is so.
+    pub fn any(&self, is: impl Fn(&MaterialDesc) -> bool) -> bool {
+        is(self) || self.layers.iter().any(|l| is(&l.material))
+    }
+
+    /// Whether light goes through some of it.
+    pub fn glassy(&self) -> bool {
+        self.any(|m| m.glass.amount > 0.0)
+    }
+
+    /// How far light gets into it, and how much, where most does: a mesh has one reach.
+    pub fn inside(&self) -> Subsurface {
+        let all = || std::iter::once(self).chain(self.layers.iter().map(|l| &*l.material)).map(|m| m.subsurface).filter(|s| s.amount > 0.0 && s.radius > 0.0);
+        let deepest = all().max_by(|a, b| a.radius.total_cmp(&b.radius)).unwrap_or(self.subsurface);
+        Subsurface { amount: all().map(|s| s.amount).fold(0.0, f32::max), ..deepest }
+    }
+
+    /// Whether its layers take more than a colour, a roughness and a metalness: `RICH` in `mesh/frame.wgsl`.
+    pub fn rich(&self, lines: bool) -> bool {
+        let more = |m: &MaterialDesc| {
+            m.layered(false) || m.scatters(false) || m.maps.any() || m.noise.of.iter().any(|n| n.is_some()) || m.emission != Vec3::ZERO || m.ior != 1.5
+        };
+        self.stacked(lines) && (self.strength < 1.0 || more(self) || self.layers.iter().any(|l| more(&l.material)))
     }
 
     /// Whether anything is painted over it.
@@ -376,12 +404,12 @@ impl MaterialDesc {
 
     /// Whether its pictures hide that they repeat.
     pub fn broken(&self) -> bool {
-        self.surface.is_none() && self.place.breakup.is_some()
+        self.surface.is_none() && self.any(|m| m.place.breakup.is_some())
     }
 
     /// Whether light gets into it.
     pub fn scatters(&self, lines: bool) -> bool {
-        self.kind == MaterialKind::Lit && !lines && self.subsurface.amount > 0.0 && self.subsurface.radius > 0.0
+        self.kind == MaterialKind::Lit && !lines && self.any(|m| m.subsurface.amount > 0.0 && m.subsurface.radius > 0.0)
     }
 
     /// Whether a picture, noise or layer makes it smoother in places than its own roughness says.
@@ -437,8 +465,8 @@ pub enum LayerPattern {
     Picture,
 }
 
-/// One partial change over a material: each slot moves by `strength` × region × pattern × its amount.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// A material over another: at each point there is `strength` × region × pattern of it.
+#[derive(Clone, Debug, Default)]
 pub struct StackLayer {
     pub place: LayerWhere,
     pub pattern: LayerPattern,
@@ -451,20 +479,29 @@ pub struct StackLayer {
     pub seed: f32,
     /// A picture, and rows of the 3x2 that place it.
     pub picture: Option<(MapDesc, [f32; 6])>,
-    /// Linear colour and how far toward it; `None` leaves the colour.
-    pub color: Option<(Vec3, f32)>,
-    /// How far toward `to`, 0 none.
-    pub roughness: f32,
-    pub metal: f32,
     /// Edges and creases: how far from them it reaches, in metres, and how much of what suits the thing's size it does besides.
     pub width: f32,
     pub sized: f32,
     /// How wide its border is, as a share of what it covers, and how far it stands above the surface, in metres.
     pub softness: f32,
     pub height: f32,
-    /// Roughness and metalness.
-    pub to: [f32; 2],
+    /// It has a colour, and with it all that `material` is; else what `states` says of it, and its bumps.
+    pub whole: bool,
+    /// `STATES_*`.
+    pub states: u32,
+    pub material: Box<MaterialDesc>,
 }
+
+pub const STATES_ROUGHNESS: u32 = 1;
+pub const STATES_METALNESS: u32 = 2;
+pub const STATES_IOR: u32 = 4;
+pub const STATES_EMISSION: u32 = 8;
+pub const STATES_COAT: u32 = 16;
+pub const STATES_SHEEN: u32 = 32;
+pub const STATES_GLASS: u32 = 64;
+pub const STATES_BRUSHED: u32 = 128;
+pub const STATES_FILM: u32 = 256;
+pub const STATES_SUBSURFACE: u32 = 512;
 
 /// A picture: its texture, and its sampler's bits.
 pub(crate) fn read_picture(r: &mut Reader) -> Result<MapDesc, String> {
@@ -505,13 +542,20 @@ fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
     };
     let (strength, spread, scale, seed) = (r.f()?, r.f()?, r.f()?, r.f()?);
     let picture = if r.u()? != 0 { Some((read_picture(r)?, read_rows(r)?)) } else { None };
-    let color = r.color()?;
-    let amount = r.f()?;
-    Ok(StackLayer { place, pattern, strength, spread, scale, seed, picture, color: color.map(|c| (linear_rgb(c), amount)), roughness: r.f()?, metal: r.f()?, width: r.f()?, sized: r.f()?, softness: r.f()?, height: r.f()?, to: [r.f()?, r.f()?] })
+    let (width, sized, softness, height) = (r.f()?, r.f()?, r.f()?, r.f()?);
+    let states = r.u()?;
+    let mut material = MaterialDesc::default();
+    if let Some(color) = r.color()? {
+        material.color = linear_rgb(color);
+        material.opacity = color.w;
+    }
+    read_lit(r, &mut material)?;
+    Ok(StackLayer { place, pattern, strength, spread, scale, seed, picture, width, sized, softness, height, whole: states & 1 != 0, states: states >> 1, material: Box::new(material) })
 }
 
 /// What a lit material has beyond its first values, each behind its bit.
 fn read_lit(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
+    m.strength = r.f()?;
     m.roughness = r.f()?;
     m.metalness = r.f()?;
     let emission = r.color()?;
@@ -694,10 +738,13 @@ pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         || m.maps.opacity.is_some()
         || (!opacity.is_nan() && opacity < 1.0)
         || color_alpha < 1.0
-        || m.glass.amount > 0.0;
+        || m.strength < 1.0
+        || m.glassy();
     // A shadow is always blended over what it falls on.
     m.transparent = blends || m.kind == MaterialKind::Shadow;
     m.depth_write_set = has(7);
-    m.depth_write = if has(7) { has(8) } else { !blends };
+    // Where something solid lies on it, what is behind that is hidden.
+    let covers = m.blend == Blend::Normal && m.kind == MaterialKind::Lit && m.any(|m| m.glass.amount == 0.0) && (m.strength < 1.0 || m.glassy()) && !m.layers.is_empty();
+    m.depth_write = if has(7) { has(8) } else { !blends || covers };
     Ok(m)
 }

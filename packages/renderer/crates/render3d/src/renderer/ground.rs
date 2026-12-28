@@ -91,6 +91,7 @@ pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: 
         // Under all else that is seen through.
         render_order: f32::MIN,
         order,
+        made: (u32::MAX, 0),
         particles: None,
         size: Vec3::ONE,
         indirect: None,

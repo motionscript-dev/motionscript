@@ -487,6 +487,12 @@ impl CoreRenderer {
         self.gpu.scene3d_sample(id, sample);
     }
 
+    /// Marks a material over 3D scene `id`: `made` is `Draw::made` of each it is among, flat; none for no mark.
+    pub fn scene3d_mark(&mut self, id: u32, made: &[u32], entry: u32, color: [f32; 4]) {
+        let made: Vec<(u32, u32)> = made.chunks_exact(2).map(|m| (m[0], m[1])).collect();
+        self.gpu.scene3d_mark(id, (!made.is_empty()).then_some(ms_render3d::Mark3D { made, entry, color }));
+    }
+
     fn resolve_into(&mut self, view: &wgpu::TextureView, format: wgpu::TextureFormat, extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>) {
         let device = self.gpu.device.clone();
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("accum-resolve") });

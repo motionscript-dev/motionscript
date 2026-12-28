@@ -29,7 +29,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 25;
+export const VERSION = 26;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -53,6 +53,14 @@ export interface EncodeReport {
     unsupported: Set<string>;
     /** User shaders' own problems, with the node that drew them. */
     issues?: RenderIssue[];
+    /** What each op of the stream draws meshes with, by its place in it, for whoever asks what is where. */
+    drawn?: Map<number, DrawnMaterials>;
+}
+
+/** The materials one op of the stream draws with, in order, and the node that drew it. */
+export interface DrawnMaterials {
+    node: string;
+    materials: { part?: string; material: Material3D }[];
 }
 
 export class Writer {
@@ -682,10 +690,13 @@ export function encodeScene3D(
         } else writeGeometry(w, g, report);
         return g;
     };
+    let opAt = 0;
+    const drawnWith = (materials: DrawnMaterials["materials"]) => report.drawn?.set(opAt, { node: ctx().at.node, materials });
     /** What a mesh of `g` is made of, and each part of it that is something else. */
     const surface = (g: Geometry3D, material: Material3D, parts: MaterialParts3D = {}) => {
         writeMaterial(w, material, ctx());
         const list = Object.entries(parts);
+        drawnWith([{ material }, ...list.map(([part, own]) => ({ part, material: partMaterial3D(material, own) }))]);
         missingUvs(g, [material, ...list.map(([, part]) => partMaterial3D(material, part))], ctx().at.node, report);
         w.u(list.length);
         for (const [name, part] of list) {
@@ -870,6 +881,7 @@ export function encodeScene3D(
                     if (k === 0 && parts) unknownParts(drawn, parts, node, report);
                     writeTransform(w, { ...(frame && posed(frame)), visible: op.transform?.visible, shadow: op.transform?.shadow, renderOrder: op.transform?.renderOrder }, report);
                     draws++;
+                    opAt++;
                 });
             }
         });
@@ -946,6 +958,7 @@ export function encodeScene3D(
                 writeTransform(w, op.transform, report);
                 break;
             case "sprite":
+                drawnWith([{ material: op.material }]);
                 w.u(9); writeMaterial(w, op.material, ctx()); writeTransform(w, op.transform, report);
                 break;
             case "particles":
@@ -973,6 +986,7 @@ export function encodeScene3D(
                 const file = loaded(op.src);
                 if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", lacks: "object", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];
+                drawnWith(parts.map((p) => ({ part: p.own, material: p.material })));
                 w.u(parts.length);
                 for (const p of parts) {
                     const { geometry: g, kind } = p.primitive;
@@ -992,6 +1006,7 @@ export function encodeScene3D(
                 break;
             }
         }
+        if (op.kind !== "scatter") opAt++;
     }
     w.set(counted, count);
     for (const { name, node, of } of abouts) {

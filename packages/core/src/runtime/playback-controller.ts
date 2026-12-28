@@ -12,7 +12,8 @@ import { AudioRequest } from "@/attributes/audio/request";
 import { StorageAdapter } from "../platform/storage-adapter";
 import { BuildError, AssetTimeline, AssetTimelineResult, type AssetTimelineProfile } from "./asset-timeline";
 import { ClipStore, DEFAULT_PRECOMP_BUDGET_MS } from "./clip-store";
-import type { AssetDecl } from "@/assets/scope";
+import { recordOf } from "@/assets/asset-index";
+import { AssetDeclaration, type AssetDecl } from "@/assets/scope";
 import { now, yieldToScheduler } from "@/util/scheduler";
 import { withArrivals } from "./arrivals";
 import { Ticker, TimeCallback } from "@/platform/ticker";
@@ -23,12 +24,14 @@ import type { AssetRecord } from "@/assets/record";
 import { Size2D } from "@/attributes/layout/size";
 import { Node } from "@/components/trees/node/node";
 import { Node2D, type NodeHandle } from "@/components/trees/2d/node2d";
+import { bindDetached, forEachOwner } from "@/components/trees/node/node-walk";
 import type { NodeEditorStates } from "@/components/trees/node/node-editor-state";
 import type { ProjectDocument } from "@/document/project";
 import type { Registry } from "@/document/registry";
 import { Vector2 } from "@/attributes/layout/vector2";
-import { NodeBox, childFramePointAt, childPlanePointAt, collectBoxes, handleValueAt, nodeAt, nodeBoxAt, nodeHandlesAt, parentPlanePointAt, pickNode, pickSceneView, projectNode3DAt, projectScene3DAt, reparentPlacementAt, type ReparentPlacement } from "./node-picking";
-import { isViewport3D, type Node3DFrame, type Viewport3D } from "./node-picking3d";
+import { NodeBox, childFramePointAt, childPlanePointAt, collectBoxes, handleValueAt, nodeAt, nodeBoxAt, nodeHandlesAt, parentPlanePointAt, pickNode, pickSceneView, projectNode3DAt, projectScene3DAt, reparentPlacementAt, viewportSpot, type ReparentPlacement } from "./node-picking";
+import { drawnIds3D, isViewport3D, type Node3DFrame, type Viewport3D } from "./node-picking3d";
+import type { MaterialMark, MaterialMarkDraw, MaterialPlace } from "./material-place";
 import { sceneViewCamera, sceneViewGrid, solidFillOf, type SceneView, type SceneViewDraw } from "./scene-view";
 import type { Composite } from "@/components/factory/views";
 import type { Vector3 } from "@/render3d/vector3";
@@ -413,6 +416,7 @@ export class PlaybackController {
         await Promise.all([
             this.assetManager.loadAt(frame, preview ? { behind: (job, key) => behind.set(job, key) } : {}),
             ...(gates.length > 0 ? [this.assetManager.loadRecords(gates)] : []),
+            this.loadOverrides(),
         ]);
         if (behind.size === 0) return;
         const patient = this.late.size === 0 && !dragged;
@@ -494,7 +498,7 @@ export class PlaybackController {
         void turn.then(() => {
             this.lateRepaint = false;
             this.latePaintedAt = now();
-            if (this.disposed || this.isPlaying || !this.hasPainted) return;
+            if (this.disposed || this.isPlaying || !this.hasPainted || this.overrideHold !== 0) return;
             if (this.paintInFlight !== 0) {
                 this.repaintOwedSince = this.renders;
                 return;
@@ -580,6 +584,7 @@ export class PlaybackController {
         this.renderContext.execute(() => {
             const draw = () => this.stateEvaluator.render(this.renderContext);
             const view = this.capturing ? null : this.sceneViewDraw();
+            this.renderContext.markMaterial(this.capturing ? null : this.materialMarkDraw());
             if (!view || !this.renderContext.drawSceneView(view, draw)) draw();
         });
         for (const issue of [...this.renderContext.takeRenderIssues(), ...this.assetManager.loadIssues(Math.floor(frame))]) {
@@ -739,7 +744,7 @@ export class PlaybackController {
         } finally {
             if (seen) this.capturing--;
             this.paintLanded(gen);
-            if (seen && this.sceneView) this.repaint();
+            if (seen && (this.sceneView || this.materialMark)) this.repaint();
         }
     }
 
@@ -893,13 +898,75 @@ export class PlaybackController {
 
     /**
      * Layer transient prop values over a node, on top of what the document evaluates to, re-applied after every
-     * evaluation until cleared. For an editor dragging at pointer rate without rebuilding anything; the host
+     * evaluation until cleared. The {@link repaint} after it waits for the pictures and models they name. For an editor dragging at pointer rate without rebuilding anything; the host
      * commits to its document on drop and clears the override.
      */
     setNodeOverride(path: string, props: NodeOverride): void {
         const existing = this.overrides.get(path);
         this.overrides.set(path, existing ? { ...existing, ...props } : { ...props });
         this.applyOverrides();
+        // A drag's numbers name nothing to load, and come at pointer rate.
+        if (Object.values(props).some((value) => typeof value === "object" || typeof value === "string")) this.declareOverride(path);
+    }
+
+    /** What each override's node declares with it applied: the document's own pass never saw these. */
+    private readonly overrideAssets = new Map<string, ReadonlyMap<string, AssetDecl>>();
+    /** Ones that could not be loaded, which the draw reports rather than each repaint asking again. */
+    private readonly failedOverrideAssets = new Set<string>();
+    /** The wait a paint is held for, or `0`: until it lands the canvas keeps the last whole frame. */
+    private overrideHold = 0;
+    private overrideHolds = 0;
+
+    private declareOverride(path: string): void {
+        const decls = new Map<string, AssetDecl>();
+        this.readCurrent((canvas) => {
+            const root = findNodeByPath(canvas, path);
+            if (!root) return;
+            forEachOwner(root, (node) => {
+                const scope = new AssetDeclaration(this.assetCatalog, { bindSubtree: (sub) => bindDetached(node, sub) });
+                try {
+                    node.declareAssets(scope);
+                } catch {
+                    // The draw hits the same error, and reports it.
+                }
+                for (const [key, decl] of scope.declarations) decls.set(key, decl);
+            });
+        }, undefined);
+        this.overrideAssets.set(path, decls);
+    }
+
+    /** Starts what the overrides name and is not loaded; `null` when a frame would be drawn whole without waiting. */
+    private loadOverrides(): Promise<void> | null {
+        if (this.overrideAssets.size === 0) return null;
+        const frame = this.stateEvaluator.currentFrame;
+        const waits: Promise<void>[] = [];
+        const behind = new Map<Promise<void>, string>();
+        for (const decls of this.overrideAssets.values()) {
+            for (const [key, decl] of decls) {
+                if (this.assetManager.isReady(key) || this.failedOverrideAssets.has(key)) continue;
+                const late = decl.type === "loader" && decl.gate === "export";
+                const job = this.assetManager.loadRecords([recordOf(decl, frame, frame, late)])
+                    .catch(() => { this.failedOverrideAssets.add(key); });
+                if (late) behind.set(job, key);
+                else waits.push(job);
+            }
+        }
+        if (behind.size > 0) this.follow(behind);
+        return waits.length > 0 ? Promise.all(waits).then(() => undefined) : null;
+    }
+
+    /** True while the paint waits for what an override names; it comes by itself once that is in. */
+    private holdForOverrides(): boolean {
+        this.overrideHold = 0;
+        const loads = this.loadOverrides();
+        if (!loads) return false;
+        const hold = this.overrideHold = ++this.overrideHolds;
+        void loads.then(() => {
+            if (this.overrideHold !== hold || this.disposed) return;
+            this.overrideHold = 0;
+            this.repaint();
+        });
+        return true;
     }
 
     /**
@@ -914,6 +981,9 @@ export class PlaybackController {
             ? (this.overrides.size > 0 && (this.overrides.clear(), true))
             : this.overrides.delete(path);
         if (!cleared) return;
+        if (path === undefined) this.overrideAssets.clear();
+        else this.overrideAssets.delete(path);
+        this.failedOverrideAssets.clear();
         this.stateEvaluator.rebuild();
         // Through `repaint` for both of its guards — see there.
         this.repaint();
@@ -933,6 +1003,36 @@ export class PlaybackController {
     /** Points of the scene in the viewport at `path`, on screen; `null` entries are behind the camera. */
     projectScene3D(path: string, points: readonly Vector3[]): (Vector2 | null)[] | null {
         return this.onCurrent((canvas) => projectScene3DAt(canvas, path, points), null);
+    }
+
+    /**
+     * Which material is under `point` in the frame showing: what a click there would find is a 3D scene or in one, and
+     * a material shows. The answer comes from the GPU, so ask once a frame at most.
+     */
+    async materialAt(point: Vector2): Promise<MaterialPlace | null> {
+        const asked = this.onCurrent((canvas) => {
+            const seen = this.lookThrough(canvas) ?? viewportOver(canvas, pickNode(canvas, point)?.path);
+            const spot = seen && viewportSpot(seen.node, seen.path, point);
+            return spot && { id: seen.node.id, spot, paths: drawnIds3D(seen.node, seen.path) };
+        }, null);
+        const found = asked && await this.renderContext.materialAt(asked.id, asked.spot.x, asked.spot.y);
+        const path = found && asked.paths.get(found.nodeId);
+        return found && path !== undefined && path !== null ? { path, ...(found.part !== undefined && { part: found.part }), layer: found.layer } : null;
+    }
+
+    /** Shows where a material is until told otherwise (`null`): over the picture here, never in a capture or an export. */
+    markMaterial(mark: MaterialMark | null): void {
+        if (!mark && !this.materialMark) return;
+        this.materialMark = mark;
+        this.repaint();
+    }
+
+    private materialMark: MaterialMark | null = null;
+
+    private materialMarkDraw(): MaterialMarkDraw | null {
+        const mark = this.materialMark;
+        const node = mark && this.readCurrent((canvas) => findNodeByPath(canvas, mark.path), null);
+        return node ? { nodeId: node.id, part: mark!.part, layer: mark!.layer, color: mark!.color } : null;
     }
 
     private sceneView: SceneView | null = null;
@@ -955,6 +1055,7 @@ export class PlaybackController {
         if (!view || !node) return null;
         const background = solidFillOf((node as unknown as { fill?: unknown }).fill) ?? view.background;
         return {
+            nodeId: node.id,
             rect: view.rect,
             inset: view.inset,
             background,
@@ -981,6 +1082,7 @@ export class PlaybackController {
     repaint(): void {
         if (!this.hasPainted) return;
         if (this.pendingSwap !== 0 && this.isCurrent(this.pendingSwap)) return;
+        if (!this.isPlaying && this.holdForOverrides()) return;
         this.renderAt(this.stateEvaluator.currentFrame);
         this.settleTrailing();
     }
@@ -1014,7 +1116,7 @@ export class PlaybackController {
                     this.storageAdapter.warmPendingDecodes(),
                     this.storageAdapter.warmPendingUpgrades(),
                 ]);
-                if (!(decoded || upgraded) || this.disposed || this.isPlaying) return;
+                if (!(decoded || upgraded) || this.disposed || this.isPlaying || this.overrideHold !== 0) return;
                 if (this.paintInFlight !== 0) {
                     this.repaintOwedSince = this.renders;
                     return;
@@ -1179,6 +1281,14 @@ function findViewport(node: Node, path: string, id: string): { node: Viewport3D;
         if (found) return found;
     }
     return null;
+}
+
+/** The viewport at `path` or the nearest one around it. */
+function viewportOver(canvas: Canvas2D, path: string | undefined): { node: Viewport3D; path: string } | null {
+    if (path === undefined) return null;
+    const node = nodeAt(canvas, path);
+    if (isViewport3D(node)) return { node, path };
+    return node instanceof Node2D || path === "" ? null : viewportOver(canvas, path.slice(0, Math.max(0, path.lastIndexOf("."))));
 }
 
 function findNode(root: Node, id: string): Node | null {

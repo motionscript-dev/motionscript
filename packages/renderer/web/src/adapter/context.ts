@@ -7,7 +7,7 @@ import {
     activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
-    type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter, type Scene3D,
+    type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter, type Scene3D, type MaterialMarkDraw,
 } from "@motionscript/core";
 import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
 import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
@@ -174,6 +174,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     storage: VideoFrames | null = null;
     /** Decoded images by asset key (the storage adapter fills it). */
     images = new Map<string, import("./driver").Decoded>();
+    private mark: MaterialMarkDraw | null = null;
     private frameImages = new Map<string, import("../doc").ImageAsset>();
     private assets = {
         image: (src: string) => this.image(src),
@@ -192,6 +193,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null, solids: storage?.solids });
             a.theme3d = activeTheme();
             a.scale3d = ratio;
+            a.of3d = { nodeId: this.currentNodeStack[this.currentNodeStack.length - 1] ?? "" };
+            if (this.mark) a.mark3d = { ...this.mark, color: rgba(this.mark.color) };
             this.softBoxShadows ||= (scene as Scene3D).softBoxCasts();
             const sample = this.sampleShift();
             if (sample) {
@@ -384,11 +387,17 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                 const w = 2 * halfW, h = 2 * halfH;
                 const ratio = Math.min(this.assets.deviceScale(), 2 * this.pixelRatio, MAX_VIEW_EDGE / Math.max(w, h));
                 const x = rect.x - halfW, y = -rect.y - halfH;
-                doc.rect(world, { transform: [1, 0, 0, 1, x, y], w, h, fill: { kind: "image", image: this.assets.scene3d(scene, w, h, ratio), box: [0, 0, w, h], fit: "stretch" } });
+                const image = this.assets.scene3d(scene, w, h, ratio);
+                image.of3d = { nodeId: view.nodeId, box: [rect.width / w, rect.height / h] };
+                doc.rect(world, { transform: [1, 0, 0, 1, x, y], w, h, fill: { kind: "image", image, box: [0, 0, w, h], fit: "stretch" } });
             }
         }
         this.stack = outer;
         return true;
+    }
+
+    override markMaterial(mark: MaterialMarkDraw | null): void {
+        this.mark = mark;
     }
 
     screenshot(): string | undefined {

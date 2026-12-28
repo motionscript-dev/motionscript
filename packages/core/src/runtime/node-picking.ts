@@ -533,6 +533,15 @@ export function projectScene3DAt(root: Node2D, path: string, points: readonly Ve
     return isViewport3D(node) ? projectScene3D(node, canvas3DFrame(node, path), points) : null;
 }
 
+/** Where in the box of `canvas` the point is, across and down from 0 to 1; past them where a {@link SceneView} shows more. */
+export function viewportSpot(canvas: Viewport3D, path: string, point: Vector2): Vector2 | null {
+    const inverse = invert(canvas3DFrame(canvas, path).matrix);
+    const { x, y, width, height } = canvas._localBounds();
+    if (!inverse || !(width > 0) || !(height > 0)) return null;
+    const at = applyToPoint(inverse, { x: point.x, y: -point.y });
+    return { x: (at.x - x) / width + 0.5, y: (at.y + y) / height + 0.5 };
+}
+
 /** What a {@link SceneView} of `canvas` shows under `point`: one of its 3D nodes, or nothing. */
 export function pickSceneView(canvas: Viewport3D, path: string, point: Vector2, tolerance = 0): NodeBox | null {
     return pickNode3D(canvas, canvas3DFrame(canvas, path), point, tolerance, path);

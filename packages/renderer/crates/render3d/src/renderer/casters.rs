@@ -110,7 +110,7 @@ impl Renderer3D {
     pub(super) fn too_deep(&mut self, scene: &Scene, placed: &[Placed]) {
         for r in placed {
             let d = &scene.draws[r.draw];
-            let radius = d.materials.iter().filter(|m| m.visible && m.scatters(m.wireframe)).map(|m| m.subsurface.radius).fold(0.0, f32::max);
+            let radius = d.materials.iter().filter(|m| m.visible && m.scatters(m.wireframe)).map(|m| m.inside().radius).fold(0.0, f32::max);
             let Some((lo, hi)) = r.own.filter(|_| radius > 0.0 && d.copies.is_none() && d.kind == DrawKind::Mesh) else { continue };
             let long = r.instances.iter().map(|w| [w.x_axis, w.y_axis, w.z_axis].iter().zip((hi - lo).to_array()).map(|(a, side)| a.truncate().length() * side).fold(0.0, f32::max)).fold(0.0, f32::max);
             if long > 0.0 && radius > long {
@@ -133,11 +133,11 @@ impl Renderer3D {
         let mut pieces: Vec<Piece> = Vec::new();
         for (i, r) in placed.iter_mut().enumerate() {
             let d = &scene.draws[r.draw];
-            let body = |m: &MaterialDesc| m.scatters(m.wireframe) && !own_colour(m, programs) && m.emission.max_element() <= 0.0 && !m.transparent && m.glass.amount <= 0.0;
+            let body = |m: &MaterialDesc| m.scatters(m.wireframe) && !own_colour(m, programs) && m.emission.max_element() <= 0.0 && !m.transparent && !m.glassy();
             let own = r.own.filter(|_| !r.lost && d.copies.is_none() && d.kind == DrawKind::Mesh && d.indirect.is_none());
             // With glass or a flame beside it, those say.
-            let whole = d.materials.iter().filter(|m| m.visible && !own_colour(m, programs) && m.emission.max_element() <= 0.0).all(|m| !m.transparent && m.glass.amount <= 0.0);
-            let (radius, amount) = d.materials.iter().filter(|m| m.visible && body(m)).fold((0.0f32, 0.0f32), |(r, a), m| (r.max(m.subsurface.radius), a.max(m.subsurface.amount)));
+            let whole = d.materials.iter().filter(|m| m.visible && !own_colour(m, programs) && m.emission.max_element() <= 0.0).all(|m| !m.transparent && !m.glassy());
+            let (radius, amount) = d.materials.iter().filter(|m| m.visible && body(m)).fold((0.0f32, 0.0f32), |(r, a), m| (r.max(m.inside().radius), a.max(m.inside().amount)));
             let Some(own) = own.filter(|_| radius > 0.0 && whole) else { continue };
             r.inside = true;
             pieces.extend(r.instances.iter().enumerate().map(|(k, world)| Piece { of: i, copy: k as u32, own, around: boxed(own, world), radius, amount: amount.min(1.0) }));
@@ -252,7 +252,7 @@ impl Renderer3D {
                     if sky(m) {
                         return Stops::Nothing;
                     }
-                    if glows(m) || m.transparent || m.glass.amount > 0.0 || m.scatters(false) { Stops::Outside } else { Stops::All }
+                    if glows(m) || m.transparent || m.glassy() || m.scatters(false) { Stops::Outside } else { Stops::All }
                 })
                 .collect();
             let casts = r.stops.iter().any(|s| *s != Stops::Nothing);
@@ -300,7 +300,7 @@ impl Renderer3D {
                 let solid = r.instances.len() == 1 && r.stops.iter().zip(&d.materials).all(|(s, m)| match s {
                     Stops::All => true,
                     // Light comes through it, but nothing is seen there.
-                    Stops::Outside => m.scatters(false) && !glows(m) && !m.transparent && m.glass.amount == 0.0,
+                    Stops::Outside => m.scatters(false) && !glows(m) && !m.transparent && !m.glassy(),
                     Stops::Nothing => false,
                 }) && self.fills(d, r.geom, &r.instances[0]);
                 out.push(Body { lo, hi, casts, receives, spares: 0, solid, scatters: d.materials.iter().any(|m| m.scatters(m.wireframe)) });
@@ -331,7 +331,7 @@ impl Renderer3D {
             .filter(|p| scene.draws[p.draw].materials.iter().any(stands))
             .filter_map(|p| {
                 let d = &scene.draws[p.draw];
-                let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && m.glass.amount == 0.0) && self.fills(d, p.geom, &p.instances[0]);
+                let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && !m.glassy()) && self.fills(d, p.geom, &p.instances[0]);
                 p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid, scatters: false })
             })
             .collect()

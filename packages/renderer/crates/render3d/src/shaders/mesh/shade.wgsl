@@ -49,7 +49,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         discard;
     }
 
+    made = made_itself();
     // @maps
+    if (LAYERED) {
+        read_finish();
+    }
     var unseen = 0.0;
     if (MAPPED) {
         if (has(F_NORMAL_MAP)) {
@@ -81,12 +85,21 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         }
     }
     if (STACKED && draw.feat.w > 0u) {
+        made.emission = base_emission;
+        made.occlusion = occlusion;
+        made.unseen = unseen;
         let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness, n), in, true);
         diffuse = vec4<f32>(painted.color, diffuse.a);
         base_roughness = painted.roughness;
         base_metalness = painted.metalness;
-        if (WORN) {
+        if (WORN || RICH) {
             n = painted.normal;
+        }
+        if (RICH) {
+            diffuse.a = diffuse.a * made.solid;
+            base_emission = made.emission;
+            occlusion = made.occlusion;
+            unseen = made.unseen;
         }
     }
     if (unseen > 0.0) {
@@ -117,12 +130,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         // Even light is not mirrored, so it lights the colour as it is.
         let sheenless = diffuse.rgb * (1.0 - metal);
         m.diffuse_contribution = sheenless;
-        if (kind == 1u && !has(F_MAP) && draw.layer0.z == 0.0) {
-            m.diffuse_contribution = under_sheen_of(diffuse.rgb) * (1.0 - metal);
+        if (kind == 1u && made.measured < 1.0) {
+            m.diffuse_contribution = mix(under_sheen_of(diffuse.rgb), diffuse.rgb, made.measured) * (1.0 - metal);
         }
         m.metalness = metal;
         m.roughness = min(max(base_roughness, 0.0525) + geometry_roughness, 1.0);
-        let ior = draw.layer1.x;
+        let ior = made.ior;
         m.specular_color = vec3<f32>(0.04);
         if (ior != 1.5) {
             m.specular_color = vec3<f32>(min(pow2((ior - 1.0) / (ior + 1.0)), 1.0));
@@ -131,7 +144,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         m.specular_f90 = 1.0;
         // @maps
         if (LAYERED && feat(G_BRUSHED)) {
-            setup_brushed(in, m.roughness, front);
+            setup_brushed(in, n, m.roughness, front);
         }
         if (LAYERED && feat(G_FILM)) {
             setup_film(n, v, m);
@@ -149,8 +162,8 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             enter_body(in.body.xy, g_geometry_n, own_face(in), m.diffuse_contribution);
         }
         // @end
-        let coat = draw.layer0.x;
-        let coat_roughness = min(max(draw.layer0.y, 0.0525) + geometry_roughness, 1.0);
+        let coat = made.coat.x;
+        let coat_roughness = min(max(made.coat.y, 0.0525) + geometry_roughness, 1.0);
         var coat_direct = vec3<f32>(0.0);
         let dfg_v = dfg(m.roughness, saturate(dot(n, v)));
 
@@ -308,12 +321,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 body_n = soft_normal(g_geometry_n, in);
             }
             let more = inside(n, in.world_pos, shadows_on);
-            var under = draw.within.w;
+            var under = made.body.w;
             if (LAYERED && feat(G_SHEEN)) {
-                under = under * (1.0 - max3(draw.sheen.rgb) * ibl_sheen(n, v, draw.sheen.w));
+                under = under * (1.0 - max3(made.sheen.rgb) * ibl_sheen(n, v, made.sheen.w));
             }
             direct_diffuse = max(direct_diffuse + more.direct * (under * RECIPROCAL_PI) * m.diffuse_contribution, vec3<f32>(0.0));
-            irradiance = max(irradiance + more.around * draw.within.w, vec3<f32>(0.0));
+            irradiance = max(irradiance + more.around * made.body.w, vec3<f32>(0.0));
         }
         // @end
         let indirect_diffuse_amb = irradiance * RECIPROCAL_PI * sheenless;
@@ -349,7 +362,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var matt_around = cos_w;
         // @maps
         if (SCATTER) {
-            matt_around = max(cos_w + (body_around() - env_diffuse(n)) * (draw.within.w * dimmed * environment), vec3<f32>(0.0));
+            matt_around = max(cos_w + (body_around() - env_diffuse(n)) * (made.body.w * dimmed * environment), vec3<f32>(0.0));
         }
         // @end
         var reflection = vec4<f32>(0.0);
@@ -373,9 +386,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var under_sheen = 1.0;
         // @maps
         if (LAYERED && feat(G_SHEEN)) {
-            let albedo = ibl_sheen(n, v, draw.sheen.w);
-            g_sheen_ambient = (irradiance + ibl_irradiance) * draw.sheen.rgb * albedo * RECIPROCAL_PI;
-            under_sheen = 1.0 - max3(draw.sheen.rgb) * albedo;
+            let albedo = ibl_sheen(n, v, made.sheen.w);
+            g_sheen_ambient = (irradiance + ibl_irradiance) * made.sheen.rgb * albedo * RECIPROCAL_PI;
+            under_sheen = 1.0 - max3(made.sheen.rgb) * albedo;
             indirect_diffuse = indirect_diffuse * under_sheen;
             indirect_specular = indirect_specular * under_sheen;
         }
@@ -383,17 +396,17 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         indirect_diffuse = indirect_diffuse * visibility + bounce * m.diffuse_contribution * (1.0 - total_d) * under_sheen;
         // @maps
         if (LAYERED && feat(G_SHEEN)) {
-            g_sheen_ambient = g_sheen_ambient * visibility + bounce * draw.sheen.rgb * ibl_sheen(n, v, draw.sheen.w);
+            g_sheen_ambient = g_sheen_ambient * visibility + bounce * made.sheen.rgb * ibl_sheen(n, v, made.sheen.w);
         }
         // @end
 
         var total_diffuse = direct_diffuse + indirect_diffuse;
         var alpha_t = 1.0;
-        let transmission = draw.layer0.z;
+        let transmission = made.glass.x;
         if (LAYERED && transmission > 0.0) {
             // Refracted through the thickness: the opaque scene where the ray comes out, blurred by roughness.
             let bent = normalize(refract(-v, n, 1.0 / ior)) * in.model_scale;
-            let ray = bent * draw.layer0.w;
+            let ray = bent * made.glass.y;
             let ndc = frame.proj * frame.view * vec4<f32>(in.world_pos + ray, 1.0);
             var uv = ndc.xy / ndc.w * 0.5 + 0.5;
             // GL's texture rows run up from the bottom, ours down from the top.
@@ -408,10 +421,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             }
             // The tint is what is left at its depth: the glass's own thickness, however thin, where it has none of its own.
             var depths = length(bent);
-            if (draw.layer1.y > 0.0) {
-                depths = depths * draw.layer0.w / draw.layer1.y;
+            if (made.glass.z > 0.0) {
+                depths = depths * made.glass.y / made.glass.z;
             }
-            let transmittance = m.diffuse_contribution * pow(max(draw.layer2.rgb, vec3<f32>(1e-5)), vec3<f32>(depths)) * under_sheen;
+            let transmittance = m.diffuse_contribution * pow(max(made.tint, vec3<f32>(1e-5)), vec3<f32>(depths)) * under_sheen;
             // Coloured, it can't let what is painted under the scene through by its alpha, which is one number: it draws that itself.
             let clearest = min(transmittance.r, min(transmittance.g, transmittance.b));
             let under = (1.0 - ts.a) * frame.under.a * saturate((1.0 - clearest) * 16.0);

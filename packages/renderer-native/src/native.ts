@@ -45,6 +45,8 @@ export interface NativeRendererHandle {
     accumEnd(): void;
     accumClear(): void;
     scene3DSample(id: number, of: number, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number): void;
+    scene3DMark(id: number, made: Uint32Array, entry: number, r: number, g: number, b: number, a: number): void;
+    scene3DAt(id: number, u: number, v: number): Uint32Array | null;
     readPixels(): Uint8Array;
     exportBegin(options: VideoExportOptions): string;
     exportFrame(): void;

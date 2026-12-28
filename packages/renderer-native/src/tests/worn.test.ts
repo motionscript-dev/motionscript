@@ -7,7 +7,7 @@ import { adapter, lab, model, most } from "./lab.js";
 
 const { box } = Solid;
 type Body = ReturnType<typeof box>;
-const black = (where: MaterialLayer3D["where"], more: Partial<MaterialLayer3D> = {}): MaterialLayer3D => ({ where, changes: [{ slot: "color", color: "#000000" }], ...more });
+const black = (where: MaterialLayer3D["where"], more: Partial<MaterialLayer3D> = {}): MaterialLayer3D => ({ where, material: { fill: "#000000" }, ...more });
 const seen = (from: [number, number, number], g: Graphics3D, high = 1.6) => new Scene3D().orthographic({ position: from, target: [0, 0, 0], frustumHeight: high }).tone({ mapping: "none" }).light({ type: "ambient", intensity: 1 }).draw(g);
 const worn = (layers: readonly MaterialLayer3D[]) => ({ type: "lit", fill: "#ffffff", roughness: 1, layers }) as const;
 /** How far two pictures are apart, 0-255 a pixel. */

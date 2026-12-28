@@ -428,7 +428,7 @@ export type {
     Mirror3D,
     MaterialCommon3D,
     MaterialLayer3D,
-    MaterialLayerChange3D,
+    LayerMaterial3D,
     MaterialLayerWhere3D,
     MaterialLayerPattern3D,
     CheckedMaterialLayers3D,
@@ -905,6 +905,7 @@ export type {
 export type {
     NodeOverride,
 } from '../runtime/playback-controller';
+export type { MaterialMark, MaterialPlace } from '../runtime/material-place';
 export type {
     TreeState,
 } from '../project';

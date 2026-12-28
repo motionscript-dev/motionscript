@@ -8,11 +8,11 @@ process.env.MS_GPU_TIMERS = "1";
 
 /** The page's side, from the renderer's source; see gpu.test.ts. */
 const source = (path: string) => import(/* @vite-ignore */ new URL(`../../../renderer/web/src/${path}`, import.meta.url).href);
-const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new () => { attach(renderer: unknown, memory: unknown, width: number, height: number): void; sync(doc: unknown): void; prepare3d(look: object): Promise<void>; readPixels(): Promise<Uint8Array>; stats(): Record<string, number>; shaderIssues3d(): RenderIssue[] } };
+const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new () => { attach(renderer: unknown, memory: unknown, width: number, height: number): void; sync(doc: unknown): void; prepare3d(look: object): Promise<void>; readPixels(): Promise<Uint8Array>; materialAt(id: number, u: number, v: number): Promise<Place | null>; stats(): Record<string, number>; shaderIssues3d(): RenderIssue[] } };
 const { readLook3D } = (await source("r3d/looks.ts")) as { readLook3D(look: object): object };
 const { SolidStore } = (await source("r3d/solid-store.ts")) as { SolidStore: new (host: object) => { begin(): void } };
 const { readGltf } = (await source("r3d/gltf.ts")) as { readGltf(file: Uint8Array, from: object): Promise<unknown> };
-const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; readonly images: Map<string, Loaded>; execute(callback: () => void): void; draw(g: Graphics2D): void } };
+const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; readonly images: Map<string, Loaded>; execute(callback: () => void): void; markMaterial(mark: object | null): void; draw(g: Graphics2D): void } };
 
 export const adapter = (() => {
     try {
@@ -24,6 +24,8 @@ export const adapter = (() => {
 })();
 
 export type Rgb = [number, number, number];
+/** A material as the page names it: the node that drew it, its part and which layer. */
+export interface Place { nodeId: string; part?: string; layer: number | null }
 /** A picture file as a storage adapter holds it once it is decoded. */
 export interface Loaded { bitmap: { width: number; height: number; data: Uint8Array }; bytes: Uint8Array; width: number; height: number }
 export interface Panorama { width: number; height: number; data: Uint16Array; sun?: { direction: Rgb; color: Rgb } }
@@ -127,7 +129,9 @@ export function lab(size = SIZE, page?: string) {
     };
     /** The passes the last frame ran; none where they can't be timed. */
     const passes = () => (ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.flatMap((image) => (image.scene3d ? renderer.scene3d_times(image.id).map((p) => p.pass) : []));
-    return { images: ctx.images, draw, flat, ahead, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
+    /** Which material shows at `u`, `v` of the scene last drawn. */
+    const at = (u: number, v: number) => backend.materialAt((ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.find((image) => image.scene3d)!.id, u, v);
+    return { images: ctx.images, draw, at, mark: (mark: (Place & { color: string }) | null) => ctx.markMaterial(mark), flat, ahead, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
 }
 
 /** Normals through pixel centres, over the side of the sphere that is seen. */

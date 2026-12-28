@@ -13,6 +13,8 @@ import type {
     NodeTextLayout,
     PlaybackController,
     AssetTimelineResult,
+    MaterialMark,
+    MaterialPlace,
     ProjectDocument,
     ReparentPlacement,
     SceneView,
@@ -236,6 +238,10 @@ export interface Player {
      * not the document's: a screenshot or an export shows the frame.
      */
     setSceneView(view: SceneView | null): void;
+    /** Which material of a 3D node shows under `point`. The answer comes from the GPU: ask once a frame at most. */
+    materialAt(point: Vector2): Promise<MaterialPlace | null>;
+    /** Show where a material is, or nothing (`null`). Like {@link setSceneView}, never in a screenshot or an export. */
+    markMaterial(mark: MaterialMark | null): void;
     /** Points of the scene in the 3D viewport at `path`, in viewport space; `null` entries are behind the camera. */
     projectScene3D(path: string, points: readonly Vector3[]): (Vector2 | null)[] | null;
 }
@@ -533,6 +539,8 @@ export function useMotionPlayer(options: MotionPlayerOptions): Player {
                 sceneViewRef.current = view;
                 controllerRef.current?.setSceneView(view);
             },
+            materialAt: (point: Vector2) => controllerRef.current?.materialAt(point) ?? Promise.resolve(null),
+            markMaterial: (mark: MaterialMark | null) => controllerRef.current?.markMaterial(mark),
             projectScene3D: (path: string, points: readonly Vector3[]) =>
                 controllerRef.current?.projectScene3D(path, points) ?? null,
         };

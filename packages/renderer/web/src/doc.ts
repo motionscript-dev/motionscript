@@ -1,4 +1,4 @@
-import type { DotGridFillResolved, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
+import type { DotGridFillResolved, DrawnMaterialPlace, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
 import type { ModelFile } from "./r3d/gltf";
 import type { SolidStore } from "./r3d/solid-store";
 import type { SkySun } from "./r3d/sun";
@@ -70,6 +70,10 @@ export interface ImageAsset {
     scale3d?: number;
     /** A sampled frame's subframe, for a 3D scene: shift x, y in its texels, lens point x, y, light point x, y, and how much of a light's width it stands for; last, whether only soft boxes are sampled. */
     sample3d?: [number, number, number, number, number, number, number, boolean?];
+    /** The viewport a 3D scene is of, and how much of the scene drawn is its box, across and down, where that is not all. */
+    of3d?: { nodeId: string; box?: [number, number] };
+    /** What a host marks over a 3D scene. */
+    mark3d?: DrawnMaterialPlace & { color: RGBA };
     /** A 3D scene whose node a subframe's capture replaced: nothing draws it, so it is not encoded. */
     dropped?: boolean;
     /** What the 3D scene's textures come from: images by their `src`, and

@@ -6,6 +6,8 @@ import { compose, type ModelChannel, type ModelFile, type ModelGeometry, type Mo
 export interface ModelPart {
     primitive: ModelPrimitive;
     material: Material3D;
+    /** The name it has a material of its own by. */
+    own?: string;
     /** Where it is in the model, one column-major matrix a copy. */
     matrices: Float32Array;
     /** How many metres a unit of its vertices is along each axis, as the file at rest places it: what its pictures' size is measured by. */
@@ -47,7 +49,7 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
         const mesh = file.meshes[node.mesh];
         for (const [j, primitive] of mesh.primitives.entries()) {
             const { name, material } = file.materials[primitive.material];
-            const named = ownMaterial(own, apart ? meshKey(i, j) : undefined, node.name, mesh.name, name);
+            const by = ownName(own, apart ? meshKey(i, j) : undefined, node.name, mesh.name, name);
             const skinned = node.skin !== undefined && primitive.geometry.skin !== undefined;
             const joints = skinned ? jointsOf(node.skin!) : undefined;
             const placed = world.subarray(i * 16, i * 16 + 16);
@@ -60,7 +62,8 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
             const given = pose[i].weights ?? [];
             parts.push({
                 primitive,
-                material: named ? partMaterial3D(material, named) : material,
+                material: by === undefined ? material : partMaterial3D(material, own[by]!),
+                own: by,
                 matrices,
                 unit: skinned ? units.skins[node.skin!] : units.nodes[i],
                 joints,
@@ -123,9 +126,13 @@ const MESH_KEY = "review:mesh:";
 /** What reaches one primitive of one node, whatever names it shares: `colourGlb` counts them the same. */
 export const meshKey = (node: number, primitive: number): string => `${MESH_KEY}${node}:${primitive}`;
 
+function ownName(parts: MaterialParts3D, ...names: (string | undefined)[]): string | undefined {
+    return names.find((n) => n !== undefined && Object.hasOwn(parts, n) && parts[n]);
+}
+
 /** What `parts` say of a primitive, by its node's name, its mesh's or its material's. */
 export function ownMaterial(parts: MaterialParts3D, ...names: (string | undefined)[]): Material3D | undefined {
-    const name = names.find((n) => n !== undefined && Object.hasOwn(parts, n));
+    const name = ownName(parts, ...names);
     return name === undefined ? undefined : parts[name];
 }
 

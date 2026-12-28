@@ -78,7 +78,8 @@ Conversions use `clipFrameToTime` / `clipTimeToFrame` (`runtime/frame-time.ts`; 
 
 **Editor surface** (`PlaybackController`, current track only)
 - `getTreeState`, `getNodeBox(es)`, `pickNode`, `getTextLayout` read the evaluator's current track (topmost visual track on screen, else the last there was). `NodeBox.id` changes on every rebuild; key across rebuilds by `path`.
-- **`setNodeOverride` writes straight onto live props**, re-applied after every evaluation. The timeline restores only what its commands write, so `clearNodeOverrides` rebuilds the track to drop them. It is for a pointer-rate drag; commit the value to the document on drop.
+- **`setNodeOverride` writes straight onto live props**, re-applied after every evaluation. The timeline restores only what its commands write, so `clearNodeOverrides` rebuilds the track to drop them. What an override names (a picture, a model) is on no track's asset timeline, so the controller declares the overridden node again and a paused `repaint` keeps the last whole frame until those are loaded, then paints. It is for a pointer-rate drag or a preview; commit the value to the document on drop.
+- **`materialAt` and `markMaterial` name a material by `path`, `part` and `layer`** (`runtime/material-place.ts`), `layer` being its place in the list as written, topmost first, so a hidden layer keeps its number. What it answers is read back from the GPU for the frame last drawn: ask once a frame at most. A mark is dropped while a capture draws (`capturing`), as a scene view is, and an exporter has a session of its own.
 
 ## Where to look
 

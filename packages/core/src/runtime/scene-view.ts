@@ -38,6 +38,8 @@ export interface SceneView {
 
 /** What a backend needs to draw a {@link SceneView}. */
 export interface SceneViewDraw {
+    /** The viewport's id. */
+    nodeId: string;
     rect: Box;
     inset: Box | null;
     background: Color;

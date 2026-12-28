@@ -60,10 +60,14 @@ describe("what a renderer compiles for a scene", () => {
     });
 
     it("tells layers on edges, creases and top from the rest, and pictures that hide their repeat", () => {
-        const on = (...where: string[]) => lit({ layers: where.map((w) => ({ where: w, changes: [{ slot: "metal" }] })) } as LitMaterial3D);
+        const on = (...where: string[]) => lit({ layers: where.map((w) => ({ where: w, material: { metalness: 1 } })) } as LitMaterial3D);
         expect(on("edges")).toBe(on("creases", "all", "top"));
         expect(new Set([on("all"), on("top"), on("edges")]).size).toBe(3);
         expect(on("rim", "bottom")).toBe(on("all"));
+        const layers = (...of: LitMaterial3D[]) => lit({ layers: of.map((material) => ({ material })) } as LitMaterial3D);
+        expect(layers({ fill: "red" }, { roughness: 0.2 })).toBe(layers({ fill: "blue", metalness: 1 }));
+        expect(new Set([layers({ fill: "red" }), layers({ coat: {} }), layers({ glass: {} }), layers({ maps: { color: "a.png" } })]).size).toBe(4);
+        expect(lit({ strength: 0.5, layers: [{ material: { fill: "red" } }] })).not.toBe(layers({ fill: "red" }));
         const wall = (maps: object) => lit({ maps: { color: "a.png", size: 1, ...maps } });
         expect(wall({ breakup: true })).toBe(wall({ breakup: true, breakupGrid: [5, 7] }));
         expect(wall({ breakup: true })).not.toBe(wall({}));

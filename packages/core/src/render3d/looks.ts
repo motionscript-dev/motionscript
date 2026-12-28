@@ -4,8 +4,8 @@ import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import { isGpuTextureRef3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D, SurfaceMaterial3D } from "./material";
-import { onFolds3D } from "./material-layers";
-import { isBasicLit, isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
+import { isBasicLit, isLitMaterial3D, onFolds3D, partMaterial3D, resolveLitMaterial3D, type ResolvedLitMaterial3D } from "./material-lit";
+import type { MaterialLayer3D } from "./material-layers";
 import type { Scene3D } from "./scene3d";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
 
@@ -161,13 +161,12 @@ function bareLit(material: LitMaterial3D): LitMaterial3D {
         if (m.placement.size || m.placement.projection !== "uv") maps.size = 1;
         if (m.placement.breakup) maps.breakup = true;
     }
-    // What lands on edges and on top is painted by another program than the rest.
-    const where = onFolds3D(material) ? { where: "edges" } : m.layers.some((l) => l.where === "top") ? { where: "top" } : {};
     return {
         ...common(material),
         ...(m.roughness < ROUGHEST_MIRRORING && SMOOTH),
         ...(m.shading !== "lit" && { shading: m.shading }),
         ...((below1(m.opacity) || seesThrough(m.color)) && { opacity: 0.5 }),
+        ...(m.strength < 1 && { strength: 0.5 }),
         ...(tint && { fill: bareTexture(tint) }),
         ...(Object.keys(maps).length > 0 && { maps: maps as MaterialMaps3D }),
         ...(m.relief.height !== 0 && m.maps.height !== undefined && { relief: { height: 1 } }),
@@ -178,8 +177,38 @@ function bareLit(material: LitMaterial3D): LitMaterial3D {
         ...(m.brushed.amount !== 0 && { brushed: brush ? { map: bareTexture(brush) } : {} }),
         ...(m.film.amount > 0 && { film: film ? { map: bareTexture(film) } : {} }),
         ...(m.mirror.amount > 0 && { mirror: m.mirror.fade > 0 ? { fade: 1 } : {} }),
-        ...(m.layers.length > 0 && { layers: [{ ...where, changes: [{ slot: "roughness", amount: 1 }] }] }),
+        ...(m.layers.length > 0 && { layers: [bareLayers(material, m.layers)] }),
     } as LitMaterial3D;
+}
+
+/** One layer with all that any of them has: what a stack compiles is the union of its layers. */
+function bareLayers(material: LitMaterial3D, layers: ResolvedLitMaterial3D["layers"]): MaterialLayer3D {
+    const any = (has: (m: ResolvedLitMaterial3D) => boolean) => layers.some((l) => has(l.material));
+    const map = (key: keyof ResolvedLitMaterial3D["maps"]) => layers.map((l) => l.material.maps[key]).find((t) => t !== undefined);
+    const maps: Record<string, unknown> = {};
+    for (const key of ["color", "normal", "roughness", "metalness", "opacity"] as const) {
+        const texture = map(key);
+        if (texture !== undefined) maps[key] = bareTexture(texture);
+    }
+    // Pictures that lie by metres ask the mesh how its uvs do.
+    if (Object.keys(maps).length > 0 && any((m) => m.placement.projection === "uv" && m.placement.size !== null)) maps.size = 1;
+    return {
+        // What lands on edges and on top is painted by another program than the rest.
+        ...(onFolds3D(material) ? { where: "edges" } : layers.some((l) => l.where === "top") ? { where: "top" } : {}),
+        material: {
+            ...(layers.some((l) => l.whole) && { fill: "#ffffff" }),
+            roughness: 1,
+            ...(layers.some((l) => l.states.ior && l.material.ior !== 1.5) && { ior: 1.4 }),
+            ...(any((m) => m.emission !== undefined && !isBlack(m.emission)) && { emission: "#ffffff" }),
+            ...(Object.keys(maps).length > 0 && { maps: maps as MaterialMaps3D }),
+            ...(any((m) => m.coat.amount > 0) && { coat: {} }),
+            ...(any((m) => m.sheen.amount > 0 && !isBlack(m.sheen.color)) && { sheen: {} }),
+            ...(any((m) => m.subsurface.amount > 0 && m.subsurface.radius > 0) && { subsurface: {} }),
+            ...(any((m) => m.glass.amount > 0) && { glass: {} }),
+            ...(any((m) => m.brushed.amount !== 0) && { brushed: {} }),
+            ...(any((m) => m.film.amount > 0) && { film: {} }),
+        },
+    };
 }
 
 /** A part states a change to a material of the file's, which only the renderer has read. */

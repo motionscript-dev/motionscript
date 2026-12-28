@@ -71,7 +71,6 @@ impl W {
     /// v14: nothing around the scene, no ground, and neither indirect light, air nor effects.
     fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0).u(0).u(0) }
     /// v23: what a layer has that neither wears nor moves toward anything but 1.
-    fn bare_layer(&mut self) -> &mut Self { self.f(0.0).f(0.0).f(0.0).f(0.0).f(1.0).f(1.0) }
     /// A lit (0), unlit (1) or toon (2) material with nothing but a colour and roughness.
     fn material(&mut self, ty: u32, color: [f32; 4]) -> &mut Self {
         self.common(ty, color, 0).lit(0)
@@ -79,9 +78,9 @@ impl W {
     fn common(&mut self, ty: u32, color: [f32; 4], flags: u32) -> &mut Self {
         self.u(ty).u(flags).color(Some(color)).f(f32::NAN).u(0).f(f32::NAN)
     }
-    /// Roughness, metalness, emission and its strength, environment, ior, which groups follow.
+    /// Strength, roughness, metalness, emission and its strength, environment, ior, which groups follow.
     fn lit(&mut self, groups: u32) -> &mut Self {
-        self.f(0.4).f(0.0).color(None).f(1.0).f(1.0).f(1.5).u(groups)
+        self.f(1.0).f(0.4).f(0.0).color(None).f(1.0).f(1.0).f(1.5).u(groups)
     }
 }
 
@@ -326,18 +325,20 @@ fn decodes_a_material_stack() {
     let mesh = |w: &mut W| {
         w.u(5).cube();
     };
-    // Bottom first: dirt (bottom, noise, a colour and roughness), then wear (rim, a picture, metal).
+    // Bottom first: dirt (bottom, noise, a colour and roughness), then wear (rim, a picture, metal and a coat).
     let stack = |w: &mut W, layers: u32| {
         w.u(layers);
         for i in 0..layers {
             if i % 2 == 0 {
                 w.u(3 | (1 << 4)).f(0.8).f(0.5).f(3.0).f(0.0);
                 w.u(0);
-                w.color(Some([1.0, 1.0, 1.0, 1.0])).f(0.5).f(0.6).f(0.0).bare_layer();
+                w.f(0.0).f(0.0).f(0.0).f(0.0).u(2047).color(Some([1.0; 4]));
+                w.f(1.0).f(0.6).f(0.0).color(None).f(1.0).f(1.0).f(1.5).u(0);
             } else {
                 w.u(1 | (2 << 4)).f(1.0).f(0.7).f(2.0).f(0.0);
                 w.u(1).u(9).u(1 | (1 << 2) | 16).f(2.0).f(0.0).f(0.0).f(0.0).f(2.0).f(0.0);
-                w.color(None).f(0.0).f(0.0).f(1.0).f(0.01).f(0.25).f(0.05).f(-0.001).f(0.4).f(0.9);
+                w.f(0.01).f(0.25).f(0.05).f(-0.001).u(2 * (scene::STATES_METALNESS | scene::STATES_COAT)).color(None);
+                w.f(1.0).f(1.0).f(1.0).color(None).f(1.0).f(1.0).f(1.5).u(4).f(0.5).f(0.1);
             }
         }
     };
@@ -355,15 +356,15 @@ fn decodes_a_material_stack() {
     let dirt = &layers[0];
     assert_eq!((dirt.place, dirt.pattern), (scene::LayerWhere::Bottom, scene::LayerPattern::Noise));
     assert_eq!((dirt.strength, dirt.spread, dirt.scale, dirt.seed), (0.8, 0.5, 3.0, 0.0));
-    assert_eq!((dirt.color, dirt.roughness, dirt.metal), (Some((Vec3::ONE, 0.5)), 0.6, 0.0));
+    assert_eq!((dirt.whole, dirt.states, dirt.material.color, dirt.material.roughness, dirt.material.metalness), (true, 1023, Vec3::ONE, 0.6, 0.0));
     assert_eq!(dirt.picture, None);
     let wear = &layers[1];
     assert_eq!((wear.place, wear.pattern, wear.strength, wear.spread, wear.scale), (scene::LayerWhere::Rim, scene::LayerPattern::Picture, 1.0, 0.7, 2.0));
     let (picture, rows) = wear.picture.expect("a picture");
     assert_eq!(rows, [2.0, 0.0, 0.0, 0.0, 2.0, 0.0]);
     assert_eq!((picture.texture, picture.wrap_s, picture.wrap_t, picture.flip_y), (9, 1, 1, true));
-    assert_eq!((wear.color, wear.metal), (None, 1.0));
-    assert_eq!((wear.width, wear.sized, wear.softness, wear.height, wear.to), (0.01, 0.25, 0.05, -0.001, [0.4, 0.9]));
+    assert_eq!((wear.whole, wear.states, wear.material.metalness, wear.material.coat.amount), (false, scene::STATES_METALNESS | scene::STATES_COAT, 1.0, 0.5));
+    assert_eq!((wear.width, wear.sized, wear.softness, wear.height), (0.01, 0.25, 0.05, -0.001));
 
     // Past eight layers the stream is refused.
     let mut w = W(Vec::new());

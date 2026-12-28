@@ -213,6 +213,26 @@ impl NativeRenderer {
         self.core.scene3d_sample(id, ms_render3d::Sample3D { active: of > 0, boxes: of == 2, jitter, lens, light, part });
     }
 
+    /// Marks a material over 3D scene `id` (`Renderer::scene3d_mark` of the WASM build).
+    pub fn scene3d_mark(&mut self, id: u32, made: &[u32], entry: u32, color: [f32; 4]) {
+        self.core.scene3d_mark(id, made, entry, color);
+    }
+
+    /// Which material of 3D scene `id` is at a point of its image, across and down from 0 to 1: the op, which of its materials, which entry.
+    pub fn scene3d_at(&mut self, id: u32, u: f32, v: f32) -> Result<Option<[u32; 3]>, String> {
+        let Some(picked) = self.core.gpu.scene3d_at(id, u, v) else { return Ok(None) };
+        let (tx, rx) = std::sync::mpsc::channel();
+        picked.buffer.slice(..).map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        self.wait_gpu()?;
+        self.check()?;
+        rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("map failed: {e}"))?;
+        let found = picked.read(&picked.buffer.slice(..).get_mapped_range().map_err(|e| format!("map range failed: {e:?}"))?);
+        picked.buffer.destroy();
+        Ok(found)
+    }
+
     /// Draws the current scene into `view`, an `Rgba8Unorm` texture the size
     /// of this renderer, and submits. `extra` records after the frame in the
     /// same submission (a conversion or copy of the result).

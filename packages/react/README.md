@@ -44,7 +44,7 @@ export function App() {
 - **`useMotionPlayer`**: opens a session on an engine and gives you the
   transport for it — `play`/`pause`/`seek`/`speed`/`mute`/`loop`, the duration,
   build errors, and the editor surface (`getTreeState`, `pickNode`,
-  `setNodeOverride`, `getTrackSpans`, …). A new `document` is reconciled onto the
+  `setNodeOverride`, `materialAt`, `getTrackSpans`, …). A new `document` is reconciled onto the
   running session and the player keeps its place — the playhead stays put
   (clamped if the timeline got shorter) and playback carries on. The session
   patches only what the edit touched: a track whose clip is unchanged keeps its

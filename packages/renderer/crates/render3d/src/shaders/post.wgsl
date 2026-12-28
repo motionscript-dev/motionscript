@@ -19,13 +19,13 @@ struct PostU {
     size: vec4<f32>,
     // dof: focus, blur for each |d - focus| / d as a share of the height, widest blur (px). outline: half thickness (id texels), id texels per pixel.
     a: vec4<f32>,
-    // outline: the colour
+    // outline, mark: the colour
     b: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: PostU;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var src_sampler: sampler;
-// view distance, or object ids
+// view distance, object ids, or how much of a mark there is
 @group(0) @binding(3) var data: texture_2d<f32>;
 
 const GOLDEN: f32 = 2.399963229728653;
@@ -117,5 +117,12 @@ fn fs_outline(o: Out) -> @location(0) vec4<f32> {
         }
     }
     let alpha = covered / f32(k * k) * u.b.a;
+    return vec4<f32>(u.b.rgb * alpha, alpha);
+}
+
+// The place of a material, tinted, over the finished picture.
+@fragment
+fn fs_mark(o: Out) -> @location(0) vec4<f32> {
+    let alpha = at(vec2<i32>(o.pos.xy)) * u.b.a;
     return vec4<f32>(u.b.rgb * alpha, alpha);
 }

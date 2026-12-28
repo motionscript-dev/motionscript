@@ -44,6 +44,7 @@ mod looks;
 mod materials;
 mod meshes;
 mod mirror;
+mod covers;
 mod packs;
 mod panels;
 mod pipelines;
@@ -54,6 +55,7 @@ mod shared;
 mod stack;
 mod targets;
 mod textures;
+mod traced;
 mod uniforms;
 mod user;
 use camera::{Blur, Eye};
@@ -71,8 +73,9 @@ use materials::*;
 use meshes::*;
 use mirror::{Mirror, Stand};
 pub use mirror::flat_plane;
+use covers::Covers;
 use packs::Packs;
-use pipelines::{Into, PipeKey, Switches};
+use pipelines::{Into, PipeKey, Switches, Told};
 use plan::{Plan, SceneGroups};
 use scene_passes::Frame;
 pub use shared::Shared3D;
@@ -82,6 +85,7 @@ use targets::{Layers, Pictures, Prepass, SceneTarget, Seen, Wide, mip_levels};
 pub(crate) use textures::sampler_key;
 pub use textures::TextureKind;
 use textures::*;
+pub use traced::{Mark3D, Picked};
 use uniforms::*;
 use user::{ENGINE_SIZE, EngineU, GpuMesh, MESH_SHAPE, UserDraw, UserUniforms, VertexShape, engine_bytes};
 
@@ -141,6 +145,7 @@ pub struct Renderer3D {
     uploaded: std::collections::HashSet<u32>,
     /// One-channel pictures packed together.
     packs: Packs,
+    covers: Covers,
     map_groups: HashMap<MapKey, wgpu::BindGroup>,
     /// The same for user shaders: the first two maps.
     user_map_groups: HashMap<MapKey, wgpu::BindGroup>,
@@ -149,6 +154,7 @@ pub struct Renderer3D {
     mirror_frame_buf: wgpu::Buffer,
     wide_frame_buf: wgpu::Buffer,
     post_frame_buf: wgpu::Buffer,
+    traced_frame_buf: wgpu::Buffer,
     draw_buf: wgpu::Buffer,
     draw_cap: u64,
     inst_buf: wgpu::Buffer,
@@ -204,6 +210,9 @@ pub struct Renderer3D {
     pub stats: Stats,
     /// The subframe the next draw is (see `sample.rs`).
     pub sample: crate::sample::Sample3D,
+    /// What a host shows the place of, over the finished picture.
+    pub mark: Option<Mark3D>,
+    marked: Option<traced::MarkTarget>,
     /// Material layer stacks: this frame's blocks and the pictures' atlases.
     stacks: Stacks,
     timers: Option<Timers>,
@@ -213,7 +222,7 @@ pub struct Renderer3D {
 // its JS object, which a WASM heap rarely prompts: what a scene owns goes with it.
 impl Drop for Renderer3D {
     fn drop(&mut self) {
-        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
+        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.traced_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
             b.destroy();
         }
         self.scratch.destroy();
@@ -221,6 +230,7 @@ impl Drop for Renderer3D {
         self.gpu.destroy();
         self.stacks.destroy();
         self.packs.destroy();
+        self.covers.destroy();
         for id in &self.uploaded {
             self.textures[id].texture().destroy();
         }
@@ -232,6 +242,7 @@ impl Drop for Renderer3D {
         self.wide.iter().for_each(Wide::destroy);
         self.seen.iter().for_each(Seen::destroy);
         self.pictures.iter().for_each(Pictures::destroy);
+        self.marked.iter().for_each(traced::MarkTarget::destroy);
         self.environments.destroy();
         self.deformed.values().for_each(Deformed::destroy);
         self.felt.values().for_each(GpuFelt::destroy);
@@ -275,6 +286,7 @@ impl Renderer3D {
         let mirror_frame_buf = buffer(device, "r3d-frame-mirror", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let wide_frame_buf = buffer(device, "r3d-frame-wide", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let post_frame_buf = buffer(device, "r3d-frame-post", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let traced_frame_buf = buffer(device, "r3d-frame-traced", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let user_cap = 4 * UNIFORM_STRIDE;
         let user_buf = buffer(device, "r3d-user", user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let no_order = buffer(device, "r3d-no-order", 16, wgpu::BufferUsages::STORAGE);
@@ -293,6 +305,7 @@ impl Renderer3D {
         let shadow_group = make_dyn_group(device, &shared.shadow_layout, &shadow_pass_buf, "r3d-shadow", 64);
         let mut textures = HashMap::new();
         textures.insert(WHITE.0, shared.white.clone());
+        textures.insert(NO_ARRAY.0, shared.no_layers.clone());
         Renderer3D {
             shared: shared.clone(),
             device: device.clone(),
@@ -302,12 +315,14 @@ impl Renderer3D {
             textures,
             uploaded: Default::default(),
             packs: Packs::default(),
+            covers: Covers::default(),
             map_groups: HashMap::new(),
             user_map_groups: HashMap::new(),
             frame_buf,
             mirror_frame_buf,
             wide_frame_buf,
             post_frame_buf,
+            traced_frame_buf,
             draw_buf,
             draw_cap,
             inst_buf,
@@ -349,6 +364,8 @@ impl Renderer3D {
             scene: Scene::default(),
             stats: Stats::default(),
             sample: Default::default(),
+            mark: None,
+            marked: None,
             stacks,
             timers: Timers::new(device),
         }
@@ -557,6 +574,7 @@ impl Renderer3D {
             let PostDesc::Outline { color, thickness } = p else { continue };
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);
         }
+        self.draw_mark(encoder, target, width, height, &f, &frame);
 
         self.issues.append(self.refusals.get_mut());
         self.sweep();

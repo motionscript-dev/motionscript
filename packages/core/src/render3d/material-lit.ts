@@ -2,8 +2,8 @@ import { isColorString, type Color } from "@/attributes/shape/fill/color/parser"
 import { colorOps } from "@/attributes/shape/fill/lerp";
 import { didYouMean } from "@/util/nearest-word";
 import { isGradientFill3D, lerpFill3D, resolveFill3D, type Fill3D, type ResolvedFill3D } from "./fill3d";
-import type { FillSpan3D, LitMaterial3D, Material3D, MaterialOptions3D } from "./material";
-import { checkMaterialLayers3D, lerpMaterialLayers3D, type ResolvedMaterialLayer3D } from "./material-layers";
+import type { FillSpan3D, LayerMaterial3D, LitMaterial3D, Material3D, MaterialOptions3D } from "./material";
+import { checkLayers, lerpLayers, liesOnFolds, type CheckedMaterialLayers3D, type LayerMaterials, type MaterialLayer3D, type ResolvedMaterialLayer3D } from "./material-layers";
 import { BASIC_FIELDS, COMMON_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, movedOption, MOVED_KINDS, OWN_FIELDS, unknownOfKind, type MaterialField, type MaterialGroup } from "./material-table";
 import { isNoiseTexture3D, type DataTexture3D, type ImageTexture3D, type NoiseTexture3D, type SurfaceTexture3D, type Texture3D, type TextureProjection3D } from "./texture";
 
@@ -141,6 +141,27 @@ export function lerpMaterial3D<T extends Material3D | undefined>(from: T, to: T,
     return out as T;
 }
 
+const LAYERS: LayerMaterials = {
+    resolve: (material) => resolveLitMaterial3D(material),
+    lerp: (from, to, t) => lerpMaterial3D<LayerMaterial3D & LitMaterial3D>(from, to, t),
+};
+
+/** Checks a material's `layers` and resolves the ones that draw, bottom first. Never throws: one it can't draw is left out and said why in `issues`. */
+export function checkMaterialLayers3D(layers: unknown): CheckedMaterialLayers3D {
+    return checkLayers(layers, LAYERS);
+}
+
+/** Tweens a stack of layers, layer by layer. */
+export function lerpMaterialLayers3D(from: readonly MaterialLayer3D[] | undefined, to: readonly MaterialLayer3D[] | undefined, t: number): readonly MaterialLayer3D[] | undefined {
+    return lerpLayers(from, to, t, LAYERS);
+}
+
+/** Whether something of a material lies on a mesh's edges or in its creases. */
+export function onFolds3D(material: unknown): boolean {
+    const layers = (material as { layers?: unknown } | null | undefined)?.layers;
+    return Array.isArray(layers) && layers.some(liesOnFolds) && checkMaterialLayers3D(layers).layers.some(liesOnFolds);
+}
+
 type Parts = Readonly<Record<string, Material3D>>;
 
 /** The materials of a mesh's parts, part by part. One that is new or goes changes from or to what `mesh` is made of; without it, at the end. */
@@ -198,6 +219,8 @@ export interface ResolvedLitMaterial3D {
     readonly roughness: number;
     readonly metalness: number;
     readonly opacity: number | undefined;
+    /** How solid it is where no layer lies on it. */
+    readonly strength: number;
     readonly emission: Color | undefined;
     readonly emissionStrength: number;
     readonly ior: number;
@@ -252,7 +275,7 @@ export function resolveLitMaterial3D(material: LitMaterial3D): ResolvedLitMateri
 const OWN_PLACE = ["repeat", "offset", "rotation", "center"] as const;
 const SHARED_PLACE = ["size", "repeat", "offset", "rotation", "projection", "sharpness", "breakup", "breakupGrid"] as const;
 /** What only a lit surface has. */
-const LIT_ONLY = ["coat", "sheen", "subsurface", "glass", "brushed", "film", "mirror", "layers", "roughness", "metalness", "environment", "ior", "maps.roughness", "maps.metalness"] as const;
+const LIT_ONLY = ["coat", "sheen", "subsurface", "glass", "brushed", "film", "mirror", "layers", "strength", "roughness", "metalness", "environment", "ior", "maps.roughness", "maps.metalness"] as const;
 /** What a surface that isn't lit doesn't draw. */
 const UNDRAWN = {
     toon: LIT_ONLY,
@@ -363,6 +386,7 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         roughness: own("roughness") as number,
         metalness: m.metalness === undefined ? unsaidMetalness(maps) : own("metalness") as number,
         opacity: m.opacity === undefined ? undefined : own("opacity") as number,
+        strength: own("strength") as number,
         emission: color3("emission", m.emission),
         emissionStrength: own("emissionStrength") as number,
         ior: own("ior") as number,
@@ -596,9 +620,13 @@ export function isBasicLit(material: LitMaterial3D): boolean {
 export function texturesOfLit3D(material: LitMaterial3D): Texture3D[] {
     if (isBasicLit(material)) return [];
     const m = resolveLitMaterial3D(material);
-    const out: (Texture3D | undefined)[] = [...Object.values(m.maps), m.brushed.map, m.film.map, m.ramp, ...m.layers.map((layer) => layer.picture)];
+    const out: (Texture3D | undefined)[] = [...Object.values(m.maps), m.brushed.map, m.film.map, m.ramp, ...m.layers.flatMap(({ picture, material }) => [picture, ...Object.values(material.maps)])];
     // Hidden layers' too, so showing one draws at once.
-    if (Array.isArray(material.layers)) for (const layer of material.layers) if (layer?.hidden && layer.picture) out.push(layer.picture);
+    if (Array.isArray(material.layers)) for (const layer of material.layers) {
+        if (!layer?.hidden) continue;
+        out.push(layer.picture);
+        if (isObject(layer.material)) out.push(...texturesOfLit3D(layer.material));
+    }
     return out.filter((texture) => texture !== undefined);
 }
 
