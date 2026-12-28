@@ -48,7 +48,7 @@ export function focusEntry(): Type<StageFocus3D | undefined, FocusValue3D> {
 
 /** The `fStop` entry: sharp everywhere while unset. It opens and closes as light sees it, by one over the number. */
 export function fStopEntry(): Type<number | undefined> {
-    return optionalNumber({ min: 0.5, max: 32, step: 0.1, lerp: openedBy });
+    return optionalNumber({ min: 0.1, max: 32, step: 0.1, lerp: openedBy });
 }
 
 const wide = (n: number | undefined) => (n === undefined || !(n > 0) ? 0 : 1 / n);
