@@ -58,6 +58,28 @@ new Graphics3D().sphere({ radius: 1, material: Mat.shader(RUST, { uniforms: { am
 
 Start from `new_surface(in)` and `new_vertex(in)` and change what you need.
 
+### The same noise in code
+
+`noise`, `fbm`, `noise3` and `fbm3` are also functions of the SDK, and give the answers they give in a shader. So a shader can raise the ground or color it, and code can stand things on it:
+
+```ts
+import { fbm } from '@motionscript/sdk/v2';
+
+const height = (x: number, z: number) => fbm(x * 0.35, z * 0.35) * 5;
+```
+
+```wgsl
+fn height(p: vec2f) -> f32 { return fbm(p * 0.35) * 5.0; }
+```
+
+| In code | In a shader | |
+|---|---|---|
+| `noise(x, y)` | `noise(vec2f(x, y))` | Smooth bumps, one to a unit, from 0 to 1 |
+| `fbm(x, y)` | `fbm(vec2f(x, y))` | Five layers of `noise`, each finer and weaker: hills, clouds, rust. Below 1, and about 0.5 |
+| `noise3(x, y, z)`, `fbm3(x, y, z)` | the same with a `vec3f` | Through space, or with time as `z` |
+
+They have no seed: add a number to a coordinate for another place in the same noise. The `noise` of a [material](./materials), a solid or a scatter is a different one.
+
 `time` is the node's own clock: seconds since its span began. It is the same whether a frame is played, scrubbed or exported, and `render` need not read `ctx.time` for it.
 
 These functions are there to call:
@@ -74,7 +96,7 @@ These functions are there to call:
 | `scene_color(uv)`, `scene_depth(uv)` | The opaque scene behind, and how far away it is |
 | `reflection(uv)` | What a mirror sees, with `mirror: true`. Alpha is how much is covered |
 | `to_linear(c)`, `to_srgb(c)` | Colour conversion. Colour entries arrive in sRGB; shade in linear |
-| `hash`, `noise`, `fbm`, `voronoi`, `curl`, `fresnel`, `rotate`, `palette`, `sd_sphere`, `sd_box`, `smin` | A small library. A function of yours with the same name wins |
+| `hash`, `noise`, `fbm`, `hash3`, `noise3`, `fbm3`, `voronoi`, `curl`, `fresnel`, `rotate`, `palette`, `sd_sphere`, `sd_box`, `smin` | A small library. A function of yours with the same name wins |
 
 A surface with `fn surface` may also be coated or of glass, with `coat`, `glass` and `ior` as on a [lit material](./materials):
 

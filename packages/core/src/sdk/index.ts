@@ -869,6 +869,11 @@ export {
     ContextMap,
     Random,
     SeedGenerator,
+    // The noise a shader has, with the same answers.
+    noise,
+    fbm,
+    noise3,
+    fbm3,
     parseCSV,
     parseData,
     deprecate,

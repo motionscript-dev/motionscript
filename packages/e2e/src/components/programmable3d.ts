@@ -1,4 +1,4 @@
-import { component3d, Env, Fog, Geo, Gpu, Graphics3D, Mat, Tex, Types } from '@motionscript/sdk';
+import { component3d, Env, fbm, fbm3, Fog, Geo, Gpu, Graphics3D, Mat, noise, noise3, Tex, Types } from '@motionscript/sdk';
 import { OCEAN, SKY } from './ocean';
 
 /** Surfaces: one lit, one that displaces and casts its own shadow, one with its own light. */
@@ -101,5 +101,48 @@ fn drift(@builtin(global_invocation_id) id: vec3u) {
             .volume({ width: 3, height: 3, depth: 3, position: [0, 0.8, 0], material: Mat.volume('fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = sample_dye(in.uvw).x * 8.0; m.albedo = vec3f(0.9, 0.85, 0.8); return m; }', { textures: { dye: puff.textures.dye }, steps: 48 }) })
             .sphere({ radius: 0.4, position: [0.9, 0.6, 0.6], fill: '#b03a2e', roughness: 0.4 })
             .plane({ width: 12, height: 8, rotation: [-90, 0, 0], position: [0, -0.8, 0], fill: '#c8c2b5', roughness: 0.9 }));
+    },
+});
+
+const CELLS = [96, 54] as const;
+/** Four functions across, and down how far out the points lie: around the center, then further and further off. */
+const SPANS = [3, 40, 900, 20000] as const;
+
+function noiseSamples(): Float32Array {
+    const [w, h] = CELLS, out = new Float32Array(w * h * 4);
+    const by = [(x: number, y: number) => noise(x, y), (x: number, y: number) => fbm(x, y), noise3, fbm3];
+    for (let i = 0; i < w * h; i++) {
+        const col = i % w, row = Math.floor(i / w), span = SPANS[Math.floor(row / h * 4)]!;
+        // Off the grid of whole numbers, on both sides of zero.
+        const p = [((col * 0.6180339) % 1 * 2 - 1) * span, ((row * 0.7548777 + col * 0.31) % 1 * 2 - 1) * span, ((col * 0.5698403 + row * 0.17) % 1 * 2 - 1) * span].map(Math.fround);
+        out.set([p[0]!, p[1]!, p[2]!, by[Math.floor(col / w * 4)]!(p[0]!, p[1]!, p[2]!)], i * 4);
+    }
+    return out;
+}
+const SAMPLES = noiseSamples();
+const NOISE_AT = 'fn noise_at(which: u32, p: vec3f) -> f32 { switch which { case 0u: { return noise(p.xy); } case 1u: { return fbm(p.xy); } case 2u: { return noise3(p); } default: { return fbm3(p); } } }';
+
+/** Noise in code beside noise in a shader, in a kernel and in a surface: gray where all three agree, red where any does not. */
+export const NoiseAgrees = component3d({
+    key: 'noiseAgrees',
+    render: (ctx) => {
+        const [w, h] = CELLS;
+        const program = Gpu.program({
+            buffers: { samples: Gpu.buffer({ type: 'vec4f', count: w * h, init: SAMPLES }), worked: Gpu.buffer({ type: 'f32', count: w * h }) },
+            passes: [Gpu.kernel(`${NOISE_AT}
+@compute @workgroup_size(64) fn work(@builtin(global_invocation_id) id: vec3u) { worked[id.x] = noise_at((id.x % ${w}u) * 4u / ${w}u, samples[id.x].xyz); }`, { over: 'worked' })],
+        });
+        ctx.draw(new Graphics3D().plane({
+            width: 16, height: 9,
+            material: Mat.shader(`${NOISE_AT}
+fn shade(in: SurfaceIn) -> vec4f {
+    let cell = vec2u(vec2f(in.uv.x, 1.0 - in.uv.y) * vec2f(${w}.0, ${h}.0));
+    let i = min(cell.y * ${w}u + cell.x, ${w * h - 1}u);
+    let s = samples[i];
+    let here = noise_at(cell.x * 4u / ${w}u, s.xyz);
+    if (max(abs(here - s.w), abs(worked[i] - s.w)) > 1e-5) { return vec4f(1.0, 0.0, 0.0, 1.0); }
+    return vec4f(vec3f(s.w), 1.0);
+}`, { buffers: { samples: program.buffers.samples, worked: program.buffers.worked } }),
+        }));
     },
 });

@@ -218,6 +218,8 @@ Geo.parametric({
 * **`changes: []`** is a surface that never changes.
 * **Leave one out** and the surface stays as it was when that value moves, so list everything the functions read.
 
+For hills, [`fbm`](./shaders#the-same-noise-in-code) is a noise to start from, the same one shaders have.
+
 ### `Geo.edges` and `Geo.wireframe`
 
 Derived line geometry from another geometry. `edges` gives the hard edges only, which is a clean outline. `wireframe` gives every triangle edge.

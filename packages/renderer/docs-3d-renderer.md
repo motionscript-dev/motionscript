@@ -914,7 +914,7 @@ programs and simulations. The author writes functions; the renderer owns every b
 | Compile, per kind: API header, declared inputs, the mesh module with its hooks, library, the author's code last | `crates/renderer/src/user_shader3d.rs`, over `user_shader.rs` (naga, diagnostics, loop guard) |
 | The mesh module's hooks | `crates/render3d/src/hooks.rs`: text edits that must each land, whichever line ending the checkout gave the file (tested). The shipped module carries none of them, so a scene without user shaders is drawn as built-in scenes always are |
 | What authors call: `new_surface`, `main_light`, `scene_color`, `scene_depth`, `reflection`, `sky_light`, `light_at`… | `crates/renderer/src/shaders/surface_api.part.txt` |
-| The library (`noise`, `fbm`, `curl`, `fresnel`, `palette`…), added only where called and not declared, for 2D shaders too | `crates/renderer/src/shaders/lib.wgsl` |
+| The library (`noise`, `fbm`, `curl`, `fresnel`, `palette`…), added only where called and not declared, for 2D shaders too. Its hash is guarded so that every card rounds alike, and `noise`, `fbm`, `noise3` and `fbm3` equal core's `util/noise.ts` (e2e scene `noise-agrees`): change both or neither | `crates/renderer/src/shaders/lib.wgsl` |
 | Programs: layouts, resources, compute and raw passes, simulation replay and checkpoints | `crates/render3d/src/programs.rs` |
 | The frame: groups, pipelines, sky map, mirror, capture, post | `crates/render3d/src/renderer.rs`, `renderer/user.rs`, `passes.rs` |
 | Encoding: packed sources, program identity, issues with their node | `web/src/r3d/programs.ts` |

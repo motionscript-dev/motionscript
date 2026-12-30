@@ -20,7 +20,7 @@
 | `project/` | `ThemeTokens` (colour tokens and typography presets) a document carries (`config.ts`) and `TreeState` (`tree.ts`). |
 | `assets/` | Asset manifest, catalog, manager and `AssetIndex`. |
 | `platform/` | Seams a platform fills in: `Ticker`, `StorageAdapter`, `AudioSink`, `Exporter`. |
-| `util/` | Leaf helpers (`clamp01`, `Random`, ...). |
+| `util/` | Leaf helpers (`clamp01`, `Random`, ...). `noise.ts` is the shader library's noise in code, bit for bit: change neither side alone. |
 | `sdk/` | Named re-exports that form `@motionscript/sdk` (`@motionscript/core/sdk`). |
 
 Entry points (`package.json` `exports`): `.` (`src/index.ts`), `./sdk`, `./component` (`src/component.ts`, what a component package needs beyond the sdk: number formatting, text defaults, shape outlines, the orbit-camera lerps), `./photo3d`.

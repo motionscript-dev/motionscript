@@ -438,6 +438,7 @@ Coordinate systems, plots and marks from `@motionscript/math`; the gallery scene
 - [ ] `view3d-shader-surfaces`: 3D user shaders: a lit surface, a displaced one that casts its own shadow, and one with its own light (wgpu lane)
 - [ ] `view3d-ocean`: An ocean component: waves, a sky shader, refraction by depth and a planar mirror (wgpu lane)
 - [ ] `view3d-gpu-programs`: A generated texture, a mesh a kernel fills, and sorted particles (wgpu lane)
+- [ ] `noise-agrees`: `noise`, `fbm`, `noise3` and `fbm3` in code and in a shader, gray where they agree and red where they do not (wgpu lane)
 - [ ] `view3d-simulation`: A simulation with an animated wind, drawn as a lit volume in volumetric fog, with bloom (wgpu lane)
 - [ ] `view3d-environment`: An HDR panorama reflected at every roughness, lighting what is matt, blurred behind and turned (wgpu lane)
 - [ ] `view3d-model`: A glTF model: materials and textures, skinning and morphs posed at a time, copies, replaced materials, its geometry reused (wgpu lane)

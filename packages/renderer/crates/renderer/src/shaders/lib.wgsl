@@ -2,19 +2,34 @@
 // declares no such name, with the private functions (ms_lib_*) it needs. `//!` lines mark a block: its public name,
 // then the blocks it builds on. An author's own `noise` never changes another block: blocks call only ms_lib_*.
 
-//! hash
+//! ms_lib_exact
+fn ms_lib_exact(v: f32) -> f32 {
+    // The value as it is, rounded to 32 bits. A driver may run a multiply and the add beside it as one step with more
+    // digits, or multiply out `(i + 1) * k`, and a hash turns the last digit into another number altogether: noise then
+    // differs from card to card (NVIDIA's do this), and from `noise` in code (core `util/noise.ts`). No compiler sees
+    // through a comparison of the bits, which are never above those of the lowest finite number. What goes into a hash
+    // and what comes out are guarded too, or the caller's sums are folded in. The e2e scene `noise-agrees` checks it.
+    return bitcast<f32>(min(bitcast<u32>(v), 0xff7fffffu));
+}
+fn ms_lib_exact3(v: vec3f) -> vec3f { return bitcast<vec3f>(min(bitcast<vec3u>(v), vec3u(0xff7fffffu))); }
+fn ms_lib_exact4(v: vec4f) -> vec4f { return bitcast<vec4f>(min(bitcast<vec4u>(v), vec4u(0xff7fffffu))); }
+fn ms_lib_mix_hash(p: vec3f, r: vec3f) -> f32 {
+    let m = ms_lib_exact3(p * r);
+    let q = ms_lib_exact3(p + (ms_lib_exact(m.x + m.y) + m.z));
+    return ms_lib_exact(fract(ms_lib_exact(ms_lib_exact(q.x + q.y) * q.z)));
+}
+
+//! hash ms_lib_exact
 fn ms_lib_hash(p: vec2f) -> f32 {
-    var q = fract(vec3f(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
+    let q = fract(ms_lib_exact3(ms_lib_exact3(p.xyx) * 0.1031));
+    return ms_lib_mix_hash(q, ms_lib_exact3(q.yzx + 33.33));
 }
 fn hash(p: vec2f) -> f32 { return ms_lib_hash(p); }
 
-//! hash3
+//! hash3 ms_lib_exact
 fn ms_lib_hash3(p: vec3f) -> f32 {
-    var q = fract(p * 0.1031);
-    q += dot(q, q.zyx + 31.32);
-    return fract((q.x + q.y) * q.z);
+    let q = fract(ms_lib_exact3(ms_lib_exact3(p) * 0.1031));
+    return ms_lib_mix_hash(q, ms_lib_exact3(q.zyx + 31.32));
 }
 fn hash3(p: vec3f) -> f32 { return ms_lib_hash3(p); }
 
@@ -45,28 +60,29 @@ fn ms_lib_noise3(p: vec3f) -> f32 {
 }
 fn noise3(p: vec3f) -> f32 { return ms_lib_noise3(p); }
 
-//! fbm noise
+//! fbm noise ms_lib_exact
 fn ms_lib_fbm(p0: vec2f) -> f32 {
     var p = p0;
     var sum = 0.0;
     var amp = 0.5;
     for (var i = 0; i < 5; i++) {
         sum += amp * ms_lib_noise(p);
-        p = mat2x2f(1.6, 1.2, -1.2, 1.6) * p;
+        let m = ms_lib_exact4(vec4f(p * 1.6, p * 1.2));
+        p = vec2f(m.x - m.w, m.z + m.y);
         amp *= 0.5;
     }
     return sum;
 }
 fn fbm(p: vec2f) -> f32 { return ms_lib_fbm(p); }
 
-//! fbm3 noise3
+//! fbm3 noise3 ms_lib_exact
 fn ms_lib_fbm3(p0: vec3f) -> f32 {
     var p = p0;
     var sum = 0.0;
     var amp = 0.5;
     for (var i = 0; i < 5; i++) {
         sum += amp * ms_lib_noise3(p);
-        p = p.zxy * 2.03 + vec3f(17.1, 9.2, 3.7);
+        p = ms_lib_exact3(p.zxy * 2.03) + vec3f(17.1, 9.2, 3.7);
         amp *= 0.5;
     }
     return sum;

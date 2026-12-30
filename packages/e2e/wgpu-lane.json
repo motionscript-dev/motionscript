@@ -53,6 +53,7 @@
     "view3d-shader-surfaces": {},
     "view3d-ocean": {},
     "view3d-gpu-programs": {},
+    "noise-agrees": {},
     "view3d-simulation": {},
     "view3d-environment": {},
     "view3d-model": {},

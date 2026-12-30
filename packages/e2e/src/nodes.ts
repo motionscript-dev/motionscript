@@ -15,7 +15,7 @@ import {
 import { Path } from '@motionscript/sdk';
 import { GaugeV2, RadialMenuV2, RectV2 } from '@/components/component-syntax';
 import { Blocks, ModelKit, PanoramaBalls } from '@/components/models3d';
-import { DriftingPuff, GpuPieces, OceanWater, ShaderSurfaces } from '@/components/programmable3d';
+import { DriftingPuff, GpuPieces, NoiseAgrees, OceanWater, ShaderSurfaces } from '@/components/programmable3d';
 import { RealOrganic } from '@/components/realism-organic';
 import { ManyTrees } from '@/components/many-trees';
 import { RealOutdoor } from '@/components/realism-outdoor';
@@ -56,6 +56,7 @@ export const NODES: Record<string, unknown> = {
     shaderSurfaces: ShaderSurfaces,
     oceanWater: OceanWater,
     gpuPieces: GpuPieces,
+    noiseAgrees: NoiseAgrees,
     driftingPuff: DriftingPuff,
     realProduct: RealProduct,
     realRoom: RealRoom,

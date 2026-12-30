@@ -1920,6 +1920,12 @@
     "description": "GPU programs: a generated texture, a mesh a kernel fills, and sorted particles"
   },
   {
+    "id": "noise-agrees",
+    "name": "NoiseAgrees",
+    "section": "3D",
+    "description": "`noise`, `fbm`, `noise3` and `fbm3` in code and in a shader: gray where they agree, red where they do not"
+  },
+  {
     "id": "view3d-simulation",
     "name": "View3dSimulation",
     "section": "3D",
