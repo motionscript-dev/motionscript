@@ -825,6 +825,7 @@ map see, by the boxes around them. Passes ask `Draws::seen` for the runs to draw
   copies off at the picture's edge.
 - **No simpler meshes far off**, as scattered things have. By the same rule (0.6 pixels) they gain nothing on a forest: of a tree of
   separate needles, half a percent of the triangles can go at 0.07 m, and no view of a valley of them allows so much.
+  A prototype that is off picks levels within a mesh: [docs-3d-clusters.md](docs-3d-clusters.md).
 
 ## Scattered copies
 

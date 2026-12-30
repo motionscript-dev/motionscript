@@ -1,0 +1,134 @@
+# Mesh clusters
+
+A mesh of many triangles, split into clusters of 64 at every level of detail, so that a view draws each part of it as fine as its pixels
+show. It is a prototype: `crates/clusters` makes them, `renderer/clusters.rs` and `shaders/clusters.wgsl` draw them, and it is off unless
+`MS_CLUSTERS` says how many pixels of error a picture may have (an environment variable natively, `globalThis.MS_CLUSTERS` in a page, read
+when the renderer starts). 0.25 is the value to use.
+
+## Against its limits
+
+A Ryzen 7 9700X with an RTX 5070 Ti, other programs open, Chrome at 1920x1080.
+
+| | Limit | Measured | |
+|---|---|---|---|
+| 10 million triangles, native, 6 threads | 5 s | 2.5 s, up to 3.7 s with other work on the machine | pass |
+| the same as WASM, 6 workers | 5 s | 2.5 s, 3.9 s with other work | pass |
+| what is saved, against the mesh | 1.5x | 1.08x land, statue and rock, 1.16x the hard case, 1.21x blades alone | pass |
+| 1,000 statues, 200 million triangles | 3 ms | 24.1 ms to 2.0 ms a frame at 0.25 pixels, 2.8 ms in an earlier run | pass |
+| no visible change of level | | none measured at 0.25 pixels, see below | pass |
+
+- three.js takes 37.4 s on one core for that land and 6.3 s in tiles on six. One WASM worker takes 13.7 s.
+- The bytes are the same natively, as WASM, and on any number of threads.
+- 1.08x is 138 MB of clusters and the vertices they share, beside a mesh of 240 MB, in place of the mesh's own indices. With those kept as
+  well it is 1.58x. Nothing is written to disk yet: that is the size of what would be.
+- Building holds 800 MB for the 10 million in the module that hands out the work, beside what each worker holds.
+
+## How they are made
+
+1. The mesh is cut into tiles of about 128 thousand triangles by where they are, each with its own worker. An edge that two tiles share stays.
+2. In a tile, triangles are split into clusters of at most 64, near each other and facing alike.
+3. About 16 neighbouring clusters (24 at most) are a group. Its triangles are halved, its outer edges locked, and split into clusters again.
+   Four levels on, tiles are cut anew elsewhere, so that no edge stays locked for good. It ends with one group, or where nothing more can go.
+4. A group keeps a sphere around all it was made from, and an error no smaller than theirs.
+
+Simplifying moves a corner onto a neighbour's, never to a new place: every level uses the mesh's own vertices, and uvs and normals stay the
+author's. An error is a distance to the original, asked at 64 of its points per cluster.
+
+A cluster is drawn when what it was made with is fine enough and its parent isn't:
+
+    error(made) <= pixels  and not  error(parent) <= pixels
+
+All clusters of a group ask the same question of the same numbers, so both sides of an edge agree and there is no crack. The answer hangs on
+the camera and the picture's size alone: no fades, nothing remembered from the frame before.
+
+## How they are drawn
+
+- **On the CPU**, for each copy in view, chunks of 64 clusters whose errors lie between those a pixel is worth at the copy's nearest and
+  farthest point. The other chunks cannot be drawn.
+- **One compute pass**, four steps: `mark` asks each cluster (its level, the picture's sides, whether it faces away), `add` and `total` say how
+  many come before each, `write` writes a slot for each cluster and the indices. The order is the same every time.
+- **One indirect draw for an item.** `vs_clusters` reads the vertex from storage buffers and goes on where `vs` does, so the material and an
+  author's `fn surface` are what they were.
+- The index buffer has room for the finest cut the chosen chunks allow, so it can't run over. Where a buffer would be larger than
+  the device takes, the mesh is drawn whole.
+
+Drawn whole as before: meshes under 10,000 triangles, blended, skinned or bending ones, parts with materials of their own, scattered copies,
+a surface with `fn vertex`, folds, heights, mirrors, and every shadow map.
+
+## What it gives
+
+Frame, GPU and CPU in ms, least of alternating rounds; the triangles of one frame:
+
+| 1,000 statues | Frame | GPU | CPU | Triangles | PSNR |
+|---|---|---|---|---|---|
+| whole | 23.8 | 23.8 | 1.3 | 200 million | 30.2 dB |
+| 1 pixel | 0.76 | 0.48 | 0.45 | 1.4 million | 30.7 |
+| 0.5 | 1.7 | 0.72 | 0.98 | | 32.0 |
+| **0.25** | **2.0 to 2.8** | **1.97** | 0.6 to 1.5 | 5.8 million | **32.8** |
+| 0.125 | 5.8 | 5.8 | 2.3 | | 32.4 |
+
+Of the 1.97 ms, picking takes 0.57 and drawing 1.10. PSNR is against the whole mesh drawn at four times the size and shrunk: far off, clusters are nearer the
+truth than the mesh itself, which flickers with triangles smaller than a pixel. Close by (50 statues) the mesh has 38.3 dB, clusters 37.1 at 0.25,
+34.2 at 0.5 and 31.9 at 1.
+
+**One big mesh gains less.** The land of 10 million goes from 1.8 ms on the GPU to 0.5 to 0.8, the one of 4 million from 0.83 to 0.48, the one
+of 1 million stays at 0.4.
+
+**No change of level shows at 0.25.** Over six frames of a moving camera, how much a pixel's distance from the truth changes from one frame to
+the next, root mean square of 255:
+
+| | Whole | 1 pixel | 0.5 | 0.25 | 0.125 |
+|---|---|---|---|---|---|
+| 50 statues | 4.22 | 4.82 | 4.57 | 4.16 | 4.06 |
+| 1,000 statues | 9.96 | 6.93 | 6.42 | 6.87 | 8.04 |
+
+At 1 pixel it changes more than the mesh does, and ripples in the marble are visibly flattened close up. The error is one of place, not of shading, which is
+why the value is 0.25 and not 1.
+
+**Worst error in pixels**, nine distances from close by to 32 times the mesh's size, sampled both ways:
+
+| | Asked for 1: worst | Asked for 0.25: worst |
+|---|---|---|
+| land, 10 million | 1.12 | 0.39 |
+| statue, 200 thousand | 1.42 | 0.45 |
+| rock, 1 million | 1.68 | 0.46 |
+| hard: blades, wires, plates, uv seams, sharp edges | 2.14 | 0.60 |
+
+The bound is broken by up to 2.4 times, as errors are asked at points and not everywhere. Of the original's own points, 999 in 1,000 are within 0.78 and 0.21.
+
+Tests: `crates/clusters/tests` (no cracks, the same bytes on any number of threads, levels, cones), `renderer/clusters.rs` (all that is drawn is looked at and
+has room), and `crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU: no holes, an author's surface, the same frame twice.
+
+    cargo test --release -p ms-renderer --features native --test clusters
+    cargo run --release -p ms-clusters --example measure -- land 10000000 6 3
+    cargo run --release -p ms-clusters --example quality -- hard 0 0.25
+
+With the switch off, the bench's 43 pictures are as before.
+
+## Tried and dropped
+
+- **The modeler's own `simplify`.** It is careful and slow, with a heap over the whole mesh: 20 to 80 times slower at about the same error. It is
+  better on wires (2 to 3 times) and on a ball (1.5 times), and stays for what it does.
+- **meshoptimizer.** It is C++, which needs a second toolchain for the WASM build.
+- **Errors added up level by level.** They came out 4 to 10 times too large, so views drew far more than they had to.
+- **Groups of 8 or 24 clusters.** 16 was kept after trying them; the figures weren't, so measure again before changing it.
+- **Threads with shared memory.** They need headers a host may not send, and workers that share nothing are as fast as native threads.
+
+## What it doesn't do yet
+
+In the order to take them. Size is of the work: small is a file, large is a part of the renderer.
+
+| Step | Why | What it costs, by estimate | Size |
+|---|---|---|---|
+| Build in workers | Clusters are built on the first frame, on one core of the page: 0.3 s for the statue, 14 s for the 10 million. A preview should draw the whole mesh until they are there, and an export wait. | A module of 57 KB gzip for the workers; the 70 KB the main one grew by goes. | medium |
+| Save them with an asset | A model would be ready when loaded. | 1.08x its size | small |
+| Shading in the error | A flattened ripple is seen before its distance is. Needs the turn of the normal beside the error of a group. | 4 bytes a group, more triangles where it is smooth and shiny | small |
+| Shadows | They draw the whole mesh. The same pass with the light as the eye. | A cut a map (picking alone was 0.1 to 0.6 ms for the statues); a caster and the picture at different levels need a bias | medium |
+| What is hidden | Draw some, make a depth pyramid, ask the rest of it. Which are first must come from this frame alone, or be shown never to change the picture. | A second cut and draw, and the pyramid, before it gains | large |
+| All kinds of mesh | Parts with their own material, tangents, folds, heights, `fn vertex` with a `reach`, skinned meshes with stated bounds. | Storage buffers: the vertex stage uses 6 of the 8 a device must have | medium |
+| Copies picked on the GPU | The CPU goes through the copies in view. A thousand are 0.6 to 1.5 ms, so 100 thousand don't fit. | One more pass | medium |
+| Far trees | Separate leaves don't simplify into fewer. Needs pictures of a tree from many sides. | Memory for each kind of tree, and a level that is not a mesh | large |
+| Tiny triangles in compute | Under two pixels the card's own rasterizer wastes most of its work. Needs 64-bit atomics, which WebGPU lacks, or two passes of 32 bits, and materials read from ids. | Every material a second way | large |
+
+Known gaps besides: vertices that differ in the last bit along a seam of an imported mesh are an open edge, which stays locked. Stats and the choice of
+a depth pass first still count the whole mesh.
