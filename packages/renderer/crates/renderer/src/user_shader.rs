@@ -296,10 +296,11 @@ pub fn compile(kind: u32, packed: &str) -> Result<Compiled, Vec<Diagnostic>> {
         assembly.prefix.insert_str(0, &head);
     }
     assembly.prefix.push_str(LOOP_COUNTER);
-    assembly.prefix.push_str("// ── the author's code ──\n");
+    assembly.prefix.push_str(AUTHORS);
     let prefix = &assembly.prefix;
-    let user_at = prefix.len();
-    let wgsl = format!("{prefix}{source}\n");
+    let whole = format!("{prefix}{source}\n");
+    let wgsl = checkable(&whole);
+    let user_at = wgsl.find(AUTHORS).map_or(0, |at| at + AUTHORS.len());
     let module = naga::front::wgsl::parse_str(&wgsl).map_err(|e| {
         let mut out: Vec<Diagnostic> = e.labels().map(|(span, label)| at(&wgsl, user_at, span, message_with(e.message(), label))).collect();
         if out.is_empty() {
@@ -337,10 +338,10 @@ pub fn compile(kind: u32, packed: &str) -> Result<Compiled, Vec<Diagnostic>> {
     };
     let guarded = guard_loops(&bounded);
     if guarded == source {
-        return Ok(done(wgsl));
+        return Ok(done(whole));
     }
     let wgsl = format!("{GUARDED_DIRECTIVE}{prefix}{guarded}\n");
-    let checked = naga::front::wgsl::parse_str(&wgsl).map_err(|e| e.message().to_string()).and_then(|m| {
+    let checked = naga::front::wgsl::parse_str(&checkable(&wgsl)).map_err(|e| e.message().to_string()).and_then(|m| {
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities(&requires))
             .validate(&m)
             .map(|_| ())
@@ -769,6 +770,18 @@ fn type_name(module: &naga::Module, ty: naga::Handle<naga::Type>) -> String {
     }
 }
 
+/// What of a module is before the author's code (`user-shaders.ts` looks for it too).
+const AUTHORS: &str = "// ── the author's code ──\n";
+
+/// `wgsl` as far as naga or a browser has to read it to say what is wrong with the author's code. A surface's is a module of 160 KB, which
+/// takes either 30 ms, and its pipelines have their own.
+fn checkable(wgsl: &str) -> std::borrow::Cow<'_, str> {
+    if !wgsl.contains("fn ms_fs_main(") || wgsl.contains("fn ms_fs_post(") {
+        return wgsl.into();
+    }
+    ms_render3d::trimmed::checkable(wgsl, AUTHORS, &["ms_vs_main", "ms_fs_main"]).into()
+}
+
 /// A compile result as the JSON `validate_shader` returns.
 pub fn report_json(r: Result<&Compiled, &Vec<Diagnostic>>) -> String {
     fn esc(s: &str) -> String {
@@ -797,7 +810,7 @@ pub fn report_json(r: Result<&Compiled, &Vec<Diagnostic>>) -> String {
                     )
                 })
                 .collect();
-            format!("{{\"ok\":true,\"diagnostics\":[],\"fields\":[{}],\"size\":{},\"uses\":{},\"wgsl\":{}}}", fields.join(","), c.size, c.uses, esc(&c.wgsl))
+            format!("{{\"ok\":true,\"diagnostics\":[],\"fields\":[{}],\"size\":{},\"uses\":{},\"wgsl\":{}}}", fields.join(","), c.size, c.uses, esc(&checkable(&c.wgsl)))
         }
         Err(d) => {
             let ds: Vec<String> = d
@@ -819,6 +832,26 @@ fn fill(in: FillIn) -> vec4f {
     return vec4f(u.tint * a, a);
 }
 ";
+
+    #[test]
+    fn what_a_browser_checks_of_a_surface_is_a_module_with_all_of_the_authors_code() {
+        let source = "fn mine(p: vec3f) -> f32 {\n    return fbm(p.xz);\n}\nfn unused() -> f32 { return 1.0; }\nfn surface(in: SurfaceIn) -> Surface {\n    var s = new_surface(in);\n    s.color = vec3f(mine(in.world));\n    return s;\n}\nfn vertex(in: VertexIn) -> Vertex { return new_vertex(in); }";
+        let whole = compile(three::KIND_SURFACE, source).unwrap().wgsl;
+        let left = checkable(&whole);
+        assert!(left.len() * 3 < whole.len(), "{} of {}", left.len(), whole.len());
+        assert_eq!(left.split_once(AUTHORS).unwrap().1, whole.split_once(AUTHORS).unwrap().1);
+        let module = naga::front::wgsl::parse_str(&left).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&left)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&module).unwrap();
+        // Told of where they are, in what is left too: a name that is taken, a type, and one in a function nothing calls.
+        for (wrong, line) in [("fn new_surface(in: SurfaceIn) -> Surface { return Surface(); }", 11), ("fn other() -> f32 { return vec2f(1.0); }", 11), ("fn other() -> f32 {\n    return missing(1.0);\n}", 12)] {
+            let said = compile(three::KIND_SURFACE, &format!("{source}\n{wrong}")).unwrap_err();
+            assert_eq!(said[0].line, line, "{said:?}");
+        }
+        for flat in [compile(KIND_FILL, "fn fill(in: FillIn) -> vec4f { return vec4f(1.0); }"), compile(three::KIND_POST, "fn post(in: PostIn) -> vec4f { return in.color; }")] {
+            let whole = flat.unwrap().wgsl;
+            assert_eq!(checkable(&whole), whole);
+        }
+    }
 
     #[test]
     fn fill_compiles_and_reflects() {

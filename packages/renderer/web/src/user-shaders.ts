@@ -45,7 +45,7 @@ export interface ShaderReport {
     size: number;
     /** What a 3D shader reads of its frame (`USES_*`). */
     uses?: number;
-    /** The assembled module (header, renderer code, the author's). */
+    /** The assembled module, for the browser to check: the author's code, after what of the renderer's runs it. */
     wgsl?: string;
 }
 
