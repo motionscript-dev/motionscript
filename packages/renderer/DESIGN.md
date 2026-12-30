@@ -174,8 +174,10 @@ world transform changes) nothing is reused.
   flattened in local space into line segments, grouped into horizontal bands
   that overlap by just over one device pixel. A path draws as one quad over its
   bounds. The fragment shader takes the segments of the pixel's band and
-  computes the exact signed area of the pixel footprint (`fwidth` box) covered
-  by the outline, then applies non-zero or even-odd. Result: 256-level edges
+  computes the exact signed area of the pixel footprint covered by the outline
+  (a box along the path's own axes, as long on each as the pixel is, whichever
+  way it is turned; `fwidth`'s box round a turned pixel is up to twice its area
+  and blurs), then applies non-zero or even-odd. Result: 256-level edges
   under any transform, with no tessellation. An animated transform reuses the
   cached outline.
   - **Outline cache** (2026-11-15): segments and bands are cached apart.

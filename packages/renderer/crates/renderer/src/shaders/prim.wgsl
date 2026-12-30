@@ -668,6 +668,12 @@ fn fold(area: f32, even_odd: bool) -> f32 {
     return min(a, 1.0);
 }
 
+/// The box a pixel is taken to cover, in local units. A turned one keeps its own size: the box round it (`fwidth`) is
+/// up to twice its area, and blurs.
+fn footprint(ddx: vec2f, ddy: vec2f) -> vec2f {
+    return max(sqrt(ddx * ddx + ddy * ddy), vec2f(1e-6));
+}
+
 fn path_coverage(pr: Prim, p: vec2f, fw: vec2f) -> f32 {
     let band_add = pr.ext.x;
     let n = pr.ext.y;
@@ -736,7 +742,7 @@ fn fs_prim(in: VOut) -> @location(0) vec4f {
     // Local units per device pixel; taken before any branch (uniformity).
     let ddx = dpdx(in.local);
     let ddy = dpdy(in.local);
-    let fw = max(fwidth(in.local), vec2f(1e-6));
+    let fw = footprint(ddx, ddy);
     let px = length(fw) * 0.70710678;
     let pr = prims[in.inst];
     let coverage = shape_coverage(pr, in.local, projective_px(pr, in.local, ddx, ddy, max(px, 1e-6)), fw);
@@ -809,8 +815,7 @@ fn shape_coverage_at(pr: Prim, device: vec2f) -> f32 {
     }
     let d = device - pr.t.xy;
     let local = vec2f(pr.m.w * d.x - pr.m.z * d.y, -pr.m.y * d.x + pr.m.x * d.y) / det;
-    // Local units per device pixel, as fwidth would give.
-    let fw = max(vec2f(abs(pr.m.w) + abs(pr.m.z), abs(pr.m.y) + abs(pr.m.x)) / abs(det), vec2f(1e-6));
+    let fw = footprint(vec2f(pr.m.w, -pr.m.y) / det, vec2f(-pr.m.z, pr.m.x) / det);
     return shape_coverage(pr, local, length(fw) * 0.70710678, fw);
 }
 
@@ -846,7 +851,7 @@ fn shape_coverage_projective(pr: Prim, device: vec2f) -> f32 {
     }
     let ddx = (inv[0].xy - local * inv[0].z) / q.z;
     let ddy = (inv[1].xy - local * inv[1].z) / q.z;
-    let fw = max(abs(ddx) + abs(ddy), vec2f(1e-6));
+    let fw = footprint(ddx, ddy);
     let px = projective_px(pr, local, ddx, ddy, max(length(fw) * 0.70710678, 1e-6));
     return shape_coverage(pr, local, px, fw);
 }
