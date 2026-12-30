@@ -32,6 +32,7 @@ const OPTIONS = {
     scale: { type: 'string' },
     codec: { type: 'string' },
     quality: { type: 'string' },
+    bitrate: { type: 'string' },
     samples: { type: 'string' },
     shutter: { type: 'string' },
     software: { type: 'boolean' },

@@ -26,6 +26,7 @@ a `README.md`, the larger ones a `docs/` folder, and a directory with its own
 | Layers, packages, dependency rules, the layer diagram | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | How the engine works (registry, expressions, timeline, assets, 3D, …) | `packages/core/docs/` |
 | Non-negotiable rules | [`RULES.md`](RULES.md) |
+| What 3D tools exist, before proposing a new one | [3d.md, What there is already](packages/core/docs/3d.md#what-there-is-already) |
 | Why it is built this way | `docs/why.md` in [`core`](packages/core/docs/why.md) and [`renderer`](packages/renderer/docs/why.md) |
 | Which root script to run, and when | [`scripts/README.md`](scripts/README.md) |
 | Build orchestration, release and CI | [`scripts/runbooks/`](scripts/runbooks) |

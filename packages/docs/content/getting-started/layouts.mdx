@@ -68,6 +68,27 @@ is `-1` (bottom) … `1` (top).
 
 Now the square and the title are centered within the card.
 
+## Leave room for longer text
+
+Text changes: a line gets reworded, or the whole video gets translated, which often makes it a third longer. Three habits keep the rest of the scene in place when it does:
+
+- **Hold it by the side that shouldn't move.** `x` and `y` place a node's center, so a longer line grows both ways. Set `transformOrigin` and they place that point instead: with `'topLeft'` the text only grows right and down.
+- **Stack lines that follow each other.** In a `flow: 'vertical'` column that hugs its height, a line that wraps pushes the next one along. Lines placed at a `y` of their own run into each other.
+- **Let boxes hug.** A button or a card with `width: 'hug'`, `height: 'hug'` and some `padding` always fits its words.
+
+```ts
+{ id: 'copy', type: 'rect', parentId: null, layerOrder: 0,
+  props: { x: -800, y: 300, transformOrigin: 'topLeft',
+    flow: 'vertical', align: 'topLeft', gap: 24, width: 900, height: 'hug' } },
+
+{ id: 'heading', type: 'text', parentId: 'copy', layerOrder: 0,
+  props: { text: 'How language models learn', fontSize: 96, width: 'fill', wrap: true, textAlign: 'left' } },
+{ id: 'line', type: 'text', parentId: 'copy', layerOrder: 1,
+  props: { text: 'One guess at a time.', fontSize: 40, width: 'fill', wrap: true, textAlign: 'left' } },
+```
+
+For a headline that has to stay on one line, give it a box and `fontSize: 'autofit'`: the type shrinks to fit instead of wrapping.
+
 ## Layouts animate too
 
 Here's the fun part: layout props are animatable just like everything else. Target the container and animate its `gap` to spread the contents apart:
