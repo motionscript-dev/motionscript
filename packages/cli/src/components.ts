@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { bundleNodeFiles, componentKeyOf, NODE_ASSET_EXTENSIONS, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, type MotionScriptServerEngine, type NodeBundler } from '@motionscript/server';
 import type { CheckIssue } from './commands/check.js';
+import { readKitRecord } from './library-kits.js';
 import { declareMedia, type ScannedAssets } from './manifest.js';
 import { cliVersion } from './paths.js';
 
@@ -330,7 +331,9 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
         const key = registered.keys.get(component.slug);
         const main = blank(component.files[NODE_ENTRY] ?? '');
         const where = `${component.origin}/${NODE_ENTRY}`;
-        for (const command of specObject(main, 'commands') ?? []) {
+        // A Library kit's part was reviewed as it is: the design rules are for what is written here.
+        const authored = readKitRecord(component.config) === null;
+        for (const command of (authored && specObject(main, 'commands')) || []) {
             if (command.name === 'to' || command.name === 'set') {
                 issues.push({ severity: 'warning', path: `${where}:${command.line}`, message: `A command named "${command.name}" sets raw props; name it for the change it makes (levelTo, open, spin).` });
             } else if (builtIn.has(command.name)) {
@@ -346,7 +349,7 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
                 fix: 'Paint it: `ctx.draw(graphics)`, or `Paint.draw(ctx, state, graphics)` to use its fill and stroke; `ctx.children()` draws its children.',
             });
         }
-        const state = specObject(main, 'state') ?? [];
+        const state = (authored && specObject(main, 'state')) || [];
         const described = key ? await engine.nodeType(key) : null;
         if (state.length > MAX_PROPS) {
             issues.push({ severity: 'warning', path: where, message: `It declares ${state.length} props of its own; a component is one object with a few (at most ${MAX_PROPS}).`, fix: 'Drop the ones nobody sets, and split a component that draws several objects into several.' });

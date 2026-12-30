@@ -8,6 +8,7 @@ import { filmstrip } from './commands/filmstrip.js';
 import { fonts } from './commands/fonts.js';
 import { importCommand } from './commands/import.js';
 import { init } from './commands/init.js';
+import { kits } from './commands/kits.js';
 import { mcp } from './commands/mcp.js';
 import { nodes } from './commands/nodes.js';
 import { open } from './commands/open.js';
@@ -23,7 +24,7 @@ import { HELP, helpOf } from './help.js';
 import { errorJson, errorText, processIo, type Io, type Outcome } from './output.js';
 import { cliVersion } from './paths.js';
 
-const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, check, still, filmstrip, render, review, camera, compare, form, wrap, themes, fonts, editors, open, pull, import: importCommand };
+const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, kits, check, still, filmstrip, render, review, camera, compare, form, wrap, themes, fonts, editors, open, pull, import: importCommand };
 
 
 export async function main(argv: readonly string[], io: Io = processIo, env: NodeJS.ProcessEnv = process.env): Promise<number> {
