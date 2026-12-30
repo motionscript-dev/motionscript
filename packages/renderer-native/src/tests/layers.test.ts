@@ -34,7 +34,7 @@ const OVER: Record<string, LayerMaterial3D> = {
     noises: { fill: "#c0a080", maps: { normal: { noise: "cells", scale: 3, octaves: 1 }, roughness: { noise: "fbm", scale: 4 } } },
 };
 const SHAPES = {
-    box: (material: LitMaterial3D) => new Graphics3D().shape(Solid.box({ width: 1, height: 1, depth: 1 }), { material, rotation: [20, 30, 0] }),
+    box: (material: LitMaterial3D) => new Graphics3D().mesh(Solid.box({ width: 1, height: 1, depth: 1 }), { material, rotation: [20, 30, 0] }),
     sphere: (material: LitMaterial3D) => new Graphics3D().sphere({ radius: 0.7, segments: 64, material }),
 };
 const seen = (g: Graphics3D) => new Scene3D().perspective({ position: [0, 0.4, 3], target: [0, 0, 0], fov: 35 }).tone({ mapping: "none" })

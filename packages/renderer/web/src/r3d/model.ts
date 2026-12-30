@@ -179,8 +179,8 @@ function merge(primitives: readonly ModelPrimitive[]): BufferGeometry3D | null {
     }
     const normal = list.every((g) => g.normal) ? all((g) => g.normal, 3) : undefined;
     return {
-        type: "buffer", staticData: true, position: all((g) => g.position, 3)!, index: Uint32Array.from(index),
-        ...(normal ? { normal } : { computeNormals: true }),
+        type: "buffer", position: all((g) => g.position, 3)!, index: Uint32Array.from(index),
+        ...(normal && { normal }),
         uv: all((g) => g.uv, 2), color: list.every((g) => g.color) ? all((g) => g.color, 3) : undefined,
     };
 }

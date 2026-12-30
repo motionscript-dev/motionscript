@@ -38,7 +38,7 @@ export const meshEntries: Restated<MeshState> = {
 
 /** One solid part of a mark, at `transform`, in the mark's surface or its finish. */
 export function drawPart(g3: Graphics3D, s: Values<typeof meshEntries>, geometry: Geometry3D, transform: Transform3D): void {
-    for (const op of Material.mesh(s, geometry).ops()) if (op.kind === "mesh") g3.mesh(op.geometry, op.material, { ...transform, ...op.transform }, op.parts);
+    for (const op of Material.mesh(s, geometry).ops()) if (op.kind === "mesh") g3.mesh(op.geometry, { material: op.material, ...transform, ...op.transform, parts: op.parts });
 }
 
 interface RangeHints extends EntryOptions {

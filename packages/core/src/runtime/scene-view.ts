@@ -64,7 +64,7 @@ export function sceneViewCamera(view: SceneView, lens: CameraData3D | null, exte
 
 let grid: { key: string; geometry: BufferGeometry3D } | null = null;
 
-const FLOOR = { type: "lineBasic", vertexColors: true, toneMapped: false } as const;
+const FLOOR = { type: "lineBasic", toneMapped: false } as const;
 /** What a view draws that no frame does. */
 export const SCENE_VIEW_LOOK: Look3D = { kind: "line", material: FLOOR };
 
@@ -97,7 +97,7 @@ function gridOf(cell: number, background: Color): BufferGeometry3D {
             for (const end of [at, at + MAJOR]) point(i, end, i === 0 ? AXIS_Z : line);
         }
     }
-    return { type: "buffer", position: new Float32Array(position), color: new Float32Array(color), computeNormals: false, staticData: true };
+    return { type: "buffer", position: new Float32Array(position), color: new Float32Array(color) };
 }
 
 /** `color` mixed by `amount` toward white, or toward black where it is light. */

@@ -47,7 +47,7 @@ export default scene((stage) => {
             el(Plane3D, { width: 1.1, height: 1.1, position: at(7, 1), fill: '#444b57' }),
             el(Plane3D, { width: 0.8, height: 0.8, position: at(7, 1), fill: '#7fd08a', material: { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 } }),
 
-            el(Mesh3D, { geometry: QUAD, material: { shading: 'unlit', vertexColors: true }, position: at(0, 2) }),
+            el(Mesh3D, { geometry: QUAD, material: { shading: 'unlit' }, position: at(0, 2) }),
             el(Points3D, { geometry: CLOUD, material: Mat.points({ color: '#ffd9a0', size: 0.16, map: HOLES, alphaTest: 0.5 }), position: at(1, 2) }),
             el(Points3D, { geometry: CLOUD, material: Mat.points({ color: '#9fd0ff', size: 6, sizeAttenuation: false }), position: at(2, 2) }),
             el(Line3D, { points: [[-0.5, -0.5, 0], [0, 0.5, 0], [0.5, -0.5, 0]], closed: true, material: Mat.lineBasic({ color: '#ffffff' }), position: at(3, 2) }),

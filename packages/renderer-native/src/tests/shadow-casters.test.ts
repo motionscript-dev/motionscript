@@ -71,7 +71,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         const bulb = Mat.lit({ fill: "#fff6d0", shading: "unlit" });
         const pair = (both: boolean, shadow?: boolean) => from([0, 6, 7]).shadows().light(put(lamp, [-1.5, 1, 0])).draw(
             new Graphics3D().plane({ width: 20, height: 20, rotation: flat, material: white })
-                .instances(Solid.sphere({ radius: 0.3 }), bulb, [{ position: [-1.5, 1, 0] }, ...(both ? [{ position: [0, 0.6, 0] as V3 }] : [])], { transform: { shadow } }));
+                .instances(Solid.sphere({ radius: 0.3 }), { instances: [{ position: [-1.5, 1, 0] }, ...(both ? [{ position: [0, 0.6, 0] as V3 }] : [])], material: bulb, shadow }));
         const alone = Uint8Array.from(await one.draw(pair(false)));
         const two = Uint8Array.from(await one.draw(pair(true)));
         expect(darker(two, alone)).toBeGreaterThan(200);
@@ -120,8 +120,8 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         const moved = "fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position.z -= 2.0; return v; }\nfn surface(in: SurfaceIn) -> Surface { return new_surface(in); }";
         const model = await boards({ name: "board", morph: -2 });
         const grounds: Record<string, (g: Graphics3D) => void> = {
-            "a program's": (g) => g.mesh(Geo.gpu({ vertices: quad.buffers.verts }), white),
-            "a program's, in its box": (g) => g.mesh(Geo.gpu({ vertices: quad.buffers.verts, bounds: { min: { x: -1, y: -1, z: -2 }, max: { x: 1, y: 1, z: -2 } } }), white),
+            "a program's": (g) => g.mesh(Geo.gpu({ vertices: quad.buffers.verts }), { material: white }),
+            "a program's, in its box": (g) => g.mesh(Geo.gpu({ vertices: quad.buffers.verts, bounds: { min: { x: -1, y: -1, z: -2 }, max: { x: 1, y: 1, z: -2 } } }), { material: white }),
             morphed: (g) => g.model({ src: "board.glb", parts: { board: white } }),
             moved: (g) => g.plane({ width: 2, height: 2, material: Mat.shader(moved) }),
             "moved, with `reach`": (g) => g.plane({ width: 2, height: 2, material: Mat.shader(moved, { reach: 2 }) }),
@@ -213,10 +213,10 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
                 const p = 4 + j * (rows + 1) + i, q = p + rows + 1;
                 if (j < rows / 2 && i < rows) index.push(p, p + 1, q, p + 1, q + 1, q);
             }
-            return { type: "buffer" as const, position: Float32Array.from(position), normal: Float32Array.from(normal), index: Uint32Array.from(index), staticData: true };
+            return { type: "buffer" as const, position: Float32Array.from(position), normal: Float32Array.from(normal), index: Uint32Array.from(index) };
         };
         const low = { width: 0.5, height: 0.08, depth: 0.5, position: [1, 0.04, 0.6] as V3, material: white };
-        const scene = (mesh: ReturnType<typeof slab>, light = sun) => { const s = from([0.4, 2.2, 3.6], [0.7, 0.1, 0.4], 25); return (light === sun ? s.shadows() : s).light(put(light, [3, 3, 1])).draw(new Graphics3D().mesh(mesh, white).box(low)); };
+        const scene = (mesh: ReturnType<typeof slab>, light = sun) => { const s = from([0.4, 2.2, 3.6], [0.7, 0.1, 0.4], 25); return (light === sun ? s.shadows() : s).light(put(light, [3, 3, 1])).draw(new Graphics3D().mesh(mesh, { material: white }).box(low)); };
         const fine = Uint8Array.from(await one.draw(scene(slab(2, 64))));
         expect(darker(fine, await one.draw(scene(slab(2, 64), off(sun))))).toBeGreaterThan(50);
         for (const rows of [16, 12]) {

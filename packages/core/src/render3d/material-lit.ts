@@ -564,7 +564,7 @@ function checked(at: string, field: MaterialField, value: unknown, issue: (at: s
 
 function unknownKeys(m: Bag, issue: (at: string, message: string) => void): void {
     for (const key in m) {
-        if (m[key] === undefined || key === "type" || Object.hasOwn(FIELDS, key) || isGroup(key)) continue;
+        if (m[key] === undefined || key === "type" || key === "_plain" || Object.hasOwn(FIELDS, key) || isGroup(key)) continue;
         issue(key, `A material has no \`${key}\`: ${movedOption(key) ?? didYouMean(key, [...GROUP_NAMES, ...Object.keys(FIELDS)], `it has ${list([...GROUP_NAMES, ...Object.keys(OWN_FIELDS)])}, and what a mesh has itself.`)}`);
     }
 }

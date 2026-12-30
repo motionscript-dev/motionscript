@@ -55,11 +55,10 @@ describe('Graphics3D', () => {
 
     it('sugar and the explicit mesh() form record the same op', () => {
         const sugared = new Graphics3D().box({ width: 2, fill: 'red', position: [1, 0, 0] });
-        const explicit = new Graphics3D().mesh(
-            Solid.box({ width: 2 }),
-            Mat.lit({ fill: 'red' }),
-            { position: [1, 0, 0] },
-        );
+        const explicit = new Graphics3D().mesh(Solid.box({ width: 2 }), {
+            material: Mat.lit({ fill: 'red' }),
+            position: [1, 0, 0],
+        });
         expect(sugared.ops()).toEqual(explicit.ops());
     });
 
@@ -88,11 +87,11 @@ describe('Graphics3D', () => {
 
     it('takes all of a material beside `fill`, as a part does', () => {
         const solid = Solid.box(), groups = { maps: { color: 'c.png' }, relief: { normal: 2 }, coat: { roughness: 0.1 }, layers: [], ior: 1.4, flat: true };
-        const [op] = new Graphics3D().shape(solid, { fill: 'red', ...groups }).ops();
+        const [op] = new Graphics3D().mesh(solid, { fill: 'red', ...groups }).ops();
         expect(op).toMatchObject({ geometry: solid, material: { type: 'lit', fill: 'red', ...groups } });
         expect(op).not.toHaveProperty('strays');
         expect(new Graphics3D().box({ width: 2, fill: 'red', ...groups }).ops()[0]).toMatchObject({ geometry: Solid.box({ width: 2 }), material: groups });
-        expect(new Graphics3D().shape(solid, { coat: { amount: 0.2 }, relief: { normal: 2 }, material: { coat: { roughness: 0.3 } } }).ops()[0]).toHaveProperty('material', { type: 'lit', coat: { roughness: 0.3 }, relief: { normal: 2 } });
+        expect(new Graphics3D().mesh(solid, { coat: { amount: 0.2 }, relief: { normal: 2 }, material: { coat: { roughness: 0.3 } } }).ops()[0]).toHaveProperty('material', { type: 'lit', coat: { roughness: 0.3 }, relief: { normal: 2 } });
     });
 
     it('tells the mirror and the faces of a shape from those of a material', () => {
@@ -109,9 +108,9 @@ describe('Graphics3D', () => {
         expect(strays({ roughnes: undefined, segments: 2, name: 'lid' })).toBeUndefined();
         expect(new Graphics3D().box({ width: 2, roughnes: 1 } as never).ops()[0]).toHaveProperty('geometry', Solid.box({ width: 2 }));
         // @ts-expect-error a misspelt field is no field
-        new Graphics3D().shape(Solid.box(), { fill: 'red', roughnes: 1 });
+        new Graphics3D().mesh(Solid.box(), { fill: 'red', roughnes: 1 });
         // @ts-expect-error nor is one in a group
-        new Graphics3D().shape(Solid.box(), { coat: { rougness: 1 } });
+        new Graphics3D().mesh(Solid.box(), { coat: { rougness: 1 } });
     });
 
     it('records the material of each named part beside the mesh, and keeps it out of the geometry', () => {
@@ -144,24 +143,24 @@ describe('Graphics3D', () => {
         });
         expect(g3.ops()[0]).toEqual({
             kind: 'line',
-            geometry: { type: 'buffer', position: new Float32Array([0, 0, 0, 1, 2, 3]), revision: expect.any(Number) },
+            geometry: { type: 'buffer', position: new Float32Array([0, 0, 0, 1, 2, 3]) },
             material: { type: 'lineBasic', color: 'white' },
             mode: 'strip',
             transform: undefined,
         });
     });
 
-    it('line() hands the same points back as the same buffer and revision, and a new one once a value moves', () => {
+    it('line() hands the same points back as the same buffer, and a new one once a value moves', () => {
         const points: { x: number; y: number; z: number }[] = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 2, z: 3 }];
-        const bufferOf = () => new Graphics3D().line({ points }).ops()[0] as unknown as { geometry: { position: Float32Array; revision: number } };
+        const bufferOf = () => new Graphics3D().line({ points }).ops()[0] as unknown as { geometry: { position: Float32Array } };
         const first = bufferOf().geometry;
         expect(bufferOf().geometry).toEqual(first);
         expect(bufferOf().geometry.position).toBe(first.position);
         points[1].y = 5;
         const moved = bufferOf().geometry;
-        expect(moved.revision).not.toBe(first.revision);
+        expect(moved.position).not.toBe(first.position);
         expect(Array.from(moved.position)).toEqual([0, 0, 0, 1, 5, 3]);
-        expect(new Graphics3D().line({ points: [...points] }).ops()[0]).not.toMatchObject({ geometry: { revision: moved.revision } });
+        expect((new Graphics3D().line({ points: [...points] }).ops()[0] as unknown as { geometry: typeof moved }).geometry.position).not.toBe(moved.position);
     });
 
     // The enum `closed` and `segments` replaced still exists one level down,
@@ -197,22 +196,19 @@ describe('Graphics3D', () => {
 
     it('instances() records per-instance transforms and the count follows the array', () => {
         const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }] as const;
-        const g3 = new Graphics3D().instances(Solid.box(), Mat.lit(), placements);
+        const g3 = new Graphics3D().instances(Solid.box(), { instances: placements, material: Mat.lit() });
         expect(g3.ops()[0]).toMatchObject({ kind: 'instances', instances: placements });
     });
 
     it('instances() carries per-instance colours and the node transform, and omits them when absent', () => {
         const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }, { position: [2, 0, 0] }] as const;
-        const tinted = new Graphics3D().instances(Solid.box(), Mat.lit(), placements, {
-            colors: ['red', 'green', 'blue'],
-            transform: { position: [0, 5, 0] },
-        });
+        const tinted = new Graphics3D().instances(Solid.box(), { instances: placements, material: Mat.lit(), colors: ['red', 'green', 'blue'], position: [0, 5, 0] });
         const op = tinted.ops()[0] as unknown as { instances: unknown[]; colors?: string[]; transform?: unknown };
         expect(op.instances).toHaveLength(3);
         expect(op.colors).toEqual(['red', 'green', 'blue']);
         expect(op.transform).toEqual({ position: [0, 5, 0] });
 
-        const plain = new Graphics3D().instances(Solid.box(), Mat.lit(), placements).ops()[0] as { colors?: unknown };
+        const plain = new Graphics3D().instances(Solid.box(), { instances: placements, material: Mat.lit() }).ops()[0] as { colors?: unknown };
         expect(plain.colors).toBeUndefined();
     });
 
@@ -229,10 +225,59 @@ describe('Graphics3D', () => {
 
         it('keeps an explicit material and transform as given', () => {
             const material = Mat.points({ size: 0.2 });
-            const g3 = new Graphics3D().points(Solid.sphere(), material, { position: [0, 1, 0] });
+            const g3 = new Graphics3D().points(Solid.sphere(), { material, position: [0, 1, 0] });
             const op = g3.ops()[0] as { material: unknown; transform: unknown };
             expect(op.material).toBe(material);
             expect(op.transform).toEqual({ position: [0, 1, 0] });
+        });
+
+        it('is painted by a fill, as a mesh is', () => {
+            expect(new Graphics3D().points(Solid.sphere(), { fill: 'white', opacity: 0.5 }).ops()[0]).toMatchObject({ material: { type: 'points', color: 'white', opacity: 0.5 } });
+        });
+    });
+
+    describe('one object says what is drawn', () => {
+        const g3 = () => new Graphics3D() as unknown as Record<string, (...given: unknown[]) => Graphics3D>;
+        const box = Solid.box(), steel = Mat.lit({ metalness: 1 });
+
+        it('stops a call written as it was before 2.0, with what to write', () => {
+            expect(() => g3().mesh(box, steel, { position: [0, 1, 0] })).toThrow('`mesh` takes one object now: write `g.mesh(geometry, { material, position: [0, 1, 0] })`.');
+            expect(() => g3().mesh(box, steel)).toThrow('takes one object now');
+            expect(() => g3().mesh(box, undefined, { position: [0, 1, 0] })).toThrow('takes one object now');
+            expect(() => g3().instances(box, steel, [{}])).toThrow('write `g.instances(geometry, { instances: places, material })`.');
+            expect(() => g3().instances(box, {})).toThrow('a place for each copy');
+            expect(() => g3().points(box, Mat.points())).toThrow('takes one object now');
+            expect(() => g3().shape(box, { fill: 'red' })).toThrow('it is `mesh`');
+        });
+
+        it('stops one that places what it draws inside a transform', () => {
+            const transform = { position: [0, 1, 0] };
+            expect(() => g3().line({ points: [[0, 0, 0]], transform })).toThrow('A line has no `transform`: write `position`, `rotation` and `scale` beside `points`.');
+            expect(() => g3().particles({ count: 1, material: steel, transform })).toThrow('no `transform`');
+            expect(() => g3().instances(box, { instances: [{}], transform })).toThrow('no `transform`');
+            expect(() => g3().mesh(box, { transform })).toThrow('no `transform`');
+        });
+
+        it('places particles as it does a mesh', () => {
+            expect(new Graphics3D().particles({ count: 1, material: steel, position: [0, 1, 0] }).ops()[0]).toMatchObject({ transform: { position: [0, 1, 0] } });
+        });
+
+        it.each([
+            ['mesh', [box, { roughnes: 1 }], 'roughnes', 'A mesh has no `roughnes`: did you mean `roughness`?'],
+            ['instances', [box, { instances: [], colours: [] }], 'colours', 'A set of instances has no `colours`: did you mean `colors`?'],
+            ['points', [box, { fil: 'red' }], 'fil', 'A cloud of points has no `fil`: did you mean `fill`?'],
+            ['line', [{ points: [[0, 0, 0]], stoke: {} }], 'stoke', 'A line has no `stoke`: did you mean `stroke`?'],
+            ['sprite', [{ positon: [0, 0, 0] }], 'positon', 'A sprite has no `positon`: did you mean `position`?'],
+            ['model', [{ src: 'a.glb', animatoin: [] }], 'animatoin', 'A model has no `animatoin`: did you mean `animation`?'],
+            ['particles', [{ count: 1, material: steel, softt: 1 }], 'softt', 'A set of particles has no `softt`: did you mean `soft`?'],
+            ['volume', [{ material: {}, dept: 1 }], 'dept', 'A volume has no `dept`: did you mean `depth`?'],
+        ])('sets aside a word `%s` does not have', (call, given, key, message) => {
+            expect(g3()[call](...given).ops()[0]).toMatchObject({ strays: { [key]: message } });
+        });
+
+        it('keeps the very material it is given alone', () => {
+            expect(new Graphics3D().mesh(box, { material: steel }).ops()[0]).toHaveProperty('material', steel);
+            expect((new Graphics3D().mesh(box, { material: steel }).ops()[0] as { material: unknown }).material).toBe(steel);
         });
     });
 
@@ -434,14 +479,47 @@ describe('evaluateParametric', () => {
         expect(Array.from(tinted.color as Float32Array).slice(0, 3)).toEqual([1, 0, 0]);
     });
 
-    it('passes computeNormals through so the renderer derives lighting normals', () => {
-        const buffer = evaluateParametric({
-            type: 'parametric', segments: 1,
-            vertex: () => ({ x: 0, y: 0, z: 0 }),
-            computeNormals: true,
+    describe('with `changes`', () => {
+        const surface = (height: number, changes: readonly unknown[] | undefined, count = { calls: 0 }) => ({
+            type: 'parametric' as const, segments: 20, changes,
+            vertex: (u: number, v: number) => { count.calls++; return [u, height, v] as const; },
         });
-        expect(buffer.computeNormals).toBe(true);
-        expect(buffer.normal).toBeUndefined();   // derived on the GPU side, not here
+
+        it('is worked out again only when one of them does', () => {
+            const count = { calls: 0 };
+            const first = evaluateParametric(surface(1, [1, 'a'], count));
+            expect(count.calls).toBe(21 * 21);
+            expect(evaluateParametric(surface(1, [1, 'a'], count))).toBe(first);
+            expect(count.calls).toBeLessThan(21 * 21 + 10);
+            const next = evaluateParametric(surface(2, [2, 'a'], count));
+            expect(next.position[1]).toBe(2);
+            // The first is still there for whoever draws it.
+            expect(evaluateParametric(surface(1, [1, 'a'], count))).toBe(first);
+        });
+
+        it('is worked out every time without them', () => {
+            const count = { calls: 0 };
+            evaluateParametric(surface(1, undefined, count));
+            evaluateParametric(surface(1, undefined, count));
+            expect(count.calls).toBe(2 * 21 * 21);
+        });
+
+        it('tells apart two surfaces of one component that list the same', () => {
+            expect(evaluateParametric(surface(5, [])).position[1]).toBe(5);
+            expect(evaluateParametric(surface(6, [])).position[1]).toBe(6);
+            const tinted = (color: string) => evaluateParametric({ ...surface(5, []), color: () => color });
+            expect(Array.from(tinted('red').color!).slice(0, 3)).toEqual([1, 0, 0]);
+            expect(Array.from(tinted('lime').color!).slice(0, 3)).toEqual([0, 1, 0]);
+        });
+
+        it('keeps one with a hole in it, whose points are not numbers', () => {
+            const torn = () => evaluateParametric({ type: 'parametric', segments: 4, changes: [], vertex: (u, v) => [u, NaN, v] });
+            expect(torn()).toBe(torn());
+        });
+    });
+
+    it('says what took the place of a revision', () => {
+        expect(() => Geo.parametric({ segments: 1, vertex: () => [0, 0, 0], revision: 1 } as never)).toThrow('write `changes: [ … ]`');
     });
 });
 
@@ -507,7 +585,7 @@ describe('parts as they are written', () => {
         const on = new Graphics3D().box({ parts: { top: red, left: undefined, right: null, front: false, back: 'lime' } as never });
         expect(on.ops()).toMatchObject([{ parts: { top: red }, misfits: { front: false, back: 'lime' } }]);
         expect(Object.keys((on.ops()[0] as { parts: object }).parts)).toEqual(['top']);
-        const off = new Graphics3D().box({ parts: { top: undefined } }).instances({ type: 'buffer', position: [] }, undefined, [{}], { parts: { a: undefined } }).model({ src: 'a.glb', parts: { a: undefined } });
+        const off = new Graphics3D().box({ parts: { top: undefined } }).instances({ type: 'buffer', position: [] }, { instances: [{}], parts: { a: undefined } }).model({ src: 'a.glb', parts: { a: undefined } });
         for (const op of off.ops()) {
             expect(op).toMatchObject({ parts: {} });
             expect(op).not.toHaveProperty('misfits');

@@ -221,7 +221,7 @@ export function lines(g3: Graphics3D, stroke: readonly StrokeResolved[], segment
         if (ink === null) continue;
         const bars = barsFor(layer, segments, options);
         if (bars.length === 0) continue;
-        g3.instances(BAR, ink, bars, options.transform ? { transform: options.transform } : undefined);
+        g3.instances(BAR, { ...options.transform, instances: bars, material: ink });
     }
     return g3;
 }

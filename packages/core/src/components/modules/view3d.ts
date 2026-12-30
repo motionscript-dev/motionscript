@@ -240,7 +240,7 @@ function build(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => 
         scene.draw(new Graphics3D().line({
             geometry: gridOf(internalsOf(ctx).host, s),
             segments: true,
-            material: { type: "lineBasic", vertexColors: true, toneMapped: false },
+            material: { type: "lineBasic", toneMapped: false },
         }));
     }
     if (!extend && scene.isEmpty() && !hasChildren) return null;

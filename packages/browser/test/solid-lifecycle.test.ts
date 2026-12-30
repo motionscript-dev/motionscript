@@ -9,7 +9,7 @@ import { createBrowserEngine } from "../src/engine";
 
 const Cut = component3d({
     key: "cut",
-    render: (ctx) => ctx.draw(new Graphics3D().shape(Solid.box().subtract(Solid.sphere({ radius: 0.6 })), { fill: "red" })),
+    render: (ctx) => ctx.draw(new Graphics3D().mesh(Solid.box().subtract(Solid.sphere({ radius: 0.6 })), { fill: "red" })),
 });
 // A plain stage: this is about the solid, and a software adapter compiles all that light takes for most of a minute.
 const stage = { width: "fill", height: "fill", shadows: "off", indirect: false, lights: [{ type: "sun", intensity: 0.64, orbit: 120, elevation: 40 }] };
@@ -82,7 +82,7 @@ it("plays on when the worker that makes solids ahead dies", async () => {
     const Late = component3d({
         key: "late",
         state: { hole: 0.5 },
-        render: (ctx, s) => ctx.draw(new Graphics3D().shape(Solid.box().subtract(Solid.sphere({ radius: s.hole })), { fill: "red" })),
+        render: (ctx, s) => ctx.draw(new Graphics3D().mesh(Solid.box().subtract(Solid.sphere({ radius: s.hole })), { fill: "red" })),
     });
     const engine = await createBrowserEngine({ nodes: { late: Late } as never });
     const target = window.document.body.appendChild(window.document.createElement("canvas"));

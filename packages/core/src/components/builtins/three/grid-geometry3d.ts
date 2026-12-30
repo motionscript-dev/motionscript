@@ -81,10 +81,6 @@ export function gridGeometry3D(options: Grid3DOptions): BufferGeometry3D {
     type: "buffer",
     position: new Float32Array(position),
     color: new Float32Array(color),
-    // Nothing here is lit (a grid is emissive), so asking for normals would be a wasted pass.
-    computeNormals: false,
-    // True only because the caller caches: see this module's note.
-    staticData: true,
   }
 }
 

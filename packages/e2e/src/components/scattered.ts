@@ -9,7 +9,7 @@ const GREENS = ['#55702f', '#6b8638', '#7d9145', '#4c682c', '#8f9a55'];
 const leaf = Geo.buffer({
     position: [-0.03, 0.002, 0, 0, 0.007, 0.016, 0, 0.007, -0.016, 0.03, 0.001, 0, 0.045, 0.004, 0, 0.044, 0.002, 0.001],
     index: [0, 1, 2, 1, 3, 2, 3, 4, 5, 0, 2, 1, 1, 2, 3, 3, 5, 4],
-    computeNormals: false, normal: [0, 1, 0, 0, 1, 0.1, 0, 1, -0.1, 0, 1, 0, 0, 1, 0, 0, 1, 0], staticData: true,
+    normal: [0, 1, 0, 0, 1, 0.1, 0, 1, -0.1, 0, 1, 0, 0, 1, 0, 0, 1, 0],
 });
 
 /** Grass, pebbles and fallen leaves on the ground around a house. */
@@ -48,7 +48,7 @@ export const ScatteredRock = component3d({
     key: 'scatteredRock',
     state: { density: Types.number(2600), grow: Types.number(1) },
     render: (ctx, s) => ctx.draw(new Graphics3D()
-        .shape(boulder, { fill: '#8c857a', roughness: 0.95 })
+        .mesh(boulder, { fill: '#8c857a', roughness: 0.95 })
         .scatter({
             on: boulder, things: { geometry: Geo.grass({ blades: 14, height: 0.05, width: 0.0022, spread: 0.02 }), fill: '#ffffff', roughness: 0.8 },
             colors: GREENS, colorVariation: 0.3, density: s.density, slope: 42, upright: 0.7, size: [0.5, 1.2], tilt: 12, clumps: { amount: 0.85, size: 0.25 }, grow: s.grow, wind: 0.2,
@@ -69,9 +69,9 @@ export const ScatteredRivets = component3d({
     render: (ctx, { grow }) => {
         const ring = (y: number) => Array.from({ length: 65 }, (_, i) => [0.6 * Math.cos(i * Math.PI / 32), y, 0.6 * Math.sin(i * Math.PI / 32)] as const);
         const paint = { fill: '#5c6f7a', metalness: 0.7, roughness: 0.4 };
-        const g = new Graphics3D().shape(tank, paint);
+        const g = new Graphics3D().mesh(tank, paint);
         for (const y of [-0.6, 0, 0.6]) {
-            g.shape(Solid.cylinder({ radius: 0.606, height: 0.1, segments: [96, 1] }), { ...paint, position: [0, y, 0] });
+            g.mesh(Solid.cylinder({ radius: 0.606, height: 0.1, segments: [96, 1] }), { ...paint, position: [0, y, 0] });
             for (const dy of [-0.03, 0.03]) g.scatter({ on: Solid.cylinder({ radius: 0.606, height: 0.1, segments: [96, 1] }).move([0, y, 0]), along: ring(y + dy), every: 0.08, things: { geometry: rivet, ...paint }, grow });
         }
         ctx.draw(g);

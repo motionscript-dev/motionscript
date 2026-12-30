@@ -438,6 +438,7 @@ export type {
     SurfaceOptions3D,
     VolumeMaterial3D,
     MeshShorthand3D,
+    PointsShorthand3D,
     // What `Mesh3D.materialShorthand()` returns: a mesh node of your own overrides it.
     MaterialBesideFill3D,
     MaterialShorthand3D,

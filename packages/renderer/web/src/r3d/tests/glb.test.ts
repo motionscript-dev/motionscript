@@ -20,8 +20,8 @@ describe("a scene as a GLB", () => {
         const jar = Solid.box({ part: "glass" }).subtract(Solid.sphere({ radius: 0.6, part: "inside" }));
         scene.begin({ id: "jar", transform: { position: [1, 2, 3] } } as never);
         scene.draw(new Graphics3D()
-            .shape(jar, { fill: "#ff0000", roughness: 0.25, parts: { inside: { fill: "#0000ff80", metalness: 1 } } })
-            .shape(Solid.box(), { fill: "white", parts: { top: { fill: "lime" } } }));
+            .mesh(jar, { fill: "#ff0000", roughness: 0.25, parts: { inside: { fill: "#0000ff80", metalness: 1 } } })
+            .mesh(Solid.box(), { fill: "white", parts: { top: { fill: "lime" } } }));
         scene.end();
         const { bytes, left } = glbOf(scene, { solid });
         expect(left).toEqual([]);
@@ -39,7 +39,7 @@ describe("a scene as a GLB", () => {
 
     it("has every plain shape, whatever faces it has", () => {
         for (const s of [Solid.sphere(), Solid.cylinder(), Solid.cone(), Solid.torus(), Solid.torusKnot(), Solid.capsule(), Solid.lathe({ points: [[0, 0], [1, 0], [0.5, 2]] }), Solid.circle(), Solid.ring({ sweep: 90 }), Solid.sphere({ latitudeSweep: 90 })]) {
-            const { bytes, left } = glbOf(new Scene3D().draw(new Graphics3D().shape(s)), { solid });
+            const { bytes, left } = glbOf(new Scene3D().draw(new Graphics3D().mesh(s)), { solid });
             expect(left, s.label).toEqual([]);
             expect(bytes.length).toBeGreaterThan(1000);
         }
@@ -58,13 +58,13 @@ describe("a scene as a GLB", () => {
             type: "buffer" as const, position: new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]),
             index: new Uint32Array([0, 1, 2, 0, 2, 3]), parts: [{ name: "half", start: 3, count: 3 }],
         };
-        const half = json(new Scene3D().draw(new Graphics3D().shape(quad, { fill: "red", parts: { half: { fill: "lime" } } })));
+        const half = json(new Scene3D().draw(new Graphics3D().mesh(quad, { fill: "red", parts: { half: { fill: "lime" } } })));
         expect(half.meshes[0].primitives.map((p: { indices: number }) => half.accessors[p.indices].count)).toEqual([3, 3]);
         expect(half.meshes[0].primitives[0].material).not.toBe(half.meshes[0].primitives[1].material);
     });
 
     it("gives copies the materials of their parts", () => {
-        const { bytes } = glbOf(new Scene3D().draw(new Graphics3D().instances(Solid.box(), { fill: "red" }, [{}, { position: [2, 0, 0] }], { parts: { top: { fill: "lime" } } })), { solid });
+        const { bytes } = glbOf(new Scene3D().draw(new Graphics3D().instances(Solid.box(), { instances: [{}, { position: [2, 0, 0] }], material: { fill: "red" }, parts: { top: { fill: "lime" } } })), { solid });
         const { nodes, materials } = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer).getUint32(12, true))));
         expect([nodes.length, new Set(materials.map((m: object) => JSON.stringify({ ...m, name: "" }))).size]).toEqual([2, 2]);
     });
@@ -138,7 +138,7 @@ describe("what glTF asks of a file", () => {
     };
 
     it("lays one mesh twice where its pictures differ in size", () => {
-        const { json, left } = write(new Graphics3D().shape(plane, { material: { maps: { color: checks, size: 0.5 } } }).shape(plane, { material: { maps: { color: checks, size: 0.1 } } }).shape(plane, { material: { maps: { color: checks, size: 0.5 } } }));
+        const { json, left } = write(new Graphics3D().mesh(plane, { material: { maps: { color: checks, size: 0.5 } } }).mesh(plane, { material: { maps: { color: checks, size: 0.1 } } }).mesh(plane, { material: { maps: { color: checks, size: 0.5 } } }));
         expect(left).toEqual([]);
         expect(json.nodes.map((n: { mesh: number }) => n.mesh)).toEqual([0, 1, 0]);
         expect(json.meshes[0].primitives[0].attributes.TEXCOORD_0).not.toBe(json.meshes[1].primitives[0].attributes.TEXCOORD_0);
@@ -147,27 +147,27 @@ describe("what glTF asks of a file", () => {
 
     it("lays a picture in `fill` by its own uvs beside maps that have a size, and leaves out one over the object", () => {
         const sized = { normal: checks, size: 0.5 };
-        const side = write(new Graphics3D().shape(plane, { material: { fill: checks, maps: sized } }));
+        const side = write(new Graphics3D().mesh(plane, { material: { fill: checks, maps: sized } }));
         expect(side.left).toEqual([]);
         expect(side.json.materials[0].pbrMetallicRoughness.baseColorTexture.texCoord).toBe(1);
         // glTF counts v from the top.
         expect(side.of("TEXCOORD_1")).toEqual(plane.uv.map((v, i) => (i % 2 ? 1 - v : v)));
         expect(side.of("TEXCOORD_0")).not.toEqual(plane.uv);
-        const over = write(new Graphics3D().shape(plane, { material: { fill: checks, fillSpan: "object" } }));
+        const over = write(new Graphics3D().mesh(plane, { material: { fill: checks, fillSpan: "object" } }));
         expect(over.left).toEqual(["pictures laid over a whole object"]);
         expect(over.json.materials[0].pbrMetallicRoughness).not.toHaveProperty("baseColorTexture");
     });
 
     it("has the colours of points, and of each copy", () => {
         const color = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.5, 0.5];
-        expect(write(new Graphics3D().shape({ ...plane, color }, { material: { vertexColors: true } })).of("COLOR_0")).toEqual(color);
-        expect(write(new Graphics3D().shape({ ...plane, color })).first.attributes).not.toHaveProperty("COLOR_0");
-        const copies = write(new Graphics3D().instances(plane, { fill: "white" }, [{}, {}, {}], { colors: ["red", "lime"] }));
+        expect(write(new Graphics3D().mesh({ ...plane, color })).of("COLOR_0")).toEqual(color);
+        expect(write(new Graphics3D().mesh(plane)).first.attributes).not.toHaveProperty("COLOR_0");
+        const copies = write(new Graphics3D().instances(plane, { instances: [{}, {}, {}], material: { fill: "white" }, colors: ["red", "lime"] }));
         expect(copies.json.nodes.map((n: { mesh: number }) => copies.json.materials[copies.json.meshes[n.mesh].primitives[0].material].pbrMetallicRoughness.baseColorFactor)).toEqual([[1, 0, 0, 1], [0, 1, 0, 1], [1, 1, 1, 1]]);
     });
 
     it("writes a mesh that leans where it is, as no node of glTF can", () => {
-        const turned = new Graphics3D().shape(plane, { rotation: [0, 0, 45] });
+        const turned = new Graphics3D().mesh(plane, { rotation: [0, 0, 45] });
         const straight = write(turned, { scale: [2, 2, 2] });
         expect(straight.json.nodes[0]).toHaveProperty("matrix");
         const { json, of, index } = write(turned, { scale: [2, 1, 1] });
@@ -179,24 +179,24 @@ describe("what glTF asks of a file", () => {
         const mirrored = write(turned, { scale: [-2, 1, 1] });
         expect(mirrored.index()).toEqual([0, 2, 1, 0, 3, 2]);
         expect(mirrored.of("NORMAL").slice(0, 3)).toEqual([0, 0, 1].map((v) => expect.closeTo(v)));
-        const tilted = write(new Graphics3D().shape(plane, { rotation: [45, 0, 0] }), { scale: [1, 2, 1] });
+        const tilted = write(new Graphics3D().mesh(plane, { rotation: [45, 0, 0] }), { scale: [1, 2, 1] });
         const [x, y, z] = tilted.of("NORMAL");
         // Square to the leaning plane, which goes up by 2 for each 1 it goes back.
         expect([x, y * 2 + z]).toEqual([expect.closeTo(0, 5), expect.closeTo(0, 5)]);
-        expect(write(new Graphics3D().shape(plane), { scale: 0 }).json.nodes).toBeUndefined();
+        expect(write(new Graphics3D().mesh(plane), { scale: 0 }).json.nodes).toBeUndefined();
     });
 
     it("turns what is seen from behind inside out, and has normals for each shading", () => {
-        const back = write(new Graphics3D().shape(plane, { material: { faces: "back" } }));
+        const back = write(new Graphics3D().mesh(plane, { material: { faces: "back" } }));
         expect([back.index(), back.of("NORMAL").slice(0, 3)]).toEqual([[0, 2, 1, 0, 3, 2], [0, 0, -1].map((v) => expect.closeTo(v))]);
-        expect(write(new Graphics3D().shape(plane, { material: { flat: true } })).first.attributes).not.toHaveProperty("NORMAL");
-        const roof = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], index: [0, 1, 2, 0, 3, 1], computeNormals: true };
-        expect(write(new Graphics3D().shape(roof)).of("NORMAL").slice(0, 3)).toEqual([0, Math.SQRT1_2, Math.SQRT1_2].map((v) => expect.closeTo(v)));
-        expect(write(new Graphics3D().shape({ ...plane, normal: [0, 0, 2, 0, 0, 0, 0, NaN, 1, 0, 0, 1] })).of("NORMAL")).toEqual([0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1]);
+        expect(write(new Graphics3D().mesh(plane, { material: { flat: true } })).first.attributes).not.toHaveProperty("NORMAL");
+        const roof = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], index: [0, 1, 2, 0, 3, 1] };
+        expect(write(new Graphics3D().mesh(roof)).of("NORMAL").slice(0, 3)).toEqual([0, Math.SQRT1_2, Math.SQRT1_2].map((v) => expect.closeTo(v)));
+        expect(write(new Graphics3D().mesh({ ...plane, normal: [0, 0, 2, 0, 0, 0, 0, NaN, 1, 0, 0, 1] })).of("NORMAL")).toEqual([0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1]);
     });
 
     it("leaves out triangles that aren't whole", () => {
-        const odd = (more: object) => write(new Graphics3D().shape({ ...plane, ...more }));
+        const odd = (more: object) => write(new Graphics3D().mesh({ ...plane, ...more }));
         for (const [more, index] of [[{ index: [0, 1, 2, 0, 2, 99] }, [0, 1, 2]], [{ index: [0, 1, 2, 0, 2] }, [0, 1, 2]], [{ position: plane.position.with(3, NaN) }, [0, 2, 3]]] as const) {
             const it = odd(more);
             expect(it.index()).toEqual(index);
@@ -208,18 +208,18 @@ describe("what glTF asks of a file", () => {
     });
 
     it("keeps numbers where glTF has them", () => {
-        const { json, left } = write(new Graphics3D().shape(plane, { fill: [2, 1, 1, 1], emission: [4, 2, 1, 1], emissionStrength: 2 }));
+        const { json, left } = write(new Graphics3D().mesh(plane, { fill: [2, 1, 1, 1], emission: [4, 2, 1, 1], emissionStrength: 2 }));
         expect(left).toEqual(["how much brighter than white a colour is"]);
         const [m] = json.materials, light = ((4 + 0.055) / 1.055) ** 2.4;
         expect(m.emissiveFactor[0]).toBe(1);
         expect(m.extensions.KHR_materials_emissive_strength.emissiveStrength).toBeCloseTo(light * 2);
-        const glass = write(new Graphics3D().shape(plane, { material: { glass: { thickness: 0.2, tint: "red", tintDepth: 0 } } }));
+        const glass = write(new Graphics3D().mesh(plane, { material: { glass: { thickness: 0.2, tint: "red", tintDepth: 0 } } }));
         expect(glass.json.materials[0].extensions.KHR_materials_volume).toMatchObject({ attenuationDistance: 0.2 });
     });
 
     it("tells of a cut-off it has no room for, and of pictures that repeat each in its way", () => {
-        expect(write(new Graphics3D().shape(plane, { opacity: 0.8, material: { alphaTest: 0.5 } })).left).toEqual(["where a surface that is see-through as well is cut off (`alphaTest`)"]);
-        expect(write(new Graphics3D().shape(plane, { material: { alphaTest: 0.5 } })).json.materials[0]).toMatchObject({ alphaMode: "MASK", alphaCutoff: 0.5 });
-        expect(write(new Graphics3D().shape(plane, { material: { maps: { roughness: { ...checks, wrapS: "clamp" }, metalness: { ...checks, wrapS: "repeat" } } } })).left).toEqual(["how each picture of a surface repeats, where they differ"]);
+        expect(write(new Graphics3D().mesh(plane, { opacity: 0.8, material: { alphaTest: 0.5 } })).left).toEqual(["where a surface that is see-through as well is cut off (`alphaTest`)"]);
+        expect(write(new Graphics3D().mesh(plane, { material: { alphaTest: 0.5 } })).json.materials[0]).toMatchObject({ alphaMode: "MASK", alphaCutoff: 0.5 });
+        expect(write(new Graphics3D().mesh(plane, { material: { maps: { roughness: { ...checks, wrapS: "clamp" }, metalness: { ...checks, wrapS: "repeat" } } } })).left).toEqual(["how each picture of a surface repeats, where they differ"]);
     });
 });

@@ -174,7 +174,7 @@ export default component3d({
       const w = (m.group === "bottom" || m.group === "top" || m.group === "post" ? MEMBER : MEMBER * 0.7) * (1 + 0.6 * loaded * k)
       const bars: Transform3D[] = []
       for (const side of [-1, 1]) grow(bars, node(m.a, side), node(m.b, side), t, w)
-      g.instances(BAR, flat(tone), bars)
+      g.instances(BAR, { instances: bars, material: flat(tone) })
     }
     // Floor beams and the deck between the two trusses; struts and lateral bracing over the top.
     const floor: Transform3D[] = []
@@ -188,8 +188,8 @@ export default component3d({
       grow(struts, node(n + i, 1), node(n + i + 1, -1), lid, MEMBER * 0.35)
     }
     const quiet = flat(mix(member, ink, 0.15))
-    if (floor.length) g.instances(BAR, quiet, floor)
-    if (struts.length) g.instances(BAR, quiet, struts)
+    if (floor.length) g.instances(BAR, { instances: floor, material: quiet })
+    if (struts.length) g.instances(BAR, { instances: struts, material: quiet })
     const deck = colorOf(s.deck)
     if (laid > 0 && deck) {
       const plates: Transform3D[] = []
@@ -201,7 +201,7 @@ export default component3d({
         const end = lerp3(a0, a1, t)
         plates.push(plate([a0[0], a0[1] - 0.012, 0], [end[0], end[1] - 0.012, 0], 0.016, wide + 0.04))
       }
-      g.instances(BAR, flat(deck), plates)
+      g.instances(BAR, { instances: plates, material: flat(deck) })
     }
     // Abutments and bearings at each end.
     const ground = span(p, 0, 0.08)
@@ -212,7 +212,7 @@ export default component3d({
         body(g, faces, s.deck, ground, { position: [x, 0, 0] })
         lines(g, s.stroke, prismEdges(ABUTMENT, -wide / 2 - 0.12, wide / 2 + 0.12), { fade: ground, transform: { position: [x, 0, 0] } })
         for (const side of [-1, 1]) {
-          g.mesh(BEARING, flat(mix(member, ink, 0.4)), { position: [(end * L) / 2, -0.04, (side * wide) / 2] })
+          g.mesh(BEARING, { material: flat(mix(member, ink, 0.4)), position: [(end * L) / 2, -0.04, (side * wide) / 2] })
         }
       }
     }

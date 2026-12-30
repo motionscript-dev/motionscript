@@ -21,12 +21,11 @@ export const RealRoom = component3d({
         // Shell. The window opening is y 1–2.6, z -1.4–0.8 in the right wall.
         box([8.4, 0.2, 7.2], [0, -0.12, -0.1], wood);
         const next = random(7);
-        g3.instances(
-            Solid.box({ width: 0.395, height: 0.03, depth: 7 }),
-            Mat.lit({ fill: '#ffffff', roughness: 0.38 }),
-            Array.from({ length: 20 }, (_, i) => ({ position: [-3.8 + i * 0.4, -0.015, 0] as const })),
-            { colors: Array.from({ length: 20 }, () => (['#a9784a', '#9c6c41', '#b58556', '#946238'] as const)[Math.floor(next() * 4)]!) },
-        );
+        g3.instances(Solid.box({ width: 0.395, height: 0.03, depth: 7 }), {
+            instances: Array.from({ length: 20 }, (_, i) => ({ position: [-3.8 + i * 0.4, -0.015, 0] as const })),
+            material: Mat.lit({ fill: '#ffffff', roughness: 0.38 }),
+            colors: Array.from({ length: 20 }, () => (['#a9784a', '#9c6c41', '#b58556', '#946238'] as const)[Math.floor(next() * 4)]!),
+        });
         box([8.4, 3.4, 0.2], [0, 1.7, -3.6]);
         box([0.2, 3.4, 7], [-4.1, 1.7, 0], red);
         box([0.2, 1, 7], [4.1, 0.5, 0]);

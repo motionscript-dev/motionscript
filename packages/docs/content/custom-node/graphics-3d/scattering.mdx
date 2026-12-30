@@ -15,7 +15,7 @@ export const Lawn = component3d({
   render: (ctx, { density, grown }) => {
     const ground = Solid.box({ width: 6, height: 0.2, depth: 4 });
     ctx.draw(new Graphics3D()
-      .shape(ground, { fill: '#5c4a35' })
+      .mesh(ground, { fill: '#5c4a35' })
       .scatter({
         on: ground, slope: 10,
         things: { geometry: Geo.grass({ height: 0.15 }), fill: '#ffffff' },

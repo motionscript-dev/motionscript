@@ -1,6 +1,6 @@
 import {
     FINISH_PARAMS, finishUniforms, finishWgsl, Mat, PLAIN_FINISH, seriesColor, Types, themeColor,
-    type FillResolved, type FinishResolved, type Material3D, type ShaderOptions3D, type StrokeResolved, type Transform3D,
+    type FillResolved, type FinishResolved, type Material3D, type ShaderOptions3D, type StrokeResolved,
     // Named so the emitted types reach these through the sdk, not core.
     type Finish as _Finish,
     type Stroke as _Stroke,
@@ -71,7 +71,7 @@ export function outlineWeight(stroke: readonly StrokeResolved[]): number {
     return layer && flatColor(layer.fill as readonly FillResolved[])[3] > 0 ? Math.max(0, layer.weight) : 0
 }
 
-export type InkPass = { readonly material: Material3D; readonly transform?: Transform3D }
+export type InkPass = { readonly material: Material3D; readonly shadow?: false }
 
 /** Each finished program's stand-in, for a finish that does not compile. */
 const plainOf = new Map<string, string>()
@@ -99,7 +99,7 @@ export function inkPasses(
     if (weight <= 0) return [shape]
     // Behind glass the larger shape would be seen through it: it is drawn after, and shows only around it.
     const outline = { faces: "back", toneMapped: false, ...(glass > 0 && { transparent: true, depthWrite: true }) }
-    return [shape, { material: paint(lit ? program(null, "flat") : source, weight, outline), transform: { shadow: false } }]
+    return [shape, { material: paint(lit ? program(null, "flat") : source, weight, outline), shadow: false }]
 }
 
 const INK_PARAMS = "ink: vec4f, shading: f32, line: f32"

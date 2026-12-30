@@ -87,7 +87,7 @@ describe.runIf(adapter)("light inside a body", () => {
             const picture = async (copies: boolean, z: number) => {
                 const g = new Graphics3D();
                 if (copies) g.scatter({ along: [[0, 0, 0], [0.001, 0, 0]], count: 1, turn: 0, things: { geometry, material: leaf } });
-                else g.mesh(geometry, leaf);
+                else g.mesh(geometry, { material: leaf });
                 const scene = new Scene3D().orthographic({ position: [0, 0.5, 5], target: [0, 0.5, 0], frustumHeight: 1.4, near: 0.1, far: 20 }).tone({ mapping: "none" }).indirect(null).light({ type: "sun", ...sunAt([0, 0.3, z]), intensity: 2 });
                 if (shadows) scene.shadows();
                 const px = await draw(scene.draw(g));
@@ -306,7 +306,7 @@ describe.runIf(adapter)("light inside a body", () => {
             const all: number[] = [];
             for (let frame = 0; frame < 12; frame++) {
                 const position = normal.map((v, i) => v * (i % 3 === 1 ? 1 + 0.01 * Math.sin(frame) : 1));
-                const scene = near(new Graphics3D().mesh(Geo.buffer({ position, normal, index }), material), side, 4);
+                const scene = near(new Graphics3D().mesh(Geo.buffer({ position, normal, index }), { material }), side, 4);
                 const from = performance.now();
                 await draw(scene);
                 if (frame > 1) all.push(performance.now() - from);

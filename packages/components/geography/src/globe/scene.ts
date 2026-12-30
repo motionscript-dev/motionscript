@@ -189,7 +189,7 @@ function drawLines(
             const drawn = globeBars(layer, globeSegments(set, s.start, s.end, radius), view.unit)
             own.bars.set(slot, (entry = { key, drawn }))
         }
-        if (entry.drawn) g3.instances(Paint3D.BAR, entry.drawn.material, entry.drawn.bars, { transform: { quaternion: turn, renderOrder: 2 } })
+        if (entry.drawn) g3.instances(Paint3D.BAR, { instances: entry.drawn.bars, material: entry.drawn.material, quaternion: turn, renderOrder: 2 })
     })
 }
 
@@ -254,24 +254,26 @@ export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void
     g3.mesh(
         Solid.sphere({ radius: view.radius, segments }),
         {
-            ...surface,
-            ...(blended ? { transparent: true } : {}),
-            ...(glass && blended ? { faces: "both" } : {}),
-        } as Material3D,
-        { quaternion: turn, renderOrder: 1 },
+            material: {
+                ...surface,
+                ...(blended ? { transparent: true } : {}),
+                ...(glass && blended ? { faces: "both" } : {}),
+            } as Material3D,
+            quaternion: turn,
+            renderOrder: 1,
+        },
     )
     // A globe that is its own picture has a rim, its stroke.
     const finish = view.stage ? null : globeFinish(s)
     if (finish && finish.outline > 0 && solid) {
         const [, outline] = finishMaterial({ color: [0, 0, 0, 1], finish })
-        g3.mesh(Solid.sphere({ radius: view.radius, segments }), outline, { renderOrder: 0, shadow: false })
+        g3.mesh(Solid.sphere({ radius: view.radius, segments }), { material: outline, renderOrder: 0, shadow: false })
     }
     if (blended && !glass) {
         // Depth only: hides the far side's lines behind an ocean that shows the background.
         g3.mesh(
             Solid.sphere({ radius: view.radius * (1 - view.gap), segments }),
-            { shading: "unlit", fill: [0, 0, 0, 1], opacity: 0.001, transparent: true, depthWrite: true, toneMapped: false },
-            { renderOrder: 0 },
+            { material: { shading: "unlit", fill: [0, 0, 0, 1], opacity: 0.001, transparent: true, depthWrite: true, toneMapped: false }, renderOrder: 0 },
         )
     }
     const sets = lineSetsOf(s, land, own)

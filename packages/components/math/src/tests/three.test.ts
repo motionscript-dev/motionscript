@@ -207,9 +207,9 @@ describe("a surface", () => {
     it("re-evaluates only when what it draws changes", () => {
         const rows: Row[] = [{ id: "s", type: "surfacePlot3d", parentId: "axes", props: { expression: "a * x" } }];
         const steps: Step[] = [{ type: "paramsTo", targetId: "s", args: { params: { a: 2 } }, at: 1 }];
-        const revision = (time: number) => surfaceOf(drawnBy(recorded(rows, steps, time).ops, "s").own).revision;
-        expect(revision(0)).toBe(revision(0.5));
-        expect(revision(1.5)).not.toBe(revision(0));
+        const changes = (time: number) => surfaceOf(drawnBy(recorded(rows, steps, time).ops, "s").own).changes;
+        expect(changes(0)).toEqual(changes(0.5));
+        expect(changes(1.5)).not.toEqual(changes(0));
     });
 
     describe("painted with a gradient", () => {

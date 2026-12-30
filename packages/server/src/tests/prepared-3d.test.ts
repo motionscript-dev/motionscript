@@ -34,10 +34,10 @@ const can = component3d({
     render: (ctx, s) => {
         const body = Solid.cylinder({ radius: 0.4, height: 1, part: 'body' }).subtract(Solid.cylinder({ radius: 0.3, height: 1, position: [0, 0.2, 0], part: 'inside' })).bevel(0.03);
         const g3 = new Graphics3D();
-        if (s.open < 0.5) g3.shape(body, { fill: 'red', parts: { inside: { metalness: 1 } } });
-        else g3.shape(body.cutaway({ axis: 'x' }), { fill: 'red', material: { coat: {}, subsurface: {} }, parts: { inside: { metalness: 1, brushed: { amount: 0.8 } }, cut: { fill: 'white', shading: 'unlit' } } });
-        if (s.open >= 0.5) g3.instances(Solid.box({ width: 0.1, height: 0.1, depth: 0.1 }), { fill: 'blue' }, [{ position: [1, 0, 0] }, { position: [1, 0.3, 0] }], { parts: { top: { glass: {} } } });
-        if (s.finish) g3.shape(Solid.lathe({ points: [[0, 0], [0.2, 0], [0.2, 0.5]] }), { parts: { bottom: { sheen: { color: 'red' } } }, material: { glass: { thickness: 0.1 }, maps: { color: 'scratches.png', size: 0.2 } } });
+        if (s.open < 0.5) g3.mesh(body, { fill: 'red', parts: { inside: { metalness: 1 } } });
+        else g3.mesh(body.cutaway({ axis: 'x' }), { fill: 'red', material: { coat: {}, subsurface: {} }, parts: { inside: { metalness: 1, brushed: { amount: 0.8 } }, cut: { fill: 'white', shading: 'unlit' } } });
+        if (s.open >= 0.5) g3.instances(Solid.box({ width: 0.1, height: 0.1, depth: 0.1 }), { instances: [{ position: [1, 0, 0] }, { position: [1, 0.3, 0] }], material: { fill: 'blue' }, parts: { top: { glass: {} } } });
+        if (s.finish) g3.mesh(Solid.lathe({ points: [[0, 0], [0.2, 0], [0.2, 0.5]] }), { parts: { bottom: { sheen: { color: 'red' } } }, material: { glass: { thickness: 0.1 }, maps: { color: 'scratches.png', size: 0.2 } } });
         ctx.draw(g3);
     },
 });

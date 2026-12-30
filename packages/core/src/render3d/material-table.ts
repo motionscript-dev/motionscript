@@ -29,7 +29,7 @@ export const BASIC_FIELDS: Fields<MaterialBasics3D> = {
     emissionStrength: { kind: "number", default: 1, min: 0, step: 0.1 },
 };
 
-export const COMMON_FIELDS: Fields<MaterialCommon3D> = {
+export const COMMON_FIELDS: Fields<Omit<MaterialCommon3D, "_plain">> = {
     opacity: share(1),
     visible: { kind: "boolean" },
     transparent: { kind: "boolean" },
@@ -37,7 +37,6 @@ export const COMMON_FIELDS: Fields<MaterialCommon3D> = {
     faces: { kind: "enum", options: ["front", "back", "both"], default: "front" },
     wireframe: { kind: "boolean" },
     blend: { kind: "enum", options: ["normal", "additive", "subtractive", "multiply", "none"], default: "normal" },
-    vertexColors: { kind: "boolean" },
     toneMapped: { kind: "boolean" },
     depthWrite: { kind: "boolean" },
     depthTest: { kind: "boolean" },
@@ -173,6 +172,7 @@ const MOVED: Readonly<Record<string, string | null>> = {
 };
 
 const SAID_DIFFERENTLY: Readonly<Record<string, string>> = {
+    vertexColors: "a mesh that has colours of its own is drawn in them, so leave it out",
     color: "a surface's colour is `fill`",
     unlit: "write `shading: \"unlit\"`",
     toon: "write `shading: \"toon\"`",
@@ -201,6 +201,7 @@ export function movedOption(key: string): string | undefined {
 export const MOVED_FROM_MESH: Readonly<Record<string, string>> = {
     ...Object.fromEntries(Object.entries(MOVED).filter(([key, path]) => path !== null && key !== "thickness").map(([key, path]) => [key, `it is now \`material: { ${written(path!)} }\`.`])),
     color: "a mesh's colour is its `fill`.",
+    vertexColors: "a mesh that has colours of its own is drawn in them, so leave it out.",
     override: "it is now `parts`, by the same names.",
     unlit: "write `material: { shading: \"unlit\" }`.",
     toon: "write `material: { shading: \"toon\" }`.",
@@ -236,7 +237,7 @@ export function unknownOfKind(material: Material3D, issue: (at: string, message:
     const own = Object.hasOwn(OF_KIND, material.type ?? "") ? OF_KIND[material.type as OtherKind] : undefined;
     if (!own) return;
     for (const key in material) {
-        if (key === "type" || Object.hasOwn(own, key) || Object.hasOwn(COMMON_FIELDS, key) || (material as unknown as Record<string, unknown>)[key] === undefined) continue;
+        if (key === "type" || key === "_plain" || Object.hasOwn(own, key) || Object.hasOwn(COMMON_FIELDS, key) || (material as unknown as Record<string, unknown>)[key] === undefined) continue;
         const words = [...Object.keys(own), ...Object.keys(COMMON_FIELDS)];
         issue(key, `A "${material.type}" material has no \`${key}\`: ${didYouMean(key, words, `it has ${words.map((w) => `\`${w}\``).join(", ")}.`)}`);
     }

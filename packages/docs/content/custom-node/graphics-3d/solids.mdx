@@ -22,7 +22,7 @@ export const Shelf = component3d({
       side.move([0.8, height / 2, 0]).mirror('x'),
     ).bevel(0.008);
 
-    ctx.draw(new Graphics3D().shape(shelf, { fill: '#b07a48', roughness: 0.6 }));
+    ctx.draw(new Graphics3D().mesh(shelf, { fill: '#b07a48', roughness: 0.6 }));
   },
 });
 ```
@@ -47,7 +47,7 @@ export const Wall = component3d({
       )
       .bevel(0.02);
 
-    ctx.draw(new Graphics3D().shape(wall, {
+    ctx.draw(new Graphics3D().mesh(wall, {
       roughness: 0.9,
       parts: { brick: { fill: '#9c4a33' }, reveal: { fill: '#e8e0d0', roughness: 0.6 } },
     }));
@@ -74,7 +74,7 @@ export const Lamp = component3d({
     const shade = Solid.sphere({ radius: 0.42, segments: 64 }).shell(0.02).move([0, 1.4, 0]).part('glass');
     const bulb = Solid.sphere({ radius: 0.1, position: [0, 1.2, 0], part: 'bulb' });
 
-    ctx.draw(new Graphics3D().shape(Solid.group(foot, shade, bulb).move([0, -0.8, 0]), {
+    ctx.draw(new Graphics3D().mesh(Solid.group(foot, shade, bulb).move([0, -0.8, 0]), {
       parts: {
         brass: { fill: '#d2a84f', metalness: 1, roughness: 0.35, brushed: { amount: 0.7 } },
         glass: { fill: '#ffffff', roughness: 0.15, glass: { thickness: 0.02, tint: '#f3d9b0' } },
@@ -100,7 +100,7 @@ export const BrickWall = component3d({
       .subtract(Solid.box({ width: 1.2, height: 1.4, depth: 1, part: 'reveal' }))
       .bevel(0.02);
 
-    ctx.draw(new Graphics3D().shape(wall, { parts: { brick: { maps: brick }, reveal: { fill: '#e8e0d0', roughness: 0.7 } } }));
+    ctx.draw(new Graphics3D().mesh(wall, { parts: { brick: { maps: brick }, reveal: { fill: '#e8e0d0', roughness: 0.7 } } }));
   },
 });
 ```
@@ -138,7 +138,7 @@ export const Shapes = component3d({
       Solid.loft({ sections: [{ path: { rect: [1, 1] } }, { path: { circle: 0.3 }, position: [0, 0, 1] }] }).rotate([-90, 0, 0]).move([0, -0.5, 0]),
     ];
     const g3 = new Graphics3D();
-    row.forEach((solid, i) => g3.shape(solid.move([(i - 3) * 1.5, 0, 0]), { fill: '#7aa5d8', roughness: 0.5 }));
+    row.forEach((solid, i) => g3.mesh(solid.move([(i - 3) * 1.5, 0, 0]), { fill: '#7aa5d8', roughness: 0.5 }));
     ctx.draw(g3);
   },
 });
@@ -173,7 +173,7 @@ export const NamePlate = component3d({
     const letters = Solid.extrude({ path: { text, fontSize: 0.6, fontFamily: 'Inter', fontWeight: 700 }, depth: 0.2, part: 'paint' });
     const plate = Solid.box({ width: 2.4, height: 0.9, depth: 0.12 }).bevel(0.03).subtract(letters.move([0, 0, 0.03]));
 
-    ctx.draw(new Graphics3D().shape(plate, {
+    ctx.draw(new Graphics3D().mesh(plate, {
       fill: '#d2a84f', metalness: 1, roughness: 0.3,
       parts: { paint: { fill: '#1b1b1e', metalness: 0 } },
     }));
@@ -194,7 +194,7 @@ export const Wheel = component3d({
       Solid.cylinder({ radius: 0.12, height: 0.3 }).bevel(0.02).rotate([90, 0, 0]),
       spoke.radial({ count: spokes, axis: 'z' }),
     );
-    ctx.draw(new Graphics3D().shape(wheel, { fill: '#c8ccd2', metalness: 1, roughness: 0.3, parts: { tyre: { fill: '#222', metalness: 0, roughness: 0.9 } } }));
+    ctx.draw(new Graphics3D().mesh(wheel, { fill: '#c8ccd2', metalness: 1, roughness: 0.3, parts: { tyre: { fill: '#222', metalness: 0, roughness: 0.9 } } }));
   },
 });
 ```
@@ -228,7 +228,7 @@ export const Mug = component3d({
       .subtract(Solid.cylinder({ radius: 0.44, height: 1.1, position: [0, 0.08, 0], segments: 64, part: 'glaze' }))
       .bevel({ width: 0.02, segments: 3 });
 
-    ctx.draw(new Graphics3D().shape(mug, { fill: '#efe9dd', roughness: 0.5, parts: { glaze: { fill: '#2f6f8f', roughness: 0.15 } } }));
+    ctx.draw(new Graphics3D().mesh(mug, { fill: '#efe9dd', roughness: 0.5, parts: { glaze: { fill: '#2f6f8f', roughness: 0.15 } } }));
   },
 });
 ```
@@ -270,7 +270,7 @@ export const Duck = component3d({
       ],
     });
 
-    ctx.draw(new Graphics3D().shape(duck, { fill: '#f2c230', roughness: 0.4, parts: { bill: { fill: '#e07a1f' }, eye: { fill: '#17181a', roughness: 0.1 } } }));
+    ctx.draw(new Graphics3D().mesh(duck, { fill: '#f2c230', roughness: 0.4, parts: { bill: { fill: '#e07a1f' }, eye: { fill: '#17181a', roughness: 0.1 } } }));
   },
 });
 ```
@@ -327,7 +327,7 @@ export const Head = component3d({
       { op: 'sphere', name: 'face', radius: [0.25, 0.36, 0.26], position: [0, -0.12, 0.1], blend: 0.12 },
       ...hair,
     ] });
-    ctx.draw(new Graphics3D().shape(head, { fill: '#d9b79c', roughness: 0.6, parts: { hair: { fill: '#3b2a20' } } }));
+    ctx.draw(new Graphics3D().mesh(head, { fill: '#d9b79c', roughness: 0.6, parts: { hair: { fill: '#3b2a20' } } }));
   },
 });
 ```
@@ -349,7 +349,7 @@ export const OpenFlask = component3d({
       .shell(0.08)
       .cutaway({ axis: 'z', at: cut });
 
-    ctx.draw(new Graphics3D().shape(flask, { fill: '#7b8f9c', metalness: 0.8, roughness: 0.3, parts: { cut: { fill: '#e8792b', metalness: 0 } } }));
+    ctx.draw(new Graphics3D().mesh(flask, { fill: '#7b8f9c', metalness: 0.8, roughness: 0.3, parts: { cut: { fill: '#e8792b', metalness: 0 } } }));
   },
 });
 ```

@@ -37,7 +37,7 @@ export const SculptedCat = component3d({
                 { op: 'flatten', name: 'ground', position: [0, 0, 0], radius: [0.6, 0.05, 0.6], facing: [0, -1, 0], soft: 0.1 },
             ],
         });
-        ctx.draw(new Graphics3D().shape(cat, { fill: '#a8703f', metalness: 1, roughness: 0.36, parts: { eye: { fill: '#e8dcc0', metalness: 0, roughness: 0.2 }, nose: { fill: '#3a2418' } } }));
+        ctx.draw(new Graphics3D().mesh(cat, { fill: '#a8703f', metalness: 1, roughness: 0.36, parts: { eye: { fill: '#e8dcc0', metalness: 0, roughness: 0.2 }, nose: { fill: '#3a2418' } } }));
     },
 });
 
@@ -71,5 +71,5 @@ export const boulder = Solid.sculpt({
 export const SculptedBoulder = component3d({
     key: 'sculptedBoulder',
     state: {},
-    render: (ctx) => ctx.draw(new Graphics3D().shape(boulder, { fill: '#8c857a', roughness: 0.95 })),
+    render: (ctx) => ctx.draw(new Graphics3D().mesh(boulder, { fill: '#8c857a', roughness: 0.95 })),
 });

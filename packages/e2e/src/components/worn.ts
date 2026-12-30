@@ -35,7 +35,7 @@ export const WornThings = component3d({
         const g3 = new Graphics3D()
             .plane({ width: 24, height: 10, rotation: [-90, 0, 0], fill: '#77797c', roughness: 0.9 })
             .plane({ width: 24, height: 8, position: [0, 4, -2.2], fill: '#ffffff', roughness: 0.9, material: { maps: { color: bricks, size: 1, breakup: true, breakupGrid: 4 } } });
-        things.forEach((thing, i) => g3.shape(thing, { fill: '#2f6a58', roughness: 0.45, material: { layers }, position: [(i - 1.5) * 1.45, 0, 0], rotation: [0, 28, 0] }));
+        things.forEach((thing, i) => g3.mesh(thing, { fill: '#2f6a58', roughness: 0.45, material: { layers }, position: [(i - 1.5) * 1.45, 0, 0], rotation: [0, 28, 0] }));
         ctx.draw(g3);
     },
 });

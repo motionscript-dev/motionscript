@@ -72,7 +72,7 @@ describe.skipIf(!adapter)("glass", () => {
     it("bends light alike however far off an orthographic camera is", { timeout: 60_000 }, async () => {
         const one = lab();
         const stripes = Mat.lit({ shading: "unlit", maps: { color: picture(64, (x) => (x % 16 < 8 ? [255, 255, 255] : [0, 0, 0])) } });
-        const scene = new Graphics3D().mesh(Solid.plane({ width: 2, height: 2 }), stripes, { position: [0, 0, -1] }).mesh(Solid.plane({ width: 2, height: 2 }), Mat.lit({ roughness: 0, glass: { thickness: 0.8 } }));
+        const scene = new Graphics3D().mesh(Solid.plane({ width: 2, height: 2 }), { material: stripes, position: [0, 0, -1] }).mesh(Solid.plane({ width: 2, height: 2 }), { material: Mat.lit({ roughness: 0, glass: { thickness: 0.8 } }) });
         const near = await one.draw(one.front(scene, undefined, 3));
         expect(most(near, await one.draw(one.front(scene, undefined, 30)))).toBeLessThanOrEqual(2);
         one.free();
@@ -94,7 +94,7 @@ describe.skipIf(!adapter)("a brushed surface", () => {
     for (const [name, solid, rotation] of [["torus", Solid.torus({ radius: 0.65, thickness: 0.28, segments: [48, 128] }), [50, 0, 0]], ["vase", vase, [20, 0, 0]], ["ball", Solid.sphere({ radius: 0.9, segments: 96 }), [0, 0, 0]]] as const) {
         it(`has no borders between its streaks on a ${name}`, { timeout: 60_000 }, async () => {
             const one = lab();
-            const draw = (material: Partial<LitMaterial3D>) => one.draw(one.front(new Graphics3D().mesh(solid, Mat.lit({ metalness: 1, roughness: 0.45, ...material }), { rotation: { x: rotation[0], y: rotation[1], z: rotation[2] } }), Env.studio()));
+            const draw = (material: Partial<LitMaterial3D>) => one.draw(one.front(new Graphics3D().mesh(solid, { material: Mat.lit({ metalness: 1, roughness: 0.45, ...material }), rotation: { x: rotation[0], y: rotation[1], z: rotation[2] } }), Env.studio()));
             const inside = await draw({ shading: "unlit", fill: "#ffffff" }), plain = await draw({}), streaked = await draw({ brushed: { amount: 0.9 } });
             expect(most(streaked, plain)).toBeGreaterThan(20);
             expect(step(streaked, inside)).toBeLessThan(step(plain, inside) + 24);
@@ -125,7 +125,7 @@ describe.skipIf(!adapter)("pictures", () => {
         const one = lab();
         for (const more of [{}, { subsurface: { radius: 0.05 } }]) {
             const seen = (by: number, normal: number) => one.draw(new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 2 * by }).tone({ mapping: "none" }).light({ type: "sun", ...sunAt([1, 1, 1]) })
-                .draw(new Graphics3D().mesh(Solid.sphere({ radius: 0.9, segments: 96 }), Mat.lit({ fill: "#cccccc", maps: { normal: { noise: "fbm", scale: 6 } }, relief: { normal }, ...("subsurface" in more && { subsurface: { radius: 0.05 * by } }) }), { scale: by })));
+                .draw(new Graphics3D().mesh(Solid.sphere({ radius: 0.9, segments: 96 }), { material: Mat.lit({ fill: "#cccccc", maps: { normal: { noise: "fbm", scale: 6 } }, relief: { normal }, ...("subsurface" in more && { subsurface: { radius: 0.05 * by } }) }), scale: by })));
             const own = await seen(1, 1);
             expect(most(own, await seen(1, 0))).toBeGreaterThan(40);
             for (const by of [0.25, 3]) {

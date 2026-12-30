@@ -59,7 +59,7 @@ export function surfaceOf(meshes: readonly SurfaceMesh[], part = "", frame: Matr
     let n = 0, area = 0;
     const p = new Float64Array(9), q = new Float64Array(9);
     for (const { mesh, at } of meshes) {
-        const { position, index, parts } = mesh, own = mesh.computeNormals ? undefined : mesh.normal;
+        const { position, index, parts } = mesh, own = mesh.normal;
         const m = at ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
         // What turns a normal along: the matrix's cofactors.
         const c = [

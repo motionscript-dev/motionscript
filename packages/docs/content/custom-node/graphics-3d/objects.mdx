@@ -175,11 +175,16 @@ Raw vertex data, for any mesh you can compute:
 Geo.buffer({
   position: [/* x, y, z, x, y, z, ... */],
   index: [/* triangle indices */],
-  computeNormals: true,
 })
 ```
 
-`normal`, `uv` and `color` are optional. Set `staticData: true` once the arrays stop changing so the renderer skips re-uploading them, and bump `revision` when you mutate an array in place.
+`normal`, `uv` and `color` are optional. Without `normal`, a mesh that takes light has its normals worked out from its triangles. With `color` (three numbers a point, linear light), the mesh is drawn in those colours, times its `fill`.
+
+The same arrays are the same mesh, sent to the GPU once, so build them once: outside the component, or kept by it. When you write into an array you already drew, say so with a `revision` that changes each time:
+
+```tsx
+Geo.buffer({ position, index, revision: s.version })
+```
 
 ### `Geo.parametric`
 
@@ -194,11 +199,24 @@ Geo.parametric({
     return { x, y: wave(x, z, phase()), z };
   },
   color: (u, v, p) => heightColor(p.y),
-  computeNormals: true,
 })
 ```
 
-`u` and `v` both run from 0 to 1. The callbacks are evaluated into vertex buffers when you record the op, so the descriptor stays plain data. Per-vertex colour needs `vertexColors` on the mesh.
+`u` and `v` both run from 0 to 1. The functions are worked out into points, normals and colours when the frame is drawn, and the mesh is drawn in the colours `color` gives.
+
+That is every point again each frame, which a wave needs and a hill does not. List what the functions read in `changes`, and the surface is worked out again only when one of them changes:
+
+```tsx
+Geo.parametric({
+  segments: 300,
+  changes: [s.height, s.seed],
+  vertex: (u, v) => [u * 40, s.height * hill(u, v, s.seed), v * 40],
+})
+```
+
+* **Values are compared as they are** (`Object.is`), so list numbers, strings and flags, not an object or an array made anew each frame.
+* **`changes: []`** is a surface that never changes.
+* **Leave one out** and the surface stays as it was when that value moves, so list everything the functions read.
 
 ### `Geo.edges` and `Geo.wireframe`
 
@@ -295,7 +313,7 @@ A point cloud, one dot per vertex of the geometry:
 Points3D({ geometry: Geo.buffer({ position: cloud }), material: Mat.points({ size: 0.05, color: 'white' }) })
 ```
 
-`Points3D` is a mesh node, and it builds a points material from the shorthand: `fill` (a colour, or an image that becomes each dot's texture), `opacity`, and `material`'s `blend` and `vertexColors` apply. The rest have nothing to act on. The dot `size` and `sizeAttenuation` exist only on the material, so pass a `Mat.points` for those, which then stands in for the rest.
+`Points3D` is a mesh node, and it builds a points material from the shorthand: `fill` (a colour, or an image that becomes each dot's texture), `opacity`, and `material`'s `blend` apply. Points with colours of their own (`color` in `Geo.buffer`) are drawn in them. The rest have nothing to act on. The dot `size` and `sizeAttenuation` exist only on the material, so pass a `Mat.points` for those, which then stands in for the rest.
 
 ```ts
 Points3D({ geometry: Geo.buffer({ position: cloud }), fill: 'white', opacity: 0.6 })

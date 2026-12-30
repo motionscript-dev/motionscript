@@ -193,7 +193,7 @@ export const Instances3D = component3d({
     render: (ctx, s) => {
         if (!s.geometry || !s.instances?.length) return;
         const { material, parts } = Material.laid(s, s.geometry);
-        ctx.draw(new Graphics3D().instances(s.geometry, material, s.instances, { colors: s.colors, parts }));
+        ctx.draw(new Graphics3D().instances(s.geometry, { instances: s.instances, colors: s.colors, material, parts }));
     },
 });
 export type Instances3D = NodeOf<typeof Instances3D>;
@@ -241,7 +241,7 @@ export const Points3D = component3d({
     state: mesh,
     removed: Material.removed,
     render: (ctx, s) => {
-        if (s.geometry) ctx.draw(new Graphics3D().points(s.geometry, Material.points(s)));
+        if (s.geometry) ctx.draw(new Graphics3D().points(s.geometry, { material: Material.points(s) }));
     },
 });
 export type Points3D = NodeOf<typeof Points3D>;

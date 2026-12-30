@@ -46,7 +46,7 @@ function plate(a: Vec, b: Vec, thick: number, wide: number): Transform3D {
 /** `paint` as one flat material, or nothing. */
 function painted(g: Graphics3D, paint: readonly FillResolved[], bars: Transform3D[], tint?: (c: Rgba) => Rgba): void {
   const c = colorOf(paint)
-  if (c && bars.length) g.instances(BAR, flat(tint ? tint(c) : c), bars)
+  if (c && bars.length) g.instances(BAR, { instances: bars, material: flat(tint ? tint(c) : c) })
 }
 
 /** A steel building frame, put up a storey at a time: columns, beams, braced end bays, a slab on each floor. */

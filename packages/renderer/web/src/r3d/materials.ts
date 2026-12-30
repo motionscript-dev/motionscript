@@ -112,7 +112,7 @@ export function materialIssue({ issues }: MaterialContext["report"], node: strin
 function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color: Color | undefined, opacity: number | undefined, own: { flat?: boolean; steady?: boolean; dashed?: boolean }): void {
     w.u(kind);
     w.u(bits(
-        m.transparent === true, m.wireframe === true, m.vertexColors === true, own.flat, !toneMapped3D(m), m.visible === false, m.depthTest === false,
+        m.transparent === true, m.wireframe === true, m._plain !== true, own.flat, !toneMapped3D(m), m.visible === false, m.depthTest === false,
         m.depthWrite !== undefined, m.depthWrite === true, m.polygonOffset === true, own.steady, own.dashed,
     ));
     w.color(color);

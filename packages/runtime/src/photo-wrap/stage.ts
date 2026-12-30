@@ -180,7 +180,7 @@ function coloured(material: Material3D, color: StagePicture3D): Material3D {
     const own = (isLitMaterial3D(material) ? material : {}) as LitMaterial3D;
     return { ...own, ...PHOTOGRAPHED, type: "lit", maps: { ...own.maps, color: { ...color, flipY: false } }, ...(own.maps?.metalness ? {} : { metalness: 0 }) };
 }
-const PHOTOGRAPHED = { fill: "#ffffff", vertexColors: false } as const;
+const PHOTOGRAPHED = { fill: "#ffffff", _plain: true } as const;
 
 type Parts = ReturnType<typeof stageSubject3D>["parts"];
 

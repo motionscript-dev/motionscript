@@ -27,7 +27,7 @@ export const RealOutdoor = component3d({
             const front: [number, number, number] = [x, 7, 3.5];
             const back: [number, number, number] = [x, 7, -5.5];
             const top: [number, number, number] = [x, 10.2, -1];
-            g3.mesh(facets(x > 0 ? [front, back, top] : [back, front, top]), plaster);
+            g3.mesh(facets(x > 0 ? [front, back, top] : [back, front, top]), { material: plaster });
         }
         const slope = Math.atan2(3.2, 4.5) * (180 / Math.PI);
         for (const side of [-1, 1]) {
@@ -65,7 +65,7 @@ export const RealOutdoor = component3d({
 
         // Picket fence, bollards, a bench, crates, a lamp post, a bicycle and pebbles.
         const pickets = Array.from({ length: 80 }, (_, i) => -12 + i * 0.3).filter((x) => Math.abs(x) > 1.8);
-        g3.instances(Solid.box({ width: 0.09, height: 1, depth: 0.05 }), trim, pickets.map((x) => ({ position: [x, 0.6, 10] as const })));
+        g3.instances(Solid.box({ width: 0.09, height: 1, depth: 0.05 }), { instances: pickets.map((x) => ({ position: [x, 0.6, 10] as const })), material: trim });
         for (const x of [-7, 7]) {
             box([10.3, 0.07, 0.04], [x * 0.99, 0.45, 9.95], trim);
             box([10.3, 0.07, 0.04], [x * 0.99, 0.9, 9.95], trim);
@@ -95,14 +95,13 @@ export const RealOutdoor = component3d({
         rod(g3, [4.1, 1.3, 6.4], [5.05, 1.35, 6.4], 0.035, bike);
         rod(g3, [5.3, 0.7, 6.4], [4.98, 1.55, 6.4], 0.035, bike);
         const next = random(11);
-        g3.instances(
-            Solid.polyhedron({ shape: 'icosahedron', radius: 0.16 }),
-            Mat.lit({ fill: '#857f74', roughness: 0.9, flat: true }),
-            Array.from({ length: 90 }, () => {
+        g3.instances(Solid.polyhedron({ shape: 'icosahedron', radius: 0.16 }), {
+            instances: Array.from({ length: 90 }, () => {
                 const size = 0.5 + next() * 1.2;
                 return { position: [-11 + next() * 22, 0.1 + size * 0.06, 10.4 + next() * 2] as const, rotation: [next() * 360, next() * 360, 0] as const, scale: [size, size * 0.6, size] as const };
             }),
-        );
+            material: Mat.lit({ fill: '#857f74', roughness: 0.9, flat: true }),
+        });
 
         // Shrubs in pots by the door, and trees further out than the sun is placed.
         const leaves = Mat.lit({ fill: '#3f6b32', roughness: 0.85, flat: true });

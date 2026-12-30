@@ -162,7 +162,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         const floors: Record<string, (g: Graphics3D) => Graphics3D> = {
             "a sheet": (g) => g.plane(floor),
             "a box": (g) => g.box(box(40, 0.1, 40, 0, -0.05, 0)),
-            "a box that came as a mesh": (g) => g.mesh(slab, white, {}),
+            "a box that came as a mesh": (g) => g.mesh(slab, { material: white }),
         };
         for (const [name, lay] of Object.entries(floors)) {
             const scene = (shadow: boolean) => new Scene3D().orthographic({ position: [0, 0.3, 5], target: [0, 0.3, 0], frustumHeight: 0.5 }).tone({ mapping: "none" }).shadows()

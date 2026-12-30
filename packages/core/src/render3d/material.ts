@@ -28,8 +28,8 @@ export interface MaterialCommon3D {
     wireframe?: boolean;
     /** **Structural.** How the colour combines with the framebuffer. */
     blend?: Blend3D;
-    /** **Structural.** Read per-vertex colours from the geometry's `color` buffer. */
-    vertexColors?: boolean;
+    /** @internal Without the colours the mesh itself has: for a look that stands in place of its own material. */
+    _plain?: true;
     /** **Structural.** Bring its light onto the screen with the scene's, by its tone mapping and exposure. Default true for what is lit; `shading: "unlit"`, lines, points and sprites take no light, and are the very colour they say. */
     toneMapped?: boolean;
 

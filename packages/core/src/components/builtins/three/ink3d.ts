@@ -70,7 +70,7 @@ export function inkGeometry(ink: InkPath, shape: InkShape): BufferGeometry3D | n
     both.set(index);
     for (let i = 0; i < index.length; i += 3) both.set([index[i], index[i + 2], index[i + 1]], index.length + i);
     return {
-        type: "buffer", position, index: both, staticData: true,
+        type: "buffer", position, index: both,
         bounds: { min: { x: minX, y: minY, z: 0 }, max: { x: maxX, y: maxY, z: 0 } },
     };
 }

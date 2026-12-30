@@ -131,7 +131,7 @@ export function madeSolid(key: string, raw: RawSolid): MadeSolid {
     const named: { name: string; start: number; count: number }[] = [];
     for (let i = 0; i < raw.groups.length; i += 3) named.push({ name: parts[raw.groups[i + 2]] ?? "", start: raw.groups[i], count: raw.groups[i + 1] });
     return {
-        mesh: { type: "buffer", solid: key, position: raw.positions, normal: raw.normals, uv: raw.uvs, index: raw.indices, parts: named, staticData: true },
+        mesh: { type: "buffer", solid: key, position: raw.positions, normal: raw.normals, uv: raw.uvs, index: raw.indices, parts: named },
         issues,
         notes,
     };

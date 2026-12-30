@@ -3,9 +3,9 @@ import type { FinishResolved } from "@/attributes/shape/finish/finish";
 import { finishMaterial } from "@/render3d/finish3d";
 import { flatColor3D, lerpFill3D, resolveFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
-import { BASIC_KEYS, Graphics3D, resolveMaterialShorthand3D, type MaterialParts3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
+import { BASIC_KEYS, Graphics3D, resolveMaterialShorthand3D, resolvePointsMaterial3D, type MaterialParts3D, type MaterialShorthand3D } from "@/render3d/graphics3d";
 import type { LitMaterial3D, Material3D } from "@/render3d/material";
-import { changeMaterial3D, isLitMaterial3D, lerpBasic3D, lerpMaterial3D, lerpParts3D, partMaterial3D } from "@/render3d/material-lit";
+import { changeMaterial3D, lerpBasic3D, lerpMaterial3D, lerpParts3D, partMaterial3D } from "@/render3d/material-lit";
 import { GROUP_NAMES, materialProperties, BESIDE_FILL, MOVED_FROM_MESH, NOT_IN_A_CHANGE, OWN_FIELDS, type MaterialGroup } from "@/render3d/material-table";
 import type { FillLimits } from "@/attributes/shape/fill/registry";
 import type { Type, Values } from "@/components/factory/api";
@@ -114,7 +114,7 @@ export function shorthand(s: MaterialState): MaterialShorthand3D {
 }
 
 /** What of a `material` says how a surface is drawn and not what it is made of: a finish keeps it. */
-const UNDER_A_FINISH: ReadonlySet<string> = new Set(["faces", "blend", "wireframe", "vertexColors", "fillSpan"]);
+const UNDER_A_FINISH: ReadonlySet<string> = new Set(["faces", "blend", "wireframe", "fillSpan"]);
 
 type Coloured = Pick<MaterialState, "fill" | "opacity" | "material" | "surface">;
 
@@ -152,9 +152,9 @@ export function mesh(s: MaterialState, geometry: Geometry3D | undefined): Graphi
     const g3 = new Graphics3D();
     if (!geometry) return g3;
     const { material, parts, outline } = laid(s, geometry);
-    g3.mesh(geometry, material, undefined, parts);
+    g3.mesh(geometry, { material, parts });
     // It stands outside the form: its shadow would fall on it.
-    if (outline) g3.mesh(geometry, outline, { shadow: false });
+    if (outline) g3.mesh(geometry, { material: outline, shadow: false });
     return g3;
 }
 
@@ -170,13 +170,5 @@ export function single(_s: unknown): never {
 
 /** A points material: the given one, or the fill's colour and picture with what a point cloud reads. */
 export function points(s: MaterialState): Material3D {
-    if (s.material !== undefined && !isLitMaterial3D(s.material)) return s.material;
-    const material: Record<string, unknown> = { type: "points" };
-    const fill = resolveFill3D(s.fill);
-    if (fill.color !== undefined) material.color = fill.color;
-    if (fill.map !== undefined) material.map = fill.map;
-    if (s.opacity !== undefined) material.opacity = s.opacity;
-    if (s.material?.blend !== undefined) material.blend = s.material.blend;
-    if (s.material?.vertexColors !== undefined) material.vertexColors = s.material.vertexColors;
-    return material as unknown as Material3D;
+    return resolvePointsMaterial3D(s);
 }

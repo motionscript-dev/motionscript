@@ -53,10 +53,10 @@ import { Graphics3D, Mat, Solid } from '@motionscript/sdk/v2';
 
 const steel = Mat.lit({ fill: '#c9ccd4', roughness: 0.35, metalness: 1, brushed: { amount: 0.9 } });
 
-const g3 = new Graphics3D().mesh(Solid.cylinder({ radius: 1, height: 0.2 }), steel);
+const g3 = new Graphics3D().mesh(Solid.cylinder({ radius: 1, height: 0.2 }), { material: steel });
 ```
 
-All of a material goes beside the shape here too, as in a part: `.shape(solid, { fill: '#8f847b', maps: hide, relief: { normal: 2 } })`. On a shape such as `box`, `mirror: 'x'` and `faces: { top: 'lid' }` are the shape's own.
+All of a material goes beside the shape here too, as in a part: `.mesh(solid, { fill: '#8f847b', maps: hide, relief: { normal: 2 } })`. On a shape such as `box`, `mirror: 'x'` and `faces: { top: 'lid' }` are the shape's own.
 
 Hoist and share materials. When a node has a `material` too, what the `material` states wins over the node's own values.
 
@@ -274,7 +274,6 @@ Every material takes these; a mesh takes them beside its `fill` too, but for `vi
 | `blend` | `'normal' \| 'additive' \| 'subtractive' \| 'multiply' \| 'none'` | How the colour combines with what is behind it |
 | `alphaTest` | `number` | Leave out what is fainter than this |
 | `wireframe` | `boolean` | Draw edges only |
-| `vertexColors` | `boolean` | Read per-vertex colour from the geometry |
 | `toneMapped` | `boolean` | Include this material in tone mapping |
 | `transparent` | `boolean` | Force blending on, for a draw-order reason. Rarely needed |
 | `depthWrite` / `depthTest` | `boolean` | Depth buffer behaviour |
@@ -441,7 +440,7 @@ const wornPaint = { fill: '#a33a24', roughness: 0.4, layers: [
   { name: 'Primer', where: 'edges', width: 0.022, spread: 0.32, height: -0.0002, material: { fill: '#8f8a80', roughness: 0.8 } },
 ] };
 
-new Graphics3D().shape(Solid.box({ width: 1, height: 0.55, depth: 0.5 }).bevel(0.012), { material: wornPaint });
+new Graphics3D().mesh(Solid.box({ width: 1, height: 0.55, depth: 0.5 }).bevel(0.012), { material: wornPaint });
 ```
 
 Old wood, rubbed pale along its edges:
@@ -523,7 +522,7 @@ It writes two pictures into `public/wraps/stump/` and prints the lines to put in
 ```ts
 const wrap = { color: 'wraps/stump/color.jpg', map: 'wraps/stump/map.png' };
 
-new Graphics3D().shape(stump, { material: Mat.wrapped({ ...wrap, roughness: 0.9 }) });
+new Graphics3D().mesh(stump, { material: Mat.wrapped({ ...wrap, roughness: 0.9 }) });
 ```
 
 `Mat.wrapped` finds each spot by where it is on the mesh, so the solid needs no UVs. The photos are its colour, and what they don't show goes with them as on any material: `roughness`, `metalness`, `emission`, and `maps` with `relief`. Photos for the colour and fine relief of your own is what most natural things want:

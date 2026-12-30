@@ -490,7 +490,7 @@ export function grassGeometry3D(options: GrassOptions3D = {}): BufferGeometry3D 
             for (const [p, q, r] of faces) index.push(p, q, r, p, r, q);
         }
     }
-    const made: BufferGeometry3D = { type: "buffer", position, normal, uv, index: new Uint32Array(index), staticData: true };
+    const made: BufferGeometry3D = { type: "buffer", position, normal, uv, index: new Uint32Array(index) };
     if (tufts.size >= 256) tufts.clear();
     tufts.set(key, made);
     const across = [0, 2].reduce((sum, axis) => { const all = position.filter((_, i) => i % 3 === axis); return sum + all.reduce((a, b) => Math.max(a, b)) - all.reduce((a, b) => Math.min(a, b)); }, 0) / 2;

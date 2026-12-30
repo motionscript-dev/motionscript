@@ -10,7 +10,7 @@ function floor(w: number, d = w, n = 1, rise: (x: number, z: number) => number =
     const position: number[] = [], index: number[] = [];
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = (i / n - 0.5) * w, z = (j / n - 0.5) * d; position.push(x, rise(x, z), z); }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + 1, c = a + n + 1; index.push(a, c, b, b, c, c + 1); }
-    return { type: "buffer", position, index, computeNormals: true };
+    return { type: "buffer", position, index };
 }
 
 function sphere(r: number, n = 48): BufferGeometry3D {
@@ -20,7 +20,7 @@ function sphere(r: number, n = 48): BufferGeometry3D {
         position.push(r * Math.sin(a) * Math.cos(b), r * Math.cos(a), -r * Math.sin(a) * Math.sin(b));
     }
     for (let j = 0; j < n; j++) for (let i = 0; i < n * 2; i++) { const a = j * (n * 2 + 1) + i, c = a + n * 2 + 1; index.push(a, c, a + 1, a + 1, c, c + 1); }
-    return { type: "buffer", position, index, computeNormals: true };
+    return { type: "buffer", position, index };
 }
 
 const on = (mesh: BufferGeometry3D, at: Matrix4 | null = null): Surface => surfaceOf([{ mesh, at }]);
@@ -100,7 +100,7 @@ describe("where scattered copies stand", () => {
         expect(hash(scatter(surface, options))).toBe(hash(scatter(on(sphere(2)), options)));
         // The very same on every machine: on a surface of whole numbers, so that no sine has a say in it.
         const cube = Array.from({ length: 6 }, (_, side) => { const axis = side >> 1, sign = side & 1 ? 1 : -1; return [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => { const p = [0, 0, 0]; p[axis] = sign; p[(axis + 1) % 3] = a * sign; p[(axis + 2) % 3] = b; return p; }); }).flat();
-        expect(hash(scatter(on({ type: "buffer", position: cube, computeNormals: true }), options))).toBe("6713197f");
+        expect(hash(scatter(on({ type: "buffer", position: cube }), options))).toBe("6713197f");
         const one = names(scatter(surface, options)), two = names(scatter(surface, { ...options, seed: 2 }));
         expect([...one].filter((c) => two.has(c))).toEqual([]);
     });
@@ -149,7 +149,7 @@ describe("where scattered copies stand", () => {
             const position: number[] = [], quad = (a: number[], b: number[], c: number[], d: number[]) => position.push(...a, ...c, ...b, ...a, ...d, ...c);
             quad(rings[0][0], rings[0][1], rings[0][2], rings[0][3]);
             for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k < 4; k++) quad(rings[i][k], rings[i + 1][k], rings[i + 1][(k + 1) % 4], rings[i][(k + 1) % 4]);
-            return { type: "buffer", position, computeNormals: true };
+            return { type: "buffer", position };
         };
         for (const [r, n] of [[0, 1], [0.02, 1], [0.02, 6], [0.005, 3]]) for (const slope of [5, undefined]) {
             const tops = copies(scatter(on(slab(r, n)), { count: 400, slope, edge: 0.15, height: [-1e-4, 1] }));

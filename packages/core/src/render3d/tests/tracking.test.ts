@@ -169,10 +169,10 @@ describe('declare3DResources: loaders', () => {
 
         declare3DResources(
             new Graphics3D()
-                .mesh(geometry('/a.glb'), Mat.lit())
+                .mesh(geometry('/a.glb'), { material: Mat.lit() })
                 .line({ geometry: geometry('/b.glb') })
                 .points(geometry('/c.glb'))
-                .instances(geometry('/d.glb'), Mat.lit(), [{ position: [0, 0, 0] }]),
+                .instances(geometry('/d.glb'), { instances: [{ position: [0, 0, 0] }], material: Mat.lit() }),
             scope,
         );
 
@@ -186,9 +186,9 @@ describe('declare3DResources: loaders', () => {
 
         declare3DResources(
             new Graphics3D()
-                .mesh(Geo.edges(Geo.model('/a.glb')), Mat.lit())
-                .mesh(Geo.wireframe(Geo.wireframe(Geo.model('/b.glb'))), Mat.lit())
-                .mesh(Geo.edges(Solid.box()), Mat.lit()),
+                .mesh(Geo.edges(Geo.model('/a.glb')), { material: Mat.lit() })
+                .mesh(Geo.wireframe(Geo.wireframe(Geo.model('/b.glb'))), { material: Mat.lit() })
+                .mesh(Geo.edges(Solid.box()), { material: Mat.lit() }),
             scope,
         );
 
@@ -289,7 +289,7 @@ describe('solids', () => {
     const declared = (...solids: Solid[]) => {
         const { scope, recorded } = recordingScope();
         const g3 = new Graphics3D();
-        for (const s of solids) g3.shape(s);
+        for (const s of solids) g3.mesh(s);
         declare3DResources(g3, scope);
         return recorded;
     };

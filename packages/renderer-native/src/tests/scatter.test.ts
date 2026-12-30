@@ -9,14 +9,14 @@ const ground = (() => {
     const position: number[] = [], index: number[] = [];
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = (i / N - 0.5) * WIDE, z = (j / N - 0.5) * WIDE; position.push(x, 0.15 * Math.sin(x) * Math.cos(z), z); }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1; index.push(a, c, b, b, c, c + 1); }
-    return Geo.buffer({ position, index, computeNormals: true, staticData: true });
+    return Geo.buffer({ position, index });
 })();
 const grass: ScatterThing3D = { geometry: Geo.grass({ height: 0.25, width: 0.02 }), fill: "#5f8a3e", roughness: 0.9 };
 const soil = Mat.lit({ fill: "#8a6a4a", roughness: 1 });
 
 interface Shot { options?: ScatterOptions3D; things?: ScatterThing3D | ScatterThing3D[]; time?: number; from?: readonly [number, number, number]; shadows?: boolean; sun?: { orbit: number; elevation: number } }
 const lawn = ({ options, things = grass, time = 0, from = [0, 2, 7], shadows = true, sun = { orbit: 40, elevation: 45 } }: Shot = {}) => {
-    const g = new Graphics3D().mesh(ground, soil);
+    const g = new Graphics3D().mesh(ground, { material: soil });
     if (options) g.scatter({ on: ground, things, ...options });
     return Object.assign(new Scene3D(), { elapsed: time }).perspective({ position: [...from], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).ground(false)
         .light({ type: "sky", intensity: 0.4 }).light({ type: "sun", intensity: 0.8, ...sun, shadow: true }).shadows(shadows).draw(g);
@@ -97,7 +97,7 @@ describe.skipIf(!adapter)("scattered copies", () => {
             .perspective({ position: [0, 30, 30], target: [0, 0, 0], fov: 34 }).tone({ mapping: "none" }).ground(false)
             .light({ type: "sky", intensity: 0.4 }).light({ type: "sun", intensity: 0.8, orbit: -90, elevation: 45, shadow: true })
             .shadows(shadows && { quality: size === 1024 ? "low" : "high" })
-            .draw(new Graphics3D().mesh(field, soil).scatter({ on: field, things, density: 0.6, spacing: 0.6 })));
+            .draw(new Graphics3D().mesh(field, { material: soil }).scatter({ on: field, things, density: 0.6, spacing: 0.6 })));
         for (const size of [1024, 4096]) {
             const lit = await picture(size, false), shaded = await picture(size, true);
             const tuft = (i: number) => shaded[i]! > 200 && shaded[i + 1]! < 90 && shaded[i + 2]! > 200;
@@ -173,7 +173,7 @@ describe.skipIf(!adapter)("scattered copies", () => {
     it("leave the ground where it is, under what they stand on", async () => {
         const one = lab(SIZE), plate = Solid.cylinder({ radius: 2, height: 0.3 }), tree = { geometry: Solid.cone({ radius: 0.3, height: 1.4 }), fill: "#3f5a30" };
         const shot = async (options?: ScatterOptions3D) => {
-            const g = new Graphics3D().shape(plate, { fill: "#6c7a45" });
+            const g = new Graphics3D().mesh(plate, { fill: "#6c7a45" });
             if (options) g.scatter({ on: plate, things: tree, ...options });
             return one.draw(new Scene3D().perspective({ position: [0, 3, 9], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).light({ type: "sky", intensity: 0.4 }).light({ type: "sun", orbit: 40, elevation: 30, shadow: true }).shadows(true).draw(g));
         };
@@ -186,7 +186,7 @@ describe.skipIf(!adapter)("scattered copies", () => {
 
     it("go with a surface that turns, and aren't sent again", async () => {
         const one = lab(SIZE), ball = Solid.sphere({ radius: 1 });
-        const at = (turn: number, options: ScatterOptions3D = {}) => one.draw(new Scene3D().perspective({ position: [0, 2, 6], target: [0, 0, 0], fov: 40 }).draw(new Graphics3D().shape(ball, { fill: "#888", rotation: [0, turn, 0] }).scatter({ on: ball, rotation: [0, turn, 0], density: 400, things: { geometry: Solid.sphere({ radius: 0.02 }), fill: "red" }, ...options })));
+        const at = (turn: number, options: ScatterOptions3D = {}) => one.draw(new Scene3D().perspective({ position: [0, 2, 6], target: [0, 0, 0], fov: 40 }).draw(new Graphics3D().mesh(ball, { fill: "#888", rotation: [0, turn, 0] }).scatter({ on: ball, rotation: [0, turn, 0], density: 400, things: { geometry: Solid.sphere({ radius: 0.02 }), fill: "red" }, ...options })));
         await at(0);
         await at(1);
         expect(one.stats().scene3dWords).toBeLessThan(1000);
@@ -199,7 +199,7 @@ describe.skipIf(!adapter)("scattered copies", () => {
     it("take the names a plain shape's faces have", async () => {
         const one = lab(SIZE);
         for (const [on, part] of [[Solid.box(), "top"], [Solid.box().move([0, 1, 0]), "front"], [Solid.cylinder({ radius: 1, height: 1 }), "side"]] as const) {
-            await one.draw(new Scene3D().perspective({ position: [0, 6, 8], target: [0, 0, 0], fov: 40 }).draw(new Graphics3D().shape(on, { fill: "#888" }).scatter({ on, part, count: 20, things: { geometry: Solid.sphere({ radius: 0.05 }) } })));
+            await one.draw(new Scene3D().perspective({ position: [0, 6, 8], target: [0, 0, 0], fov: 40 }).draw(new Graphics3D().mesh(on, { fill: "#888" }).scatter({ on, part, count: 20, things: { geometry: Solid.sphere({ radius: 0.05 }) } })));
             expect([one.stats().copies3d, one.issues()]).toEqual([20, []]);
         }
         await one.draw(new Scene3D().perspective({ position: [0, 6, 8], target: [0, 0, 0], fov: 40 }).draw(new Graphics3D().scatter({ on: Solid.box(), part: "roof", count: 20, things: { geometry: Solid.box() } })));

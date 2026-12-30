@@ -154,19 +154,19 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
         }
         case "line":
         case "points":
-            return look === "normals" ? [] : [{ ...op, material: { ...op.material, color: look === "parts" ? partColor(index) : WIRE, vertexColors: false, toneMapped: false } as Material3D }];
+            return look === "normals" ? [] : [{ ...op, material: { ...op.material, color: look === "parts" ? partColor(index) : WIRE, _plain: true, toneMapped: false } as Material3D }];
         default:
             return [];
     }
 }
 
 function lookMaterials(look: Exclude<SceneLook3D, "real">, index: number): ((source: Material3D) => Material3D)[] {
-    if (look === "clay") return [(source) => ({ type: "lit", fill: CLAY, roughness: 0.85, metalness: 0, ...shapeOf(source) }) as Material3D];
+    if (look === "clay") return [(source) => ({ type: "lit", _plain: true, fill: CLAY, roughness: 0.85, metalness: 0, ...shapeOf(source) }) as Material3D];
     if (look === "normals") return [(source) => ({ type: "normal", ...pick(shapeOf(source), ["faces", "flat", "visible", "alphaTest"]), toneMapped: false }) as Material3D];
-    if (look === "parts") return [(source) => ({ type: "lit", shading: "unlit", fill: partColor(index), ...shapeOf(source), toneMapped: false }) as Material3D];
+    if (look === "parts") return [(source) => ({ type: "lit", _plain: true, shading: "unlit", fill: partColor(index), ...shapeOf(source), toneMapped: false }) as Material3D];
     return [
-        (source) => ({ type: "lit", shading: "unlit", fill: WIRE_BODY, ...shapeOf(source), toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }) as Material3D,
-        (source) => ({ type: "lit", shading: "unlit", fill: WIRE, ...shapeOf(source), toneMapped: false, wireframe: true, opacity: 0.55, depthWrite: false }) as Material3D,
+        (source) => ({ type: "lit", _plain: true, shading: "unlit", fill: WIRE_BODY, ...shapeOf(source), toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }) as Material3D,
+        (source) => ({ type: "lit", _plain: true, shading: "unlit", fill: WIRE, ...shapeOf(source), toneMapped: false, wireframe: true, opacity: 0.55, depthWrite: false }) as Material3D,
     ];
 }
 

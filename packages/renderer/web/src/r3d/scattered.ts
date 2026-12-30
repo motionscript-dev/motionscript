@@ -106,11 +106,12 @@ function numberOf(of: object): number {
     return known;
 }
 
-/** The same for the same triangles. Those of a mesh that says it doesn't change, or by which revision, aren't looked at. */
+const names = new WeakMap<object, { of: readonly unknown[]; name: string }>();
+
+/** The same for the same triangles, which are gone through once for the same arrays. */
 function nameOf(g: BufferGeometry3D): string {
-    if (g.staticData === true) return `${numberOf(g.position)}.${g.index ? numberOf(g.index) : 0}.${g.normal ? numberOf(g.normal) : 0}`;
-    const { revision } = g as { revision?: number };
-    if (revision !== undefined) return `${numberOf(g.position)}r${revision}`;
+    const of = [g.normal, g.index, g.revision], known = names.get(g.position);
+    if (known?.of.every((v, i) => v === of[i])) return known.name;
     let h = 0x811c9dc5, k = 0x9e3779b9;
     const word = new Float32Array(1), bits = new Uint32Array(word.buffer);
     for (const list of [g.position, g.normal, g.index]) for (let i = 0; i < (list?.length ?? 0); i++) {
@@ -118,7 +119,9 @@ function nameOf(g: BufferGeometry3D): string {
         h = Math.imul(h ^ bits[0], 0x01000193);
         k = Math.imul(k ^ (bits[0] >>> 7), 0x85ebca6b) + h | 0;
     }
-    return `${g.position.length}#${h >>> 0}#${k >>> 0}`;
+    const name = `${g.position.length}#${h >>> 0}#${k >>> 0}`;
+    names.set(g.position, { of, name });
+    return name;
 }
 
 /** Ways to look for a mesh's farthest points in: along the axes, and between them. */
@@ -233,7 +236,7 @@ function bake(g: BufferGeometry3D & { skin?: { joints: ArrayLike<number>; weight
         }
         for (let i = 0; i < from.length; i++) index[t * from.length + i] = t * n + from[mirrored ? i - (i % 3) + (2 - (i % 3)) : i];
     }
-    return { type: "buffer", staticData: true, position, index, ...(normal ? { normal } : { computeNormals: true }), uv: again(g.uv, 2), color: again(g.color, 3) };
+    return { type: "buffer", position, index, ...(normal && { normal }), uv: again(g.uv, 2), color: again(g.color, 3) };
 }
 
 /** The product of `between`, first the outermost. */

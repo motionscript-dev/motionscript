@@ -303,8 +303,8 @@ describe('Canvas3D grid', () => {
     it('is one segments line over a static buffer, drawn with an unlit vertex-coloured material', () => {
         const op = gridOp(grid());
         expect(op.mode).toBe('segments');
-        expect(op.material).toEqual({ type: 'lineBasic', vertexColors: true, toneMapped: false });
-        expect(op.geometry).toMatchObject({ type: 'buffer', staticData: true, computeNormals: false });
+        expect(op.material).toEqual({ type: 'lineBasic', toneMapped: false });
+        expect(op.geometry).toMatchObject({ type: 'buffer', color: expect.any(Float32Array) });
     });
 
     it('lays out divisions + 1 lines each way, as segments of two vertices', () => {

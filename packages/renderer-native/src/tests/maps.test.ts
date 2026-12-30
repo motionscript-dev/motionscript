@@ -34,7 +34,7 @@ function board(change: (mesh: Raw) => void = () => {}): Geometry3D {
 describe.skipIf(!adapter)("a tile of half a metre", () => {
     it("is as big on a mesh with something wrong in it", { timeout: 60_000 }, async () => {
         const one = lab();
-        const row = async (g: Geometry3D) => edges(await one.draw(one.front(new Graphics3D().mesh(g, plain({ size: 0.5 })))), 40);
+        const row = async (g: Geometry3D) => edges(await one.draw(one.front(new Graphics3D().mesh(g, { material: plain({ size: 0.5 }) }))), 40);
         const sound = await row(board());
         expect(sound).toHaveLength(7);
         expect(one.issues()).toEqual([]);
@@ -59,7 +59,7 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
         const one = lab();
         for (const extra of [[0, 1, 999], [0], [0xffffffff, 0, 1, 2]]) {
             const g = board((m) => { m.index.push(...extra); });
-            expect(edges(await one.draw(one.front(new Graphics3D().mesh(g, plain({ size: 0.5 })))), 40)).toHaveLength(7);
+            expect(edges(await one.draw(one.front(new Graphics3D().mesh(g, { material: plain({ size: 0.5 }) }))), 40)).toHaveLength(7);
         }
         one.free();
     });
@@ -67,7 +67,7 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
     it("says what is wrong with a mesh once", { timeout: 60_000 }, async () => {
         const one = lab();
         const issues = async (g: Geometry3D) => {
-            for (let i = 0; i < 3; i++) await one.draw(one.front(new Graphics3D().mesh(g, plain({ size: 0.5 })).mesh(g, plain({ size: 0.25 }))));
+            for (let i = 0; i < 3; i++) await one.draw(one.front(new Graphics3D().mesh(g, { material: plain({ size: 0.5 }) }).mesh(g, { material: plain({ size: 0.25 }) })));
             return one.issues();
         };
         expect(await issues(board((m) => { m.index.push(0, 1, 999); }))).toMatchObject([{ feature: "mesh:geometry", message: expect.stringMatching(/1 .*triangle/) }]);
@@ -90,7 +90,7 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
         for (const [name, solid] of Object.entries(solids)) {
             // The value in front of one pixel while the shape turns once.
             const seen: number[] = [];
-            for (let y = 0; y < 360; y++) seen.push(linear((await one.draw(one.front(new Graphics3D().mesh(solid, ramp, { rotation: { x: 0, y, z: 0 } }))))[(52 * SIZE + 48) * 4]! / 255));
+            for (let y = 0; y < 360; y++) seen.push(linear((await one.draw(one.front(new Graphics3D().mesh(solid, { material: ramp, rotation: { x: 0, y, z: 0 } }))))[(52 * SIZE + 48) * 4]! / 255));
             const steps = seen.map((v, i) => { const d = v - seen[(i + 359) % 360]!; return d - Math.round(d); });
             const usual = [...steps].sort((a, b) => a - b)[180]!;
             expect(Math.max(...steps.map((d) => Math.abs(d - usual))), name).toBeLessThan(0.05);
@@ -160,10 +160,10 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
             const a = Math.floor(q / (n - 1)) * n + (q % (n - 1));
             index.set([a, a + 1, a + n + 1, a, a + n + 1, a + n], q * 6);
         }
-        const g: Geometry3D = { type: "buffer", position, uv, index, staticData: true };
+        const g: Geometry3D = { type: "buffer", position, uv, index };
         const took = async (size: number) => {
             const from = performance.now();
-            await one.draw(one.front(new Graphics3D().mesh(g, plain({ size }))));
+            await one.draw(one.front(new Graphics3D().mesh(g, { material: plain({ size }) })));
             return performance.now() - from;
         };
         const first = await took(0.5);

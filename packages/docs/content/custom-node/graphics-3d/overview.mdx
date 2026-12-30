@@ -139,6 +139,26 @@ export const Blob3D = component3d({
 });
 ```
 
+### What a `Graphics3D` draws
+
+Each call says what is drawn in one object: its shape, what it is made of, and where it stands (`position`, `rotation`, `scale`, `shadow`, `renderOrder`), side by side.
+
+```ts
+new Graphics3D()
+  .box({ width: 2, fill: 'tomato', position: [0, 1, 0] })          // and `sphere`, `plane`, `cylinder`, `lathe`, `tube`, …
+  .mesh(land, { fill: 'tan', roughness: 0.9 })                     // any geometry: a `Solid`, or one of `Geo`
+  .instances(bolt, { instances: places, colors, material: steel }) // many copies in one draw
+  .points(stars, { fill: 'white' })
+  .line({ points: route, stroke: { fill: 'white' } })
+  .sprite({ fill: 'spark.png', position: [0, 2, 0] })
+  .model({ src: 'chair.glb' })
+  .particles({ count: 900, material: glow, position: [0, 1, 0] })
+  .volume({ width: 4, material: smoke })
+  .scatter({ on: land, things: { geometry: tuft, fill: 'green' }, density: 40 });
+```
+
+A word a call doesn't have is an issue that names the nearest one it does: "A mesh has no `roughnes`: did you mean `roughness`?".
+
 A custom 3D node paints with the same `fill` and `stroke` a 2D shape takes, through the `Paint3D` module: see [Painting a custom 3D node](./objects#painting-a-custom-3d-node).
 
 A 3D component has its placement built in (`x`/`y`/`z`, `rotationX/Y/Z`, `scaleX/Y/Z`, `quaternion`, `lookAt`, `visible`, `shadow`, `renderOrder`, and the `position`/`rotation`/`scale` forms in a call), with `moveTo`, `rotateTo` and `scaleTo`. Its children render after it, in its space.

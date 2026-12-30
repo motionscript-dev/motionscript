@@ -13,10 +13,10 @@ const Gate = component3d({
     key: "gate",
     render: (ctx) => {
         const door = Solid.box({ width: 1, height: 1.5, depth: 3, position: [0, 0.75, 0] }).named("door");
-        ctx.draw(new Graphics3D().shape(Solid.box({ width: 3, height: 2, depth: 0.5, position: [0, 1, 0] }).subtract(door), { fill: "#cc3322" }));
+        ctx.draw(new Graphics3D().mesh(Solid.box({ width: 3, height: 2, depth: 0.5, position: [0, 1, 0] }).subtract(door), { fill: "#cc3322" }));
     },
 });
-const Bent = component3d({ key: "bent", render: (ctx) => ctx.draw(new Graphics3D().shape(Solid.box().subtract(Solid.box({ width: "wide" as never }).named("slot")))) });
+const Bent = component3d({ key: "bent", render: (ctx) => ctx.draw(new Graphics3D().mesh(Solid.box().subtract(Solid.box({ width: "wide" as never }).named("slot")))) });
 
 const registry = new Registry({ nodes: { gate: Gate, bent: Bent } as unknown as Record<string, NodeConstructor> });
 

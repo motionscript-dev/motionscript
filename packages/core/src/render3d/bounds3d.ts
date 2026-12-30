@@ -1,4 +1,4 @@
-import type { BufferGeometry3D, Geometry3D } from "./geometry";
+import { evaluateParametric, type BufferGeometry3D, type Geometry3D } from "./geometry";
 import { applyMatrix4, transformMatrix4, type Matrix4 } from "./matrix4";
 import { solidOf } from "./solid/solid";
 import type { Transform3D } from "./transform";
@@ -11,7 +11,7 @@ import type { Vector3 } from "./vector3";
  * It is never too small, but may be loose: a partial sweep counts as the full figure, and what is cut away still counts.
  *
  * **`null` means "no answer", not "empty"**: a loaded model file, a rasterized path, or a user callback that may read
- * the frame clock can't be measured here. The caller draws no box; a wrong box is worse than none.
+ * the frame clock (a `Geo.parametric` without `changes`) can't be measured here. The caller draws no box; a wrong box is worse than none.
  */
 
 /** An axis-aligned box. `min` is corner-wise minimum, not a point on the mesh. */
@@ -90,9 +90,11 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
         case "gpu":
             return geometry.bounds ?? null;
 
-        // Two that need what this package hasn't got: a callback that may read
-        // the clock, and a file off the network.
+        // A callback that may read the clock can't be measured; one that says what it reads can.
         case "parametric":
+            return geometry.changes ? geometryBounds3D(evaluateParametric(geometry)) : null;
+
+        // Needs what this package hasn't got: a file off the network.
         case "modelGeometry":
         default:
             return null;
@@ -102,9 +104,8 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
 /** Boxes of vertices already walked, by their array. */
 const walked = new WeakMap<object, { readonly revision: number | undefined; readonly box: Box3 | null }>();
 
-/** The box of a buffer's vertices, walked once for as long as the geometry says they are the same: an array may be written to in place. */
-function bufferBounds3({ position, revision, staticData }: BufferGeometry3D): Box3 | null {
-    if (revision === undefined && !staticData) return positionBounds3(position);
+/** The box of a buffer's vertices, walked once for the same array and revision. */
+function bufferBounds3({ position, revision }: BufferGeometry3D): Box3 | null {
     const known = walked.get(position);
     if (known && known.revision === revision) return known.box;
     const box = positionBounds3(position);

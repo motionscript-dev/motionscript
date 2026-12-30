@@ -370,7 +370,7 @@ describe('form', () => {
         fs.mkdirSync(path.join(dir, 'components', 'brick'), { recursive: true });
         fs.writeFileSync(path.join(dir, 'components', 'brick', 'node.tsx'), `import { component3d, Graphics3D, Mat, Solid } from "@motionscript/sdk/v2";
 const brick = Solid.box({ width: 2.1, height: 2.1, depth: 1.1 });
-export default component3d({ key: "brick", render: (ctx) => { ctx.draw(new Graphics3D().shape(brick, { material: Mat.lit({ fill: "#ffffff" }) })); } });
+export default component3d({ key: "brick", render: (ctx) => { ctx.draw(new Graphics3D().mesh(brick, { material: Mat.lit({ fill: "#ffffff" }) })); } });
 `);
         const { json } = await run('form', '--camera', 'block.camera.json', '--start', 'brick', '--body', '--triangles', '4000', ...SOFTWARE);
         expect(json.error).toBeUndefined();
@@ -401,7 +401,7 @@ describe('wrap', () => {
         fs.writeFileSync(path.join(dir, 'components', 'slab', 'node.tsx'), `import { component3d, Graphics3D, Mat, Solid } from "@motionscript/sdk/v2";
 const slab = Solid.box({ width: 3, height: 2, depth: 1 });
 ${material}
-export default component3d({ key: "slab", render: (ctx) => { ctx.draw(new Graphics3D().shape(slab, look)); } });
+export default component3d({ key: "slab", render: (ctx) => { ctx.draw(new Graphics3D().mesh(slab, look)); } });
 `);
     };
     /** Blue on the left of its middle, yellow on the right. */

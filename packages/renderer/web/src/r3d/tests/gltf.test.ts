@@ -81,7 +81,7 @@ describe("readGltf", () => {
         expect(list(geometry.color!).map((v) => Math.round(v * 10) / 10)).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 0.2]);
         expect(list(geometry.normal!)).toEqual([0, 0, 0, 0, 0, 0, 7, 8, 9]);
         expect(list(geometry.index!)).toEqual([2, 1, 0]);
-        expect(materials[material].material).toMatchObject({ vertexColors: true, metalness: 1, roughness: 1 });
+        expect(materials[material].material).toMatchObject({ metalness: 1, roughness: 1 });
         expect(materials[material].material).not.toHaveProperty("flat");
     });
 
@@ -267,7 +267,7 @@ describe("poseModel", () => {
         const file = await read(g);
         const joined = modelGeometry(file, "both")!;
         expect(list(joined.index!)).toEqual([0, 1, 2, 5, 4, 3]);
-        expect(joined.computeNormals).toBe(true);
+        expect(joined.normal).toBeUndefined();
         expect(modelGeometry(file, undefined)).not.toBeNull();
         expect(modelGeometry(file, "both")).toBe(joined);
         expect(modelGeometry(file, "nobody")).toBeNull();

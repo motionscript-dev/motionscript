@@ -43,7 +43,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
     for (const [name, [solid, from]] of Object.entries(BODIES)) {
         it(`lie where they do however a ${name} is cut into triangles`, { timeout: 60_000 }, async () => {
             const one = lab(256);
-            const draw = async (geometry: BufferGeometry3D, on: MaterialLayer3D[]) => (await one.draw(seen(from, new Graphics3D().mesh(geometry, worn(on))))).slice();
+            const draw = async (geometry: BufferGeometry3D, on: MaterialLayer3D[]) => (await one.draw(seen(from, new Graphics3D().mesh(geometry, { material: worn(on) })))).slice();
             const coarse = triangles(solid), fine = triangles(solid, 0.02);
             expect(fine.position.length).toBeGreaterThan(30 * coarse.position.length);
             const plain = await draw(coarse, []), a = await draw(coarse, layers), b = await draw(fine, layers);
@@ -55,7 +55,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
 
     it("find the folds of a mesh whose points nearly meet, and whose sides are cut unlike", { timeout: 60_000 }, async () => {
         const one = lab(256), [solid, from] = BODIES.shelf!, whole = triangles(solid);
-        const draw = async (geometry: BufferGeometry3D, on: MaterialLayer3D[]) => (await one.draw(seen(from, new Graphics3D().mesh(geometry, worn(on))))).slice();
+        const draw = async (geometry: BufferGeometry3D, on: MaterialLayer3D[]) => (await one.draw(seen(from, new Graphics3D().mesh(geometry, { material: worn(on) })))).slice();
         const plain = await draw(whole, []), told = await draw(whole, layers);
         let seed = 1;
         const nearly = Geo.buffer({ position: Array.from(whole.position, (v) => v + ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 4e-6), normal: whole.normal! });
@@ -78,7 +78,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
     it("wear a bevel as an edge", { timeout: 60_000 }, async () => {
         const one = lab(256), even = [black("edges", { pattern: "even", spread: 1 })];
         const share = async (body: Body) => {
-            const draw = async (on: MaterialLayer3D[]) => (await one.draw(seen([3, 2.5, 5], new Graphics3D().shape(body, { material: worn(on) }), 2))).slice();
+            const draw = async (on: MaterialLayer3D[]) => (await one.draw(seen([3, 2.5, 5], new Graphics3D().mesh(body, { material: worn(on) }), 2))).slice();
             return apart(await draw(even), await draw([]));
         };
         const cube = box({ width: 1, height: 1, depth: 1 }), sharp = await share(cube);
@@ -91,7 +91,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
             const one = lab(192), steps: number[] = [];
             let last: Uint8Array | undefined;
             for (let i = 0; i <= 48; i++) {
-                const now = (await one.draw(seen([3, 2.5, 5], new Graphics3D().shape(room, { material: worn([black(where, { width: 0.02 + (0.06 * i) / 48, spread: 0.7, scale: 20 })]) })))).slice();
+                const now = (await one.draw(seen([3, 2.5, 5], new Graphics3D().mesh(room, { material: worn([black(where, { width: 0.02 + (0.06 * i) / 48, spread: 0.7, scale: 20 })]) })))).slice();
                 if (last) steps.push(apart(now, last));
                 last = now;
             }
@@ -105,7 +105,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
         const one = lab(256);
         const body = box({ width: 1, height: 0.7, depth: 0.6 }).bevel(0.02);
         const relief = { maps: { height: { noise: "fbm", scale: 5 } }, relief: { height: 0.04 } } as const;
-        const draw = async (more: object, at: [number, number, number]) => (await one.draw(seen(at, new Graphics3D().shape(body, { material: { fill: "#ffffff", ...more } as never })))).slice();
+        const draw = async (more: object, at: [number, number, number]) => (await one.draw(seen(at, new Graphics3D().mesh(body, { material: { fill: "#ffffff", ...more } as never })))).slice();
         expect(most(await draw({ ...relief, layers: [black("edges", { width: 0.03, strength: 0 })] }, [3, 2, 4]), await draw(relief, [3, 2, 4]))).toBe(0);
         // The front, but for its edges.
         const front = await draw({ layers: [black("edges", { width: 0.03 }), black("creases")] }, [0, 0, 5]);
@@ -119,7 +119,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
         const one = lab(256), ms: number[] = [];
         for (let i = 0; i < 24; i++) {
             const from = performance.now();
-            await one.draw(seen([3, 2, 4], new Graphics3D().shape(box({ width: 1 + i / 100, height: 0.6, depth: 0.5 }).bevel(0.012), { material: worn(layers) })));
+            await one.draw(seen([3, 2, 4], new Graphics3D().mesh(box({ width: 1 + i / 100, height: 0.6, depth: 0.5 }).bevel(0.012), { material: worn(layers) })));
             ms.push(performance.now() - from);
         }
         expect(median(ms)).toBeLessThan(30);
@@ -128,7 +128,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
 
     it("wear each copy in its own places", { timeout: 60_000 }, async () => {
         const one = lab(256);
-        const px = await one.draw(seen([0, 5, 0.001], new Graphics3D().instances(box({ width: 0.6, height: 0.6, depth: 0.6 }), worn([black("edges", { width: 0.06, spread: 0.6 })]), [-0.4, 0.4].map((x) => ({ position: [x, 0, 0] as const })))));
+        const px = await one.draw(seen([0, 5, 0.001], new Graphics3D().instances(box({ width: 0.6, height: 0.6, depth: 0.6 }), { instances: [-0.4, 0.4].map((x) => ({ position: [x, 0, 0] as const })), material: worn([black("edges", { width: 0.06, spread: 0.6 })]) })));
         // One is 128 pixels from the other.
         let differ = 0;
         for (let i = 0; i < px.length; i += 4) if ((i / 4) % 256 < 128) differ += Number(Math.abs(px[i]! - px[i + 512]!) > 60);
@@ -163,7 +163,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
     it("say when their size is no size for the thing, and when there is nothing to lie on", { timeout: 60_000 }, async () => {
         const one = lab(64);
         const said = async (layer: MaterialLayer3D, geometry = box({ width: 1, height: 0.5, depth: 0.5 })) => {
-            await one.draw(seen([3, 2, 4], new Graphics3D().mesh(geometry, worn([layer]))));
+            await one.draw(seen([3, 2, 4], new Graphics3D().mesh(geometry, { material: worn([layer]) })));
             return one.issues().map((i) => i.message).join("\n");
         };
         expect(await said(black("edges"))).toBe("");

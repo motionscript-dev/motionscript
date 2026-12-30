@@ -11,7 +11,7 @@ type Point = readonly [x: number, y: number];
 const drawn = (...nodes: Node[]) => nodes.reduce((scene, [key, draw]) => { scene.begin({ id: key } as never); scene.draw(draw); scene.end(); return scene; },
     new Scene3D().orthographic({ position: [0, 0, 6], target: [0, 0, 0], frustumHeight: 3 }).tone({ mapping: "none" }).light({ type: "ambient", intensity: 1 }));
 const matt = (fill: string): LitMaterial3D => ({ fill, roughness: 1, environment: 0 });
-const box = (id: string, fill: string, size: number, at: [number, number, number] = [0, 0, 0], more: object = {}): Node => [id, new Graphics3D().shape(Solid.box({ width: size, height: size, depth: size }), { material: matt(fill), position: at, ...more })];
+const box = (id: string, fill: string, size: number, at: [number, number, number] = [0, 0, 0], more: object = {}): Node => [id, new Graphics3D().mesh(Solid.box({ width: size, height: size, depth: size }), { material: matt(fill), position: at, ...more })];
 const pixel = (px: Uint8Array, ...[x, y]: Point) => [...px.subarray((y * SIZE + x) * 4, (y * SIZE + x) * 4 + 4)] as number[];
 const around = (nodeIds: string[], more: Partial<OutlineDraw> = {}): OutlineDraw => ({ nodeIds, color: "#ff0000", width: 3, hidden: 0.4, shade: 0, grid: 0, ...more });
 const RED = [255, 0, 0, 255];
@@ -54,7 +54,7 @@ describe.runIf(adapter)("a line round a node", () => {
 
     it("runs along the picture's edge where the shape goes on past it, with a grid over it if asked", { timeout: 60_000 }, async () => {
         const one = lab(SIZE);
-        const floor = () => drawn(["ground", new Graphics3D().shape(Solid.box({ width: 40, height: 0.2, depth: 40 }), { material: matt("#0000ff"), rotation: [40, 0, 0] })]);
+        const floor = () => drawn(["ground", new Graphics3D().mesh(Solid.box({ width: 40, height: 0.2, depth: 40 }), { material: matt("#0000ff"), rotation: [40, 0, 0] })]);
         const plain = await one.draw(floor());
         one.outline([around(["ground"])]);
         const px = await one.draw(floor());

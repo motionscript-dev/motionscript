@@ -563,7 +563,7 @@ describe('motionscript', () => {
             '    render: (ctx, { floors }) => {',
             '        const windows = Solid.box({ width: 0.4, height: 0.4, depth: 0.5, position: [0, 0.5, 0.5], part: "glass" }).named("window").array({ count: floors, step: [0, 1, 0] });',
             '        const wall = Solid.box({ width: 1, height: floors, depth: 1, position: [0, floors / 2, 0] });',
-            `        ctx.draw(new Graphics3D().shape(wall.subtract(windows)${bevel}, { material: { shading: "unlit" }, fill: "#ff0000", parts: { glass: { fill: "#0000ff" } } }));`,
+            `        ctx.draw(new Graphics3D().mesh(wall.subtract(windows)${bevel}, { material: { shading: "unlit" }, fill: "#ff0000", parts: { glass: { fill: "#0000ff" } } }));`,
             '    },',
             '});',
         ].join('\n');
@@ -646,7 +646,7 @@ describe('motionscript', () => {
             'crate/node.tsx': [
                 'import { component3d, Graphics3D, Solid, Types } from "@motionscript/sdk/v2";',
                 'export default component3d({ key: "crate", state: { size: Types.number(1) }, render: (ctx, { size }) => {',
-                '    ctx.draw(new Graphics3D().shape(Solid.box({ width: size, height: size, depth: size }), { fill: "#c33", material: { maps: { color: "wood.png" } } }));',
+                '    ctx.draw(new Graphics3D().mesh(Solid.box({ width: size, height: size, depth: size }), { fill: "#c33", material: { maps: { color: "wood.png" } } }));',
                 '    if (size > 1) ctx.draw(new Graphics3D().model({ src: `lid-${size}.glb` }));',
                 '} });',
             ].join('\n'),

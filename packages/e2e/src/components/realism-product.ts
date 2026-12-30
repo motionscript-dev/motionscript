@@ -33,14 +33,13 @@ export const RealProduct = component3d({
         g3.cylinder({ radius: 0.72, height: 1.7, segments: [96, 1], position: [-1.2, 0.85, -0.7], material: canister });
         g3.cylinder({ radius: 0.75, height: 0.28, segments: [96, 1], position: [-1.2, 1.84, -0.7], material: brushed });
         g3.sphere({ radius: 0.14, position: [-1.2, 2.04, -0.7], material: chrome });
-        g3.instances(
-            Solid.box({ width: 0.02, height: 0.24, depth: 0.02 }),
-            brushed,
-            Array.from({ length: 90 }, (_, i) => {
+        g3.instances(Solid.box({ width: 0.02, height: 0.24, depth: 0.02 }), {
+            instances: Array.from({ length: 90 }, (_, i) => {
                 const a = (i / 90) * Math.PI * 2;
                 return { position: [-1.2 + Math.sin(a) * 0.757, 1.84, -0.7 + Math.cos(a) * 0.757] as const, rotation: [0, i * 4, 0] as const };
             }),
-        );
+            material: brushed,
+        });
         g3.box({ width: 1.3, height: 0.06, depth: 0.9, cornerRadius: 0.03, position: [-1.1, 0.04, 1.3], rotation: [0, 18, 0], material: brushed });
 
         // Glass: a tumbler and a bottle with real walls, in front of coloured bars to show refraction.

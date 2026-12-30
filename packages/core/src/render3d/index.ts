@@ -3,7 +3,7 @@
 export { Graphics3D } from "./graphics3d";
 export type {
     Graphics3DOp, LineMode3D, LineStroke3D, ModelAnimation3D,
-    MaterialParts3D, MaterialBesideFill3D, MaterialPartsInput3D, MaterialShorthand3D, MeshShorthand3D,
+    MaterialParts3D, MaterialBesideFill3D, MaterialPartsInput3D, MaterialShorthand3D, MeshShorthand3D, PointsShorthand3D,
 } from "./graphics3d";
 /** @internal */ export { DRAWABLE_KINDS, resolveMaterialShorthand3D } from "./graphics3d";
 

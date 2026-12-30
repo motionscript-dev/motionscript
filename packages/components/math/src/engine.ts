@@ -42,7 +42,7 @@ export { compileExpression, compileExpressionCached, expressionVocabulary, MATH_
 export type { CompiledExpression, ExpressionScope, ExpressionVocabulary } from './kit/expression';
 export { equationError, equationParams, parseEquation, EQUATION_VARIABLES } from './kit/equation';
 export type { Equation } from './kit/equation';
-export { lerpDomain, lerpParams, lerpSource, readSource, revisionOf, scopeFor, UNSET_PARAM } from './kit/source';
+export { lerpDomain, lerpParams, lerpSource, readSource, scopeFor, UNSET_PARAM } from './kit/source';
 export type { PlotSource } from './kit/source';
 export { sampleCurve } from './kit/sampler';
 export type { CurveProjection, SampleOptions } from './kit/sampler';

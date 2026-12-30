@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { geometryBounds3D, instancesBox3, type Box3 } from "../bounds3d";
+import { Geo } from "../builders";
 
 /** Positions that count how often they are read. */
 function counted(values: number[]) {
@@ -11,12 +12,12 @@ function counted(values: number[]) {
 const UNIT: Box3 = { min: { x: -1, y: -1, z: -1 }, max: { x: 1, y: 1, z: 1 } };
 
 describe("the box of a buffer", () => {
-    it("is worked out once for arrays that never change", () => {
+    it("is worked out once for the same arrays", () => {
         const { position, reads } = counted([0, 0, 0, 1, 2, 3]);
-        const box = geometryBounds3D({ type: "buffer", position, staticData: true });
+        const box = geometryBounds3D({ type: "buffer", position });
         expect(box?.max).toEqual({ x: 1, y: 2, z: 3 });
         const once = reads();
-        expect(geometryBounds3D({ type: "buffer", position, staticData: true })).toBe(box);
+        expect(geometryBounds3D({ type: "buffer", position })).toBe(box);
         expect(reads()).toBe(once);
     });
 
@@ -28,11 +29,13 @@ describe("the box of a buffer", () => {
         expect(geometryBounds3D({ type: "buffer", position, revision: 2 })?.max.x).toBe(5);
     });
 
-    it("is worked out afresh where nothing says the arrays are the same", () => {
-        const position = new Float32Array([0, 0, 0, 1, 1, 1]);
-        expect(geometryBounds3D({ type: "buffer", position })?.max.x).toBe(1);
-        position[3] = 5;
-        expect(geometryBounds3D({ type: "buffer", position })?.max.x).toBe(5);
+    it("is a computed surface's too, once it says what it reads", () => {
+        const land = (height: number, more: object) => Geo.parametric({ segments: 4, vertex: (u, v) => [u, height * v, 0], ...more });
+        expect(geometryBounds3D(land(2, {}))).toBeNull();
+        const box = geometryBounds3D(land(2, { changes: [2] }));
+        expect(box).toEqual({ min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 2, z: 0 } });
+        expect(geometryBounds3D(land(2, { changes: [2] }))).toBe(box);
+        expect(geometryBounds3D(land(3, { changes: [3] }))?.max.y).toBe(3);
     });
 });
 

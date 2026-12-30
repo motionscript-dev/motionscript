@@ -101,13 +101,6 @@ export class Writer {
     result(): Uint32Array { return this.u32.slice(0, this.n); }
     /** Words `from..n` as a map key. */
     key(from: number): string { return Array.prototype.join.call(this.u32.subarray(from, this.n), ","); }
-    copy(from: number): Uint32Array { return this.u32.slice(from, this.n); }
-    same(from: number, words: Uint32Array): boolean {
-        if (this.n - from !== words.length) return false;
-        const u = this.u32;
-        for (let i = 0; i < words.length; i++) if (u[from + i] !== words[i]) return false;
-        return true;
-    }
     set(i: number, v: number): void { this.u32[i] = v >>> 0; }
     setF(i: number, v: number): void { this.f32[i] = v; }
     append(other: Writer): void {
@@ -159,11 +152,12 @@ function shortOf(b: BufferGeometry3D): (keyof typeof EACH)[] {
     return (Object.keys(EACH) as (keyof typeof EACH)[]).filter((k) => b[k] && b[k].length < n * EACH[k]);
 }
 
-function writeBuffer(w: Writer, b: BufferGeometry3D): void {
+/** `lit`: its normals are worked out where it has none. */
+function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true): void {
     const n = Math.floor(b.position.length / 3);
     const { skin, morphs } = b as ModelGeometry;
     const flags = (b.normal ? 1 : 0) | (b.uv ? 2 : 0) | (b.color ? 4 : 0) | (b.index ? 8 : 0)
-        | (b.computeNormals ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0);
+        | (lit && !b.normal ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0);
     w.u(BUFFER);
     w.u(flags);
     w.u(n);
@@ -188,9 +182,9 @@ function writeBuffer(w: Writer, b: BufferGeometry3D): void {
     if (b.parts?.length) writeParts(w, b.parts);
 }
 
-const NOTHING: BufferGeometry3D = { type: "buffer", position: [], staticData: true };
+const NOTHING: BufferGeometry3D = { type: "buffer", position: [] };
 
-function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport): void {
+function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport, lit = true): void {
     switch (g.type) {
         case "solid": {
             const plain = solidOf(g).plain();
@@ -199,18 +193,18 @@ function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport): void {
             return;
         }
         case "buffer":
-            writeBuffer(w, g);
+            writeBuffer(w, g, lit);
             return;
         case "parametric":
-            writeBuffer(w, evaluateParametric(g));
+            writeBuffer(w, evaluateParametric(g), lit);
             return;
         case "edges":
             w.u(EDGES); w.f(g.thresholdAngle);
-            writeGeometry(w, g.source, report);
+            writeGeometry(w, g.source, report, false);
             return;
         case "wireframe":
             w.u(WIREFRAME);
-            writeGeometry(w, g.source, report);
+            writeGeometry(w, g.source, report, false);
             return;
         default:
             report.unsupported.add(`geometry:${g.type}`);
@@ -218,14 +212,22 @@ function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport): void {
     }
 }
 
-/** Fixed: keyed by its own words. Slot: buffer data, keyed by where it is drawn. */
-function classify(g: Geometry3D): "fixed" | "slot" {
-    switch (g.type) {
-        case "buffer": case "parametric": return "slot";
-        case "edges": case "wireframe": return classify(g.source);
-        default: return "fixed";
-    }
+/** `g` with a surface in it worked out. */
+function workedOut(g: Geometry3D): Geometry3D {
+    if (g.type === "parametric") return evaluateParametric(g);
+    if (g.type !== "edges" && g.type !== "wireframe") return g;
+    const source = workedOut(g.source);
+    return source === g.source ? g : { ...g, source };
 }
+
+/** The buffer `g` is, or lies over. */
+function bufferIn(g: Geometry3D): BufferGeometry3D | null {
+    if (g.type === "edges" || g.type === "wireframe") return bufferIn(g.source);
+    return g.type === "buffer" ? g : null;
+}
+
+/** Whether what `kind` of thing is drawn takes light, so that its mesh needs normals. */
+const takesLight = (kind: string) => kind !== "points" && kind !== "line" && kind !== "segments";
 
 /** A geometry's structure without its data, as the reconciler's `geometrySignature`. */
 function signature(g: Geometry3D): string {
@@ -233,7 +235,7 @@ function signature(g: Geometry3D): string {
     let out: string = g.type;
     for (const k of Object.keys(bag).sort()) {
         const v = bag[k];
-        if (k === "type" || k === "revision" || k === "staticData" || v === undefined || typeof v === "function") continue;
+        if (k === "type" || k === "revision" || v === undefined || typeof v === "function") continue;
         if (k === "source") out += `|source=${signature(v as Geometry3D)}`;
         else if (ArrayBuffer.isView(v) || (Array.isArray(v) && v.length > 3)) out += `|${k}#${(v as ArrayLike<number>).length}`;
         else out += `|${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`;
@@ -244,14 +246,22 @@ function signature(g: Geometry3D): string {
 interface Slot {
     id: number;
     revision: number | undefined;
-    /** A buffer's arrays, compared by identity when a revision or `staticData` vouches for them. */
     arrays: readonly unknown[];
-    words: Uint32Array;
 }
 
-function arraysOf(g: Geometry3D): readonly unknown[] {
-    if (g.type !== "buffer") return [];
-    return [g.position, g.normal, g.uv, g.color, g.index, g.computeNormals, g.parts];
+const arraysOf = (g: BufferGeometry3D): readonly unknown[] => [g.position, g.normal, g.uv, g.color, g.index, g.parts];
+const sameArrays = (a: readonly unknown[], b: readonly unknown[]) => a.every((of, i) => of === b[i]);
+
+/** Whether arrays that are not the same hold the same. */
+function holdTheSame(a: readonly unknown[], b: readonly unknown[]): boolean {
+    return a.every((of, i) => {
+        const [p, q] = [of, b[i]] as (ArrayLike<unknown> | undefined)[];
+        if (p === q) return true;
+        if (!p || !q || p.length !== q.length) return false;
+        if (typeof p[0] === "object") return JSON.stringify(p) === JSON.stringify(q);
+        for (let k = 0; k < p.length; k++) if (!Object.is(p[k], q[k])) return false;
+        return true;
+    });
 }
 
 /**
@@ -261,21 +271,21 @@ function arraysOf(g: Geometry3D): readonly unknown[] {
  * draw refers to in a frame is dropped, here and by the renderer, at that
  * frame. One table per renderer scene, beside its {@link TextureTable}.
  *
- * Fixed-shape geometry is keyed by its words. A buffer or parametric surface
- * is keyed by its slot, as the reconciler keys a drawable
- * (`<node>|<kind>|<signature>|<nth>`): an unchanged `revision` (and, for a
- * buffer, the same arrays) reuses the def without evaluating or copying it;
- * otherwise its fresh words are compared with the slot's last ones. A
- * `staticData` buffer is keyed by its arrays alone, so drawables that come and
- * go around it never move it to another slot.
+ * Fixed-shape geometry is keyed by its words. A buffer, which a parametric
+ * surface is once worked out, is known by its arrays and `revision`, so
+ * drawables that come and go around it never send it again. Arrays not seen
+ * before are compared with the last ones of the same slot, keyed as the
+ * reconciler keys a drawable (`<node>|<kind>|<signature>|<nth>`): a component
+ * that builds the same mesh every frame sends it once too.
  */
 export class GeometryTable {
     private next = 1;
     private byKey = new Map<string, number>();
     private slots = new Map<string, Slot>();
-    /** What is drawn of buffers that never change: themselves, and the lines over them. */
+    /** What is drawn of solids and models: themselves, and the lines over them. */
     private kept = new Map<BufferGeometry3D, Map<string, number>>();
-    private statics = new Map<unknown, { id: number; arrays: readonly unknown[] }>();
+    /** Buffers by their positions. */
+    private buffers = new Map<unknown, Slot & { lit: boolean }>();
     private live = new Set<number>();
     /** The plain solids among them, for what the renderer says of one later. */
     readonly solids = new Map<number, Solid>();
@@ -318,7 +328,7 @@ export class GeometryTable {
         w.append(this.defs);
         for (const [k, id] of this.byKey) if (!this.live.has(id)) this.byKey.delete(k);
         for (const [k, s] of this.slots) if (!this.live.has(s.id)) this.slots.delete(k);
-        for (const [k, s] of this.statics) if (!this.live.has(s.id)) this.statics.delete(k);
+        for (const [k, s] of this.buffers) if (!this.live.has(s.id)) this.buffers.delete(k);
         for (const [k, ids] of this.kept) {
             for (const [as, id] of ids) if (!this.live.has(id)) ids.delete(as);
             if (ids.size === 0) this.kept.delete(k);
@@ -327,13 +337,14 @@ export class GeometryTable {
     }
 
     /** The def id for `g`, drawn by an op of `kind` in node scope `scope`. */
-    ref(g: Geometry3D, scope: string, kind: string, report: EncodeReport): number {
-        const d = this.defs;
+    ref(given: Geometry3D, scope: string, kind: string, report: EncodeReport): number {
+        const d = this.defs, g = workedOut(given), lit = takesLight(kind);
         if ("solid" in g) return this.model(g as SolidMesh);
         if ((g.type === "edges" || g.type === "wireframe") && "solid" in g.source) {
             return this.once(g.source as SolidMesh, g.type === "edges" ? `edges ${g.thresholdAngle}` : g.type, () => writeGeometry(d, g, report));
         }
-        if (classify(g) !== "slot") {
+        const buffer = bufferIn(g);
+        if (!buffer) {
             const start = d.n;
             d.u(0);
             writeGeometry(d, g, report);
@@ -348,48 +359,32 @@ export class GeometryTable {
             if (g.type === "solid") this.solids.set(id, solidOf(g));
             return id;
         }
-        if (g.type === "buffer" && g.staticData === true) {
-            const arrays = arraysOf(g);
-            const known = this.statics.get(g.position);
-            if (known && arrays.every((a, i) => a === known.arrays[i])) return this.use(known.id);
-            if (!known || !this.live.has(known.id)) {
-                const start = d.n;
-                d.u(0);
-                writeGeometry(d, g, report);
-                const id = this.add(start);
-                this.statics.set(g.position, { id, arrays });
-                return id;
-            }
-        }
+        const { revision } = buffer, arrays = arraysOf(buffer);
+        const known = g === buffer ? this.buffers.get(buffer.position) : undefined;
+        if (known && known.lit === lit && known.revision === revision && sameArrays(arrays, known.arrays)) return this.use(known.id);
         const base = `${scope}|${kind}|${signature(g)}`;
         const n = this.nth.get(base) ?? 0;
         this.nth.set(base, n + 1);
         const key = `${base}|${n}`;
         const slot = this.slots.get(key);
-        const revision = (g as { revision?: number }).revision;
-        const arrays = arraysOf(g);
-        if (slot && slot.revision === revision) {
-            if (g.type === "parametric" && revision !== undefined) return this.use(slot.id);
-            if (g.type === "buffer" && (revision !== undefined || g.staticData === true)
-                && arrays.every((a, i) => a === slot.arrays[i])) return this.use(slot.id);
+        const same = slot && slot.revision === revision && (sameArrays(arrays, slot.arrays) || (revision === undefined && holdTheSame(arrays, slot.arrays)));
+        let id: number;
+        if (same) id = this.use(slot.id);
+        else {
+            const start = d.n;
+            d.u(0);
+            writeGeometry(d, g, report, lit);
+            id = this.add(start);
         }
-        const start = d.n;
-        d.u(0);
-        writeGeometry(d, g, report);
-        if (slot && d.same(start + 1, slot.words)) {
-            d.n = start;
-            slot.revision = revision;
-            slot.arrays = arrays;
-            return this.use(slot.id);
-        }
-        const id = this.add(start);
-        this.slots.set(key, { id, revision, arrays, words: d.copy(start + 1) });
+        this.slots.set(key, { id, revision, arrays });
+        // Two meshes over the same points are told apart by their slots.
+        if (g === buffer && (!known || !this.live.has(known.id))) this.buffers.set(buffer.position, { id, revision, arrays, lit });
         return id;
     }
 
     /** The def id for a mesh that never changes: a model file's, or a solid's. */
-    model(g: BufferGeometry3D): number {
-        return this.once(g, "", () => writeBuffer(this.defs, g));
+    model(g: BufferGeometry3D, kind = "mesh"): number {
+        return this.once(g, "", () => writeBuffer(this.defs, g, takesLight(kind)));
     }
 
     private once(of: BufferGeometry3D, as: string, write: () => void): number {
@@ -666,7 +661,7 @@ export function encodeScene3D(
                 if (report.issues?.some((said) => said.feature === feature && (said.nodeId ?? "") === node)) continue;
                 (report.issues ??= []).push({ kind: "data", feature, message: `This mesh is drawn without its \`${k}\`: it has ${n} vertices and \`${k}\` ${g[k]!.length} numbers, not ${EACH[k]} for each.`, ...(node && { nodeId: node }) });
             }
-            return { ...g, ...Object.fromEntries(short.map((k) => [k, undefined])), ...(short.includes("normal") && { computeNormals: true }) };
+            return { ...g, ...Object.fromEntries(short.map((k) => [k, undefined])) };
         }
         if (g.type !== "modelGeometry") return g;
         const file = loaded(g.src);
@@ -687,7 +682,7 @@ export function encodeScene3D(
         } else if (geometries) {
             w.u(REF);
             w.u(geometries.drawn(geometries.ref(g, scopes[scopes.length - 1], kind, report), ctx().at.node));
-        } else writeGeometry(w, g, report);
+        } else writeGeometry(w, g, report, takesLight(kind));
         return g;
     };
     let opAt = 0;
@@ -948,21 +943,25 @@ export function encodeScene3D(
             }
             case "points":
                 w.u(7); geometry(op.geometry, op.kind); writeMaterial(w, op.material, ctx());
+                misfit(op);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
                 break;
             case "line":
                 w.u(8); geometry(op.geometry, op.kind); writeMaterial(w, op.material, ctx());
+                misfit(op);
                 w.u(op.mode === "segments" ? 1 : op.mode === "loop" ? 2 : 0);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
                 break;
             case "sprite":
                 drawnWith([{ material: op.material }]);
+                misfit(op);
                 w.u(9); writeMaterial(w, op.material, ctx()); writeTransform(w, op.transform, report);
                 break;
             case "particles":
                 w.u(11);
+                misfit(op);
                 geometry(op.geometry, op.kind);
                 writeMaterial(w, op.material, ctx());
                 w.u(op.count);
@@ -974,6 +973,7 @@ export function encodeScene3D(
                 break;
             case "volume":
                 w.u(12);
+                misfit(op);
                 w.f(op.width); w.f(op.height); w.f(op.depth);
                 writeMaterial(w, op.material, ctx());
                 writeTransform(w, op.transform, report);
@@ -991,8 +991,8 @@ export function encodeScene3D(
                 for (const p of parts) {
                     const { geometry: g, kind } = p.primitive;
                     w.u(kind === "points" ? 1 : kind === "segments" ? 2 : 0);
-                    if (geometries) { w.u(REF); w.u(geometries.drawn(geometries.model(g), ctx().at.node)); }
-                    else writeBuffer(w, g);
+                    if (geometries) { w.u(REF); w.u(geometries.drawn(geometries.model(g, kind), ctx().at.node)); }
+                    else writeBuffer(w, g, takesLight(kind));
                     if (kind === "mesh") missingUvs(g, [p.material], ctx().at.node, report);
                     writeMaterial(w, p.material, ctx());
                     w.floats(p.unit);

@@ -52,7 +52,7 @@ export const SolidBuilding = component3d({
             cornice.move([0, base + height, 0]),
             n > 1 && balcony.array({ count: n - 1, step: [0, storey, 0], join: false }).move([-4.4, base + storey + 0.65, depth / 2 + 0.45]),
         );
-        ctx.draw(new Graphics3D().shape(building, {
+        ctx.draw(new Graphics3D().mesh(building, {
             fill: '#cfc6b4', roughness: 0.9,
             parts: {
                 brick: { maps: { ...BRICKS, size: [1, 0.6] } },
@@ -81,7 +81,7 @@ export const SolidBottle = component3d({
             .union(ridge.radial({ count: 28 }))
             .move([0, 2.36, 0])
             .part('cap');
-        ctx.draw(new Graphics3D().shape(Solid.group(glass, label, cap), {
+        ctx.draw(new Graphics3D().mesh(Solid.group(glass, label, cap), {
             fill: '#c23b2e', roughness: 0.4, material: { coat: { roughness: 0.1 } },
             parts: {
                 glass: { fill: '#8fc9a4', roughness: 0.05, glass: { amount: 0.9, thickness: 0.05 } },
@@ -104,7 +104,7 @@ export const SolidChair = component3d({
         ).bend({ axis: 'x', towards: 'z', angle: -35 }).rotate([-8, 0, 0]).move([0, 0, -0.42]);
         const cushion = Solid.box({ width: 0.9, height: 0.14, depth: 0.86, segments: [3, 1, 3] }).subdivide(3).move([0, 1.02, 0.02]).part('cushion');
         const chair = Solid.group(leg.mirror('x').mirror('z'), seat, back).part('wood');
-        ctx.draw(new Graphics3D().shape(Solid.group(chair, cushion), {
+        ctx.draw(new Graphics3D().mesh(Solid.group(chair, cushion), {
             roughness: 0.6, material: { maps: { color: GRAIN, size: 0.5, rotation: 90 }, coat: { amount: 0.6, roughness: 0.25 } },
             parts: {
                 cushion: { fill: '#2f5d62', roughness: 0.95, maps: { color: undefined, normal: WEAVE, size: 0.04 }, coat: { amount: 0 }, sheen: { amount: 0.3, color: '#8fc4c4' } },
@@ -136,7 +136,7 @@ export const SolidPhone = component3d({
                 lens.move([0.52, 1.01, -0.16]),
                 Solid.box({ width: 0.03, height: 0.3, depth: 0.07, part: 'body' }).bevel(0.01).array({ count: 2, step: [0, 0.42, 0] }).move([-0.76, 0.35, 0]),
             );
-        ctx.draw(new Graphics3D().shape(phone, {
+        ctx.draw(new Graphics3D().mesh(phone, {
             fill: '#8b93a1', metalness: 1, roughness: 0.35, material: { brushed: { amount: 0.6, angle: 90 } },
             parts: {
                 screen: { fill: '#1b2a6b', roughness: 0.05, metalness: 0, brushed: { amount: 0 } },
@@ -165,7 +165,7 @@ export const SolidGear = component3d({
                 round(0.15, 1).move([0, 0.65, 0]).radial({ count: 6, axis: 'z' }).part('bore'),
             )
             .bevel(0.02);
-        ctx.draw(new Graphics3D().shape(gear, {
+        ctx.draw(new Graphics3D().mesh(gear, {
             fill: '#c9a35a', metalness: 1, roughness: 0.35,
             parts: { bore: { fill: '#8a6a30' } },
         }));
@@ -183,7 +183,7 @@ export const SolidNamePlate = component3d({
             .subtract(Solid.box({ width: 0.3, height: 0.02, depth: 0.05, position: [0, 0, 0.03] }).rotate([0, 0, 35]))
             .move([1.33, 0, 0.06])
             .part('steel');
-        ctx.draw(new Graphics3D().shape(plate.subtract(letters).group(screw.mirror('x')), {
+        ctx.draw(new Graphics3D().mesh(plate.subtract(letters).group(screw.mirror('x')), {
             fill: '#d2a84f', metalness: 1, roughness: 0.32, material: { brushed: { amount: 0.6, angle: 90 } },
             parts: {
                 paint: { fill: '#1b1b1e', metalness: 0, roughness: 0.7, brushed: { amount: 0 }, coat: { roughness: 0.1 } },
@@ -204,7 +204,7 @@ export const SolidFlask = component3d({
         const bore = Solid.cylinder({ radius: 0.34, height: 1, position: [0, 1.4, 0] });
         const cap = Solid.cylinder({ radius: 0.55, height: 0.5, position: [0, 1.62, 0] }).bevel(0.06).subtract(Solid.cylinder({ radius: 0.44, height: 0.4, position: [0, 1.5, 0] })).part('cap');
         const flask = Solid.group(shell.union(neck.part('steel')).subtract(bore), liner.subtract(bore), cap).cutaway({ axis: 'x', at: cut });
-        ctx.draw(new Graphics3D().shape(flask, {
+        ctx.draw(new Graphics3D().mesh(flask, {
             roughness: 0.35, metalness: 1,
             parts: {
                 steel: { fill: '#2f6f8f', metalness: 0.4, roughness: 0.5, coat: { roughness: 0.12 } },

@@ -44,7 +44,7 @@ describe.skipIf(!adapter)("a surface shader", () => {
         const ball = Solid.sphere({ radius: 0.4, segments: 24 }), floor = Solid.box({ width: 4, height: 0.1, depth: 4 });
         const stage = (material: Material3D, more: (s: Scene3D) => Scene3D = (s) => s) => more(new Scene3D().perspective({ position: [0, 2, 4], target: [0, 0, 0], fov: 40 })
             .light({ type: "sun", orbit: 30, elevation: 40, shadow: true }).shadows()
-            .draw(new Graphics3D().mesh(floor, Mat.lit({ fill: "#888888" }), { position: [0, -0.5, 0] }).mesh(ball, material).scatter({ on: floor, density: 4, things: { geometry: Geo.grass({ height: 0.2 }), material: { ...material, visible: true } as never } })));
+            .draw(new Graphics3D().mesh(floor, { material: Mat.lit({ fill: "#888888" }), position: [0, -0.5, 0] }).mesh(ball, { material }).scatter({ on: floor, density: 4, things: { geometry: Geo.grass({ height: 0.2 }), material: { ...material, visible: true } as never } })));
         const lit = "fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = vec3f(0.2, 0.5, 0.9); return s; }";
         const moved = `fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position.y += 0.1; return v; }\n${lit}`;
         const cases: Record<string, [Material3D, ((s: Scene3D) => Scene3D)?]> = {

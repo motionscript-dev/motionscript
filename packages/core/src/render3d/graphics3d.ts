@@ -64,21 +64,23 @@ export type Graphics3DOp =
         material: Material3D;
         parts?: MaterialParts3D;
         misfits?: Readonly<Record<string, unknown>>;
+        strays?: Strays;
         /** Per-instance placement. Length drives the instance count. The same array is taken to hold the same placements: give a new one when they change. */
         instances: readonly Transform3D[];
         /** Per-instance tint. Needs a material that reads instance colour. */
         colors?: readonly Color[];
         transform?: Transform3D;
     }
-    | { kind: "points"; geometry: Geometry3D; material: Material3D; transform?: Transform3D }
+    | { kind: "points"; geometry: Geometry3D; material: Material3D; strays?: Strays; transform?: Transform3D }
     | {
         kind: "line";
         geometry: Geometry3D;
         material: Material3D;
         mode: LineMode3D;
+        strays?: Strays;
         transform?: Transform3D;
     }
-    | { kind: "sprite"; material: Material3D; transform?: Transform3D }
+    | { kind: "sprite"; material: Material3D; strays?: Strays; transform?: Transform3D }
     | {
         kind: "model";
         src: string;
@@ -86,6 +88,7 @@ export type Graphics3DOp =
         /** What is different in the file's own materials, by mesh or material name. */
         parts?: MaterialParts3D;
         misfits?: Readonly<Record<string, unknown>>;
+        strays?: Strays;
         transform?: Transform3D;
     }
     | {
@@ -101,6 +104,7 @@ export type Graphics3DOp =
         soft?: number;
         /** The buffer the count comes from, in place of `count`. */
         indirect?: GpuBufferRef3D;
+        strays?: Strays;
         transform?: Transform3D;
     }
     | {
@@ -109,6 +113,7 @@ export type Graphics3DOp =
         height: number;
         depth: number;
         material: VolumeMaterial3D;
+        strays?: Strays;
         transform?: Transform3D;
     }
     | ScatterOp3D;
@@ -157,27 +162,58 @@ export const BASIC_KEYS = ["fill", "roughness", "metalness", "opacity", "emissio
 const MESH_KEYS: ReadonlySet<string> = new Set([...TRANSFORM_KEYS, ...BASIC_KEYS, "material", "parts", "surface"]);
 
 /** What a WGSL surface keeps of the shorthand: everything else is the program's. */
-const SURFACE_KEYS = ["wireframe", "faces", "blend", "vertexColors"] as const;
+const SURFACE_KEYS = ["wireframe", "faces", "blend"] as const;
 
 const NOTHING: ReadonlySet<string> = new Set();
+
+/** The words each call takes that is not a mesh's, beside those that place it. */
+const LINE_WORDS: ReadonlySet<string> = new Set(["points", "geometry", "closed", "segments", "stroke", "material", "opacity", ...TRANSFORM_KEYS]);
+const POINTS_WORDS: ReadonlySet<string> = new Set(["fill", "material", "opacity", ...TRANSFORM_KEYS]);
+const SPRITE_WORDS = POINTS_WORDS;
+const MODEL_WORDS: ReadonlySet<string> = new Set(["src", "animation", "parts", ...TRANSFORM_KEYS]);
+const PARTICLES_WORDS: ReadonlySet<string> = new Set(["count", "material", "geometry", "from", "sort", "soft", "indirect", ...TRANSFORM_KEYS]);
+const VOLUME_WORDS: ReadonlySet<string> = new Set(["width", "height", "depth", "material", ...TRANSFORM_KEYS]);
+/** What a mesh has no word for and `instances` does. */
+const INSTANCES_WORDS: ReadonlySet<string> = new Set(["instances", "colors"]);
 
 /** What of `options` neither a mesh nor what else `takes` words has: left out, and told by whoever draws it. */
 function straysOf(what: string, options: object, takes: ReadonlySet<string> = NOTHING): Strays | undefined {
     let out: Record<string, string> | undefined;
     for (const key in options) {
         if (MESH_KEYS.has(key) || BESIDE_FILL.has(key) || takes.has(key) || (options as Record<string, unknown>)[key] === undefined) continue;
-        (out ??= {})[key] = `${what} has no \`${key}\`: ${Object.hasOwn(MOVED_FROM_MESH, key) ? MOVED_FROM_MESH[key] : guess(key, takes)}`;
+        (out ??= {})[key] = `${what} has no \`${key}\`: ${Object.hasOwn(MOVED_FROM_MESH, key) ? MOVED_FROM_MESH[key] : guess(key, takes, true)}`;
     }
     return out;
 }
 
+/** The same for what is not a mesh, and has the words it `takes` and no more. */
+function othersOf(what: string, options: object, takes: ReadonlySet<string>): { strays: Strays } | undefined {
+    let out: Record<string, string> | undefined;
+    for (const key in options) {
+        if (takes.has(key) || (options as Record<string, unknown>)[key] === undefined) continue;
+        (out ??= {})[key] = `${what} has no \`${key}\`: ${guess(key, takes, false)}`;
+    }
+    return strayed(out);
+}
+
+/** Stops a call written as the engine took it before 2.0: its shape, then its material, then where it stands. */
+function oneObject(call: string, count: number, options: object | undefined, write: string): void {
+    const material = typeof (options as { type?: unknown } | undefined)?.type === "string";
+    if (count > 2 || material) throw new TypeError(`\`${call}\` takes one object now: write \`g.${call}(geometry, { ${write} })\`.`);
+}
+
+/** Stops a call that places what it draws inside a `transform`. */
+function noTransform(what: string, options: object, beside: string): void {
+    if ((options as { transform?: unknown }).transform !== undefined) throw new TypeError(`${what} has no \`transform\`: write \`position\`, \`rotation\` and \`scale\` beside ${beside}.`);
+}
+
 const guesses = new WeakMap<ReadonlySet<string>, Map<string, string>>();
-function guess(key: string, takes: ReadonlySet<string>): string {
+function guess(key: string, takes: ReadonlySet<string>, mesh: boolean): string {
     let known = guesses.get(takes);
     if (!known) guesses.set(takes, (known = new Map()));
     let out = known.get(key);
     if (out === undefined) {
-        const near = nearestWord(key, [...MESH_KEYS, ...BESIDE_FILL, ...takes]);
+        const near = nearestWord(key, mesh ? [...MESH_KEYS, ...BESIDE_FILL, ...takes] : [...takes]);
         known.set(key, (out = near === undefined ? "check its spelling." : `did you mean \`${near}\`?`));
     }
     return out;
@@ -220,7 +256,31 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
         const value = (source as Record<string, unknown>)[key];
         if (value !== undefined && isBesideFill(key, value)) out[key] = value;
     }
+    // Given alone, it is the very one: shared, it is worked out once.
+    if (material?.type === "lit" && Object.keys(out).length === 1) return material;
     return layMaterial3D(out as LitMaterial3D, (material ?? {}) as LitMaterial3D);
+}
+
+/** What a cloud of points is made of: a points material, or its colour and picture as a mesh's `fill` says them. */
+export interface PointsShorthand3D {
+    /** The dots' colour, or the picture each is drawn as. */
+    fill?: Fill3D;
+    opacity?: number;
+    /** `Mat.points({ size, … })`, or a surface of your own. It wins over what is beside it. */
+    material?: Material3D;
+}
+
+/** @internal A points material: the given one, or the fill's colour and picture with what a point cloud reads. */
+export function resolvePointsMaterial3D({ fill, opacity, material }: PointsShorthand3D): Material3D {
+    if (material !== undefined && !isLitMaterial3D(material)) return material;
+    const paint = resolveFill3D(fill);
+    return {
+        type: "points",
+        ...(paint.color !== undefined && { color: paint.color }),
+        ...(paint.map !== undefined && { map: paint.map }),
+        ...(opacity !== undefined && { opacity }),
+        ...(material?.blend !== undefined && { blend: material.blend }),
+    } as Material3D;
 }
 
 const STANCE_KEYS = ["size", "turn", "tilt", "upright", "sink", "colors", "colorVariation"] as const satisfies readonly (keyof ScatterStance3D)[];
@@ -265,26 +325,20 @@ export class Graphics3D {
         this._ops.push(op);
     }
 
-    /** Records a mesh from an explicit geometry and material; the sugar methods below funnel here. */
-    mesh(
-        geometry: Geometry3D,
-        material?: Material3D,
-        transform?: Transform3D,
-        parts?: MaterialPartsInput3D,
-    ): this {
-        this.record({
-            kind: "mesh",
-            geometry,
-            material: material ?? { type: "lit" },
-            ...checkedParts(parts),
-            transform,
-        });
-        return this;
+    /**
+     * Records a mesh of any geometry: what it is made of and where it stands, in one object.
+     *
+     *   g.mesh(solid, { fill: "red", parts: { lid: { fill: "white" } }, position: [0, 1, 0] })
+     */
+    mesh(geometry: Geometry3D, options: MeshShorthand3D = {}): this {
+        oneObject("mesh", arguments.length, options, "material, position: [0, 1, 0]");
+        noTransform("A mesh", options, "its `fill` or `material`");
+        return this.shaped(geometry, options);
     }
 
-    /** Records a mesh of any geometry from one flat bag: `.shape(solid, { fill: "red", parts: { lid: { fill: "white" } } })`. */
-    shape(geometry: Geometry3D, options: MeshShorthand3D = {}): this {
-        return this.shaped(geometry, options);
+    /** @internal What `mesh` was called when it was given its material and its place apart. */
+    shape(..._old: never[]): never {
+        throw new TypeError("Graphics3D has no `shape` any more: it is `mesh`, with the same options.");
     }
 
     /** `takes` are the words `options` may have for the shape itself. */
@@ -356,21 +410,30 @@ export class Graphics3D {
         return this;
     }
 
-    /** Records many copies of one geometry in a single draw call, for thousands of objects where a `mesh` per copy wouldn't keep up. */
-    instances(
-        geometry: Geometry3D,
-        material: Material3D | undefined,
-        instances: readonly Transform3D[],
-        options?: { colors?: readonly Color[]; transform?: Transform3D; parts?: MaterialPartsInput3D },
-    ): this {
+    /**
+     * Records many copies of one geometry in a single draw call, for thousands of objects where a `mesh` per copy
+     * wouldn't keep up. The rest is a mesh's, and places all of them together.
+     *
+     *   g.instances(bolt, { instances: places, material: steel })
+     */
+    instances(geometry: Geometry3D, options: MeshShorthand3D & {
+        /** Where each copy stands. The same array is taken to hold the same places: give a new one when they change. */
+        instances: readonly Transform3D[];
+        /** A colour for each copy, which its material's is multiplied by. */
+        colors?: readonly Color[];
+    }): this {
+        oneObject("instances", arguments.length, options, "instances: places, material");
+        if (!Array.isArray(options?.instances)) throw new TypeError("Graphics3D.instances needs `instances`, a list with a place for each copy: write `g.instances(geometry, { instances: places, material })`.");
+        noTransform("A set of instances", options, "`instances`");
         this.record({
             kind: "instances",
             geometry,
-            material: material ?? { type: "lit" },
-            ...checkedParts(options?.parts),
-            instances,
-            colors: options?.colors,
-            transform: options?.transform,
+            material: resolveMaterialShorthand3D(options),
+            ...checkedParts(options.parts),
+            instances: options.instances,
+            colors: options.colors,
+            transform: pickTransform(options),
+            ...strayed(straysOf("A set of instances", options, INSTANCES_WORDS)),
         });
         return this;
     }
@@ -404,17 +467,16 @@ export class Graphics3D {
         return this;
     }
 
-    /** Record a point cloud — one sprite-like dot per vertex of `geometry`. */
-    points(
-        geometry: Geometry3D,
-        material?: Material3D,
-        transform?: Transform3D,
-    ): this {
+    /** Records a point cloud, one dot for each vertex of `geometry`: `.points(stars, { fill: "white", position: [0, 1, 0] })`. */
+    points(geometry: Geometry3D, options: PointsShorthand3D & Transform3D = {}): this {
+        oneObject("points", arguments.length, options, "material, position: [0, 1, 0]");
+        noTransform("A cloud of points", options, "its `fill` or `material`");
         this.record({
             kind: "points",
             geometry,
-            material: material ?? { type: "points" },
-            transform,
+            material: resolvePointsMaterial3D(options),
+            transform: pickTransform(options),
+            ...othersOf("A cloud of points", options, POINTS_WORDS),
         });
         return this;
     }
@@ -429,9 +491,9 @@ export class Graphics3D {
         /** The line's paint. Cap and join have no meaning on a GL line. */
         stroke?: LineStroke3D;
         opacity?: number;
-        transform?: Transform3D;
     } & Transform3D): this {
         const { points, geometry, material, closed, segments, stroke, opacity } = options;
+        noTransform("A line", options, "`points`");
 
         if (!points && !geometry) {
             throw new Error("Graphics3D.line() needs either `points` or `geometry`.");
@@ -453,6 +515,7 @@ export class Graphics3D {
             material: resolved,
             mode: segments ? "segments" : closed ? "loop" : "strip",
             transform: pickTransform(options),
+            ...othersOf("A line", options, LINE_WORDS),
         });
         return this;
     }
@@ -471,6 +534,7 @@ export class Graphics3D {
             kind: "sprite",
             material: resolved,
             transform: pickTransform(options),
+            ...othersOf("A sprite", options, SPRITE_WORDS),
         });
         return this;
     }
@@ -491,6 +555,7 @@ export class Graphics3D {
                 : Array.isArray(animation) ? animation : [animation as ModelAnimation3D],
             ...checkedParts(parts),
             transform: pickTransform(options),
+            ...othersOf("A model", options, MODEL_WORDS),
         });
         return this;
     }
@@ -504,9 +569,9 @@ export class Graphics3D {
         sort?: "depth";
         soft?: number;
         indirect?: GpuBufferRef3D;
-        transform?: Transform3D;
-    }): this {
-        const { count, material, geometry, from, sort, soft, indirect, transform } = options;
+    } & Transform3D): this {
+        const { count, material, geometry, from, sort, soft, indirect } = options;
+        noTransform("A set of particles", options, "`count`");
         if (!Number.isInteger(count) || count < 0) throw new TypeError(`Graphics3D.particles: \`count\` must be a whole number, not ${String(count)}.`);
         this.record({
             kind: "particles",
@@ -517,7 +582,8 @@ export class Graphics3D {
             ...(sort !== undefined && { sort }),
             ...(soft !== undefined && { soft }),
             ...(indirect !== undefined && { indirect }),
-            transform,
+            transform: pickTransform(options),
+            ...othersOf("A set of particles", options, PARTICLES_WORDS),
         });
         return this;
     }
@@ -532,6 +598,7 @@ export class Graphics3D {
             depth: depth ?? 1,
             material,
             transform: pickTransform(options),
+            ...othersOf("A volume", options, VOLUME_WORDS),
         });
         return this;
     }
@@ -558,18 +625,14 @@ export interface LineStroke3D {
     dash?: readonly [number, number?];
 }
 
-/** The buffer each points array was last flattened into, and the revision it was uploaded under. */
-const lineBuffers = new WeakMap<readonly Vector3Input[], { readonly position: Float32Array; readonly revision: number }>();
-let lineRevision = 0;
+/** The buffer each points array was last flattened into. */
+const lineBuffers = new WeakMap<readonly Vector3Input[], Float32Array>();
 
-/** `points` as a line's buffer. The same array with the same values gets the same buffer and revision back, so an unchanged line uploads once; values are checked, so an in-place change still lands. */
+/** `points` as a line's buffer. The same array with the same values gets the same buffer back, so an unchanged line uploads once; values are checked, so an in-place change still lands. */
 function lineBuffer(points: readonly Vector3Input[]): BufferGeometry3D {
     let kept = lineBuffers.get(points);
-    if (!kept || !holds(kept.position, points)) {
-        kept = { position: flattenPoints(points), revision: ++lineRevision };
-        lineBuffers.set(points, kept);
-    }
-    return { type: "buffer", position: kept.position, revision: kept.revision };
+    if (!kept || !holds(kept, points)) lineBuffers.set(points, (kept = flattenPoints(points)));
+    return { type: "buffer", position: kept };
 }
 
 /** Flatten `Vector3Input`s into the packed `[x, y, z, …]` a buffer wants. */

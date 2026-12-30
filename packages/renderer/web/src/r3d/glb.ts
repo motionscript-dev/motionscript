@@ -128,8 +128,8 @@ function wholeOf(g: BufferGeometry3D): Whole {
     /** One for every point, or none. */
     const each = (of: ArrayLike<number> | undefined, size: number) => (of && of.length >= n * size ? Float32Array.from({ length: n * size }, (_, i) => (Number.isFinite(of[i]) ? of[i] : 0)) : undefined);
     const whole = { position, uv: each(g.uv, 2), color: each(g.color, 3), index: Uint32Array.from(index), runs, lost: kept !== given.length || index.length !== kept };
-    const normal = each(g.normal, 3) ?? (g.computeNormals ? smoothNormals(position, whole.index) : undefined);
-    return { ...whole, normal: normal && turnedBy(normal, null, false) };
+    const normal = each(g.normal, 3) ?? smoothNormals(position, whole.index);
+    return { ...whole, normal: turnedBy(normal, null, false) };
 }
 
 /** Of the faces around each point, by their area. */
@@ -223,7 +223,7 @@ class Glb {
             if (place) attributes.TEXCOORD_0 = placed(place);
             else if (uv) attributes.TEXCOORD_0 = once("uv", () => this.floats(Float32Array.from(uv, (v, i) => (i % 2 ? 1 - v : v)), 2));
             if (colorPlace) attributes.TEXCOORD_1 = placed(colorPlace);
-            if (m.vertexColors && color) {
+            if (!m._plain && color) {
                 if (color.some((v) => v > 1)) left.add(BRIGHT);
                 attributes.COLOR_0 = once("color", () => this.floats(color.map(share), 3));
             }

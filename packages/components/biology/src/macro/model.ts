@@ -349,5 +349,5 @@ function ribbonOf(strands: readonly { from: Strand; to: Strand; slots: number[];
         }
     }
     if (position.length === 0) return { rows: new Float32Array(0), geometry: null }
-    return { rows: Float32Array.from(rows), geometry: Geo.buffer({ position: Float32Array.from(position), index, staticData: true }) }
+    return { rows: Float32Array.from(rows), geometry: Geo.buffer({ position: Float32Array.from(position), index }) }
 }

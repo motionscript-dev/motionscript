@@ -20,7 +20,7 @@ Migration: replace `Geo.box(…)` with `Solid.box(…)`, and so for each shape. 
 - `Geo.box(…)`, `Geo.sphere(…)` and the other shapes are `Solid.box(…)`, `Solid.sphere(…)`. `Geo` keeps `buffer`, `parametric`, `edges`, `wireframe`, `model` and `gpu`.
 - `evaluateRoundedBox`, `evaluateEllipsoid`, `evaluateExtrude`, `segmentsOf`, `cylinderRadii`, `sphereRadii` and `resolveBevel3D` are gone: the renderer makes every shape itself.
 - A mesh takes `parts`, a material for each named part of its geometry: `Box3D({ fill: "white", parts: { top: { fill: "red" } } })`. What a part leaves out comes from the mesh, and what no part covers is the mesh's own. `Instances3D` takes `parts` too. The names a shape's faces have by themselves are there while it is one shape; name them with `faces` to keep them through further steps.
-- `Graphics3D.shape(solid, options)` draws any geometry with the flat options `box` and the others take.
+- `Graphics3D.mesh(solid, options)` draws any geometry with the flat options `box` and the others take.
 - `Callout3D` is a dot, a line and a few words on a point of its parent, or of one named part of it. They stay the same size on screen, and dim where something hides the dot.
 - `solid.cutaway({ axis, at })` cuts it open along a plane, and the faces that opens are the part `"cut"`.
 

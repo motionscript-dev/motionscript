@@ -6,7 +6,7 @@ import { createServerEngine } from '../index.js';
 
 const boxy = component3d({
     key: 'boxy',
-    render: (ctx) => { ctx.draw(new Graphics3D().shape(Solid.box().bevel(0.05), { fill: 'tomato', material: { coat: { amount: 1 } } })); },
+    render: (ctx) => { ctx.draw(new Graphics3D().mesh(Solid.box().bevel(0.05), { fill: 'tomato', material: { coat: { amount: 1 } } })); },
 });
 const document = {
     kind: 'project', name: 'p', fps: 30, viewport: { width: 640, height: 360 },

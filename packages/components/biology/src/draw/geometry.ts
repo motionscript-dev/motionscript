@@ -24,7 +24,7 @@ function ball(cuts: number): Geometry3D {
         })
     }
     const position = Float32Array.from(points.flat())
-    return Geo.buffer({ position, normal: position, index: faces.flat(), staticData: true })
+    return Geo.buffer({ position, normal: position, index: faces.flat() })
 }
 
 function onBall(p: readonly number[]): number[] {
@@ -52,7 +52,7 @@ export const ROD: Geometry3D = (() => {
         const [a, b] = [k * 2, ((k + 1) % around) * 2]
         index.push(a, b, a + 1, b, b + 1, a + 1)
     }
-    return Geo.buffer({ position, normal, index, staticData: true })
+    return Geo.buffer({ position, normal, index })
 })()
 
 /** Tables of four numbers a row, held on the GPU for as long as the program is kept. */

@@ -215,7 +215,7 @@ function furniture(s: AxesValues): Graphics3D {
 
     if (marks.length > 0) {
         const tick = Solid.cylinder({ radius: Math.max(thickness * 0.7, 0.008), height: tickSize, segments: [8, 1] });
-        for (const op of Material.mesh(s, tick).ops()) if (op.kind === "mesh") g3.instances(op.geometry, op.material, marks);
+        for (const op of Material.mesh(s, tick).ops()) if (op.kind === "mesh") g3.instances(op.geometry, { instances: marks, material: op.material });
     }
     return Paint3D.lines(g3, s.gridStroke, plane);
 }

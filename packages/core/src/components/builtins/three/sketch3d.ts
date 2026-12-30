@@ -105,10 +105,10 @@ export const Sketch3D = component3d({
             const ink = inkOf(shown, s.pens);
             const geometry = ink && geometryOf(shown, ink, width, height);
             if (!ink || !geometry) continue;
-            g.mesh(geometry, ink.material, PLACED);
+            g.mesh(geometry, { material: ink.material, ...PLACED });
             if (ink.opaque) solid.push(geometry);
         }
-        for (const geometry of solid) g.mesh(geometry, DEPTH, PLACED);
+        for (const geometry of solid) g.mesh(geometry, { material: DEPTH, ...PLACED });
         ctx.draw(g);
     },
 });

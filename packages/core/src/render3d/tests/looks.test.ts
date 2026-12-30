@@ -14,7 +14,7 @@ import { comp, node, project, runtimeScope, track } from "@/runtime/document.fix
 import { ProjectAssets } from "@/runtime/project-assets";
 import { asStorage, FakeAudioSink, FakeStorageAdapter, makeAssetTimelineResult } from "@/runtime/runtime.fixtures";
 
-const lookOf = (material: Material3D) => looksOf3D(new Graphics3D().mesh(Solid.box({}), material));
+const lookOf = (material: Material3D) => looksOf3D(new Graphics3D().mesh(Solid.box({}), { material }));
 const lit = (m: LitMaterial3D) => JSON.stringify(lookOf(m));
 
 describe("what a renderer compiles for a scene", () => {

@@ -87,7 +87,7 @@ export function lines(g: Graphics3D, stroke: readonly StrokeResolved[], segments
     const bars = dash.length >= 2 ? dashed(segments, w, dash[0]!, dash[1]!) : segments.map(([a, b]) => bar(a, b, w, extend))
     if (bars.length === 0) continue
     const ink = flat([c[0], c[1], c[2], c[3] * fade], options.through ? { depthTest: false, depthWrite: false } : {})
-    g.instances(BAR, options.through ? ({ ...ink, transparent: true } as Material3D) : ink, bars, options.transform ? { transform: options.transform } : undefined)
+    g.instances(BAR, { ...options.transform, instances: bars, material: options.through ? ({ ...ink, transparent: true } as Material3D) : ink })
   }
 }
 
@@ -212,7 +212,7 @@ export function shaded(faces: readonly Face[], color: Rgba): Geometry3D {
   })
 }
 
-export const PAINTED = Mat.lit({ shading: "unlit", fill: "white", vertexColors: true })
+export const PAINTED = Mat.lit({ shading: "unlit", fill: "white" })
 
 export function flat(color: Rgba, extra: Partial<{ depthTest: boolean; depthWrite: boolean }> = {}): Material3D {
   const opacity = color[3]
@@ -224,8 +224,8 @@ const HIDE = Mat.lit({ shading: "unlit", fill: [0, 0, 0, 1], opacity: 0, transpa
 
 export function solid(g: Graphics3D, geometry: Geometry3D, material: Material3D, opacity: number, transform: Transform3D = {}): void {
   if (opacity <= 0.002) return
-  if (opacity < 1) g.mesh(geometry, HIDE, { ...transform, renderOrder: -1 })
-  g.mesh(geometry, opacity < 1 ? ({ ...material, opacity, transparent: true } as Material3D) : material, transform)
+  if (opacity < 1) g.mesh(geometry, { material: HIDE, ...transform, renderOrder: -1 })
+  g.mesh(geometry, { material: opacity < 1 ? ({ ...material, opacity, transparent: true } as Material3D) : material, ...transform })
 }
 
 /** Faces shaded in the tones of `fill`, faded by `opacity`: nothing for an empty fill. */
@@ -386,7 +386,7 @@ export function dimension(bars: Transform3D[], a: Vec, b: Vec, out: Vec, k: numb
 export function drawDimensions(g: Graphics3D, stroke: readonly StrokeResolved[], bars: readonly Transform3D[], k: number): void {
   const c = colorOf(stroke[0]?.fill)
   if (!c || bars.length === 0) return
-  g.instances(BAR, flat([c[0], c[1], c[2], c[3] * k]), [...bars])
+  g.instances(BAR, { instances: [...bars], material: flat([c[0], c[1], c[2], c[3] * k]) })
 }
 
 /** Metres as a dimension reads them; the drawing's unit is ten metres. */

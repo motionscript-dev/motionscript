@@ -32,7 +32,7 @@ export function curvedProfile(...points: [number, number][]) {
 
 /** A flat-shaded mesh from triangles wound counter-clockwise as seen from outside. */
 export function facets(triangles: [number, number, number][]) {
-    return Geo.buffer({ position: new Float32Array(triangles.flat()), computeNormals: true, staticData: true });
+    return Geo.buffer({ position: new Float32Array(triangles.flat()) });
 }
 
 /** A round bar from one point to another. */
@@ -41,8 +41,5 @@ export function rod(g3: Graphics3D, a: [number, number, number], b: [number, num
     const length = Math.hypot(...d);
     const tilt = Math.acos(Math.max(-1, Math.min(1, d[1] / length))) * (180 / Math.PI);
     const turn = Math.atan2(d[0], d[2]) * (180 / Math.PI);
-    g3.mesh(Solid.cylinder({ radius, height: length, segments: [20, 1] }), material, {
-        position: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
-        rotation: { x: tilt, y: turn, z: 0, order: 'YXZ' },
-    });
+    g3.mesh(Solid.cylinder({ radius, height: length, segments: [20, 1] }), { material, position: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], rotation: { x: tilt, y: turn, z: 0, order: 'YXZ' } });
 }

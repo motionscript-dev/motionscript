@@ -34,7 +34,7 @@ import { parseSurface, surfaceParams, type SurfaceEquation } from "../kit/equati
 import type { ExpressionScope } from "../kit/expression";
 import { PLOT_COLOR } from "../kit/furniture";
 import { clamp } from "../kit/geometry";
-import { lerpParams, lerpSource, readSource, revisionOf, scopeFor, type PlotSource } from "../kit/source";
+import { lerpParams, lerpSource, readSource, scopeFor, type PlotSource } from "../kit/source";
 import { domainEntry, meshEntries } from "./entries";
 import { graphEntry, graphOf, type GraphSpace } from "./space";
 
@@ -155,11 +155,15 @@ function drawSurface(s: SurfaceValues): Graphics3D {
     for (const op of Material.mesh(surface, surfaceGeometry(grid)).ops()) {
         if (op.kind !== "mesh") continue;
         g3.mesh(op.geometry, {
-            ...op.material,
-            // Pushed back a hair so the lines drawn on it are not fought for, and blended rather than a hole when faded.
-            ...(lines.length > 0 ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {}),
-            ...((s.opacity ?? 1) < 1 ? { depthWrite: false } : {}),
-        } as Material3D, op.transform, op.parts);
+            ...op.transform,
+            parts: op.parts,
+            material: {
+                ...op.material,
+                // Pushed back a hair so the lines drawn on it are not fought for, and blended rather than a hole when faded.
+                ...(lines.length > 0 ? { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : {}),
+                ...((s.opacity ?? 1) < 1 ? { depthWrite: false } : {}),
+            } as Material3D,
+        });
     }
     return Paint3D.lines(g3, s.stroke, lines, { joined: true, opacity: s.opacity ?? 1 });
 }
@@ -225,8 +229,7 @@ function surfaceGeometry({ key, points }: SurfaceGrid): Geometry3D {
     return Geo.parametric({
         segments: SEGMENTS,
         vertex: (u, v) => points[Math.round(v * SEGMENTS) * (SEGMENTS + 1) + Math.round(u * SEGMENTS)],
-        computeNormals: true,
-        revision: revisionOf(key),
+        changes: [key],
     });
 }
 

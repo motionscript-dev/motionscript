@@ -25,7 +25,10 @@ export const Geo = {
     /** Raw vertex buffers — any mesh you can compute. */
     buffer: (o: ParamsOf<BufferGeometry3D>): BufferGeometry3D => ({ type: "buffer", ...o }),
     /** A surface sampled over a `[0,1]²` grid. Sugar over {@link Geo.buffer}. */
-    parametric: (o: ParamsOf<ParametricGeometry3D>): ParametricGeometry3D => ({ type: "parametric", ...o }),
+    parametric: (o: ParamsOf<ParametricGeometry3D>): ParametricGeometry3D => {
+        if ("revision" in o && o.revision !== undefined) throw new TypeError("Geo.parametric has no \"revision\" any more: write `changes: [ … ]` with every value that `vertex` and `color` read and that can change.");
+        return { type: "parametric", ...o };
+    },
 
     /** The hard edges of another geometry — a clean outline, no triangulation diagonals. */
     edges: (source: Geometry3D, o?: Omit<ParamsOf<EdgesGeometry3D>, "source">): EdgesGeometry3D =>

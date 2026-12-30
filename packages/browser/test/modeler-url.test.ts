@@ -16,7 +16,7 @@ import { localLane } from "../src/parallel/lanes";
 
 const Cut = component3d({
     key: "cut",
-    render: (ctx) => ctx.draw(new Graphics3D().shape(Solid.box().subtract(Solid.sphere({ radius: 0.6 })), { fill: "red" })),
+    render: (ctx) => ctx.draw(new Graphics3D().mesh(Solid.box().subtract(Solid.sphere({ radius: 0.6 })), { fill: "red" })),
 });
 const document = comp([node("view", "canvas3d", { width: "fill", height: "fill" }, null, 1), node("it", "cut", {}, "view")] as never, [] as never);
 

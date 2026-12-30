@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Env, Geo, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
+import { Env, Geo, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type Geometry3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
 
 import { encodeScene3D, GeometryTable, type SceneHost } from "../encode";
 import { TextureTable } from "../textures";
@@ -32,7 +32,7 @@ describe("what a scene no longer takes", () => {
         expect(issues.map(({ feature }) => feature).sort()).toEqual(["material:coat.rougness", "material:metalnes", "material:parts.top.opacty", "material:roughnes"]);
         for (const { lacks } of issues) expect(lacks).not.toBe("object");
         for (const { message } of issues) expect(message).toMatch(/did you mean `(roughness|metalness|opacity)`\?/);
-        expect(issuesOf(new Scene3D().draw(new Graphics3D().mesh(Solid.box(), Mat.points({ siz: 3 } as never))))[0].message).toContain("did you mean `size`?");
+        expect(issuesOf(new Scene3D().draw(new Graphics3D().mesh(Solid.box(), { material: Mat.points({ siz: 3 } as never) })))[0].message).toContain("did you mean `size`?");
         expect(issuesOf(new Scene3D().draw(new Graphics3D().box({ fill: "red", coat: { amount: 1 }, sheen: { amount: 1 }, flat: true })))).toEqual([]);
     });
 
@@ -65,10 +65,10 @@ describe("what a scene no longer takes", () => {
 
 describe("a solid", () => {
     const star = "M 0 1 L 0.26 0.36 L 0.95 0.31 L 0.43 -0.14 L 0.59 -0.81 L 0 -0.45 L -0.59 -0.81 L -0.43 -0.14 L -0.95 0.31 L -0.26 0.36 Z";
-    const scene = (solid: Solid, o: MeshShorthand3D = {}) => new Scene3D().draw(new Graphics3D().shape(solid, { fill: "#fff", ...o }));
+    const scene = (solid: Solid, o: MeshShorthand3D = {}) => new Scene3D().draw(new Graphics3D().mesh(solid, { fill: "#fff", ...o }));
     const extruded = (depth: number) => scene(Solid.extrude({ path: star, depth }));
     const report = () => ({ unsupported: new Set<string>(), issues: [] as RenderIssue[] });
-    const mesh = (): SolidMesh => ({ type: "buffer", solid: "k", position: new Float32Array(300), staticData: true, parts: [{ name: "lid", start: 0, count: 300 }] });
+    const mesh = (): SolidMesh => ({ type: "buffer", solid: "k", position: new Float32Array(300), parts: [{ name: "lid", start: 0, count: 300 }] });
 
     it("is sent once as its numbers and drawn by reference while it stays the same", () => {
         const table = new GeometryTable();
@@ -85,7 +85,7 @@ describe("a solid", () => {
         const made = mesh(), table = new GeometryTable();
         const asked: string[] = [];
         const host: SceneHost = { solid: (s) => { asked.push(s.key); return made; } };
-        const two = () => new Scene3D().draw(new Graphics3D().shape(cut()).shape(cut()));
+        const two = () => new Scene3D().draw(new Graphics3D().mesh(cut()).mesh(cut()));
         const first = encodeScene3D(two(), undefined, undefined, table, undefined, host);
         const again = encodeScene3D(two(), undefined, undefined, table, undefined, host);
         expect(new Set(asked).size).toBe(1);
@@ -100,7 +100,7 @@ describe("a solid", () => {
     });
 
     it("takes parts for copies too, and says which are not there", () => {
-        const draw = (parts?: object) => new Scene3D().draw(new Graphics3D().instances(Solid.box(), { type: "lit" }, [{}, {}], { parts: parts as never }));
+        const draw = (parts?: object) => new Scene3D().draw(new Graphics3D().instances(Solid.box(), { instances: [{}, {}], material: { type: "lit" }, parts: parts as never }));
         const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
         const plain = encodeScene3D(draw(), into), lime = encodeScene3D(draw({ top: { fill: "lime" } }), into);
         expect(lime.length).toBeGreaterThan(plain.length + 20);
@@ -112,13 +112,13 @@ describe("a solid", () => {
     it("says how a shape keeps the name of a face, and prints no empty one", () => {
         const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
         const host = { solid: () => ({ type: "buffer" as const, solid: "k", position: new Float32Array(9), parts: [{ name: "", start: 0, count: 3 }] }) } as unknown as SceneHost;
-        encodeScene3D(new Scene3D().draw(new Graphics3D().shape(Solid.box().bevel(0.1), { parts: { top: { fill: "red" } } })), into, undefined, undefined, undefined, host);
+        encodeScene3D(new Scene3D().draw(new Graphics3D().mesh(Solid.box().bevel(0.1), { parts: { top: { fill: "red" } } })), into, undefined, undefined, undefined, host);
         expect(into.issues[0].message).toBe('`parts` names "top", but nothing on this mesh is called that. It has no named parts. A shape\'s faces lose their own names at the first step after it: name the face where the shape is made, as in `Solid.box({ faces: { top: "top" } })`.');
     });
 
     it("says nothing of a face that a shape lacks for a moment", () => {
         const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
-        for (const sweep of [90, 359, 360]) encodeScene3D(new Scene3D().draw(new Graphics3D().shape(Solid.cylinder({ sweep }), { parts: { start: { fill: "red" } } })), into);
+        for (const sweep of [90, 359, 360]) encodeScene3D(new Scene3D().draw(new Graphics3D().mesh(Solid.cylinder({ sweep }), { parts: { start: { fill: "red" } } })), into);
         expect(into.issues).toEqual([]);
     });
 
@@ -127,7 +127,7 @@ describe("a solid", () => {
             const into = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
             const scene = new Scene3D();
             scene.begin({ id: "house" } as never);
-            scene.draw(new Graphics3D().shape(Solid.box()));
+            scene.draw(new Graphics3D().mesh(Solid.box()));
             scene.begin({ id: "note" } as never);
             scene.draw(new Graphics3D().plane().about(name));
             scene.end();
@@ -147,7 +147,7 @@ describe("a solid", () => {
         const old = { type: "box", width: 2 } as never;
         const scene = new Scene3D();
         scene.begin({ id: "crate" } as never);
-        scene.draw(new Graphics3D().shape(old));
+        scene.draw(new Graphics3D().mesh(old));
         scene.end();
         encodeScene3D(scene, into);
         expect([...into.unsupported]).toEqual([]);
@@ -241,23 +241,23 @@ describe("what a mesh was given that it can't use", () => {
     });
 
     it("is told where an array is too short, and the mesh is drawn without it", () => {
-        const whole = told(new Graphics3D().shape(triangle));
+        const whole = told(new Graphics3D().mesh(triangle));
         expect(whole.said).toEqual([]);
         for (const k of ["uv", "color", "normal"] as const) {
-            const { words, said } = told(new Graphics3D().shape({ ...triangle, [k]: triangle[k].slice(2) }));
+            const { words, said } = told(new Graphics3D().mesh({ ...triangle, [k]: triangle[k].slice(2) }));
             expect(said).toEqual([`This mesh is drawn without its \`${k}\`: it has 3 vertices and \`${k}\` ${triangle[k].length - 2} numbers, not ${triangle[k].length / 3} for each.`]);
-            expect(words).toEqual(told(new Graphics3D().shape({ ...triangle, [k]: undefined, ...(k === "normal" && { computeNormals: true }) })).words);
+            expect(words).toEqual(told(new Graphics3D().mesh({ ...triangle, [k]: undefined })).words);
         }
         // Too long does no harm.
-        expect(told(new Graphics3D().shape({ ...triangle, position: [...triangle.position, 5], uv: [...triangle.uv, 5] })).words).toEqual(whole.words);
+        expect(told(new Graphics3D().mesh({ ...triangle, position: [...triangle.position, 5], uv: [...triangle.uv, 5] })).words).toEqual(whole.words);
     });
 
     it("is not sent again when a like one joins the scene before it", () => {
-        const sheet = (z: number) => Geo.buffer({ position: Float32Array.from({ length: 900 }, (_, i) => (i % 3 === 2 ? z : i)), staticData: true });
+        const sheet = (z: number) => Geo.buffer({ position: Float32Array.from({ length: 900 }, (_, i) => (i % 3 === 2 ? z : i)) });
         const [a, b, c] = [sheet(1), sheet(2), sheet(3)];
         const of = (...sheets: ReturnType<typeof sheet>[]) => {
             const g = new Graphics3D();
-            for (const s of sheets) g.mesh(s, Mat.lit({ shading: "unlit" }));
+            for (const s of sheets) g.mesh(s, { material: Mat.lit({ shading: "unlit" }) });
             const s = new Scene3D();
             s.draw(g);
             return s;
@@ -271,5 +271,38 @@ describe("what a mesh was given that it can't use", () => {
         expect(table.sent).toBe(0);
         encodeScene3D(of(b), undefined, undefined, table);
         expect(table.sent).toBe(1);
+    });
+
+    it("is sent once for the same arrays, for new ones that hold the same, and again at a new revision", () => {
+        const position = Float32Array.from({ length: 90 }, (_, i) => i), table = new GeometryTable();
+        const sent = (geometry: Geometry3D, call: "mesh" | "points" = "mesh") => {
+            encodeScene3D(new Scene3D().draw(new Graphics3D()[call](geometry)), undefined, undefined, table);
+            return table.sent;
+        };
+        expect(sent(Geo.buffer({ position }))).toBe(1);
+        expect(sent(Geo.buffer({ position }))).toBe(0);
+        expect(sent(Geo.buffer({ position: position.slice() }))).toBe(0);
+        expect(sent(Geo.buffer({ position: position.map((v) => v + 1) }))).toBe(1);
+        expect(sent(Geo.buffer({ position, revision: 1 }))).toBe(1);
+        position[0] = 7;
+        expect(sent(Geo.buffer({ position, revision: 1 }))).toBe(0);
+        expect(sent(Geo.buffer({ position, revision: 2 }))).toBe(1);
+        expect(sent(Geo.edges(Geo.buffer({ position, revision: 2 })))).toBe(1);
+        expect(sent(Geo.edges(Geo.buffer({ position, revision: 2 })))).toBe(0);
+        // Dots take no light, so what is sent for them has no normals: a mesh of the same points has its own.
+        expect(sent(Geo.buffer({ position }), "points")).toBe(1);
+        expect(sent(Geo.buffer({ position }))).toBe(1);
+    });
+
+    it("sends a computed surface again when what it lists changes, or its code does", () => {
+        const table = new GeometryTable();
+        const land = (height: number, changes: readonly unknown[] | undefined, vertex = (u: number, v: number): [number, number, number] => [u, height, v]) => {
+            encodeScene3D(new Scene3D().draw(new Graphics3D().mesh(Geo.parametric({ segments: 8, changes, vertex }))), undefined, undefined, table);
+            return table.sent;
+        };
+        expect([land(1, [1]), land(1, [1]), land(2, [2]), land(2, [2])]).toEqual([1, 0, 1, 0]);
+        expect(land(2, [2], (u, v) => [u, 3, v])).toBe(1);
+        // Without a list it is worked out every frame, and sent when it differs.
+        expect([land(4, undefined), land(4, undefined), land(5, undefined)]).toEqual([1, 0, 1]);
     });
 });

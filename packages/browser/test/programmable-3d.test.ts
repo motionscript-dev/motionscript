@@ -116,7 +116,7 @@ describe("3D user shaders", () => {
                 buffers: { verts: Gpu.buffer({ type: "V", count: 3 }) },
                 passes: [Gpu.kernel("@compute @workgroup_size(3) fn tri(@builtin(global_invocation_id) id: vec3u) { let p = array<vec3f, 3>(vec3f(-4.0, -4.0, 0.0), vec3f(4.0, -4.0, 0.0), vec3f(0.0, 6.0, 0.0)); verts[id.x] = V(p[id.x], vec3f(0.0, 0.0, 1.0), vec2f(0.0)); }", { over: "verts" })],
             });
-            g3.mesh(Geo.gpu({ vertices: p.buffers.verts }), Mat.lit({ shading: "unlit", fill: "#ff00ff" }));
+            g3.mesh(Geo.gpu({ vertices: p.buffers.verts }), { material: Mat.lit({ shading: "unlit", fill: "#ff00ff" }) });
         }));
         expect(middle(await mesh.frame(0))).toEqual([255, 0, 255]);
         expect([...c.issues, ...mesh.issues]).toEqual([]);

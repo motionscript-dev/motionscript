@@ -64,9 +64,9 @@ describe('Points3D', () => {
     it('builds the material from the fill, the opacity and what of a material a point has', () => {
         expect(material(new Points3D({
             geometry: Solid.sphere(), fill: 'red', opacity: 0.4,
-            material: { blend: 'additive', vertexColors: true },
+            material: { blend: 'additive' },
         }))).toEqual({
-            type: 'points', color: 'red', opacity: 0.4, blend: 'additive', vertexColors: true,
+            type: 'points', color: 'red', opacity: 0.4, blend: 'additive',
         });
     });
 

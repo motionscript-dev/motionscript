@@ -14,8 +14,8 @@ const arch = component3d({
     render: (ctx) => {
         const door = Solid.box({ width: 1, height: 3, depth: 2, part: 'reveal' }).named('door');
         const wall = Solid.box({ width: 3, height: 2, depth: 0.5, part: 'wall' }).subtract(Solid.box({ width: 9, height: 1, depth: 9, position: [0, 1, 0] }), door);
-        ctx.draw(new Graphics3D().shape(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', shading: 'unlit' } } }));
-        ctx.draw(new Graphics3D().shape(wall.subtract(Solid.torus({ radius: 1, segments: 'many' as never }).named('knob')), { parts: { handle: { fill: 'red' } } }));
+        ctx.draw(new Graphics3D().mesh(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', shading: 'unlit' } } }));
+        ctx.draw(new Graphics3D().mesh(wall.subtract(Solid.torus({ radius: 1, segments: 'many' as never }).named('knob')), { parts: { handle: { fill: 'red' } } }));
     },
 });
 /** 32 x 32 pixels, `of` where on it from its first row. */
@@ -25,7 +25,7 @@ const pictured = component3d({
     key: 'pictured',
     render: (ctx) => {
         const block = Solid.box({ width: 1.8, height: 1.8, depth: 1, position: [0, 1, 0], part: 'block' }).subtract(Solid.cylinder({ radius: 0.5, height: 3, position: [0, 1, 0], rotation: [90, 0, 0], part: 'hole' })).bevel(0.08);
-        ctx.draw(new Graphics3D().shape(block, {
+        ctx.draw(new Graphics3D().mesh(block, {
             roughness: 0.6,
             material: { maps: { color: picture((x, y) => (x < 0.5 && y < 0.3 ? [200, 30, 20] : [230, 220, 190]), { colorSpace: 'srgb' }), normal: picture((x, y) => [Math.round(127 + 60 * Math.sin(x * 6.28)), y < 0.4 ? 190 : 110, 220]), roughness: picture((x) => [0, x < 0.5 ? 90 : 255, 0]), size: [0.5, 0.4], rotation: 25 } },
             parts: { hole: { metalness: 1, roughness: 0.35, maps: { color: undefined, normal: undefined, roughness: undefined }, brushed: { amount: 0.9, angle: 30, map: picture(way) } } },

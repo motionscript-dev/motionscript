@@ -560,7 +560,7 @@ geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces name
               13 tube u closed even capped along around, f r, u n + f (x y z)*n |
               18 extrude f depth, u hasBevel, [f size thickness offset, u segments], u n + outline*n
             or, without flags:
-            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 computeNormals 32 skin 64 morphs 128 parts), u nVerts, u nIndex,
+            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 normals to work out: none given, and it takes light 32 skin 64 morphs 128 parts), u nVerts, u nIndex,
               f position*3n, [normal*3n], [uv*2n], [color*3n], [u index*nIndex],
               [u joints*2n (two a word), f weights*4n], [u targets, then u has (1 position 2 normal), [f 3n], [f 3n]],
               [u n + (u start, u count, text)*n] |
@@ -568,7 +568,7 @@ geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces name
             17 gpu buffer vertices, buffer indices, u count, (v14) u has + f min xyz, f max xyz (and buffer indirect after its material) | 255 unsupported
 outline     u kind: 0 points u smooth segments, u n + f (x y)*n | 1 circle f rx ry, u segments | 2 rect f w h cornerRadius, u segments
 material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 7 sprite 8 shadow 9 surface 10 volume),
-            u flags (bits: 0 transparent 1 wireframe 2 vertexColors 3 flat 4 !toneMapped 5 !visible 6 !depthTest
+            u flags (bits: 0 transparent 1 wireframe 2 drawn in its mesh's colours 3 flat 4 !toneMapped 5 !visible 6 !depthTest
             7 depthWrite set 8 its value 9 polygonOffset 10 !sizeAttenuation 11 dashed), colour, f opacity,
             u faces (0 front 1 back 2 both) | blend << 4 (0 normal 1 additive 2 subtractive 3 multiply 4 none),
             f alphaTest, [bit 9: f polygonOffsetFactor, f polygonOffsetUnits], then by kind
@@ -636,15 +636,19 @@ geometry itself is a def, sent only on the frame that introduces it:
   names its def and why.
 - **A solid's mesh** and a model file's are keyed by the object that holds them,
   which the host keeps for as long as it may be drawn again.
-- **Buffers and parametric surfaces** are keyed by slot, as the reconciler
-  keys a drawable: `<node scope>|<op kind>|<signature>|<nth>`, the scope being
-  the enclosing push's `key` (core's node id) and the signature the
-  descriptor without its data, functions, `revision` or `staticData`. A
-  parametric surface whose `revision` is unchanged is not evaluated at all
-  (the math kit's surfaces set one from their content); a buffer with the same
-  arrays and an unchanged `revision`, or `staticData`, is not copied. Otherwise
-  the fresh words are compared with the slot's last: equal keeps the id (three
-  re-uploads such a buffer every frame), different makes a new def.
+- **Buffers** are known by their arrays and `revision`, so the same ones are
+  never sent twice, whatever comes and goes around them. Arrays not seen before
+  are compared, value by value, with the last ones of the same slot, keyed as
+  the reconciler keys a drawable: `<node scope>|<op kind>|<signature>|<nth>`,
+  the scope being the enclosing push's `key` (core's node id) and the signature
+  the descriptor without its data. Equal keeps the id, so a component that
+  builds the same mesh every frame sends it once; different makes a new def. A
+  buffer with a `revision` is not compared: the revision says.
+- **Parametric surfaces** are worked out to a buffer by core. One with `changes`
+  gives the same buffer object back while they hold (the math kit's surfaces
+  list their content's key), so it is neither worked out nor compared.
+  `evaluateParametric` works five points out again each frame to notice code
+  that changed under the same `changes`.
 
 The GPU geometry of a def is keyed by its id and mode (it never changes), so
 nothing is hashed per frame; an animated surface's new def every frame reuses

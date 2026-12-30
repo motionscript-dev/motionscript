@@ -9,7 +9,7 @@ export const WRAP_TILE = { size: 64, rim: 4, inner: 56 } as const;
 export const WRAP_MAP = { width: 1024, piece: 8 } as const;
 
 /** What {@link wrapped3D} takes. */
-export interface WrappedOptions3D extends Omit<MaterialCommon3D, "type" | "vertexColors">, Pick<WrappedLook3D, "emission" | "emissionStrength"> {
+export interface WrappedOptions3D extends Omit<MaterialCommon3D, "type" | "_plain">, Pick<WrappedLook3D, "emission" | "emissionStrength"> {
     /** The two pictures the CLI's `wrap` writes. */
     color: Texture3D;
     map: Texture3D;

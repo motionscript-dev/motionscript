@@ -283,7 +283,7 @@ describe('pickNode – 3D', () => {
     });
 
     it('picks solids by where their steps leave them', () => {
-        const Built = component3d({ key: 'built', state: { solid: Types.custom<Solid | undefined>(undefined) }, render: (ctx, s) => { if (s.solid) ctx.draw(new Graphics3D().shape(s.solid)); } });
+        const Built = component3d({ key: 'built', state: { solid: Types.custom<Solid | undefined>(undefined) }, render: (ctx, s) => { if (s.solid) ctx.draw(new Graphics3D().mesh(s.solid)); } });
         const canvas = viewport([
             new SceneCamera({ position: [0, 0, 12], lookAt: 0 }),
             new Built({ solid: Solid.box().subtract(Solid.sphere({ radius: 0.6 })).move([-3, 0, 0]) } as never),
@@ -295,7 +295,7 @@ describe('pickNode – 3D', () => {
     });
 
     it('goes on past a solid that nobody can read', () => {
-        const Built = component3d({ key: 'odd', state: { geometry: Types.custom<unknown>(undefined) }, render: (ctx, s) => ctx.draw(new Graphics3D().shape(s.geometry as never)) });
+        const Built = component3d({ key: 'odd', state: { geometry: Types.custom<unknown>(undefined) }, render: (ctx, s) => ctx.draw(new Graphics3D().mesh(s.geometry as never)) });
         for (const geometry of [{ type: 'solid', v: 2, root: 'a', nodes: {} }, { type: 'solid', v: 1, root: 'a', nodes: { a: { op: 'box', width: 'wide' } } }, { type: 'box', width: 2 }]) {
             const canvas = viewport([
                 new SceneCamera({ position: [0, 0, 12], lookAt: 0 }),

@@ -23,11 +23,11 @@ const Things = component3d({
     render: (ctx, { solids }) => {
         const g = new Graphics3D().plane({ width: 40, height: 40, rotation: [-90, 0, 0], ...white });
         if (solids) {
-            g.shape(holed, { ...white, position: [1, 2, -3.5] })
-                .shape(halves, { ...white, position: [1, 2, -1.8], parts: { b: { opacity: 0.2, alphaTest: 0.5 } } })
-                .shape(halves, { ...white, position: [1, 2, 0], parts: { b: { glass: { amount: 1 } } } })
-                .instances(holed, undefined, [{ position: [1, 2, 1.8] }, { position: [1, 2, 3.5] }])
-                .shape(tub, { ...white, position: [3.4, 0.7, 0], parts: { cut: { fill: '#808080' } } })
+            g.mesh(holed, { ...white, position: [1, 2, -3.5] })
+                .mesh(halves, { ...white, position: [1, 2, -1.8], parts: { b: { opacity: 0.2, alphaTest: 0.5 } } })
+                .mesh(halves, { ...white, position: [1, 2, 0], parts: { b: { glass: { amount: 1 } } } })
+                .instances(holed, { instances: [{ position: [1, 2, 1.8] }, { position: [1, 2, 3.5] }] })
+                .mesh(tub, { ...white, position: [3.4, 0.7, 0], parts: { cut: { fill: '#808080' } } })
                 .box({ width: 0.3, height: 0.1, depth: 0.3, position: [4.85, 1.85, 0.5], ...white });
         }
         ctx.draw(g);

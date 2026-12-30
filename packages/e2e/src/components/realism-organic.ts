@@ -15,8 +15,7 @@ const BLADE = Geo.parametric({
         if (across < 0.012) return '#c9d58a';
         return side > 0 && side < 0.12 && across < 0.42 ? '#94b455' : '#4f8a2c';
     },
-    computeNormals: true,
-    revision: 1,
+    changes: [],
 });
 
 /** A candle, a thin leaf lit from behind, a stone and fruit on a slate. */
@@ -48,7 +47,7 @@ export const RealOrganic = component3d({
         });
 
         // Leaf, standing in a small clay holder.
-        g3.mesh(BLADE, Mat.lit({ fill: '#ffffff', vertexColors: true, roughness: 0.55, faces: 'both', subsurface: { color: '#d8f06a', radius: 0.02 } }), { position: [1.7, 0.45, -0.5], rotation: [0, -14, -9] });
+        g3.mesh(BLADE, { material: Mat.lit({ fill: '#ffffff', roughness: 0.55, faces: 'both', subsurface: { color: '#d8f06a', radius: 0.02 } }), position: [1.7, 0.45, -0.5], rotation: [0, -14, -9] });
         rod(g3, [1.66, 0.12, -0.5], [1.7, 0.5, -0.5], 0.035, Mat.lit({ fill: '#6f8a3a', roughness: 0.7 }));
         g3.cylinder({ radius: [0.24, 0.3], height: 0.24, segments: [48, 1], position: [1.66, 0.12, -0.5], fill: '#8b5a42', roughness: 0.8 });
 

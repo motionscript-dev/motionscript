@@ -10,7 +10,7 @@ type Node = readonly [id: string, draw: Graphics3D];
 const drawn = (...nodes: Node[]) => nodes.reduce((scene, [key, draw]) => { scene.begin({ id: key } as never); scene.draw(draw); scene.end(); return scene; },
     new Scene3D().perspective({ position: [0, 0, 6], target: [0, 0, 0], fov: 24 }).tone({ mapping: "none" }).light({ type: "ambient", intensity: 1 }));
 const matt = (fill: string): LitMaterial3D => ({ fill, roughness: 1, environment: 0 });
-const box = (id: string, material: LitMaterial3D, at: [number, number, number] = [0, 0, 0], more: object = {}): Node => [id, new Graphics3D().shape(Solid.box({ width: 1.5, height: 1.5, depth: 1.5 }), { material, position: at, ...more })];
+const box = (id: string, material: LitMaterial3D, at: [number, number, number] = [0, 0, 0], more: object = {}): Node => [id, new Graphics3D().mesh(Solid.box({ width: 1.5, height: 1.5, depth: 1.5 }), { material, position: at, ...more })];
 type Point = readonly [x: number, y: number];
 const pixel = (px: Uint8Array, ...[x, y]: Point) => [...px.subarray((y * SIZE + x) * 4, (y * SIZE + x) * 4 + 4)] as number[];
 const layer = (fill: string, more: Partial<MaterialLayer3D> = {}): MaterialLayer3D => ({ material: matt(fill), ...more });
@@ -71,7 +71,7 @@ describe.runIf(adapter)("the material at a point", () => {
         expect(await one.at(0.4, 0.5)).toMatchObject({ nodeId: "file", layer: null });
         expect(await one.at(0.6, 0.5)).toMatchObject({ nodeId: "file", part: "right", layer: 0 });
         const shader = Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }");
-        await one.draw(drawn(["own", new Graphics3D().shape(Solid.box({}), { material: shader })]));
+        await one.draw(drawn(["own", new Graphics3D().mesh(Solid.box({}), { material: shader })]));
         expect(await one.at(0.5, 0.5)).toMatchObject({ nodeId: "own", layer: null });
         one.free();
     });

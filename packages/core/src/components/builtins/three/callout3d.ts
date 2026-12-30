@@ -92,7 +92,7 @@ fn shade(in: SurfaceIn) -> vec4f {
 
 /** Twelve corners in one place: the shader knows them by number, and where they go depends on the camera. */
 const QUADS: Geometry3D = {
-    type: "buffer", staticData: true,
+    type: "buffer",
     position: new Float32Array(36), normal: new Float32Array(36).map((_, i) => (i % 3 === 2 ? 1 : 0)), uv: new Float32Array(24), color: new Float32Array(36).fill(1),
     index: Uint32Array.from([0, 1, 2].flatMap((q) => [0, 1, 2, 2, 1, 3].map((i) => q * 4 + i))),
 };
@@ -196,14 +196,14 @@ export const Callout3D = component3d({
         const { map, em } = card(s.text, s.fontFamily, s.offset.x >= 0, measurerOf(node));
         const size = s.fontSize / em;
         const [r, g, b, a = 1] = typeof s.fill === "string" ? parseColor(s.fill) : s.fill;
-        ctx.draw(new Graphics3D().mesh(QUADS, Mat.shader(SHADER, {
+        ctx.draw(new Graphics3D().mesh(QUADS, { material: Mat.shader(SHADER, {
             uniforms: {
                 color: [r, g, b, a], offset: [s.offset.x, s.offset.y], card: s.text === "" ? [0, 0] : [map.width * size, map.height * size],
                 width: s.lineWidth, radius: s.lineWidth * 2.4, behind: s.behind, opacity: s.opacity,
             },
             textures: { card: map },
-            transparent: true, depthTest: false, depthWrite: false, toneMapped: false, faces: "both", vertexColors: true,
-        }), { position: anchor, shadow: false, renderOrder: 1000 }).about(s.part));
+            transparent: true, depthTest: false, depthWrite: false, toneMapped: false, faces: "both",
+        }), position: anchor, shadow: false, renderOrder: 1000 }).about(s.part));
     },
 });
 export type Callout3D = NodeOf<typeof Callout3D>;

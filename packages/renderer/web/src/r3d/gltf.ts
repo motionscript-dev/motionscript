@@ -216,18 +216,17 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
     const plain = materials.length;
     materials.push({ name: undefined, material: { roughness: 1, metalness: 1 } });
 
-    // A primitive with vertex colours or no normals draws its material with them told so.
-    const variants = new Map<string, number>();
-    const variant = (index: number | undefined, colored: boolean, flat: boolean): number => {
+    // A primitive without normals draws its material in facets.
+    const variants = new Map<number, number>();
+    const variant = (index: number | undefined, flat: boolean): number => {
         const base = index ?? plain;
-        if (!colored && !flat) return base;
-        const key = `${base}|${colored}|${flat}`;
-        let at = variants.get(key);
+        if (!flat) return base;
+        let at = variants.get(base);
         if (at === undefined) {
             at = materials.length;
-            variants.set(key, at);
+            variants.set(base, at);
             const { name, material } = materials[base];
-            materials.push({ name, material: { ...material, ...(colored && { vertexColors: true }), ...(flat && { flat: true }) } });
+            materials.push({ name, material: { ...material, flat: true } });
         }
         return at;
     };
@@ -254,7 +253,7 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
             const seq = () => index ?? Uint32Array.from({ length: position.length / 3 }, (_, i) => i);
             if (mode === 5 || mode === 6) index = triangles(seq(), mode === 6);
             else if (mode === 2 || mode === 3) index = segments(seq(), mode === 2);
-            const geometry: ModelGeometry = { type: "buffer", position, staticData: true };
+            const geometry: ModelGeometry = { type: "buffer", position };
             if (normal) geometry.normal = normal;
             if (uv) geometry.uv = uv;
             if (color) geometry.color = colorWidth === 4 ? color.filter((_, i) => i % 4 !== 3) : color;
@@ -279,7 +278,7 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
                 }));
             }
             const kind = mode === 0 ? "points" : mode < 4 ? "segments" : "mesh";
-            return { geometry, kind, material: variant(p.material, color !== undefined, !normal && kind === "mesh"), jointBounds };
+            return { geometry, kind, material: variant(p.material, !normal && kind === "mesh"), jointBounds };
         })),
     })));
 

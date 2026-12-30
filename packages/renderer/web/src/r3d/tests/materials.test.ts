@@ -30,9 +30,12 @@ const REPEAT = 1 | (1 << 2) | 16;
 const plain = (roughness: number, metalness: number) => [1, roughness, metalness, null, 1, 1, 1.5, 0];
 const groupsOf = (material: Material3D) => written(material).out.slice(GROUPS);
 
+/** Drawn in the colours its mesh has, as all but a look that stands in for a material are. */
+const OWN = 1 << 2;
+
 describe("a lit material", () => {
     it("writes no more than its first values when it has no more", () => {
-        expect(written({ fill: "#fff", roughness: 0.5 }).out).toEqual([0, 0, "#fff", null, 0, null, 1, 0.5, 0, null, 1, 1, 1.5, 0]);
+        expect(written({ fill: "#fff", roughness: 0.5 }).out).toEqual([0, OWN, "#fff", null, 0, null, 1, 0.5, 0, null, 1, 1, 1.5, 0]);
         expect(groupsOf({ sheen: { amount: 0 }, layers: [], maps: {} })).toEqual([0]);
     });
 
@@ -49,7 +52,7 @@ describe("a lit material", () => {
 
     it("writes depth offsets only where there are any", () => {
         const plain = written({ fill: "#fff" }).out, offset = written({ fill: "#fff", polygonOffset: true, polygonOffsetFactor: 1.25, polygonOffsetUnits: 3.5 }).out;
-        expect(offset[1]).toBe(512);
+        expect(offset[1]).toBe(512 | OWN);
         expect(offset.slice(COMMON, COMMON + 2)).toEqual([1.25, 3.5]);
         expect(offset.length).toBe(plain.length + 2);
     });
@@ -130,7 +133,7 @@ describe("a mesh without uvs", () => {
     const issues = (maps: object, uv?: number[]) => {
         const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
         const geometry = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0], uv };
-        encodeScene3D(new Scene3D().draw(new Graphics3D().shape(geometry, { material: { maps } })), report, new TextureTable());
+        encodeScene3D(new Scene3D().draw(new Graphics3D().mesh(geometry, { material: { maps } })), report, new TextureTable());
         return report.issues.map((i) => i.feature);
     };
 
@@ -145,7 +148,7 @@ describe("a mesh without uvs", () => {
         const of = (material: object) => {
             const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
             const geometry = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0] };
-            encodeScene3D(new Scene3D().draw(new Graphics3D().shape(geometry, material as never)), report, new TextureTable());
+            encodeScene3D(new Scene3D().draw(new Graphics3D().mesh(geometry, material as never)), report, new TextureTable());
             return report.issues.map((i) => i.feature);
         };
         expect(of({ fill: "a.png", material: { maps: { normal: "n.png", projection: "object", size: 1 } } })).toEqual(["material:maps.projection"]);
@@ -155,10 +158,10 @@ describe("a mesh without uvs", () => {
 
 describe("the other materials", () => {
     it("write what their kind has", () => {
-        expect(written(Mat.points({ size: 3, sizeAttenuation: false })).out).toEqual([5, (1 << 10) | (1 << 4), null, null, 0, null, 3, 0]);
-        expect(written(Mat.lineDashed({ color: "#111", dashSize: 2 })).out).toEqual([6, (1 << 11) | (1 << 4), "#111", null, 0, null, 2, null, null]);
-        expect(written(Mat.sprite({ map: "a.png", rotation: 30 })).out).toEqual([7, 1 << 4, null, null, 0, null, 30, 1, 0, 1, 0, 0, -0, 1, 0, 4, 1, 1, 16, 0]);
-        expect(written(Mat.normal({ flat: true })).out).toEqual([3, 8, null, null, 0, null]);
+        expect(written(Mat.points({ size: 3, sizeAttenuation: false })).out).toEqual([5, (1 << 10) | (1 << 4) | OWN, null, null, 0, null, 3, 0]);
+        expect(written(Mat.lineDashed({ color: "#111", dashSize: 2 })).out).toEqual([6, (1 << 11) | (1 << 4) | OWN, "#111", null, 0, null, 2, null, null]);
+        expect(written(Mat.sprite({ map: "a.png", rotation: 30 })).out).toEqual([7, (1 << 4) | OWN, null, null, 0, null, 30, 1, 0, 1, 0, 0, -0, 1, 0, 4, 1, 1, 16, 0]);
+        expect(written(Mat.normal({ flat: true })).out).toEqual([3, 8 | OWN, null, null, 0, null]);
     });
 
     it("say what one that is gone is now, and are drawn as a lit one", () => {
