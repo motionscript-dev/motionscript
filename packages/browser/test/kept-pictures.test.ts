@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssetManifest } from "@motionscript/core";
 import { createBrowserEngine } from "../src/engine";
 import { comp, node } from "./document.fixtures";
@@ -19,7 +19,7 @@ interface Frame { strokes: Stroke[]; props?: Record<string, unknown> }
 interface Surface {
     frame: unknown;
     whenMounted(): Promise<void>;
-    whenShadersReady(): Promise<void>;
+    shown: boolean;
     stats(): Record<string, number>;
     backend: { setKeep(on: boolean): void };
 }
@@ -80,14 +80,20 @@ async function open(props: Record<string, unknown>, settled: Stroke[], keep: boo
     const copy = document.createElement("canvas");
     Object.assign(copy, SURFACE);
     const ctx = copy.getContext("2d", { willReadFrequently: true })!;
+    const edit = session.controller.beginEdit();
     const show = (frame: Frame): Uint8ClampedArray => {
-        session.controller.setNodeOverride("1", { strokes: frame.strokes, ...frame.props });
+        edit.set("1", { strokes: frame.strokes, ...frame.props });
         session.controller.repaint();
         ctx.clearRect(0, 0, copy.width, copy.height);
         ctx.drawImage(canvas, 0, 0);
         return ctx.getImageData(0, 0, copy.width, copy.height).data;
     };
-    return { surface, show };
+    /** `frame` once it is on the canvas, which waits for the brushes it draws with. */
+    const ready = async (frame: Frame) => {
+        show(frame);
+        await vi.waitFor(() => expect(surface.shown).toBe(true), { timeout: 60_000 });
+    };
+    return { surface, show, ready };
 }
 
 /** How many channels of `a` are off `b`, and the most one is. */
@@ -118,11 +124,7 @@ describe("pictures kept between frames", () => {
     ])("draws $name as it would without them", async ({ pens, props, most = ROUNDING }) => {
         const frames = drawing(pens);
         const kept = await open(props, frames[0].strokes, true), plain = await open(props, frames[0].strokes, false);
-        // The programs a frame draws with compile once something asks for them.
-        for (const side of [kept, plain]) {
-            for (const f of frames) side.show(f);
-            await side.surface.whenShadersReady();
-        }
+        for (const side of [kept, plain]) for (const f of frames) await side.ready(f);
         const blank = plain.show({ strokes: [] });
         let held = 0;
         frames.forEach((frame, i) => {
@@ -139,9 +141,8 @@ describe("pictures kept between frames", () => {
 
     it("draws a settled drawing with one copy, and lets go of its pictures once told to", async () => {
         const settled = base(["pencil", "ink"]);
-        const { surface, show } = await open({}, settled, true);
-        show({ strokes: settled });
-        await surface.whenShadersReady();
+        const { surface, show, ready } = await open({}, settled, true);
+        await ready({ strokes: settled });
         for (let i = 0; i < 3; i++) show({ strokes: settled });
         const before = surface.stats();
         expect(before.layers).toBeGreaterThan(8);

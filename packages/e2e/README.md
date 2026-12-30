@@ -122,7 +122,8 @@ error line and the run moves on, exiting 1 once it is done.
   1080p and 4K (`MS_E2E_GPU=1 pnpm --filter @motionscript/e2e exec tsx scripts/bench-3d.ts`);
   its header says what a sample includes. The `real-*` scenes it defaults to are
   the realism baseline: they show what the 3D renderer cannot do yet, so they are
-  not in the lane.
+  not in the lane. `many-trees` is the budget of a scene that is mostly hidden or out of view:
+  run it before and after a change to what a view leaves out or draws first.
 - **`scripts/snapshot-document-fixtures.ts`** writes this release's documents into
   core's saved-document corpus (`packages/core/test/fixtures/documents/<version>/`):
   the scenes that name only core's types, a coverage set, and the vocabulary. Run

@@ -161,12 +161,12 @@ function declareSolid(solid: Solid, assets: AssetScope, slot: string, meshed = f
 
 const lookLoads = new Map<string, LoaderFn>();
 
-/** A frame can be drawn before it is in, at the cost of compiling while it does. */
+/** Starts the compiling ahead of the frame, which waits by itself for what it turns out to draw with. */
 function declareLook(look: Look3D, assets: AssetScope): void {
     const key = `look3d:${JSON.stringify(look)}`;
     let fn = lookLoads.get(key);
     if (!fn) lookLoads.set(key, (fn = async (storage) => storage?.prepare3D(look)));
-    assets.loader(key, fn, { gate: "export" });
+    assets.loader(key, fn);
 }
 
 function hdrKind(src: string): Canvas3DResourceKind {

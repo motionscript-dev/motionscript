@@ -94,6 +94,22 @@ describe("Paint3D.lines", () => {
         expect(dashes[4]!.position[0]).toBeCloseTo(0.85);
     });
 
+    it("runs a dash on through joined segments, and starts again at a gap", () => {
+        // A curve in pieces of 0.05 under 100 on, 100 off, then one that starts somewhere else.
+        const pieces = Array.from({ length: 8 }, (_, i): Paint3D.Segment3D => [[i / 20, 0, 0], [(i + 1) / 20, 0, 0]]);
+        const segments: Paint3D.Segment3D[] = [...pieces, [[0, 1, 0], [0.05, 1, 0]]];
+        const starts = (options?: Paint3D.LinesOptions) =>
+            bars(draw({ weight: 2, fill: "black", dash: [100, 100] }, segments, options)[0]!).map(({ position: [x, y] }) => [Number(x!.toFixed(3)), y]);
+        expect(starts({ joined: true })).toEqual([[0.025, 0], [0.075, 0], [0.225, 0], [0.275, 0], [0.025, 1]]);
+        expect(starts()).toHaveLength(9);
+    });
+
+    it("fades every layer by opacity, and draws nothing at zero", () => {
+        const [op] = draw({ weight: 2, fill: "rgba(0,0,0,0.5)" }, EDGE, { opacity: 0.5 });
+        expect(op!.material).toMatchObject({ opacity: 0.25, transparent: true, depthWrite: false });
+        expect(draw({ weight: 2, fill: "black" }, EDGE, { opacity: 0 })).toHaveLength(0);
+    });
+
     it("clips the last dash to the segment, and shifts by the offset", () => {
         expect(Paint3D.dashes(1, [0.3, 0.2])).toEqual([[0, 0.3], [0.5, 0.8]]);
         const shifted = Paint3D.dashes(1, [0.3, 0.2], 0.1);

@@ -854,22 +854,48 @@ private variable as non-uniform, so the guarded module (what the GPU
 compiles, and `wgsl` in the report) opens with
 `diagnostic(off, derivative_uniformity);`; the author's unguarded code is the
 one naga reports diagnostics on, and the guarded one is validated again. A
-browser compile, or its pipelines, that takes over 10 s fails the program
+browser compile, or its pipelines, that takes over a minute fails the program
 (`user-shaders.ts`), so an export's wait on shaders is bounded too.
 
 **Compile** (`web/src/user-shaders.ts`). One `UserShaders` per device keeps
-programs by scope and source (LRU of 256; a 3D scene's shaders are kept here too). `shader_add` validates and creates
+programs by scope and source (LRU of 256, none the frame draws with; a 3D scene's shaders are kept here too). `shader_add` validates and creates
 the wgpu module; then, asynchronously, the browser compiles the same WGSL
 (`getCompilationInfo()`: its messages are kept for the editor, an error fails
 the program) and the pipelines with `createRenderPipelineAsync` from
 descriptors mirroring gpu.rs's, after which `shader_build` creates wgpu's own
 pipelines from the same descriptors — served from the browser's pipeline
-cache — and the program draws from the next frame. A frame never waits:
-until then a fill's prims are skipped and an effect's layer passes through. (A 3D scene's
-shaders are the exception: asked for ahead, and else built by the frame, `UserShaders.now`.)
-`whenShadersReady()` settles once nothing is compiling; the engine surface
-registers it with the storage adapter's `warmPendingDecodes`, so
-`renderSettled` (export, settled seeks) draws again once compiles finish.
+cache. A 3D scene's shader is built at once instead, and its pipelines, which
+depend on what draws with it, are asked for with the scene's others.
+
+**Whole frames.** `WgpuBackend.prepare` answers null when all the synced doc
+draws with is there, else a promise: a program is compiling, or a 3D scene
+lacked a pipeline. Those are kept in one table per device
+(`render3d/src/renderer/compiled.rs`). Natively a missing one is made where it
+is drawn with. A page leaves it to the host (`leave_to_host`): the scene is
+drawn again once it is there, `ask3d` hands out a ticket per pipeline while
+the device's `createRenderPipeline` gives up its descriptors, and `take3d`
+takes in what `createRenderPipelineAsync` made of each (`web/src/r3d/looks.ts`).
+A built-in effect's pipelines are had the same way (`effect_programs.rs`,
+`web/src/effects/_programs.ts`): when a clip that has it is loaded
+(`StorageAdapter.prepareEffect`), so it holds no frame the first time it comes
+up in playback, and never one no clip has: Chrome keeps about 6 MB of compiled
+shaders between two loads of a page and, for a page that needs more, next to
+none of them; the ~45 effects made a large 3D scene compile from nothing each
+time it was opened.
+`web/src/compiler.ts` runs all of this, on half the machine's cores:
+Chrome paints the page itself with pipelines compiled on the same threads, and
+95 of ours at once kept it from painting for up to 3.5 s. The renderer's own
+2D pipelines are created when first drawn with (`gpu.rs` `Pipe`), and before
+the first frame `surface.ts` has a scene's custom materials checked one at a
+time (`readShaders3d`), giving the page its turn between them (`breath`).
+`WgpuSurfaceContext.present` shows only a doc that is whole. Until then the
+canvas keeps the picture it has, `shown` is false, and the doc comes onto it by
+itself (`onShown`) unless another was recorded meanwhile; one recorded while an
+image, a model or a video's first frame was on its way needs recording again.
+The surface registers its wait with the storage adapter's
+`warmPendingDecodes`, so `renderSettled` (export, settled seeks) reads no
+other picture either. What can't be had, a shader the browser refuses or a file
+that failed, is drawn without and reported.
 
 **Drawing.** A brush program is paint kind 11, laid out as a fill's, named by
 `OP_RIBBON`; it takes the fill's bind group layouts and one pipeline more (the

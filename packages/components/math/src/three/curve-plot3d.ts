@@ -59,7 +59,9 @@ export const CurvePlot3d = component3d({
     key: "curvePlot3d",
     state,
     defaults: { fill: PLOT_COLOR },
+    removed: Material.removed,
     commands: {
+        ...Material.commands,
         /** Change the equation, the curve bending from the one into the other. */
         morphTo: { args: ["expression"] },
         /** Animate the equation's named values. */

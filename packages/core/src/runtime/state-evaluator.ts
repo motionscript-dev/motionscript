@@ -7,6 +7,7 @@ import type { RenderPass2D } from "@/render/render-context2d";
 import type { ClipInstance, RuntimeScope } from "./clip-instance";
 import { ClipStore } from "./clip-store";
 import { clipFrameToTime } from "./frame-time";
+import { LiveEdits } from "./live-edit";
 import { frameTime, placeTracks, spansCovering, type TrackSpan } from "./placement";
 import { shutterClasses, type Shutter, type ShutterClass } from "./subframes";
 
@@ -34,6 +35,9 @@ export class StateEvaluator {
         this._slots = this._slotsFor(project.tracks, new Map());
         this._currentTrackId = firstVisual(this._slots)?.track.id ?? null;
     }
+
+    /** What is being changed by hand, over the current track. */
+    readonly edits = new LiveEdits(this);
 
     get currentFrame(): number {
         return this._currentFrame;
@@ -75,6 +79,7 @@ export class StateEvaluator {
             return;
         }
 
+        this.edits.lift();
         this._active = active;
         const topmost = firstVisual([...active].reverse());
         if (topmost) this._currentTrackId = topmost.track.id;
@@ -89,6 +94,7 @@ export class StateEvaluator {
         this._currentFrame = target;
         this._stale = false;
         this._sampled = false;
+        this.edits.lay();
     }
 
     /**
@@ -111,9 +117,11 @@ export class StateEvaluator {
     stateAtSample(frame: number, offset: number): void {
         if (this._disposed) return;
         if (this._stale || Math.max(0, Math.floor(frame)) !== this._currentFrame) this.stateAt(frame);
+        this.edits.lift();
         for (const slot of this._active) {
             if (slot.instance) this._evaluate(slot, this._currentFrame - slot.span.startFrame, offset);
         }
+        this.edits.lay();
         // What is in the trees is no frame's own: `stateAt` evaluates again, even for this frame.
         this._sampled = true;
     }
@@ -135,6 +143,7 @@ export class StateEvaluator {
 
     layout(measurer: MeasureContext2D = this._scope.measurer): void {
         for (const slot of this._active) this._live(slot)?.layout(measurer);
+        this.edits.unmeasured = false;
     }
 
     render(pass: RenderPass2D): void {
@@ -142,16 +151,6 @@ export class StateEvaluator {
     }
 
     invalidate(): void {
-        this._stale = true;
-    }
-
-    /**
-     * The way back to what the document says for a node nothing animates: the timeline restores only what its
-     * commands write, so a value written onto a live prop (an editor's override) survives re-evaluation.
-     */
-    rebuild(trackId: string | null = this._currentTrackId): void {
-        if (trackId === null) return;
-        this._store.rebuild(trackId);
         this._stale = true;
     }
 

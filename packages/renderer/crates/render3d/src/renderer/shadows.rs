@@ -90,13 +90,6 @@ impl Layer {
         }
         (self.uniform.reach[2] + 2.0).log2().ceil().max(2.0) as usize
     }
-
-    /// Whether nothing between `lo` and `hi` can be in the map. Nearer to the light than the map begins still casts.
-    pub(super) fn misses(&self, (lo, hi): (Vec3, Vec3)) -> bool {
-        let clip = corners(lo, hi).map(|c| self.view_proj * c.extend(1.0));
-        let all = |out: &dyn Fn(Vec4) -> bool| clip.iter().all(|c| out(*c));
-        all(&|c| c.x > c.w) || all(&|c| c.x < -c.w) || all(&|c| c.y > c.w) || all(&|c| c.y < -c.w) || all(&|c| c.z > c.w)
-    }
 }
 
 pub(super) fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] {

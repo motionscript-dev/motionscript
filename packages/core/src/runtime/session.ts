@@ -11,6 +11,7 @@ import { Playback } from "./playback";
 import { clipTimeToFrame } from "./frame-time";
 import { PlaybackController } from "./playback-controller";
 import { AssetTimelineResult } from "./asset-timeline";
+import type { ShaderList } from "@/platform/shader-list";
 import { StorageAdapter } from "@/platform/storage-adapter";
 import { SteppedClock } from "@/platform/stepped-clock";
 
@@ -110,6 +111,14 @@ export class Session {
     /** A host reads it to resize or re-frame the view. */
     get surface(): EngineRenderContext {
         return this._renderContext;
+    }
+
+    /**
+     * What this session has been drawn with so far, for a host to keep and give {@link Engine.prepareShaders} before it
+     * opens this document again; `null` before a frame was drawn. Ask before {@link dispose}.
+     */
+    shaderList(): ShaderList | null {
+        return this._renderContext.shaderList();
     }
 
     get duration(): number {

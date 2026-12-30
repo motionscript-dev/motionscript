@@ -343,6 +343,20 @@ describe('pickNode – 3D', () => {
 });
 
 describe('projectNode3DAt', () => {
+    it('says how its frame and its parent\'s sit in the scene, and whether it draws anything', () => {
+        const canvas = viewport([
+            new SceneCamera({ position: [0, 0, 12], lookAt: 0 }),
+            new Group3D({ x: 2, children: [new Box3D({ y: 1, scaleX: 3 })] } as any),
+            new Group3D({ children: [] } as any),
+            new Box3D({ visible: false } as any),
+        ]);
+        const frame = (path: string) => projectNode3DAt(canvas, path, [], [])!;
+        expect(frame('1.0').matrix.slice(12, 15)).toEqual([2, 1, 0]);
+        expect(frame('1.0').matrix[0]).toBeCloseTo(3);
+        expect(frame('1.0').parentMatrix!.slice(12, 15)).toEqual([2, 0, 0]);
+        expect(['1', '1.0', '2', '3'].map((path) => frame(path).drawn)).toEqual([true, true, false, false]);
+    });
+
     it('agrees with the box centre for a mesh with no rotation of its own', () => {
         const canvas = viewport([
             new SceneCamera({ position: [0, 0, 10], lookAt: 0 }),

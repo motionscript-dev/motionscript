@@ -12,6 +12,8 @@ import {
     Ticker,
     MeasureContext2D,
     PlatformDeps,
+    PrepareShadersOptions,
+    ShaderList,
     StorageAdapter,
     type DynamicNodeConfig,
     type NodeConstructor,
@@ -46,6 +48,7 @@ export interface BrowserRenderer<TStorage extends StorageAdapter = StorageAdapte
     createStorageAdapter(deps: PlatformDeps): TStorage;
     createRenderContext(storage: TStorage, options?: { live?: boolean }): BrowserRenderContext;
     createMeasureContext(storage: TStorage): MeasureContext2D;
+    prepareShaders?(list: ShaderList, options?: PrepareShadersOptions): Promise<void>;
     dispose?(): void;
 }
 
@@ -215,6 +218,9 @@ export async function createBrowserEngine(
         },
         createExporter(): Exporter {
             return exporter;
+        },
+        async prepareShaders(list, options): Promise<void> {
+            await renderer.prepareShaders?.(list, options);
         },
         dispose(): void {
             exporter.dispose();

@@ -421,9 +421,9 @@ describe("ClipStore – an edit re-declares only what it reached", () => {
         store.dispose();
     });
 
-    it("keeps an edit incremental after the tree was rebuilt, since dependencies outlive the instance", () => {
+    it("keeps an edit incremental after the tree was released, since dependencies outlive the instance", () => {
         const { store, scope } = discovered(project([track("a", slides())]));
-        store.rebuild("a");
+        store.release("a");
         store.ensureBuilt("a");
         declaredBy.length = 0;
         const { declared } = edit(store, scope, project([track("a", slides({ firstSrc: "d.png" }))]));
@@ -1051,47 +1051,6 @@ describe("ClipStore.release, rebuild and trim", () => {
 
         expect(again).not.toBeNull();
         expect(declaredBy).toEqual([]);
-        store.dispose();
-    });
-
-    it("rebuild disposes the tree and keeps what refinement found", () => {
-        const { store } = discovered(project([track("a", slides())]));
-        const instance = store.instanceOf("a")!;
-        const dispose = vi.spyOn(instance, "dispose");
-        const found = store.trackAssets("a");
-        const generation = store.generationOf("a");
-
-        store.rebuild("a");
-
-        expect(dispose).toHaveBeenCalledTimes(1);
-        expect(store.instanceOf("a")).toBeNull();
-        expect(store.trackAssets("a")).toBe(found);
-        expect(store.generationOf("a")).toBeGreaterThan(generation);
-        store.dispose();
-    });
-
-    it("rebuild clears a recorded failure, and the discovery with it, so the next build tries again", () => {
-        let attempts = 0;
-        class Flaky extends generated(Rect) {
-            constructor(props: ConstructorParameters<typeof Rect>[0]) {
-                super(props);
-                if (++attempts === 1) throw new Error("not this time");
-            }
-        }
-        const registry = new Registry({ nodes: { flaky: Flaky as never } });
-        const store = new ClipStore(project([track("a", comp([node("f", "flaky", { width: 10, height: 10 })], [], 1))]), runtimeScope({ registry }));
-        store.discover("a");
-        expect(store.failed("a")).toBe(true);
-        expect(store.errorsOf("a")[0].message).toBe("not this time");
-        const version = store.version;
-
-        store.rebuild("a");
-
-        expect(store.failed("a")).toBe(false);
-        expect(store.isDiscovered("a")).toBe(false);
-        expect(store.version).toBeGreaterThan(version);
-        expect(store.ensureBuilt("a")).not.toBeNull();
-        expect(attempts).toBe(2);
         store.dispose();
     });
 

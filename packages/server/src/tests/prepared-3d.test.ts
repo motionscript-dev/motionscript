@@ -6,13 +6,15 @@ import type { ProjectDocument } from '@motionscript/core';
 import { NativeRenderer } from '@motionscript/renderer-native';
 import { createServerEngine } from '../index.js';
 
-/** How many 3D pipelines there were after each frame drawn. */
-const counts: number[] = [];
+/** How many 3D pipelines were compiled for each frame before it was drawn, and how many only by drawing it. */
+const drawn: { ready: number; late: number }[] = [];
+const compiledLate = (frames: typeof drawn) => frames.filter((f) => f.late > 0);
 const PIPELINES_3D = 21;
 const read = NativeRenderer.prototype.read_pixels;
 NativeRenderer.prototype.read_pixels = async function (this: NativeRenderer) {
+    const ready = this.stats()[PIPELINES_3D]!;
     const pixels = await read.call(this);
-    counts.push(this.stats()[PIPELINES_3D]!);
+    drawn.push({ ready, late: this.stats()[PIPELINES_3D]! - ready });
     return pixels;
 };
 
@@ -70,13 +72,13 @@ const adapter = await (async () => {
 describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
     const open: ReturnType<typeof createServerEngine>[] = [];
     afterAll(async () => { for (const e of open) await e.close(); });
-    /** How many pipelines there are after each of the clip's 30 frames. */
+    /** How the clip's frames were drawn, but for the first, which has the canvas's own. */
     const played = async (document: ProjectDocument) => {
         const e = engine();
         open.push(e);
-        counts.length = 0;
+        drawn.length = 0;
         for (let frame = 0; frame < 30; frame++) await e.renderImage({ document, frame });
-        return [...counts];
+        return drawn.slice(1);
     };
 
     it('is compiled before the frame that first draws it', async () => {
@@ -85,16 +87,15 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
             changes.map((_, i) => ({ id: `ball${i}`, type: 'sphere3d', props: { radius: 0.4, x: i - 2 } })),
             changes.map((args, i) => ({ id: `c${i}`, type: 'materialTo', targetId: `ball${i}`, at: 0.3 + i * 0.1, duration: 0.1, args })),
         ));
-        expect(after[0]).toBeGreaterThan(3);
-        expect(after.at(-1)).toBe(after[1]);
+        expect(after[0].ready).toBeGreaterThan(3);
+        expect(compiledLate(after)).toEqual([]);
     }, 60_000);
 
     it('takes a few steps through a tween of polygonOffset', async () => {
         const after = await played(project([{ id: 'd', type: 'decal', props: {} }], [{ id: 'c', type: 'nudgeTo', targetId: 'd', at: 0, duration: 1, args: { nudge: 1.3 } }]));
-        expect(after.at(-1)! - after[0]!).toBeLessThan(5);
-        // A step has one for the picture and one for the view that indirect light is found in, and the
-        // three that indirect light itself takes count too.
-        expect(after.at(-1)).toBeLessThan(48);
+        expect(compiledLate(after)).toEqual([]);
+        // A step has four: the picture, its depth laid down first from either side, and the view that indirect light is found in.
+        expect(after.at(-1)!.ready - after[0].ready).toBeLessThan(16 * 4);
     }, 60_000);
 
     it('is compiled for a solid and each of its parts, also those a component makes from its props', async () => {
@@ -103,12 +104,12 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
             { id: 'a', type: 'openTo', targetId: 'can', at: 0.3, duration: 0.2, args: { open: 1 } },
             { id: 'b', type: 'finishTo', targetId: 'can', at: 0.7, duration: 0, args: { finish: true } },
         ]));
-        expect(after.at(-1)).toBe(after[1]);
+        expect(compiledLate(after)).toEqual([]);
         // With shadows every one of them is another, and so is what casts.
         const shaded = project(nodes, [{ id: 'a', type: 'openTo', targetId: 'can', at: 0.3, duration: 0.2, args: { open: 1 } }, { id: 'b', type: 'finishTo', targetId: 'can', at: 0.7, duration: 0, args: { finish: true } }]);
         Object.assign((shaded.tracks[0].clip as unknown as { nodes: { props: object }[] }).nodes[0].props, { shadows: 'medium', lights: [{ type: 'sun', intensity: 0.64, orbit: 30, elevation: 45, shadow: true }] });
         const cast = await played(shaded);
-        expect(cast.at(-1)).toBe(cast[1]);
+        expect(compiledLate(cast)).toEqual([]);
     }, 60_000);
 
     it('is compiled for `ssr` too, whatever gets smooth or comes later', async () => {
@@ -123,16 +124,16 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
             const document = project(nodes, commands);
             Object.assign((document.tracks[0].clip as unknown as { nodes: { props: object }[] }).nodes[0].props, { post: [{ type: 'ssr', strength: 1 }] });
             const after = await played(document);
-            expect(after.at(-1), JSON.stringify(commands)).toBe(after[1]);
+            expect(compiledLate(after), JSON.stringify(commands)).toEqual([]);
         }
         const later = await played(project([{ id: 'a', type: 'box3d', props: box }, { id: 'b', type: 'box3d', startAt: 0.5, props: { ...box, material: film } }], []));
-        expect(later.at(-1)).toBe(later[1]);
+        expect(compiledLate(later)).toEqual([]);
         // A second stage, the first without it.
         const document = project([{ id: 'a', type: 'box3d', props: box }], []);
         const nodes = (document.tracks[0].clip as unknown as { nodes: object[] }).nodes;
         nodes.push({ id: 'w', type: 'canvas3d', parentId: null, layerOrder: 1, startAt: 0.5, props: { width: 160, height: 60, distance: 6, post: [{ type: 'ssr', strength: 1 }] } }, { id: 'b', type: 'box3d', parentId: 'w', layerOrder: 0, props: { ...box, roughness: 0.1 } });
         const after = await played(document);
-        expect(after.at(-1)).toBe(after[1]);
+        expect(compiledLate(after)).toEqual([]);
     }, 60_000);
 
     it('is compiled for shadows that come later, and for a cut-out among them', async () => {
@@ -156,20 +157,20 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
             const document = project(nodes, commands);
             Object.assign((document.tracks[0].clip as unknown as { nodes: { props: object }[] }).nodes[0].props, props);
             const after = await played(document);
-            expect(after.at(-1), name).toBe(after[1]);
+            expect(compiledLate(after), name).toEqual([]);
         }
     }, 60_000);
 
     it('is compiled for a lens that opens, for fog and for bloom, which count too', async () => {
         const nodes = [{ id: 'a', type: 'box3d', props: { opacity: 0.6 } }, { id: 'b', type: 'sphere3d', props: { x: 1 } }];
-        const plain = (await played(project(nodes, []))).at(-1)!;
+        const plain = (await played(project(nodes, []))).at(-1)!.ready;
         for (const [type, args] of [['lensTo', { fStop: 1.4 }], ['to', { fog: { type: 'distance' } }], ['to', { post: [{ type: 'bloom' }] }]] as const) {
             const after = await played(project(nodes, [{ id: 'c', type, targetId: 'view', at: 0.5, duration: 0.2, args }]));
-            expect(after.at(-1), JSON.stringify(args)).toBeGreaterThan(plain);
-            expect(after.at(-1), JSON.stringify(args)).toBe(after[1]);
+            expect(after.at(-1)!.ready, JSON.stringify(args)).toBeGreaterThan(plain);
+            expect(compiledLate(after), JSON.stringify(args)).toEqual([]);
         }
         const late = project([{ id: 'w', type: 'canvas3d', parentId: null, layerOrder: 1, startAt: 0.5, props: { width: 160, height: 60, distance: 6, fStop: 2, fog: { type: 'distance' } } }, { id: 'a', type: 'box3d', parentId: 'w', props: {} }], []);
         const after = await played(late);
-        expect(after.at(-1)).toBe(after[1]);
+        expect(compiledLate(after)).toEqual([]);
     }, 60_000);
 });

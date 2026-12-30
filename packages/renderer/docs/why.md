@@ -116,7 +116,7 @@ Shader fills and shader effects were SkSL, compiled by CanvasKit. The wgpu rende
 
 ### Decision
 
-- User shaders are written in WGSL against a small contract (`packages/renderer/DESIGN.md` §6.3): a fill defines `fn fill(in: FillIn) -> vec4f`, an effect `fn effect(in: EffectIn) -> vec4f`; uniforms are the author's `struct Params`, read as `u`; an effect reads its input with `sample_src`. The renderer validates with naga in its WASM, reflects `Params`, compiles pipelines asynchronously and never makes a frame wait.
+- User shaders are written in WGSL against a small contract (`packages/renderer/DESIGN.md` §6.3): a fill defines `fn fill(in: FillIn) -> vec4f`, an effect `fn effect(in: EffectIn) -> vec4f`; uniforms are the author's `struct Params`, read as `u`; an effect reads its input with `sample_src`. The renderer validates with naga in its WASM, reflects `Params`, compiles pipelines asynchronously, and a frame is shown once those it draws with are there.
 - A shader carries `language: 'wgsl'` (packs, `shader` fills, `shader` effects); absent means WGSL.
 - **Any other language loads and draws nothing.** A document naming a non-WGSL source still parses, builds and plays, and nothing throws. Such a fill paints nothing and such an effect is skipped (the node renders as if it had none), and the renderer reports a `missing` issue (`fill:shader:<language>`, `effect:shader:<language>`) through `RenderContext.takeRenderIssues()`, which the playback controller turns into a render error (`buildErrors`, `onRenderError`). There is no automatic translation.
 

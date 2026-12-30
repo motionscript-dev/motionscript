@@ -22,8 +22,7 @@ export interface NativeRendererHandle {
     uploadRgba(id: number, width: number, height: number, rgba: Uint8Array, mipmaps: boolean): void;
     setScene3D(id: number, width: number, height: number, words: Uint32Array): void;
     prepare3D(words: Uint32Array): void;
-    missing3D(): number;
-    make3D(keep: boolean): void;
+    compile3D(): void;
     setSurface(id: number, root: number, width: number, height: number): void;
     scene3DBind(scene: number, tex: number, image: number, kind: number): void;
     scene3DPixels(scene: number, tex: number, rgba: Uint8Array, width: number, height: number, kind: number): void;
@@ -46,7 +45,8 @@ export interface NativeRendererHandle {
     accumClear(): void;
     scene3DSample(id: number, of: number, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number): void;
     scene3DMark(id: number, made: Uint32Array, entry: number, r: number, g: number, b: number, a: number): void;
-    scene3DAt(id: number, u: number, v: number): Uint32Array | null;
+    scene3DOutline(id: number, made: Uint32Array, counts: Uint32Array, styles: Float32Array): void;
+    scene3DAt(id: number, u: number, v: number, reach: number): Uint32Array | null;
     readPixels(): Uint8Array;
     exportBegin(options: VideoExportOptions): string;
     exportFrame(): void;

@@ -298,24 +298,6 @@ export class ClipStore {
         return rebuilt;
     }
 
-    /**
-     * Keeps what refinement found. For an editor override written straight onto a live prop, which the timeline
-     * would never restore.
-     */
-    rebuild(trackId: string): void {
-        const entry = this._entries.get(trackId);
-        if (!entry || entry.running || entry.steps) return;
-        entry.instance?.dispose();
-        entry.instance = null;
-        entry.unready.clear();
-        entry.generation++;
-        if (entry.failure) {
-            entry.failure = null;
-            entry.discovered = null;
-            this._version++;
-        }
-    }
-
     /** Dispose `trackId`'s tree, keeping its index and audio; a later {@link ensureBuilt} builds it without refining. */
     release(trackId: string): void {
         const entry = this._entries.get(trackId);

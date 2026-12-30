@@ -68,6 +68,12 @@ export class Renderer {
      */
     apply(words: number): void;
     /**
+     * Asks the device for each 3D pipeline that is going to be needed, or that a frame lacked, and isn't asked for yet: one
+     * `createRenderPipeline` and one ticket each, in the same order. What the device answers is dropped, so the caller can have it
+     * compile them on its own time; then `take3d`.
+     */
+    ask3d(): Uint32Array;
+    /**
      * Creates a renderer drawing into an `HTMLCanvasElement` or `OffscreenCanvas`.
      */
     static create(canvas: any, width: number, height: number): Promise<Renderer>;
@@ -78,6 +84,20 @@ export class Renderer {
      */
     delta_buffer(min_words: number): number;
     delta_capacity(): number;
+    /**
+     * What the 3D scenes have been drawn with so far, for `prepare_drawn3d`: each pipeline as a count and that many words, those of
+     * the first frame first. `shaders`: ids of authors' shaders, which the words name by their place in it.
+     */
+    drawn3d(shaders: Uint32Array | number[]): Uint32Array;
+    /**
+     * Asks the device for what built-in effect `index` is drawn with, for the host to take the descriptors from it and
+     * compile them on its own time; then `effect_make`.
+     */
+    effect_ask(index: number): void;
+    /**
+     * Makes what `effect_ask` asked for.
+     */
+    effect_make(index: number): void;
     /**
      * Names of the built-in effects, in `OP_EFFECTS` index order.
      */
@@ -99,21 +119,26 @@ export class Renderer {
      */
     invalidate(): void;
     /**
-     * Compiles what was missing, always in one order; without `keep`, only for the device to be asked for them.
+     * How many pipelines the last frame, or `scene3d_at`, still waits for.
      */
-    make3d(keep: boolean): void;
+    lacking3d(): number;
     /**
      * core's `measureText`: `[width, height]`.
      */
     measure_text(text: string, size: number, family: string, weight: number, letter_spacing: number, slant: number): Float32Array;
     /**
-     * How many pipelines what is known to be drawn still lacks; `make3d` compiles them.
-     */
-    missing3d(): number;
-    /**
      * What 3D scenes are going to draw (`web/src/r3d/looks.ts`), to compile ahead of them.
      */
     prepare3d(words: Uint32Array | number[]): void;
+    /**
+     * Draws what the current scene is made of, its 3D scenes. False where one lacks a pipeline: it is no frame to show, and is
+     * prepared again once `lacking3d` is 0.
+     */
+    prepare(): boolean;
+    /**
+     * Has pipelines that this same build (`stamp`) wrote with `drawn3d` compiled ahead of a scene; `shaders` as there.
+     */
+    prepare_drawn3d(words: Uint32Array | number[], shaders: Uint32Array | number[]): void;
     /**
      * Gets the GPU device every renderer on the page shares ready, ahead of the first `create`.
      */
@@ -129,15 +154,17 @@ export class Renderer {
      */
     register_font(bytes: Uint8Array | number[], family: string): number;
     /**
-     * Renders the current scene to the canvas.
+     * Shows the scene last prepared on the canvas.
      */
     render(): void;
     resize(width: number, height: number): void;
     /**
-     * Which material of 3D scene `id` is at a point of its image, across and down from 0 to 1. The promise yields the op of the stream
-     * that drew it, which of that op's materials it is, and which entry of it (as `scene3d_mark`), or null.
+     * Which material of 3D scene `id` is at a point of its image, across and down from 0 to 1, or nearest to it at most
+     * `reach` of its pixels off. The promise yields the op of the stream
+     * that drew it, which of that op's materials it is, and which entry of it (as `scene3d_mark`), or null; undefined while it
+     * can't be told for lack of a pipeline (`lacking3d`).
      */
-    scene3d_at(id: number, u: number, v: number): Promise<any>;
+    scene3d_at(id: number, u: number, v: number, reach: number): Promise<any>;
     /**
      * Scene `scene`'s texture `tex` (an encoder texture id) is image
      * `image`: an uploaded image or a surface.
@@ -157,6 +184,11 @@ export class Renderer {
      */
     scene3d_mark(id: number, made: Uint32Array | number[], entry: number, r: number, g: number, b: number, a: number): void;
     /**
+     * Draws lines round things of 3D scene `id` until told otherwise: `made` names what each is round, one after
+     * another, `counts` how many of those pairs each has, and `styles` how each looks (`Core::scene3d_outline`).
+     */
+    scene3d_outline(id: number, made: Uint32Array | number[], counts: Uint32Array | number[], styles: Float32Array | number[]): void;
+    /**
      * Scene `scene`'s texture `tex` from straight RGBA8 rows (a data texture).
      */
     scene3d_pixels(scene: number, tex: number, rgba: Uint8Array | number[], width: number, height: number, kind: number): void;
@@ -164,9 +196,6 @@ export class Renderer {
      * What 3D scene `id` draws as this subframe: a shift in texels, a lens point, a light point and how much of a light's width the subframe stands for. `of`: 0 for none, 2 for the soft boxes alone.
      */
     scene3d_sample(id: number, of: number, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number): void;
-    /**
-     * What the last 3D scenes recorded that `ms-render3d` doesn't draw.
-     */
     scene3d_skipped(id: number): string[];
     /**
      * Whether `render` keeps what stays the same from one frame to the next (`keep.rs`). Off by default; a
@@ -195,14 +224,26 @@ export class Renderer {
      */
     shader_add(id: number, kind: number, source: string): string;
     /**
+     * `shader_add` of a source this same build (`stamp`) has checked before, with what `shader_checked` then gave.
+     */
+    shader_add_checked(id: number, kind: number, source: string, checked: Uint8Array | number[]): string;
+    /**
      * Creates program `id`'s pipelines; from the next render it draws.
      */
     shader_build(id: number): void;
+    /**
+     * What checking program `id` found, which takes tens of milliseconds to find again.
+     */
+    shader_checked(id: number): Uint8Array;
     /**
      * The output formats of a user program's pipelines, in order (WebGPU names).
      */
     shader_formats(kind: number): string[];
     shader_remove(id: number): void;
+    /**
+     * What tells this build from every other: what one writes down for itself, no other can read.
+     */
+    static stamp(): string;
     /**
      * [build ms, encode+submit ms, apply ms, prims, ops, layers, passes,
      *  draws, culled, outlines built this frame, pool textures, pool MiB,
@@ -213,11 +254,20 @@ export class Renderer {
      */
     stats(): Float64Array;
     /**
+     * Asks the device for `ticket`'s pipeline again, which has it compiled now, and keeps it for every renderer on it. `refused`:
+     * why it can't be had. False where the ticket isn't one of this renderer's device.
+     */
+    take3d(ticket: number, refused?: string | null): boolean;
+    /**
      * core's `layoutTextBlock` for a text node already in the scene, flat:
      * `[width, height, lineCount, then per line: start, end, top,
      * bottom, caretCount, carets…]`; empty when there is none.
      */
     text_block_layout(id: number): Float32Array;
+    /**
+     * Whether `ask3d` may have something to ask for.
+     */
+    unprepared3d(): boolean;
     /**
      * Uploads image `id` from an `ImageBitmap`, `VideoFrame`,
      * `HTMLImageElement`, `HTMLVideoElement`, `HTMLCanvasElement` or
@@ -280,28 +330,34 @@ export interface InitOutput {
     readonly renderer_accum_end: (a: number) => [number, number];
     readonly renderer_adapter_info: (a: number) => [number, number];
     readonly renderer_apply: (a: number, b: number) => [number, number];
+    readonly renderer_ask3d: (a: number) => [number, number];
     readonly renderer_create: (a: any, b: number, c: number) => any;
     readonly renderer_delta_buffer: (a: number, b: number) => number;
     readonly renderer_delta_capacity: (a: number) => number;
+    readonly renderer_drawn3d: (a: number, b: number, c: number) => [number, number];
+    readonly renderer_effect_ask: (a: number, b: number) => void;
+    readonly renderer_effect_make: (a: number, b: number) => void;
     readonly renderer_effect_names: (a: number) => [number, number];
     readonly renderer_forget_device: () => void;
     readonly renderer_free_image: (a: number, b: number) => void;
     readonly renderer_gpu_device: (a: number) => any;
     readonly renderer_invalidate: (a: number) => void;
-    readonly renderer_make3d: (a: number, b: number) => void;
+    readonly renderer_lacking3d: (a: number) => number;
     readonly renderer_measure_text: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
-    readonly renderer_missing3d: (a: number) => number;
+    readonly renderer_prepare: (a: number) => number;
     readonly renderer_prepare3d: (a: number, b: number, c: number) => [number, number];
+    readonly renderer_prepare_drawn3d: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly renderer_prewarm: () => any;
     readonly renderer_read_pixels: (a: number) => any;
     readonly renderer_register_font: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly renderer_render: (a: number) => [number, number];
     readonly renderer_resize: (a: number, b: number, c: number) => void;
-    readonly renderer_scene3d_at: (a: number, b: number, c: number, d: number) => any;
+    readonly renderer_scene3d_at: (a: number, b: number, c: number, d: number, e: number) => any;
     readonly renderer_scene3d_bind: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly renderer_scene3d_env: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly renderer_scene3d_issues: (a: number) => [number, number];
     readonly renderer_scene3d_mark: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly renderer_scene3d_outline: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly renderer_scene3d_pixels: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly renderer_scene3d_sample: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly renderer_scene3d_skipped: (a: number, b: number) => [number, number];
@@ -310,22 +366,27 @@ export interface InitOutput {
     readonly renderer_set_scene3d: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly renderer_set_surface: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly renderer_shader_add: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly renderer_shader_add_checked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly renderer_shader_build: (a: number, b: number) => [number, number];
+    readonly renderer_shader_checked: (a: number, b: number) => [number, number];
     readonly renderer_shader_formats: (a: number, b: number) => [number, number];
     readonly renderer_shader_remove: (a: number, b: number) => void;
+    readonly renderer_stamp: () => [number, number];
     readonly renderer_stats: (a: number) => [number, number];
+    readonly renderer_take3d: (a: number, b: number, c: number, d: number) => number;
     readonly renderer_text_block_layout: (a: number, b: number) => [number, number];
+    readonly renderer_unprepared3d: (a: number) => number;
     readonly renderer_upload_image: (a: number, b: number, c: any, d: number) => [number, number];
     readonly renderer_wait_gpu: (a: number) => any;
     readonly set_panic_listener: (a: number) => void;
     readonly start: () => void;
     readonly validate_shader: (a: number, b: number, c: number) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___js_sys_dadc682b05a6b77c___Function_fn_wasm_bindgen_cf73be30b03cae03___JsValue_____wasm_bindgen_cf73be30b03cae03___sys__Undefined___js_sys_dadc682b05a6b77c___Function_fn_wasm_bindgen_cf73be30b03cae03___JsValue_____wasm_bindgen_cf73be30b03cae03___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__61: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wasm_bindgen_cf73be30b03cae03___sys__JsNullable_wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_cf73be30b03cae03___JsError___true__62: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_cf73be30b03cae03___convert__closures_____invoke___wgpu_6ca77b1598dc2020___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___js_sys_2044d24e9c2bb073___Function_fn_wasm_bindgen_1191a70febc59fc___JsValue_____wasm_bindgen_1191a70febc59fc___sys__Undefined___js_sys_2044d24e9c2bb073___Function_fn_wasm_bindgen_1191a70febc59fc___JsValue_____wasm_bindgen_1191a70febc59fc___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__72: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__73: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

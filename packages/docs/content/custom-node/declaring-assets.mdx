@@ -152,8 +152,6 @@ loader.task(`grammar:${state.language}`, grammarLoader(state.language), { before
 
 `loader.font(...)` always gates layout, because text is measured against its face. A layout gate is loaded before the node's track is measured, so a heading is never laid out in a fallback font and then drawn in the real one.
 
-If your node has something to draw while it waits, for instance a coarser tile of a map, pass `before: 'export'`. A preview then shows the frame right away and again once the load is in, while an export, a still and a screenshot wait for it.
-
 ## Sound
 
 A node plays sound from its commands. `timeline.sound(src, options)` is a piece like any other, so it composes with the motion it belongs to:

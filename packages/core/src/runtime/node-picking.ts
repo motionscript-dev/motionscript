@@ -6,7 +6,7 @@ import { worldAnchors } from "@/components/trees/2d/node-transform";
 import { spaceChildFrame, spaceChildOrder, spaceFrameForChildren, spaceFrameOf, spaceRootFrame } from "@/components/trees/2d/node-space";
 import { multiplyAffine3, spaceScreenMatrix } from "@/attributes/layout/space3d";
 import { nodePath } from "@/project/tree";
-import { collectBoxes3D, isViewport3D, pickNode3D, projectNode3D, projectScene3D, type Canvas3DFrame, type Node3DFrame, type Viewport3D } from "./node-picking3d";
+import { collectBoxes3D, isViewport3D, pickFaint3D, pickNode3D, projectNode3D, projectScene3D, type Canvas3DFrame, type Node3DFrame, type Viewport3D } from "./node-picking3d";
 import type { Vector3 } from "@/render3d/vector3";
 
 /**
@@ -545,6 +545,18 @@ export function viewportSpot(canvas: Viewport3D, path: string, point: Vector2): 
 /** What a {@link SceneView} of `canvas` shows under `point`: one of its 3D nodes, or nothing. */
 export function pickSceneView(canvas: Viewport3D, path: string, point: Vector2, tolerance = 0): NodeBox | null {
     return pickNode3D(canvas, canvas3DFrame(canvas, path), point, tolerance, path);
+}
+
+/** A node, and where on it the point asked about is. */
+export interface SeenNode extends NodeBox {
+    /** On what a 3D node shows, in the scene's own frame. */
+    at?: Vector3;
+}
+
+/** The nearest 3D node of the viewport at `path` whose box is under `point`, of those with no surface to find. */
+export function pickFaint3DAt(root: Node2D, path: string, point: Vector2, tolerance = 0): NodeBox | null {
+    const node = nodeAt(root, path);
+    return isViewport3D(node) ? pickFaint3D(node, canvas3DFrame(node, path), point, tolerance, path) : null;
 }
 
 function containsPoint(node: Node2D, point: Vector2, tolerance: number): boolean {

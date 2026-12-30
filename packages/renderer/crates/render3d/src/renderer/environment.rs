@@ -1,6 +1,7 @@
 //! What lights a scene from all around: the photo studio, a panorama or a sky shader. Each becomes one map, blurred for
 //! every roughness, and nine colours for matt surfaces; two that give way to one another are mixed into a third.
 
+use super::compiled::Of;
 use super::*;
 use std::cell::OnceCell;
 
@@ -83,7 +84,22 @@ impl Panorama {
 /// A map painted here, and the studio that is on it; a sky shader's is painted every frame.
 struct Painted {
     map: EnvMap,
-    studio: Option<StudioDesc>,
+    of: Option<PaintedOf>,
+}
+
+/// What a map was painted from; the same again is the same map.
+#[derive(Clone, PartialEq)]
+enum PaintedOf {
+    Studio(StudioDesc),
+    /// Its program, its parameters, and the time if it reads that.
+    Sky(Of, Vec<u32>, Option<f32>),
+}
+
+/// What a sky's shader paints with; none where it reads pictures or buffers, which may change under it.
+fn sky_of(shader: &ShaderUse, programs: &Programs3D) -> Option<PaintedOf> {
+    let program = programs.get(&shader.program).filter(|_| shader.textures.is_empty() && shader.buffers.is_empty())?;
+    let time = (program.source.uses & user_programs::USES_TIME != 0).then_some(shader.time);
+    Some(PaintedOf::Sky(Of(program.clone()), shader.params.clone(), time))
 }
 
 /// One renderer's environments. It owns their textures and buffers.
@@ -124,7 +140,7 @@ impl Environments {
         let paints = |i: usize| used.get(i).is_some_and(|e| !matches!(e.source, EnvSource::Image(_)));
         // What was second is first once a change is over.
         if let Some(EnvDesc { source: EnvSource::Studio(studio), .. }) = used.first()
-            && self.painted[1].as_ref().is_some_and(|p| p.studio.as_ref() == Some(studio))
+            && self.painted[1].as_ref().is_some_and(|p| matches!(&p.of, Some(PaintedOf::Studio(s)) if s == studio))
         {
             self.painted.swap(0, 1);
         }
@@ -279,7 +295,7 @@ impl Renderer3D {
 
     /// Brings environment `i`'s map up to date; whether that took the canvas.
     fn ready(&self, kept: &mut Environments, enc: &mut Recorder, i: usize, e: &EnvDesc, programs: &Programs3D) -> bool {
-        let studio = match &e.source {
+        let (studio, of) = match &e.source {
             EnvSource::Image(id) => {
                 let Some(Panorama::Source(source)) = kept.panoramas.get(id) else { return false };
                 let source = source.clone();
@@ -290,14 +306,12 @@ impl Renderer3D {
                 kept.panoramas.insert(*id, Panorama::Ready(map));
                 return false;
             }
-            EnvSource::Studio(studio) => {
-                if kept.painted[i].as_ref().is_some_and(|p| p.studio.as_ref() == Some(studio)) {
-                    return false;
-                }
-                Some(studio)
-            }
-            EnvSource::Shader(_) => None,
+            EnvSource::Studio(studio) => (Some(studio), Some(PaintedOf::Studio(studio.clone()))),
+            EnvSource::Shader(shader) => (None, sky_of(shader, programs)),
         };
+        if of.is_some() && kept.painted[i].as_ref().is_some_and(|p| p.of == of) {
+            return false;
+        }
         let size = if studio.is_some() { STUDIO } else { SKY };
         // A change from one to the other paints both sizes: what is recorded reads the first until the next frame.
         kept.done.extend(kept.canvas.take_if(|c| c.width() != size.0));
@@ -320,9 +334,9 @@ impl Renderer3D {
             }
             return true;
         }
-        let map = &kept.painted[i].get_or_insert_with(|| Painted { map: EnvMap::new(&self.device, size), studio: None }).map;
+        let map = &kept.painted[i].get_or_insert_with(|| Painted { map: EnvMap::new(&self.device, size), of: None }).map;
         self.blur(enc, canvas, map, if studio.is_some() { 1.0 } else { 0.5 });
-        kept.painted[i].as_mut().unwrap().studio = studio.cloned();
+        kept.painted[i].as_mut().unwrap().of = of;
         true
     }
 
@@ -332,7 +346,7 @@ impl Renderer3D {
         let engine: [f32; 8] = [shader.time, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let (buf, at) = self.full_uniforms(program, shader, bytemuck::cast_slice(&engine));
         let Some(group) = self.user_group(program, shader, &buf, 32, &self.no_order) else { return false };
-        let Some(pipeline) = self.full_pipeline(program, "ms_fs_sky", true) else { return false };
+        let Some(pipeline) = self.user_pipe(program, Stage::Sky) else { return false };
         let mut pass = enc.over("r3d-sky", target, false);
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &group, &at);

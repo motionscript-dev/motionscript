@@ -770,7 +770,7 @@ fn type_name(module: &naga::Module, ty: naga::Handle<naga::Type>) -> String {
 }
 
 /// A compile result as the JSON `validate_shader` returns.
-pub fn report_json(r: &Result<Compiled, Vec<Diagnostic>>) -> String {
+pub fn report_json(r: Result<&Compiled, &Vec<Diagnostic>>) -> String {
     fn esc(s: &str) -> String {
         let mut o = String::with_capacity(s.len() + 2);
         o.push('"');

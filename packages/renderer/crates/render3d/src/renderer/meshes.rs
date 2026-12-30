@@ -35,6 +35,8 @@ pub(super) struct GpuGeom {
     pub(super) closed: bool,
     /// It fills the box around it.
     pub(super) is_box: bool,
+    /// How large its triangles are together, in its own space.
+    pub(super) area: f32,
     /// Whether its vertices say how far its flat faces lie under the round shape they stand for, which only shadows ask.
     pub(super) bulges: bool,
     /// How curved and thick it is at each vertex, which only light inside it asks, and what it was before it moved (`Within`).
@@ -425,6 +427,7 @@ impl Renderer3D {
             sphere: m.bounding_sphere(),
             closed: m.closed(),
             is_box: m.is_box(),
+            area: if mode == Mode::Tri { m.area() } else { 0.0 },
             bulges,
             inner: None,
             measured: false,
@@ -451,21 +454,21 @@ fn colors(m: &MeshData, bulges: bool) -> Vec<f32> {
     out
 }
 
-/// Draws a geometry's range, or the mesh a GPU program filled in its place.
-pub(super) fn draw_geometry(pass: &mut wgpu::RenderPass, g: &GpuGeom, mesh: Option<&GpuMesh>, range: (u32, u32), first: u32, copies: u32, indirect: Option<&wgpu::Buffer>) {
+/// Draws a geometry's range, or the mesh a GPU program filled in its place, once for each copy. `indirect` says by itself how many.
+pub(super) fn draw_geometry(pass: &mut wgpu::RenderPass, g: &GpuGeom, mesh: Option<&GpuMesh>, range: (u32, u32), copies: impl IntoIterator<Item = Run>, indirect: Option<&wgpu::Buffer>) {
     let indirect = mesh.and_then(|m| m.indirect.as_ref()).or(indirect);
-    match mesh {
-        Some(GpuMesh { indices: None, .. }) => match indirect {
-            Some(b) => pass.draw_indirect(b, 0),
-            None => pass.draw(range.0..range.0 + range.1, first..first + copies),
-        },
-        _ => {
-            let indices = mesh.and_then(|m| m.indices.as_ref()).unwrap_or(&g.ibuf);
-            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-            match indirect {
-                Some(b) => pass.draw_indexed_indirect(b, 0),
-                None => pass.draw_indexed(range.0..range.0 + range.1, 0, first..first + copies),
-            }
-        }
+    let range = range.0..range.0 + range.1;
+    let indices = match mesh {
+        Some(GpuMesh { indices: None, .. }) => None,
+        _ => Some(mesh.and_then(|m| m.indices.as_ref()).unwrap_or(&g.ibuf)),
+    };
+    if let Some(indices) = indices {
+        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+    }
+    match (indirect, indices) {
+        (Some(b), Some(_)) => pass.draw_indexed_indirect(b, 0),
+        (Some(b), None) => pass.draw_indirect(b, 0),
+        (None, Some(_)) => copies.into_iter().for_each(|c| pass.draw_indexed(range.clone(), 0, c.first..c.first + c.count)),
+        (None, None) => copies.into_iter().for_each(|c| pass.draw(range.clone(), c.first..c.first + c.count)),
     }
 }

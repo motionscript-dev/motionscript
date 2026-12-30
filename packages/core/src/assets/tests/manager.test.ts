@@ -26,75 +26,89 @@ function setup(precomp = makeAssetTimelineResult({ tracks: [] })) {
 describe('AssetManager.loadAt', () => {
     const assets = new Map([
         ['a', makeAssetTrack({ cacheAt: 0, record: makeImageRecord({ src: 'a', endFrame: 10 }) })],
-        ['b', makeAssetTrack({ cacheAt: 20, record: makeImageRecord({ src: 'b', endFrame: 30 }) })],
+        ['b', makeAssetTrack({ cacheAt: 20, record: makeImageRecord({ src: 'b', startFrame: 24, endFrame: 30 }) })],
         ['c', makeAssetTrack({ cacheAt: 0, record: makeImageRecord({ src: 'c', endFrame: 2 }) })],
     ]);
 
-    it('loads only assets whose [cacheAt, endFrame] window contains the frame', async () => {
+    it('loads only what the frame draws with', async () => {
         const { mgr, storage } = setup(makeAssetTimelineResult({ assets, tracks: [] }));
         await mgr.loadAt(5);
         expect(storage.loadAssetCalls.map((c) => c.key)).toEqual(['a']);
     });
 
-    it('loads an asset whose cacheAt window has just opened', async () => {
+    it('leaves an asset whose window is open and that is not drawn yet to prefetch', async () => {
         const { mgr, storage } = setup(makeAssetTimelineResult({ assets, tracks: [] }));
-        await mgr.loadAt(25); // a: endFrame 10 < 25 (out); b: cacheAt20<=25, endFrame30>=25 (in); c: out
+        await mgr.loadAt(21);
+        expect(storage.loadAssetCalls).toHaveLength(0);
+        mgr.prefetch(21);
         expect(storage.loadAssetCalls.map((c) => c.key)).toEqual(['b']);
     });
 
     it('resolves with no work when nothing is in range', async () => {
         const { mgr, storage } = setup(makeAssetTimelineResult({ assets, tracks: [] }));
-        await mgr.loadAt(15); // a out (10<15), b not yet (20>15), c out
+        await mgr.loadAt(15); // a and c are over, b is not drawn yet
         expect(storage.loadAssetCalls).toHaveLength(0);
     });
 });
 
-describe('AssetManager.loadAt ahead of a loader', () => {
-    function opening(load: () => Promise<void>, behind = false) {
-        const record = { ...makeLoaderRecord({ src: 'tile', load, endFrame: 60 }), startFrame: 40, ...(behind && { behind }) };
+describe('AssetManager.loading', () => {
+    it('counts the files of the frame waited for, and only those', async () => {
+        const land = new Map<string, () => void>();
+        const loader = (src: string, endFrame: number) => makeAssetTrack({ cacheAt: 0, record: makeLoaderRecord({ src, endFrame, load: () => new Promise<void>((resolve) => { land.set(src, resolve); }) }) });
+        const assets = new Map([['a', loader('a', 10)], ['b', loader('b', 10)], ['later', { ...loader('later', 60), record: { ...loader('later', 60).record, startFrame: 40 } }]]);
+        const { mgr } = setup(makeAssetTimelineResult({ assets, tracks: [] }));
+        expect(mgr.loading).toBeNull();
+        const loaded = mgr.loadAt(0);
+        mgr.prefetch(0);
+        expect(mgr.loading).toEqual({ done: 0, total: 2 });
+        land.get('b')!();
+        await flush();
+        expect(mgr.loading).toEqual({ done: 1, total: 2 });
+        land.get('a')!();
+        await loaded;
+        expect(mgr.loading).toBeNull();
+    });
+});
+
+describe('AssetManager.prefetch ahead of a loader', () => {
+    function opening(load: () => Promise<void>) {
+        const record = { ...makeLoaderRecord({ src: 'tile', load, endFrame: 60 }), startFrame: 40 };
         return setup(makeAssetTimelineResult({ assets: new Map([['tile', makeAssetTrack({ cacheAt: 0, record })]]), tracks: [] })).mgr;
     }
 
-    it('starts it and waits only once a frame needs it', async () => {
+    it('starts it, and only a frame that needs it waits', async () => {
         let land = () => {};
         const load = vi.fn(() => new Promise<void>((resolve) => { land = resolve; }));
         const mgr = opening(load);
-        await mgr.loadAt(5, { ahead: 'start' });
+        await mgr.loadAt(5);
+        expect(load).not.toHaveBeenCalled();
+        mgr.prefetch(5);
         expect(load).toHaveBeenCalledTimes(1);
+        await mgr.loadAt(6);
         expect(mgr.isReady('tile')).toBe(false);
 
-        const needed = mgr.loadAt(40, { ahead: 'start' });
-        land();
-        await needed;
-        expect(load).toHaveBeenCalledTimes(1);
-        expect(mgr.isReady('tile')).toBe(true);
-    });
-
-    it('waits for it by default, as a seek does', async () => {
-        const mgr = opening(() => Promise.resolve());
-        await mgr.loadAt(5);
-        expect(mgr.isReady('tile')).toBe(true);
-    });
-
-    it('never waits early for one a frame can be drawn before', async () => {
-        let land = () => {};
-        const load = vi.fn(() => new Promise<void>((resolve) => { land = resolve; }));
-        const mgr = opening(load, true);
-        await mgr.loadAt(5);
-        expect(load).toHaveBeenCalledTimes(1);
         const needed = mgr.loadAt(40);
         expect(await Promise.race([needed.then(() => 'drawn'), flush().then(() => 'waits')])).toBe('waits');
         land();
         await needed;
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(mgr.isReady('tile')).toBe(true);
+    });
+
+    it('is waited for from the frame before, whose picture between the two has it', async () => {
+        const mgr = opening(() => Promise.resolve());
+        await mgr.loadAt(38.9);
+        expect(mgr.isReady('tile')).toBe(false);
+        await mgr.loadAt(39.5);
         expect(mgr.isReady('tile')).toBe(true);
     });
 
     it('keeps an early failure quiet, and tries again at the frame that needs it', async () => {
         const load = vi.fn(() => Promise.reject(new Error('offline')));
         const mgr = opening(load);
-        await mgr.loadAt(5, { ahead: 'start' });
+        mgr.prefetch(5);
         await flush();
-        await expect(mgr.loadAt(40, { ahead: 'start' })).rejects.toThrow('offline');
+        await expect(mgr.loadAt(40)).rejects.toThrow('offline');
         expect(load).toHaveBeenCalledTimes(2);
     });
 });
@@ -108,7 +122,8 @@ describe('AssetManager.loadIssues', () => {
 
     it('names what a loader reported on the frames that draw from it, and keeps the loader resident', async () => {
         const { mgr } = setup(reporting(async (_storage, report) => report?.({ feature: 'geo:tiles', message: 'offline' })));
-        await mgr.loadAt(5);
+        mgr.prefetch(5);
+        await flush();
         expect(mgr.isReady('tile')).toBe(true);
         expect(mgr.loadIssues(5)).toEqual([]);
         expect(mgr.loadIssues(40)).toEqual([lost]);
@@ -153,7 +168,7 @@ describe('AssetManager.prefetch', () => {
         expect(storage.loadAssetCalls.map((c) => c.key)).toEqual(['a']);
     });
 
-    it('swallows load rejections (logs instead of throwing)', async () => {
+    it('says nothing of a load that fails, which the frame that needs it will', async () => {
         const assets = new Map([
             ['a', makeAssetTrack({ cacheAt: 0, record: makeImageRecord({ src: 'a', endFrame: 10 }) })],
         ]);
@@ -163,8 +178,9 @@ describe('AssetManager.prefetch', () => {
 
         expect(() => mgr.prefetch(5)).not.toThrow();
         await flush();
-        expect(errSpy).toHaveBeenCalled();
+        expect(errSpy).not.toHaveBeenCalled();
         errSpy.mockRestore();
+        await expect(mgr.loadAt(5)).rejects.toThrow('load failed');
     });
 });
 
@@ -183,11 +199,12 @@ describe('AssetManager loaders', () => {
     it('does not run a loader before its cacheAt window', async () => {
         const load = vi.fn(async () => () => { });
         const assets = new Map([
-            ['L', makeAssetTrack({ cacheAt: 20, discardAt: 30, record: makeLoaderRecord({ src: 'L', load }) })],
+            ['L', makeAssetTrack({ cacheAt: 20, discardAt: 30, record: makeLoaderRecord({ src: 'L', load, startFrame: 24, endFrame: 28 }) })],
         ]);
         const { mgr } = setup(makeAssetTimelineResult({ assets, tracks: [] }));
 
         await mgr.loadAt(5);
+        mgr.prefetch(5);
         expect(load).not.toHaveBeenCalled();
     });
 
@@ -400,7 +417,7 @@ describe('AssetManager with a loader that rejects', () => {
         expect(load).toHaveBeenCalledTimes(1);
     });
 
-    it('logs it from prefetch instead of throwing, and does not leave an unhandled rejection', async () => {
+    it('says nothing of it from prefetch, which the frame that needs it will, and leaves no unhandled rejection', async () => {
         const seen: unknown[] = [];
         const handler = (reason: unknown) => { seen.push(reason); };
         process.on('unhandledRejection', handler);
@@ -413,8 +430,9 @@ describe('AssetManager with a loader that rejects', () => {
             await flush();
             await flush();
 
-            expect(errSpy).toHaveBeenCalledTimes(1);
-            expect(String(errSpy.mock.calls[0][0])).toContain('loader failed for L');
+            expect(errSpy).not.toHaveBeenCalled();
+            await mgr.loadAt(5);
+            expect(mgr.isReady('L')).toBe(true);
         } finally {
             process.off('unhandledRejection', handler);
             errSpy.mockRestore();

@@ -7,8 +7,8 @@ import { declareFill } from "@/attributes/shape/fill/registry";
 import { declareEffect } from "@/attributes/shape/effects/registry";
 import { declareTree } from "@/components/trees/node/node-walk";
 
-/** Whether an asset has to be resident before layout measures, before a frame draws, or only before a frame that is kept: a preview draws without an `"export"` one and again once it is in. */
-export type AssetGate = "layout" | "render" | "export";
+/** Whether an asset has to be resident before layout measures, or before a frame draws. Every frame waits for all it draws with: none is drawn without it. */
+export type AssetGate = "layout" | "render";
 
 export type AssetDecl =
     | { type: "image"; src: string }
@@ -23,7 +23,7 @@ export interface AssetScope {
     video(src: string, trim?: { start?: number; end?: number }): void;
     /** Gates layout: text is measured against the face. */
     font(family: string, weight?: number | string): void;
-    /** `gate` defaults to `"render"`; pass `"layout"` for a load measurement depends on, `"export"` for one the node has a stand-in for. */
+    /** `gate` defaults to `"render"`; pass `"layout"` for a load measurement depends on. */
     loader(key: string, load: LoaderFn, options?: { gate?: AssetGate }): void;
     fill(fills: FillResolved | readonly FillResolved[]): void;
     effects(effects: readonly NodeEffect[]): void;

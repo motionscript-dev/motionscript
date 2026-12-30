@@ -357,6 +357,7 @@ export const catalog: SceneEntry[] = [
     { id: "real-room", name: "RealRoom", section: "3D", description: "A room with a red wall, thin-legged furniture and sun through a window: the realism baseline for indoor light", load: () => import('./real-room') },
     { id: "real-outdoor", name: "RealOutdoor", section: "3D", description: "A building on a 64-unit ground under one sun: the realism baseline for large-scene shadows", load: () => import('./real-outdoor') },
     { id: "real-organic", name: "RealOrganic", section: "3D", description: "A candle, a backlit leaf, a stone and fruit: the realism baseline for soft and thin materials", load: () => import('./real-organic') },
+    { id: "many-trees", name: "ManyTrees", section: "3D", description: "2,400 trees seen from among them: the budget of a scene that is mostly hidden or out of view", load: () => import('./many-trees') },
     { id: "scatter-lawn", name: "ScatterLawn", section: "3D", description: "The house of real-outdoor with 20,000 scattered tufts of grass, 500 pebbles and leaves: the budget of scattering", load: () => import('./scatter-lawn') },
     { id: "scatter-meadow", name: "ScatterMeadow", section: "3D", description: "A lawn at eye level that grows in under a light wind, with pebbles and leaves", load: () => import('./scatter-meadow') },
     { id: "scatter-things", name: "ScatterThings", section: "3D", description: "Grass and stones on a sculpted rock by its slopes, rivets along a tank's seams, books side by side on shelves", load: () => import('./scatter-things') },

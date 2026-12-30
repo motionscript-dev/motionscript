@@ -141,14 +141,10 @@ impl Renderer {
         self.r_mut()?.prepare3d(words).map_err(err)
     }
 
+    /// Compiles what `prepare3d` was told of, ahead of the frames that draw it.
     #[napi]
-    pub fn missing3d(&self) -> Result<u32> {
-        Ok(self.r()?.missing3d() as u32)
-    }
-
-    #[napi]
-    pub fn make3d(&self, keep: bool) -> Result<()> {
-        self.r()?.make3d(keep);
+    pub fn compile3d(&self) -> Result<()> {
+        self.r()?.compile3d();
         Ok(())
     }
 
@@ -192,10 +188,16 @@ impl Renderer {
         Ok(())
     }
 
+    #[napi]
+    pub fn scene3d_outline(&mut self, id: u32, made: Uint32Array, counts: Uint32Array, styles: Float32Array) -> Result<()> {
+        self.r_mut()?.scene3d_outline(id, &made, &counts, &styles);
+        Ok(())
+    }
+
     /// As the WASM `scene3d_at`, at once.
     #[napi]
-    pub fn scene3d_at(&mut self, id: u32, u: f64, v: f64) -> Result<Option<Uint32Array>> {
-        Ok(self.r_mut()?.scene3d_at(id, u as f32, v as f32).map_err(err)?.map(|f| Uint32Array::new(f.to_vec())))
+    pub fn scene3d_at(&mut self, id: u32, u: f64, v: f64, reach: u32) -> Result<Option<Uint32Array>> {
+        Ok(self.r_mut()?.scene3d_at(id, u as f32, v as f32, reach).map_err(err)?.map(|f| Uint32Array::new(f.to_vec())))
     }
 
     /// Starts averaging a frame's samples; false when this size's sum does not fit in one GPU buffer.
@@ -560,7 +562,7 @@ pub fn measure_uvs(positions: &[f32], normals: &[f32], uvs: &[f32], indices: &[u
 /// Validates a user shader without a device (`kind` 0 = fill, 1 = effect, 11 = brush); the WASM `validate_shader`'s JSON.
 #[napi]
 pub fn validate_shader(kind: u32, source: String) -> String {
-    ms_renderer::user_shader::report_json(&ms_renderer::user_shader::compile(kind, &source))
+    ms_renderer::user_shader::report_json(ms_renderer::user_shader::compile(kind, &source).as_ref())
 }
 
 /// Decoded pixels: premultiplied, sRGB-encoded RGBA8 rows, as `NativeRenderer.uploadRgba` takes them.

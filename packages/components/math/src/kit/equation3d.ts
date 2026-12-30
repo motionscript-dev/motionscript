@@ -1,5 +1,5 @@
 import { memoParse } from "./cache";
-import { equationError, equationNames, equationParams, EQUATION_VARIABLES, splitTopLevel, splitTuple } from "./equation";
+import { parseEquation, equationError, equationNames, equationParams, EQUATION_VARIABLES, splitTopLevel, splitTuple } from "./equation";
 import { compilerFor, type CompiledExpression } from "./expression";
 import { fieldError, fieldParams, FIELD_VARIABLES } from "./field";
 
@@ -85,17 +85,51 @@ export interface EquationLanguage {
     error(source: string): string | null;
     params(source: string): readonly string[];
     variables: readonly string[];
+    /** What each `domain` of the node limits, in order: none where a span changes nothing. */
+    spans(source: string): readonly EquationSpan[];
+}
+
+/** One variable an equation is drawn over. */
+export interface EquationSpan {
+    readonly variable: string;
+    /** What it runs over until it is given a span: the range of the axes it names, or a span of its own. */
+    readonly auto: "xRange" | "yRange" | readonly [number, number];
+}
+
+const UNIT = [0, 1] as const;
+
+function curveSpans(source: string): readonly EquationSpan[] {
+    const equation = parseEquation(source, equationParams(source));
+    // Text that is not an equation yet is taken for a plain function, so a field beside it stays put while it is typed.
+    if (equation instanceof Error) return [{ variable: "x", auto: "xRange" }];
+    switch (equation.kind) {
+        case "implicit":
+            return [];
+        case "polar":
+            return [{ variable: "theta", auto: [0, 2 * Math.PI] }];
+        case "parametric":
+            return [{ variable: "t", auto: UNIT }];
+        case "function":
+            return [equation.of === "x" ? { variable: "x", auto: "xRange" } : { variable: "y", auto: "yRange" }];
+    }
+}
+
+function surfaceSpans(source: string): readonly EquationSpan[] {
+    const equation = parseSurface(source, surfaceParams(source));
+    if (!(equation instanceof Error) && equation.kind === "parametric") return EQUATION_VARIABLES_3D.surface.map((variable) => ({ variable, auto: UNIT }));
+    return [{ variable: "x", auto: "xRange" }, { variable: "y", auto: "yRange" }];
 }
 
 export const EQUATION_KINDS: Readonly<
     Record<"equation" | "surfaceEquation" | "spaceCurveEquation" | "fieldEquation", EquationLanguage>
 > = {
-    equation: { error: equationError, params: equationParams, variables: [...new Set(Object.values(EQUATION_VARIABLES).flat())] },
+    equation: { error: equationError, params: equationParams, variables: [...new Set(Object.values(EQUATION_VARIABLES).flat())], spans: curveSpans },
     surfaceEquation: {
         error: surfaceError,
         params: surfaceParams,
         variables: [...EQUATION_VARIABLES_3D.height, ...EQUATION_VARIABLES_3D.surface],
+        spans: surfaceSpans,
     },
-    spaceCurveEquation: { error: spaceCurveError, params: spaceCurveParams, variables: EQUATION_VARIABLES_3D.spaceCurve },
-    fieldEquation: { error: fieldError, params: fieldParams, variables: FIELD_VARIABLES },
+    spaceCurveEquation: { error: spaceCurveError, params: spaceCurveParams, variables: EQUATION_VARIABLES_3D.spaceCurve, spans: () => [{ variable: "t", auto: UNIT }] },
+    fieldEquation: { error: fieldError, params: fieldParams, variables: FIELD_VARIABLES, spans: () => [] },
 };

@@ -172,14 +172,15 @@ describe("AssetTimeline over a project", () => {
 });
 
 describe("PlaybackController over a project", () => {
-    it("clearing an override restores a node nothing animates", async () => {
+    it("cancelling an edit restores a node nothing animates", async () => {
         const { controller } = openController(project([track("a", still(node("box", "rect", { width: 10, height: 10, x: 5 })))]));
         await controller.seek(0);
 
-        controller.setNodeOverride("0", { x: 50 });
+        const edit = controller.beginEdit();
+        edit.set("0", { x: 50 });
         expect(controller.getNodePropsAt("0")).toMatchObject({ x: 50 });
 
-        controller.clearNodeOverrides();
+        edit.cancel();
         expect(controller.getNodePropsAt("0")).toMatchObject({ x: 5 });
         controller.dispose();
     });

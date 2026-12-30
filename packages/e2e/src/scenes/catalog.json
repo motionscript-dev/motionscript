@@ -2040,6 +2040,12 @@
     "description": "A candle, a backlit leaf, a stone and fruit: the realism baseline for soft and thin materials"
   },
   {
+    "id": "many-trees",
+    "name": "ManyTrees",
+    "section": "3D",
+    "description": "2,400 trees seen from among them: the budget of a scene that is mostly hidden or out of view"
+  },
+  {
     "id": "scatter-lawn",
     "name": "ScatterLawn",
     "section": "3D",

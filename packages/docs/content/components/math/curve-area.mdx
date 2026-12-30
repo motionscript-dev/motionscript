@@ -49,7 +49,7 @@ export default {
 
 ## Notes
 
-- It goes in a coordinate system (`axes2d`, `numberPlane`, `numberLine`, `polarPlane`), beside the plot or plots it reads, and names them in `on` and `under`. It has its own span on the timeline, so it can be swept open, faded, or kept while a curve changes under a `morphTo`.
+- It goes in a coordinate system (`axes2d`, `numberLine`, `polarPlane`), beside the plot or plots it reads, and names them in `on` and `under`. It has its own span on the timeline, so it can be swept open, faded, or kept while a curve changes under a `morphTo`.
 - With `on` empty it reads the plot it sits inside. A `functionPlot` takes only the marks made for it, though, so an area belongs beside its plots, not in one.
 - It draws nothing until `on` names a plot that exists.
 - The fill is held inside the system's y range, and where a curve has no value it drops to the axis. The span is also cut to the system's x range.

@@ -342,6 +342,7 @@ export {
     resolveVector3,
     evaluateParametric,
     resolveSurfaceSource,
+    isGradientFill3D,
     resolveFill3D,
     resolveCameraPlacement,
     resolveIndirect3D,
@@ -900,12 +901,12 @@ export {
 } from '../runtime/node-picking';
 export type {
     NodeBox,
+    SeenNode,
     ReparentPlacement,
 } from '../runtime/node-picking';
-export type {
-    NodeOverride,
-} from '../runtime/playback-controller';
+export type { LiveEdit, LiveProps } from '../runtime/live-edit';
 export type { MaterialMark, MaterialPlace } from '../runtime/material-place';
+export type { NodeOutline } from '../runtime/node-outline';
 export type {
     TreeState,
 } from '../project';

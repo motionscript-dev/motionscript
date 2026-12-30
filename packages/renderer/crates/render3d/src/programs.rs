@@ -2,6 +2,7 @@
 //! keeps, with the passes that fill them ([`GpuPrograms`]). A simulation's state at a step is the replay of every step
 //! from its start, so it depends only on what the scene says; checkpoints bound how much of that a seek repeats.
 
+use crate::trimmed::{trimmed, Modules};
 use crate::scene::{GpuProgramDesc, Over, PassDesc, PassInput, ResourceDesc, ResourceRef};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,6 +15,8 @@ pub const USES_MIRROR: u32 = 4;
 pub const USES_TIME: u32 = 8;
 pub const HAS_VERTEX: u32 = 16;
 pub const IS_LIT: u32 = 32;
+/// It may leave out some of what it covers.
+pub const DISCARDS: u32 = 64;
 
 pub const KIND_SURFACE: u32 = 2;
 pub const KIND_SKY: u32 = 3;
@@ -98,16 +101,18 @@ impl ProgramSource {
     }
 }
 
+/// A pipeline, or why there is none.
+pub(crate) type Made = Result<wgpu::RenderPipeline, String>;
+
 /// A shader on one device: its module, the layout of its inputs, and the pipelines made from it.
 pub struct Program3D {
     pub source: ProgramSource,
-    /// Its module by what its overrides are told (`told`).
-    modules: RefCell<HashMap<String, wgpu::ShaderModule>>,
+    modules: Modules,
     /// `Params` and the engine block, then the inputs.
     pub layout: wgpu::BindGroupLayout,
     compute: RefCell<Option<Rc<wgpu::ComputePipeline>>>,
     /// Render pipelines by the renderer's own key (its `u64`).
-    pipelines: RefCell<HashMap<u64, Result<wgpu::RenderPipeline, String>>>,
+    pipelines: RefCell<HashMap<u64, Made>>,
 }
 
 /// The programs a device's scenes draw with, by the id the host gave them.
@@ -167,61 +172,70 @@ impl Program3D {
         }
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("user-3d"), entries: &entries });
         let made = Program3D { source, modules: Default::default(), layout, compute: RefCell::new(None), pipelines: Default::default() };
-        made.told(device, &[]);
+        // Whole, so that what the GPU says of any of it is heard here. A page has asked for that itself (`user-shaders.ts`).
+        if !cfg!(target_arch = "wasm32") {
+            made.module(device, &[], &[]);
+        }
         made
     }
 
-    /// Its module for a stage told `constants`, and what the pipeline still has to be told. Natively they are written
-    /// into the source: naga works a stage's overrides out itself there, and loses what a call is given when a constant
-    /// behind a `let` is part of it (`InvalidCall … NotInScope`).
-    pub fn told<'a>(&self, device: &wgpu::Device, constants: &'a [(&'a str, f64)]) -> (wgpu::ShaderModule, &'a [(&'a str, f64)]) {
-        let inlined = !cfg!(target_arch = "wasm32") && !self.source.wgsl.contains("@id(");
-        let told = if inlined { constants } else { &[] };
-        let module = self
-            .modules
-            .borrow_mut()
-            .entry(format!("{told:?}"))
-            .or_insert_with(|| {
-                let wgsl = if inlined { without_overrides(&self.source.wgsl, told).into() } else { self.source.wgsl.as_str().into() };
-                device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("user-3d"), source: wgpu::ShaderSource::Wgsl(wgsl) })
-            })
-            .clone();
-        (module, if inlined { &[] } else { constants })
+    /// What `entries` take of its module with its switches as `told` has them; all of it where there are none.
+    pub(crate) fn module(&self, device: &wgpu::Device, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
+        self.modules.get(told, entries, || {
+            let mut wgsl = std::borrow::Cow::from(&self.source.wgsl);
+            if !entries.is_empty() {
+                wgsl = trimmed(&wgsl, told, entries).into();
+            }
+            // Naga works a stage's overrides out itself natively, and loses what a call is given when a constant behind a `let` is
+            // part of it (`InvalidCall … NotInScope`).
+            if !cfg!(target_arch = "wasm32") && !wgsl.contains("@id(") {
+                wgsl = without_overrides(&wgsl).into();
+            }
+            device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("user-3d"), source: wgpu::ShaderSource::Wgsl(wgsl) })
+        })
     }
 
-    /// The pipeline kept under `key`, made on first use, or why the GPU refuses it. Only natively can that be waited for:
-    /// a page hears of it as an error of its device.
-    pub fn pipeline(&self, device: &wgpu::Device, key: u64, make: impl FnOnce() -> wgpu::RenderPipeline) -> Result<wgpu::RenderPipeline, String> {
-        self.pipelines
-            .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| {
-                if cfg!(target_arch = "wasm32") {
-                    return Ok(make());
-                }
-                let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-                let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-                let made = make();
-                let (invalid, internal) = (now(validation.pop()).flatten(), now(internal.pop()).flatten());
-                invalid.or(internal).map_or(Ok(made), |e| {
-                    let kind = match self.source.kind {
-                        KIND_SKY => "sky",
-                        KIND_POST => "post",
-                        KIND_DRAW => "draw",
-                        KIND_VOLUME => "volume",
-                        KIND_AIR => "air",
-                        _ => "surface",
-                    };
-                    let why = e.to_string().split_whitespace().collect::<Vec<_>>().join(" ");
-                    Err(format!("a {kind} shader passes every check and yet the GPU refuses it, so what it draws is left out: take parts of it away to find the one it can't make. It says: {why}"))
-                })
-            })
-            .clone()
+    /// The pipeline kept under `key`, made on first use.
+    fn pipeline(&self, device: &wgpu::Device, key: u64, make: impl FnOnce() -> wgpu::RenderPipeline) -> Made {
+        self.kept(key).unwrap_or_else(|| {
+            let made = self.checked(device, make);
+            self.keep(key, made.clone());
+            made
+        })
     }
 
-    /// Whether the pipeline kept under `key` was made, or refused.
-    pub(crate) fn has(&self, key: u64) -> bool {
-        self.pipelines.borrow().contains_key(&key)
+    pub(crate) fn kept(&self, key: u64) -> Option<Made> {
+        self.pipelines.borrow().get(&key).cloned()
+    }
+
+    pub(crate) fn keep(&self, key: u64, made: Made) {
+        self.pipelines.borrow_mut().insert(key, made);
+    }
+
+    /// What `make` makes, or why the GPU refuses it. Only natively can that be waited for: a page hears of it from the compile it
+    /// asks for, or else as an error of its device.
+    pub(crate) fn checked(&self, device: &wgpu::Device, make: impl FnOnce() -> wgpu::RenderPipeline) -> Made {
+        if cfg!(target_arch = "wasm32") {
+            return Ok(make());
+        }
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let made = make();
+        let (invalid, internal) = (now(validation.pop()).flatten(), now(internal.pop()).flatten());
+        invalid.or(internal).map_or(Ok(made), |e| Err(self.refusal(&e.to_string())))
+    }
+
+    pub(crate) fn refusal(&self, why: &str) -> String {
+        let kind = match self.source.kind {
+            KIND_SKY => "sky",
+            KIND_POST => "post",
+            KIND_DRAW => "draw",
+            KIND_VOLUME => "volume",
+            KIND_AIR => "air",
+            _ => "surface",
+        };
+        let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
+        format!("a {kind} shader passes every check and yet the GPU refuses it, so what it draws is left out: take parts of it away to find the one it can't make. It says: {why}")
     }
 
     /// How many pipelines scenes are drawn with.
@@ -234,7 +248,7 @@ impl Program3D {
     }
 
     fn compute_pipeline(&self, device: &wgpu::Device) -> Rc<wgpu::ComputePipeline> {
-        let (module, _) = self.told(device, &[]);
+        let module = self.module(device, &[], &[]);
         self.compute
             .borrow_mut()
             .get_or_insert_with(|| {
@@ -263,17 +277,14 @@ impl Program3D {
     }
 }
 
-/// `wgsl` with each override a constant: what `told` says, else what it says itself. One that has to be told is on until it is, for the
-/// look at a source before it is drawn with.
-fn without_overrides(wgsl: &str, told: &[(&str, f64)]) -> String {
+/// `wgsl` with each override the constant it says itself. One that has to be told is on, for the look at a source before it is drawn with.
+fn without_overrides(wgsl: &str) -> String {
     let mut parts = wgsl.split("override ");
     let mut out = parts.next().unwrap_or("").to_string();
     for part in parts {
         out.push_str(if out.ends_with(|c: char| c.is_alphanumeric() || c == '_') { "override " } else { "const " });
-        let value = told.iter().find(|(name, _)| part.strip_prefix(name).is_some_and(|rest| rest.starts_with(": bool")));
-        match (value, part.split_once(';')) {
-            (Some((name, v)), Some((_, rest))) => out.push_str(&format!("{name}: bool = {};{rest}", *v != 0.0)),
-            (None, Some((name, rest))) if name.ends_with(": bool") => out.push_str(&format!("{name} = true;{rest}")),
+        match part.split_once(';') {
+            Some((name, rest)) if name.ends_with(": bool") => out.push_str(&format!("{name} = true;{rest}")),
             _ => out.push_str(part),
         }
     }
@@ -925,7 +936,7 @@ impl State {
         let formats: Vec<wgpu::TextureFormat> = grids.iter().map(|g| texture_format(g.format)).collect();
         let key = (d.blend as u64) | ((d.depth as u64) << 4) | ((d.topology as u64) << 8) | formats.iter().enumerate().map(|(i, _)| (grids[i].format as u64 + 1) << (16 + i * 4)).sum::<u64>();
         let pipeline = program.pipeline(run.device, key, || {
-            let (module, _) = program.told(run.device, &[]);
+            let module = program.module(run.device, &[], &[]);
             let layout = run.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-draw"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 });
             use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
             let c = |s, dst| C { src_factor: s, dst_factor: dst, operation: Op::Add };
@@ -1138,8 +1149,7 @@ mod tests {
 
     #[test]
     fn overrides_become_constants() {
-        let wgsl = "override A: bool = true;\noverride AB: bool = true;\noverride B: bool;\noverride C: bool;\noverride size: f32 = 2.0;\nfn no_override (x: f32) {}";
-        let told = without_overrides(wgsl, &[("A", 0.0), ("B", 0.0)]);
-        assert_eq!(told, "const A: bool = false;\nconst AB: bool = true;\nconst B: bool = false;\nconst C: bool = true;\nconst size: f32 = 2.0;\nfn no_override (x: f32) {}");
+        let told = without_overrides("override A: bool = false;\noverride B: bool;\noverride size: f32 = 2.0;\nfn no_override (x: f32) {}");
+        assert_eq!(told, "const A: bool = false;\nconst B: bool = true;\nconst size: f32 = 2.0;\nfn no_override (x: f32) {}");
     }
 }

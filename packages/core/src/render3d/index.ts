@@ -40,7 +40,7 @@ export { WRAP_MAP, WRAP_TILE, wrapNumber, wrapNumberRead } from "./wrapped";
 export type { WrappedOptions3D } from "./wrapped";
 export type { ShaderInputs3D, ShaderOptions3D, ShaderSource3D, ShaderUniforms3D } from "./shader";
 
-export { resolveFill3D, looksLikeAssetPath } from "./fill3d";
+export { isGradientFill3D, resolveFill3D, looksLikeAssetPath } from "./fill3d";
 export type { Fill3D, Fill3DOptions, ResolvedFill3D } from "./fill3d";
 
 export type { Segments3D } from "./segments";

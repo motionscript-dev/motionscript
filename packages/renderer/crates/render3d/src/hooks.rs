@@ -117,7 +117,6 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
                  base_roughness = us.roughness;\n    base_metalness = us.metalness;\n    base_emission = us.emission;\n{view_n}"));
         }
     }
-    s.push_str(&lf(include_str!("shaders/traced_user.part.txt")));
     s.push_str("\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    return vec4<f32>(f32(select(draw.flags.z >> 8u, in.user_instance + engine.first_instance + 1u, draw.flags.z < 256u)), 0.0, 0.0, 1.0);\n}\n");
     // The shadow pass draws through the same vertex stage, so a displaced surface casts its own shadow.
     s.push_str(
@@ -127,7 +126,7 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
     s
 }
 
-/// The mesh module whose fragments write which object they are, for outlines: `draw.flags.z`'s high bits, else the instance's place in the frame, from 1.
+/// The mesh module whose fragments write which object they are, for outlines (`draw.flags.z`'s high bits, else the instance's place in the frame, from 1), or that they are there (`shown.part.txt`).
 pub fn identified() -> String {
     identified_in(MESH_WGSL)
 }
@@ -148,7 +147,17 @@ fn identified_in(mesh: &str) -> String {
         "\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    if (base_color(in).a < draw.pbr.z) {\n        discard;\n    }\n    \
          return vec4<f32>(f32(in.object), 0.0, 0.0, 1.0);\n}\n",
     );
+    s.push_str(&lf(include_str!("shaders/shown.part.txt")));
+    s.push_str("\n@fragment\nfn fs_shown(in: VsOut) -> @location(0) vec4<f32> {\n    let here = shown(in.world_pos);\n    if (base_color(in).a < draw.pbr.z) {\n        discard;\n    }\n    return here;\n}\n");
     s
+}
+
+/// Fragments that write what `identified`'s and `traced`'s do where nothing of a material changes it, for any mesh module's
+/// vertices: one small shader for all of them, which would each be compiled, and kept, with all that a material is.
+pub fn told() -> String {
+    let source = lf(concat!(include_str!("shaders/mesh/frame.wgsl"), include_str!("shaders/shown.part.txt"), include_str!("shaders/told.part.txt")));
+    // It reads none, and a pipeline has to say what each there is stands for.
+    source.lines().filter(|line| !line.starts_with("override ")).flat_map(|line| [line, "\n"]).collect()
 }
 
 /// The mesh module whose fragments write which of their materials shows, or how much of one (`traced.part.txt`): only its
@@ -179,6 +188,14 @@ mod tests {
         let lit = hooked(Fragment::Surface);
         assert!(lit.contains("base_emission = us.emission"));
         assert!(!lit.contains("normal_tex") && !lit.contains("@maps"));
+    }
+
+    /// Each call is a copy of the whole filter to compile, a tenth of a second and more.
+    #[test]
+    fn the_shadow_filter_is_called_from_one_place() {
+        let mesh = lf(MESH_WGSL);
+        let calls = |name: &str| mesh.matches(&format!(" {name}(")).count() - mesh.matches(&format!("fn {name}(")).count();
+        assert_eq!([calls("light_shadow"), calls("pixel_shadow"), calls("panel_shadow")], [1, 1, 2]);
     }
 
     #[test]

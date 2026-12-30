@@ -230,9 +230,6 @@ fn left_of(i: u32, p: vec3<f32>, l: vec3<f32>, mapped: bool, spots: f32) -> vec3
     return left_on_map(frame.lights[i], p, own, apart, spots);
 }
 
-// How much of each map's light comes straight, by its slot: the lights' own loops leave it here.
-var<private> seen_by: vec4<f32>;
-
 struct Inside {
     direct: vec3<f32>,
     around: vec3<f32>,

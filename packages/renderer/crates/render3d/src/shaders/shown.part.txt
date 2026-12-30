@@ -1,0 +1,15 @@
+
+// ─── That something is here ─────────────────────────────────────────────────
+
+// 1, and how much of a grid draped over it: lines on the scene's planes, `frame.reflections.x` apart; 0 for none.
+fn shown(at: vec3<f32>) -> vec4<f32> {
+    let across = at / max(frame.reflections.x, 1e-6);
+    let wide = max(fwidth(across), vec3<f32>(1e-6));
+    let off = abs(fract(across - 0.5) - 0.5) / wide;
+    let n = abs(normalize(cross(dpdx(at), dpdy(at)) + vec3<f32>(0.0, 1e-12, 0.0)));
+    // A face along one of the planes has no line of it, or would be all line; and levels are for walls, or hills are all contours.
+    let along = vec3<f32>(1.0 - smoothstep(0.8, 0.95, n.x), 1.0 - smoothstep(0.5, 0.8, n.y), 1.0 - smoothstep(0.8, 0.95, n.z));
+    // Far off, where the lines would run together, there are none.
+    let lines = saturate(1.0 - off) * along * saturate(2.0 - wide * 8.0);
+    return vec4<f32>(1.0, select(0.0, max(lines.x, max(lines.y, lines.z)), frame.reflections.x > 0.0), 0.0, 1.0);
+}

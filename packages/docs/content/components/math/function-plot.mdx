@@ -82,10 +82,10 @@ and is how the curve is drawn on.
 
 ## Notes
 
-- It goes inside an `axes2d` (so a `numberPlane`), a `numberLine` or a
+- It goes inside an `axes2d`, a `numberLine` or a
   `polarPlane`, never on its own. Its own `x`/`y` there shift the curve in graph
   units.
-- It holds only the marks that read it: a `plotPoint` or `dropLines` that rides
+- It holds only the marks that read it: a `plotPoint` that rides
   the curve, and a `tangentLine`. A shape or a text does not go inside it. A
   `curveArea` or `riemannSum` goes beside it and names it in `on`.
 - It takes a `stroke` and no `fill`. For the region under it, use a
@@ -102,8 +102,6 @@ and is how the curve is drawn on.
   are all this one node.
 - Related: [plot-point](/docs/components/math/plot-point),
   [tangent-line](/docs/components/math/tangent-line),
-  [drop-lines](/docs/components/math/drop-lines),
   [riemann-sum](/docs/components/math/riemann-sum),
-  [traced-path](/docs/components/math/traced-path),
   [axes2d](/docs/components/math/axes2d),
   [polar-plane](/docs/components/math/polar-plane).

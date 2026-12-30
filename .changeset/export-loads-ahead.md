@@ -1,6 +1,6 @@
 ---
-"@motionscript/core": patch
+"@motionscript/core": major
 "@motionscript/runtime": patch
 ---
 
-An export starts the data a coming frame will need without waiting for it, and waits only for what the frame it is drawing shows. Before, each frame waited for everything the next 120 would need, one after another, so a film whose data changes from frame to frame spent most of its time waiting. `AssetManager.loadAt` takes `{ ahead: "start" }` for this; seeking and playback are unchanged.
+A frame waits only for the data it draws with. `AssetManager.loadAt` loads that and nothing else, and the new `prefetch` starts what the coming frames need without waiting for it. Before, each frame of an export waited for everything the next 120 would need, one after another, so a film whose data changes from frame to frame spent most of its time waiting, and a seek waited for data it did not show.

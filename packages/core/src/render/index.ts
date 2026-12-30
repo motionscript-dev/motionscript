@@ -32,6 +32,6 @@ export { caretCount } from './text-layout';
 export type { TextBlockLayout, TextBlockLine, TextBlockSource } from './text-layout';
 /** @internal */ export { NullRenderContext } from './null-render-context';
 
-export type { RenderSurface } from './surface';
+export type { RenderSurface, SurfaceSize } from './surface';
 export { RenderBackendError, isFatalRenderIssue, renderIssueKey } from './render-issue';
 export type { RenderIssue, RenderIssueKind } from './render-issue';

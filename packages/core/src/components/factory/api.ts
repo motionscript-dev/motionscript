@@ -247,11 +247,9 @@ export interface Loader {
     video(src: string, trim?: { readonly start?: number; readonly end?: number }): void;
     /**
      * Async setup. `before: "layout"` holds measuring too (a font engine, MathJax); the default holds only the frame.
-     * `before: "export"` is for what the component can be drawn without: a preview shows the frame and then again once
-     * it is in, while an export, a still and a screenshot wait for it. `arrived(key)` eases it in there.
      * A function `load` resolves to frees what it loaded when the asset's window is evicted.
      */
-    task(key: string, load: LoadTask, options?: { readonly before?: "layout" | "render" | "export" }): void;
+    task(key: string, load: LoadTask, options?: { readonly before?: "layout" | "render" }): void;
     /** A paint the component works out itself (a run's fill); paint entries load themselves. */
     fill(fills: FillResolved | readonly FillResolved[]): void;
     /** Strokes the component works out itself: their fills and their brushes' images. */

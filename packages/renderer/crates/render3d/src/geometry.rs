@@ -149,6 +149,13 @@ impl MeshData {
         sum.length() < 1e-2 * all
     }
 
+    /// How large its triangles are together.
+    pub fn area(&self) -> f32 {
+        let at = |i: usize| self.positions.get(self.indices.as_ref().map_or(i, |x| x[i] as usize)).map_or(Vec3::ZERO, |p| Vec3::from(*p));
+        let corners = self.indices.as_ref().map_or(self.positions.len(), Vec::len);
+        (0..corners / 3).map(|t| 0.5 * (at(t * 3 + 1) - at(t * 3)).cross(at(t * 3 + 2) - at(t * 3)).length()).filter(|a| a.is_finite()).sum()
+    }
+
     /// Whether it is the whole box around it, drawn from outside: a wall or a floor that came as a mesh.
     pub fn is_box(&self) -> bool {
         let Some((lo, hi)) = self.bounds().filter(|(lo, hi)| lo.cmplt(*hi).all()) else { return false };

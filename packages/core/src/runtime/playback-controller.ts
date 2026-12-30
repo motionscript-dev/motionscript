@@ -6,6 +6,8 @@ import { renderIssueKey, type RenderIssue } from "../render/render-issue";
 import type { SvgExport, SvgExportOptions } from "../render/render-context2d";
 import type { Canvas2D } from "@/components/trees/root/canvas2d-node";
 import { StateEvaluator } from "./state-evaluator";
+import type { LiveEdit } from "./live-edit";
+import { findNodeByPath } from "./node-path";
 import { renderSettled, SETTLE_PASSES, type SettleOutcome } from "./settle";
 import { NodeState, TreeState, WaveformInfo, nodePath } from "@/project/tree";
 import { AudioRequest } from "@/attributes/audio/request";
@@ -14,8 +16,7 @@ import { BuildError, AssetTimeline, AssetTimelineResult, type AssetTimelineProfi
 import { ClipStore, DEFAULT_PRECOMP_BUDGET_MS } from "./clip-store";
 import { recordOf } from "@/assets/asset-index";
 import { AssetDeclaration, type AssetDecl } from "@/assets/scope";
-import { now, yieldToScheduler } from "@/util/scheduler";
-import { withArrivals } from "./arrivals";
+import { yieldToScheduler } from "@/util/scheduler";
 import { Ticker, TimeCallback } from "@/platform/ticker";
 import { AudioSink } from "@/platform/audio-sink";
 import { AssetCatalog } from "@/assets/catalog";
@@ -29,18 +30,23 @@ import type { NodeEditorStates } from "@/components/trees/node/node-editor-state
 import type { ProjectDocument } from "@/document/project";
 import type { Registry } from "@/document/registry";
 import { Vector2 } from "@/attributes/layout/vector2";
-import { NodeBox, childFramePointAt, childPlanePointAt, collectBoxes, handleValueAt, nodeAt, nodeBoxAt, nodeHandlesAt, parentPlanePointAt, pickNode, pickSceneView, projectNode3DAt, projectScene3DAt, reparentPlacementAt, viewportSpot, type ReparentPlacement } from "./node-picking";
+import { NodeBox, childFramePointAt, childPlanePointAt, collectBoxes, handleValueAt, nodeAt, nodeBoxAt, nodeHandlesAt, parentPlanePointAt, pickFaint3DAt, pickNode, pickSceneView, projectNode3DAt, projectScene3DAt, reparentPlacementAt, viewportSpot, type ReparentPlacement, type SeenNode } from "./node-picking";
 import { drawnIds3D, isViewport3D, type Node3DFrame, type Viewport3D } from "./node-picking3d";
 import type { MaterialMark, MaterialMarkDraw, MaterialPlace } from "./material-place";
-import { sceneViewCamera, sceneViewGrid, solidFillOf, type SceneView, type SceneViewDraw } from "./scene-view";
+import { outlineDraw, type NodeOutline, type OutlineDraw } from "./node-outline";
+import { SCENE_VIEW_LOOK, sceneViewCamera, sceneViewGrid, solidFillOf, type SceneView, type SceneViewDraw } from "./scene-view";
 import type { Composite } from "@/components/factory/views";
 import type { Vector3 } from "@/render3d/vector3";
 import { NodeTextLayout, nodeTextLayout } from "./text-geometry";
 import { spanFrames, spansCovering, trackFrameCount, type TrackSpan } from "./placement";
 import { clipFrameToTime, clipTimeToFrame } from "./frame-time";
 
-/** Keys are prop names the node accepts; see {@link PlaybackController.setNodeOverride}. */
-export type NodeOverride = Record<string, unknown>;
+/** What the frame to come waits for ({@link PlaybackController.waitsFor}): its files, or what draws it being compiled. */
+export interface FrameWait {
+    readonly for: "files" | "shaders";
+    readonly done: number;
+    readonly total: number;
+}
 
 export type ControllerParams = {
     project: ProjectDocument;
@@ -61,15 +67,6 @@ export type ControllerParams = {
     onPrecompProgress?: (result: AssetTimelineResult) => void;
 };
 
-/** How long a preview is held for a load it could be drawn without. */
-const LATE_GRACE_MS = 60;
-/** How often what lands late is painted while more of it is on its way: a paint each would hold the rest up. */
-const LATE_EVERY_MS = 120;
-/** How long a late load takes to come in, for a component that eases it (`arrived`). */
-const ARRIVE_MS = 700;
-/** A swap this soon after another is a drag, which no paint is held for. */
-const DRAG_MS = 250;
-
 /**
  * Plays a project document: discovers what frame 0 needs, then streams the rest of the asset timeline in
  * behind the first paint. Each tick loads the frame's assets, evaluates and lays out the tracks on screen,
@@ -89,9 +86,11 @@ export class PlaybackController {
      */
     private readonly assetCatalog: AssetCatalog;
     /**
-     * Called synchronously at the end of every painted frame, on the same task as the draw, for a host drawing
-     * over the canvas (a selection box, a caret) that must measure the tree for the frame just drawn rather than
-     * trail a fast scrub. Called after the draw, so a throwing listener is never mistaken for a render failure.
+     * Called synchronously as a frame comes onto the canvas, on the same task as its draw, for a host drawing
+     * over it (a selection box, a caret) that must measure the tree for the frame just drawn rather than trail a fast
+     * scrub. A frame that has to wait for a shader or a decode is told of once it is there, whole; until then the
+     * canvas shows the one before. Also called for a frame that failed to draw, whose error is in {@link buildErrors}.
+     * Called after the draw, so a throwing listener is never mistaken for a render failure.
      */
     onFramePainted?: (frame: number) => void;
 
@@ -113,11 +112,6 @@ export class PlaybackController {
     readonly viewport: Size2D;
     private readonly precomper: AssetTimeline;
     private readonly store: ClipStore;
-    /**
-     * Re-applied after every state evaluation, keyed by structural path so they survive a rebuild. See {@link
-     * setNodeOverride}.
-     */
-    private readonly overrides = new Map<string, NodeOverride>();
     precomp: AssetTimelineResult;
 
     get spans(): readonly TrackSpan[] {
@@ -160,25 +154,26 @@ export class PlaybackController {
 
     /**
      * Swallowing is the point: one bad frame must not take down the clock loop. Reported once per distinct
-     * message.
+     * message. `true` where the frame is drawn again once what it lacked is in.
      */
-    private captureRenderError(error: unknown, frame?: number, issue?: RenderIssue): void {
+    private captureRenderError(error: unknown, frame?: number, issue?: RenderIssue): boolean {
         const e = error instanceof Error ? error : new Error(String(error));
         /**
-         * A frame can reach for an asset no pass declared (an override previewing an edit puts a picture on a node
+         * A frame can reach for an asset no pass declared (a live edit previewing an edit puts a picture on a node
          * before the rebuild that would declare it has run). The error names the source, so load it and paint again.
          */
-        if (frame !== undefined && this.recoverMissingAsset(e, frame)) return;
+        if (frame !== undefined && this.recoverMissingAsset(e, frame)) return true;
         if (issue) {
             const key = renderIssueKey(issue);
-            if (this.renderErrors.some((prior) => prior.issue && renderIssueKey(prior.issue) === key)) return;
-        } else if (this.renderErrors.some((prior) => !prior.issue && prior.message === e.message)) return;
+            if (this.renderErrors.some((prior) => prior.issue && renderIssueKey(prior.issue) === key)) return false;
+        } else if (this.renderErrors.some((prior) => !prior.issue && prior.message === e.message)) return false;
         this.renderErrors.push({
             trackId: this.stateEvaluator.currentTrackId ?? "",
             message: e.message,
             ...(issue ? { issue, ...(issue.nodeId !== undefined && { nodeId: issue.nodeId }) } : { stack: e.stack }),
         });
         this.onRenderError?.(this.buildErrors);
+        return false;
     }
 
     /**
@@ -241,6 +236,7 @@ export class PlaybackController {
                 this.captureRenderError(
                     new Error(`${error.message}\n\nLoading it directly also failed: ${String(cause)}`),
                 );
+                this.announcePaint(frame);
             });
         return true;
     }
@@ -312,12 +308,19 @@ export class PlaybackController {
          */
         this.precomp = this.precomper.ensureCovering(0);
         this.stateEvaluator = new StateEvaluator(project, scope, this.store);
+        this.stateEvaluator.edits.onChange = (path, props) => {
+            // A drag's numbers name nothing to load, and come at pointer rate.
+            if (path === null) this.redeclareEdited();
+            else if (Object.values(props!).some((value) => typeof value === "object" || typeof value === "string")) this.declareEdited(path);
+            this.paintSoon();
+        };
         this.assetManager = new AssetManager(
             this.precomp, this.storageAdapter, this.audioDevice,
             (error) => this.captureRenderError(error),
         );
 
         this.masterClock.setDuration(this.totalDuration);
+        this.renderContext.onShown = () => this.waitingShown();
 
         this.masterClock.onPlay((t, speed, reverse) => {
             this.audioDevice.play(t, speed, reverse);
@@ -326,8 +329,7 @@ export class PlaybackController {
         this.masterClock.onPause(() => {
             this.audioDevice.stop();
             this.storageAdapter.setPlaying(false);
-            // A tick draws what is in so far; the frame left on screen is settled.
-            if (this.landedAt === this.renders) this.repaintLate();
+            if (this.tickOwed !== null) this.renderAt(this.tickOwed);
             this.settleTrailing();
         });
         this.masterClock.onTick(async (currentTime: number) => {
@@ -339,20 +341,25 @@ export class PlaybackController {
             const frame = clipTimeToFrame(currentTime, this.fps);
             if (frame >= this.totalFrames) this.masterClock.pause();
             this.discoverThrough(frame);
-            await this.loadFrame(frame, "playing");
+            await this.loadFrame(frame);
             if (!this.isCurrent(gen)) return;
             /**
              * Not once the clock has paused (the end of the run above, or a pause during the load): a source started after
              * the pause's stop goes unheard, and the next play, which starts only what is not playing, skips it.
              */
             if (this.masterClock.isPlaying) this.audioDevice.syncTo(currentTime);
-            this.renderAt(frame);
+            /** A GPU that can't keep up skips frames; handed them all, it would show each later than the last, behind the sound. */
+            if (this.masterClock.isPlaying && this.renderContext.behind) this.tickOwed = frame;
+            else this.renderAt(frame);
             this.assetManager.prefetch(frame);
             this.trimAround(frame);
         });
 
         this.startBackgroundPrecomp();
     }
+
+    /** The frame playback is at, where the GPU was too far behind for it. */
+    private tickOwed: number | null = null;
 
     /** Deferred behind a yield so the first frame paints before this competes for the main thread. */
     private startBackgroundPrecomp(): void {
@@ -401,114 +408,31 @@ export class PlaybackController {
 
     /**
      * Also the layout gates of every track covering it: a face must be resident before text measures, whatever its
-     * window says. A preview is not held by what it can be drawn without; see {@link paintBehind}. Nor is a playing
-     * frame, not even for a moment: the clock runs on while it waits.
+     * window says.
      */
-    private async loadFrame(frame: number, preview?: "still" | "playing"): Promise<void> {
-        const dragged = now() - this.swappedAt < DRAG_MS;
+    private async loadFrame(frame: number): Promise<void> {
         const gates: AssetRecord[] = [];
         for (const span of spansCovering(this.store.spans, Math.floor(frame))) {
             for (const record of this.store.layoutGates(span.id)) {
                 if (!this.assetManager.isReady(record.src)) gates.push(record);
             }
         }
-        const behind = new Map<Promise<void>, string>();
         await Promise.all([
-            this.assetManager.loadAt(frame, preview ? { behind: (job, key) => behind.set(job, key) } : {}),
+            this.assetManager.loadAt(frame),
             ...(gates.length > 0 ? [this.assetManager.loadRecords(gates)] : []),
-            this.loadOverrides(),
+            this.loadEdited(),
         ]);
-        if (behind.size === 0) return;
-        const patient = this.late.size === 0 && !dragged;
-        this.follow(behind);
-        if (preview === "still") await this.paintBehind([...behind.keys()], patient);
-    }
-
-    /** Loads the last paint went ahead of, each of which paints once more as it lands. */
-    private readonly late = new Set<Promise<void>>();
-    /** Set while a paint is being held for such loads: when the first frame it kept back was asked for. */
-    private heldSince: number | null = null;
-    private lateRepaint = false;
-    /** `renders` when a late load last landed: while it stands, nothing has drawn that load. A playing clock's next tick does, unless a pause comes first. */
-    private landedAt = -1;
-    private latePaintedAt = -Infinity;
-    /** When the swap before the one under way came. */
-    private swappedAt = -Infinity;
-    /** When each late load landed, and when it was first drawn after that. */
-    private readonly arrivals = new Map<string, { readonly landed: number; drawn: number | null }>();
-    /** Whether the last paint drew something still coming in, which owes another. */
-    private arriving = false;
-    private paintedAt = 0;
-    private paintCost = 0;
-
-    private readonly arrivalOf = (key: string): number => {
-        const arrival = this.arrivals.get(key);
-        if (arrival === undefined) return 1;
-        // One first drawn well after it landed was ready in time: nothing was shown without it.
-        const ready = arrival.drawn === null && this.paintedAt - arrival.landed > LATE_EVERY_MS * 2;
-        arrival.drawn ??= this.paintedAt;
-        const t = ready ? 1 : (this.paintedAt - arrival.drawn) / ARRIVE_MS;
-        if (t >= 1) {
-            this.arrivals.delete(key);
-            return 1;
-        }
-        this.arriving = true;
-        return t;
-    };
-
-    private follow(jobs: ReadonlyMap<Promise<void>, string>): void {
-        for (const [job, key] of jobs) {
-            if (this.late.has(job)) continue;
-            this.late.add(job);
-            const before = this.renders;
-            job.catch((error) => {
-                console.error("[PlaybackController] load behind the paint failed:", error);
-            }).finally(() => {
-                this.late.delete(job);
-                this.landedAt = this.renders;
-                if (this.renders > before) this.arrivals.set(key, { landed: now(), drawn: null });
-                if (!this.isPlaying) this.repaintLate();
-            });
-        }
     }
 
     /**
-     * Holds a paint for a moment, so what comes from memory or a near disk never shows a hole, then lets it go. The
-     * moment is one for a whole run of swaps, and is not given again until everything late is in: a drag into
-     * ground that has to be fetched moves with the pointer.
+     * What holds up the frame to come, or `null` when nothing known does. For a host that shows how far it is: ask once a
+     * frame while the surface has no picture. The shaders are the whole page's, so `total` grows as more is found out.
      */
-    private async paintBehind(jobs: readonly Promise<void>[], patient: boolean): Promise<void> {
-        const landed = Promise.allSettled(jobs);
-        this.heldSince ??= patient ? now() : -Infinity;
-        const left = this.heldSince + LATE_GRACE_MS - now();
-        if (left <= 0) return;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([landed, new Promise<void>((resolve) => { timer = setTimeout(resolve, left); })]);
-        clearTimeout(timer);
-    }
-
-    /** One paint for all that land together, and one after another while any of it is coming in. */
-    private repaintLate(): void {
-        if (this.lateRepaint) return;
-        this.lateRepaint = true;
-        // Coming in, a paint may take half the time there is; the rest is for what is still being made.
-        const every = this.arriving ? Math.min(LATE_EVERY_MS, Math.max(16, this.paintCost * 2)) : this.late.size > 0 ? LATE_EVERY_MS : 0;
-        const wait = every > 0 ? this.latePaintedAt + every - now() : 0;
-        const turn = wait > 0 ? new Promise<void>((resolve) => { setTimeout(resolve, wait); }) : yieldToScheduler();
-        void turn.then(() => {
-            this.lateRepaint = false;
-            this.latePaintedAt = now();
-            if (this.disposed || this.isPlaying || !this.hasPainted || this.overrideHold !== 0) return;
-            if (this.paintInFlight !== 0) {
-                this.repaintOwedSince = this.renders;
-                return;
-            }
-            // A paint since they landed has drawn them.
-            if (!this.arriving && this.renders !== this.landedAt) return;
-            this.stateEvaluator.invalidate();
-            this.renderAt(this.stateEvaluator.currentFrame);
-            this.settleTrailing();
-        });
+    waitsFor(): FrameWait | null {
+        const files = this.assetManager.loading;
+        if (files) return { for: "files", ...files };
+        const shaders = this.renderContext.compiling;
+        return shaders && { for: "shaders", ...shaders };
     }
 
     private trimAround(frame: number): void {
@@ -547,26 +471,37 @@ export class PlaybackController {
         return !this.disposed && gen === this.seekGeneration;
     }
 
-    /** `kept` draws everything as wholly arrived: a capture is not glanced at. */
-    private renderAt(frame: number, kept = false): void {
+    private renderAt(frame: number): void {
         /**
          * A disposed controller's surface is freed; an in-flight seek (StrictMode double-mount, HMR) can resolve after
          * `dispose()`.
          */
         if (this.disposed) return;
         this.hasPainted = true;
-        this.heldSince = null;
+        this.paintDue = false;
+        this.tickOwed = null;
         this.renders++;
-        this.arriving = false;
-        this.paintedAt = now();
+        this.unshown = null;
         try {
-            withArrivals(kept ? () => 1 : this.arrivalOf, () => this.paint(frame));
+            this.paint(frame);
         } catch (error) {
-            this.captureRenderError(error, frame);
+            if (!this.captureRenderError(error, frame)) this.announcePaint(frame);
+            return;
         }
-        this.paintCost = now() - this.paintedAt;
+        if (this.renderContext.shown) this.announcePaint(frame);
+        else this.unshown = frame;
+    }
+
+    /** The frame last painted, while it waits to come onto the canvas. */
+    private unshown: number | null = null;
+
+    /** The frame that had to wait is on the canvas, and what it was drawn without for good is known. */
+    private waitingShown(): void {
+        const frame = this.unshown;
+        if (frame === null || this.disposed) return;
+        this.unshown = null;
+        this.reportIssues(frame);
         this.announcePaint(frame);
-        if (this.arriving && !this.isPlaying) this.repaintLate();
     }
 
     private paint(frame: number): void {
@@ -576,17 +511,19 @@ export class PlaybackController {
          * Inside the guard too: a command can throw at a time, and a missing font throws while measuring.
          */
         this.stateEvaluator.stateAt(frame);
-        /**
-         * After evaluation, before layout: an override beats what the document evaluated to, and layout sees it.
-         */
-        this.applyOverrides();
+        if (this.sceneView) this.readCurrent((canvas) => this.lookThrough(canvas), null);
         this.stateEvaluator.layout(this.measurer);
         this.renderContext.execute(() => {
             const draw = () => this.stateEvaluator.render(this.renderContext);
             const view = this.capturing ? null : this.sceneViewDraw();
             this.renderContext.markMaterial(this.capturing ? null : this.materialMarkDraw());
+            this.renderContext.outlineNodes(this.capturing ? [] : this.outlineDraws());
             if (!view || !this.renderContext.drawSceneView(view, draw)) draw();
         });
+        this.reportIssues(frame);
+    }
+
+    private reportIssues(frame: number): void {
         for (const issue of [...this.renderContext.takeRenderIssues(), ...this.assetManager.loadIssues(Math.floor(frame))]) {
             this.captureRenderError(new Error(issue.message), undefined, issue);
         }
@@ -611,7 +548,7 @@ export class PlaybackController {
             this.masterClock.pause();
             this.discoverThrough(clamped);
             this.masterClock.seek(clipFrameToTime(clamped, this.fps));
-            await this.loadFrame(clamped, "still");
+            await this.loadFrame(clamped);
             if (!this.isCurrent(gen)) return;
             /**
              * A cold seek can land on a video frame or image no draw has asked for yet: the render asks, the adapter
@@ -641,6 +578,8 @@ export class PlaybackController {
          */
         const gen = ++this.seekGeneration;
 
+        this.stateEvaluator.edits.handOver();
+        this.redeclareEdited();
         this.precomper.setProject(next);
         this.stateEvaluator.setProject(next);
         // Adopts only when the swap changed what is published — an edit no declaration read changes nothing.
@@ -677,7 +616,7 @@ export class PlaybackController {
 
     /**
      * The generation claimed by the swap whose paint has not landed, or `0`. {@link repaint} stands down while it
-     * names the current generation: the swap owes a paint that reads every override as it stands. A generation,
+     * names the current generation: the swap owes a paint that reads every live edit as it stands. A generation,
      * not a flag, because a seek can supersede the swap and an uncleared flag would disable `repaint` for the
      * session.
      */
@@ -686,14 +625,12 @@ export class PlaybackController {
     private async loadAndRepaint(frame: number, gen: number): Promise<void> {
         try {
             try {
-                const loaded = this.loadFrame(frame, "still");
-                this.swappedAt = now();
-                await loaded;
+                await this.loadFrame(frame);
             } catch (err) {
                 console.error("[PlaybackController] swap asset load failed:", err);
                 return;
             }
-            await this.settle(() => this.renderAt(frame), gen);
+            if (await this.settle(() => this.renderAt(frame), gen) !== "superseded") this.assetManager.prefetch(frame);
         } finally {
             // Only this swap's claim is released: a newer one has written its own.
             if (this.pendingSwap === gen) this.pendingSwap = 0;
@@ -739,12 +676,12 @@ export class PlaybackController {
             seen = true;
             this.capturing++;
             // A capture is kept, not glanced at, so it waits for the upgrades a preview paints behind.
-            if (await this.settle(() => this.renderAt(frame, true), gen, true) === "superseded") return undefined;
+            if (await this.settle(() => this.renderAt(frame), gen, true) === "superseded") return undefined;
             return take();
         } finally {
             if (seen) this.capturing--;
             this.paintLanded(gen);
-            if (seen && (this.sceneView || this.materialMark)) this.repaint();
+            if (seen && (this.sceneView || this.materialMark || this.outlines.length > 0)) this.repaint();
         }
     }
 
@@ -825,7 +762,7 @@ export class PlaybackController {
         return this.onCurrent((canvas) => nodeBoxAt(canvas, path), null);
     }
 
-    /** In the node's own coordinate space, the space {@link setNodeOverride} writes into. */
+    /** In the node's own coordinate space, the space a {@link LiveEdit} writes into. */
     getNodePropsAt(path: string): NodeState["properties"] | null {
         return this.onCurrent((canvas) => {
             const node = nodeAt(canvas, path);
@@ -896,28 +833,20 @@ export class PlaybackController {
         }, null);
     }
 
-    /**
-     * Layer transient prop values over a node, on top of what the document evaluates to, re-applied after every
-     * evaluation until cleared. The {@link repaint} after it waits for the pictures and models they name. For an editor dragging at pointer rate without rebuilding anything; the host
-     * commits to its document on drop and clears the override.
-     */
-    setNodeOverride(path: string, props: NodeOverride): void {
-        const existing = this.overrides.get(path);
-        this.overrides.set(path, existing ? { ...existing, ...props } : { ...props });
-        this.applyOverrides();
-        // A drag's numbers name nothing to load, and come at pointer rate.
-        if (Object.values(props).some((value) => typeof value === "object" || typeof value === "string")) this.declareOverride(path);
+    /** Begins a change by hand on the track showing: see {@link LiveEdit}. What it names (a picture, a model) is loaded before a frame shows it. */
+    beginEdit(): LiveEdit {
+        return this.stateEvaluator.edits.begin();
     }
 
-    /** What each override's node declares with it applied: the document's own pass never saw these. */
-    private readonly overrideAssets = new Map<string, ReadonlyMap<string, AssetDecl>>();
+    /** What each edited node declares with its edits on: the document's own pass never saw these. */
+    private readonly editedAssets = new Map<string, ReadonlyMap<string, AssetDecl>>();
     /** Ones that could not be loaded, which the draw reports rather than each repaint asking again. */
-    private readonly failedOverrideAssets = new Set<string>();
+    private readonly failedEditedAssets = new Set<string>();
     /** The wait a paint is held for, or `0`: until it lands the canvas keeps the last whole frame. */
-    private overrideHold = 0;
-    private overrideHolds = 0;
+    private editHold = 0;
+    private editHolds = 0;
 
-    private declareOverride(path: string): void {
+    private declareEdited(path: string): void {
         const decls = new Map<string, AssetDecl>();
         this.readCurrent((canvas) => {
             const root = findNodeByPath(canvas, path);
@@ -932,61 +861,61 @@ export class PlaybackController {
                 for (const [key, decl] of scope.declarations) decls.set(key, decl);
             });
         }, undefined);
-        this.overrideAssets.set(path, decls);
+        this.editedAssets.set(path, decls);
     }
 
-    /** Starts what the overrides name and is not loaded; `null` when a frame would be drawn whole without waiting. */
-    private loadOverrides(): Promise<void> | null {
-        if (this.overrideAssets.size === 0) return null;
+    /** Something came off: what is still edited declares again, the rest is the document's. */
+    private redeclareEdited(): void {
+        this.failedEditedAssets.clear();
+        for (const path of [...this.editedAssets.keys()]) {
+            if (this.stateEvaluator.edits.covers(path)) this.declareEdited(path);
+            else this.editedAssets.delete(path);
+        }
+    }
+
+    /** Starts what the edits name and is not loaded; `null` when a frame would be drawn whole without waiting. */
+    private loadEdited(): Promise<void> | null {
+        if (this.editedAssets.size === 0) return null;
         const frame = this.stateEvaluator.currentFrame;
         const waits: Promise<void>[] = [];
-        const behind = new Map<Promise<void>, string>();
-        for (const decls of this.overrideAssets.values()) {
+        for (const decls of this.editedAssets.values()) {
             for (const [key, decl] of decls) {
-                if (this.assetManager.isReady(key) || this.failedOverrideAssets.has(key)) continue;
-                const late = decl.type === "loader" && decl.gate === "export";
-                const job = this.assetManager.loadRecords([recordOf(decl, frame, frame, late)])
-                    .catch(() => { this.failedOverrideAssets.add(key); });
-                if (late) behind.set(job, key);
-                else waits.push(job);
+                if (this.assetManager.isReady(key) || this.failedEditedAssets.has(key)) continue;
+                waits.push(this.assetManager.loadRecords([recordOf(decl, frame, frame)])
+                    .catch(() => { this.failedEditedAssets.add(key); }));
             }
         }
-        if (behind.size > 0) this.follow(behind);
         return waits.length > 0 ? Promise.all(waits).then(() => undefined) : null;
     }
 
-    /** True while the paint waits for what an override names; it comes by itself once that is in. */
-    private holdForOverrides(): boolean {
-        this.overrideHold = 0;
-        const loads = this.loadOverrides();
+    /** True while the paint waits for what an edit names; it comes by itself once that is in. */
+    private holdForEdits(): boolean {
+        this.editHold = 0;
+        const loads = this.loadEdited();
         if (!loads) return false;
-        const hold = this.overrideHold = ++this.overrideHolds;
+        const hold = this.editHold = ++this.editHolds;
         void loads.then(() => {
-            if (this.overrideHold !== hold || this.disposed) return;
-            this.overrideHold = 0;
+            if (this.editHold !== hold || this.disposed) return;
+            this.editHold = 0;
             this.repaint();
         });
         return true;
     }
 
+    private paintDue = false;
+
     /**
-     * Drop one node's overrides, or all when `path` is omitted, and repaint.
-     *
-     * Rebuilds the current track's tree: an override was written straight onto a live prop, and the timeline only
-     * restores what its own commands write. Cheap enough for pointer-up, the only place it belongs. `path` is
-     * structural, not an id: a node a composite built for itself has no authored one.
+     * Paints with the display's next frame, however often it is asked for by then, and not while the GPU is behind: what
+     * a hand is on shows where it is, not where it was several frames ago.
      */
-    clearNodeOverrides(path?: string): void {
-        const cleared = path === undefined
-            ? (this.overrides.size > 0 && (this.overrides.clear(), true))
-            : this.overrides.delete(path);
-        if (!cleared) return;
-        if (path === undefined) this.overrideAssets.clear();
-        else this.overrideAssets.delete(path);
-        this.failedOverrideAssets.clear();
-        this.stateEvaluator.rebuild();
-        // Through `repaint` for both of its guards — see there.
-        this.repaint();
+    private paintSoon(): void {
+        if (this.paintDue) return;
+        this.paintDue = true;
+        void this.renderContext.nextFrame().then(() => {
+            if (!this.paintDue || this.disposed) return;
+            this.paintDue = false;
+            this.repaint();
+        });
     }
 
     /**
@@ -998,6 +927,14 @@ export class PlaybackController {
         this.sceneView = view;
         this.readCurrent((canvas) => this.lookThrough(canvas), null);
         this.repaint();
+    }
+
+    /**
+     * Compiles what a {@link SceneView} draws and a frame doesn't, so that the first is there at once. For once a frame
+     * is up: the frames to come would wait behind it.
+     */
+    prepareSceneView(): void {
+        void this.storageAdapter.prepare3D(SCENE_VIEW_LOOK);
     }
 
     /** Points of the scene in the viewport at `path`, on screen; `null` entries are behind the camera. */
@@ -1018,6 +955,54 @@ export class PlaybackController {
         const found = asked && await this.renderContext.materialAt(asked.id, asked.spot.x, asked.spot.y);
         const path = found && asked.paths.get(found.nodeId);
         return found && path !== undefined && path !== null ? { path, ...(found.part !== undefined && { part: found.part }), layer: found.layer } : null;
+    }
+
+    /**
+     * What a click at `point` lands on, by what the frame shows there: {@link pickNode}, but a node of a 3D scene answers
+     * where it is drawn rather than all over its box, and says where on it that is (`at`). `tolerance` as there: the
+     * nearest within it, where nothing is right under the point. A node drawn in lines or particles alone answers by its box, behind any that has a surface. The
+     * answer comes from the GPU, so ask once a frame at most; without one it is `pickNode`'s.
+     */
+    async nodeAt(point: Vector2, tolerance = 0): Promise<SeenNode | null> {
+        const boxed = this.pickNode(point, tolerance);
+        if (!this.renderContext.tellsMaterials) return boxed;
+        const asked = this.onCurrent((canvas) => {
+            const seen = this.lookThrough(canvas) ?? viewportOver(canvas, boxed?.path);
+            const spot = seen && viewportSpot(seen.node, seen.path, point);
+            const edge = seen && viewportSpot(seen.node, seen.path, { x: point.x + tolerance, y: point.y });
+            if (!seen || !spot || !edge) return null;
+            // Down the box as much as across it: the box is not square.
+            const { width, height } = seen.node._localBounds();
+            const reach = Math.hypot(edge.x - spot.x, ((edge.y - spot.y) * height) / width);
+            return { id: seen.node.id, path: seen.path, spot, reach, paths: drawnIds3D(seen.node, seen.path) };
+        }, null);
+        if (!asked) return boxed;
+        const found = await this.renderContext.materialAt(asked.id, asked.spot.x, asked.spot.y, asked.reach);
+        const path = found ? asked.paths.get(found.nodeId) : undefined;
+        if (path !== undefined) {
+            const box = this.getNodeBox(path);
+            return box && { ...box, at: found!.at };
+        }
+        return this.onCurrent((canvas) => {
+            const seen = this.lookThrough(canvas);
+            const faint = pickFaint3DAt(canvas, asked.path, point, tolerance);
+            // The scene's own ground is the viewport's, which a view of the scene has none of.
+            return faint ?? (seen ? null : this.getNodeBox(asked.path));
+        }, null);
+    }
+
+    /** Draws lines round nodes of 3D scenes until told otherwise: over the picture here, never in a capture or an export. */
+    outlineNodes(outlines: readonly NodeOutline[]): void {
+        if (outlines.length === 0 && this.outlines.length === 0) return;
+        this.outlines = outlines;
+        this.repaint();
+    }
+
+    private outlines: readonly NodeOutline[] = [];
+
+    private outlineDraws(): OutlineDraw[] {
+        if (this.outlines.length === 0) return [];
+        return this.readCurrent((canvas) => this.outlines.flatMap((outline) => outlineDraw(outline, (path) => findNodeByPath(canvas, path)) ?? []), []);
     }
 
     /** Shows where a material is until told otherwise (`null`): over the picture here, never in a capture or an export. */
@@ -1062,7 +1047,8 @@ export class PlaybackController {
             scene: (extent) => {
                 // What the frame just drew, or a fresh one where it did not get to it.
                 const drawn = (node as unknown as { _record?: Composite | null })._record?.scene ?? node._scene3D();
-                return drawn && drawn._seenBy(sceneViewCamera(view, drawn.cameraDescriptor(), extent)).draw(sceneViewGrid(view, background));
+                const seen = drawn?._seenBy(sceneViewCamera(view, drawn.cameraDescriptor(), extent)) ?? null;
+                return seen && view.grid !== false ? seen.draw(sceneViewGrid(view, background)) : seen;
             },
         };
     }
@@ -1082,7 +1068,7 @@ export class PlaybackController {
     repaint(): void {
         if (!this.hasPainted) return;
         if (this.pendingSwap !== 0 && this.isCurrent(this.pendingSwap)) return;
-        if (!this.isPlaying && this.holdForOverrides()) return;
+        if (!this.isPlaying && this.holdForEdits()) return;
         this.renderAt(this.stateEvaluator.currentFrame);
         this.settleTrailing();
     }
@@ -1116,7 +1102,7 @@ export class PlaybackController {
                     this.storageAdapter.warmPendingDecodes(),
                     this.storageAdapter.warmPendingUpgrades(),
                 ]);
-                if (!(decoded || upgraded) || this.disposed || this.isPlaying || this.overrideHold !== 0) return;
+                if (!(decoded || upgraded) || this.disposed || this.isPlaying || this.editHold !== 0) return;
                 if (this.paintInFlight !== 0) {
                     this.repaintOwedSince = this.renders;
                     return;
@@ -1128,21 +1114,11 @@ export class PlaybackController {
         }
     }
 
-    private applyOverrides(): void {
-        if (this.sceneView) this.readCurrent((canvas) => this.lookThrough(canvas), null);
-        if (this.overrides.size === 0) return;
-        this.readCurrent((canvas) => {
-            for (const [path, props] of this.overrides) {
-                findNodeByPath(canvas, path)?.set(props as never);
-            }
-        }, undefined);
-    }
-
     /** {@link readCurrent} of the frame showing, also between a swap and its paint. */
     private onCurrent<T>(read: (canvas: Canvas2D) => T, none: T): T {
         try {
-            if (this.hasPainted && this.stateEvaluator.restore()) {
-                this.applyOverrides();
+            if (this.hasPainted && (this.stateEvaluator.restore() || this.stateEvaluator.edits.unmeasured)) {
+                if (this.sceneView) this.readCurrent((canvas) => this.lookThrough(canvas), null);
                 this.stateEvaluator.layout(this.measurer);
             }
         } catch {
@@ -1175,6 +1151,7 @@ export class PlaybackController {
 
     dispose(): void {
         this.disposed = true;
+        this.renderContext.onShown = null;
         this.masterClock.dispose();
         this.audioDevice.dispose();
         this.stateEvaluator.dispose();
@@ -1260,18 +1237,6 @@ function waveformsByOwner(
         else byPath.set(path, [info]);
     }
     return byPath;
-}
-
-/** The node at a structural path (`""` = root, `"0.2"` = third child of the first), walking the authored list. */
-function findNodeByPath(root: Node2D, path: string): Node | null {
-    if (path === "") return root;
-    let node: Node = root;
-    for (const seg of path.split(".")) {
-        const next = node._allChildren[Number(seg)];
-        if (!next) return null;
-        node = next;
-    }
-    return node;
 }
 
 function findViewport(node: Node, path: string, id: string): { node: Viewport3D; path: string } | null {

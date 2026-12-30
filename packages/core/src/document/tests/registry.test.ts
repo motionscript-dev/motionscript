@@ -197,7 +197,7 @@ describe("Registry.instantiate — node identity", () => {
         expect(registry.instantiate(spec("")).id).toBe("");
     });
 
-    it("carries a document's authored ids into the live tree, and keeps them across a rebuild", () => {
+    it("carries a document's authored ids into the live tree, whichever tree it is", () => {
         const doc: CompositionDocument = {
             kind: "composition",
             nodes: [
@@ -206,17 +206,12 @@ describe("Registry.instantiate — node identity", () => {
             ],
             commands: [],
         };
-        const evaluator = evaluatorOver(doc);
-        const ids = () => evaluator.currentCanvas!.children.map((c) => c.id);
-
-        evaluator.stateAt(0);
-        expect(ids()).toEqual(["b", "j"]);
-
-        // The whole point: a rebuild used to hand every node a fresh UUID, so a
-        // host could never resolve one it had addressed by id.
-        evaluator.rebuild();
-        evaluator.stateAt(0);
-        expect(ids()).toEqual(["b", "j"]);
+        // Every tree used to hand every node a fresh UUID, so a host could never
+        // resolve one it had addressed by id.
+        for (const evaluator of [evaluatorOver(doc), evaluatorOver(doc)]) {
+            evaluator.stateAt(0);
+            expect(evaluator.currentCanvas!.children.map((c) => c.id)).toEqual(["b", "j"]);
+        }
     });
 
     it("builds the clip root as the document's root row — id \"\"", () => {

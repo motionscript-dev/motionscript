@@ -1,6 +1,7 @@
 //! What every [`Renderer3D`] on one device shares: modules, layouts, pipelines, samplers and stand-in textures.
 
 use super::*;
+use crate::trimmed::Modules;
 
 /// GPU state every [`Renderer3D`] on one device shares: shader modules,
 /// bind group and pipeline layouts, pipelines, the DFG
@@ -11,7 +12,7 @@ use super::*;
 pub struct Shared3D {
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
-    pub(super) module: wgpu::ShaderModule,
+    pub(super) modules: Modules,
     pub(super) shadow_module: wgpu::ShaderModule,
     pub(super) frame_layout: wgpu::BindGroupLayout,
     pub(super) draw_layout: wgpu::BindGroupLayout,
@@ -43,10 +44,9 @@ pub struct Shared3D {
     pub(super) atlas: std::cell::OnceCell<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     pub(super) packs: std::cell::OnceCell<packs::PackPasses>,
     pub(super) covers: std::cell::OnceCell<covers::CoverPasses>,
-    pub(super) dressed_shadow_pipelines: RefCell<HashMap<(bool, VertexShape), wgpu::RenderPipeline>>,
-    pub(super) id_module: std::cell::OnceCell<wgpu::ShaderModule>,
-    pub(super) traced_module: std::cell::OnceCell<wgpu::ShaderModule>,
-    pub(super) id_pipelines: std::cell::RefCell<HashMap<(Told, PipeKey), wgpu::RenderPipeline>>,
+    pub(super) id_modules: Modules,
+    pub(super) traced_modules: Modules,
+    pub(super) told_module: std::cell::OnceCell<wgpu::ShaderModule>,
     pub(super) white: wgpu::TextureView,
     /// Layers with nothing in them, and a depth nothing is nearer than.
     pub(super) no_layers: wgpu::TextureView,
@@ -61,10 +61,24 @@ pub struct Shared3D {
     /// Stands in for a mesh's own `within::Within`.
     pub(super) solid: wgpu::Buffer,
     pub(super) passes: Passes,
-    pub(super) pipelines: Mutex<HashMap<PipeKey, wgpu::RenderPipeline>>,
-    pub(super) shadow_pipelines: Mutex<HashMap<VertexShape, wgpu::RenderPipeline>>,
+    pub(super) compiled: Compiled,
     pub(super) ahead: RefCell<looks::Ahead>,
     pub(super) samplers: Mutex<HashMap<u8, wgpu::Sampler>>,
+    /// Whether it is worth telling the GPU what is in front before it shades any of it.
+    pub(super) depth_first: bool,
+}
+
+/// Whether the GPU draws a tile at a time, as Apple's and phones' do. Such a one finds out by itself what is in front before it shades.
+fn draws_tiles(device: &wgpu::Device) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let info = device.as_webgpu().map(|d| d.adapter_info()).filter(|i| !i.is_undefined());
+        info.is_some_and(|i| matches!(i.vendor().as_str(), "apple" | "arm" | "img-tec" | "qualcomm"))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        device.adapter_info().transient_saves_memory == Some(true)
+    }
 }
 
 impl Drop for Shared3D {
@@ -94,10 +108,6 @@ pub(super) fn sampler_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wg
 impl Shared3D {
     /// `canvas`: the format its renderers draw into.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, canvas: wgpu::TextureFormat) -> Shared3D {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("r3d-mesh"),
-            source: wgpu::ShaderSource::Wgsl(crate::hooks::MESH_WGSL.into()),
-        });
         let shadow_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-shadow"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/shadow.wgsl").into()),
@@ -284,9 +294,10 @@ impl Shared3D {
             ..Default::default()
         });
         Shared3D {
+            depth_first: !draws_tiles(device),
             device: device.clone(),
             queue: queue.clone(),
-            module,
+            modules: Default::default(),
             shadow_module,
             frame_layout,
             draw_layout,
@@ -313,10 +324,9 @@ impl Shared3D {
             panels: Default::default(),
             environment: Default::default(),
             dressed_shadow_layout: Default::default(),
-            dressed_shadow_pipelines: Default::default(),
-            id_module: Default::default(),
-            traced_module: Default::default(),
-            id_pipelines: Default::default(),
+            id_modules: Default::default(),
+            traced_modules: Default::default(),
+            told_module: Default::default(),
             // A panorama's left edge meets its right one.
             sky_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("r3d-sky"),
@@ -366,8 +376,7 @@ impl Shared3D {
             solid: init_buffer(device, queue, "r3d-solid", bytemuck::bytes_of(&Within::UNKNOWN), wgpu::BufferUsages::VERTEX),
             white_color: init_buffer(device, queue, "r3d-white-color", bytemuck::cast_slice(&[1.0f32, 1.0, 1.0, 0.0]), wgpu::BufferUsages::VERTEX),
             passes: Passes::new(device),
-            pipelines: Mutex::new(HashMap::new()),
-            shadow_pipelines: Mutex::new(HashMap::new()),
+            compiled: Default::default(),
             ahead: RefCell::new(looks::Ahead::new(canvas)),
             samplers: Mutex::new(HashMap::new()),
         }

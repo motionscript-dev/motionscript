@@ -1,0 +1,282 @@
+//! The pipelines scenes are drawn with, by what they draw. A frame that lacks one is never shown: natively it waits while the
+//! pipeline is made. In a page that would hold up all the page draws, so there the frame is left for when the host has compiled it.
+
+use std::cell::Cell;
+use std::collections::HashSet;
+
+use super::*;
+use crate::passes::Over;
+use crate::programs::{Made, Program3D};
+
+/// What a pipeline draws.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) enum Program {
+    Draw(PipeKey),
+    Shadow(VertexShape),
+    /// Of a mesh its heights move, or one that is cut out (true).
+    DressedShadow(bool, VertexShape),
+    /// What is where, for outlines, marks and picking.
+    Told(Told, PipeKey),
+    Over(Over),
+    /// One of indirect light's (`indirect::PASSES`).
+    Indirect(usize),
+    /// With an author's shader.
+    User(Of, Stage),
+}
+
+impl Program {
+    /// How long it takes to compile beside the others: shading with the scene's lights is most of the work, and depth alone next to none.
+    pub(super) fn cost(&self) -> u8 {
+        match self {
+            // The built-in shader answers for every kind of material at once: the longest there is.
+            Program::Draw(key) if matches!(key.into, Into::Scene | Into::Marked) && !key.background => 6,
+            Program::Draw(key) | Program::User(_, Stage::Draw(key)) => match key.into {
+                Into::Scene | Into::Marked if !key.background => 5,
+                Into::WideLit => 4,
+                Into::First | Into::Through => 1,
+                _ => 3,
+            },
+            Program::Indirect(_) => 4,
+            Program::User(_, Stage::Sky | Stage::Post) => 3,
+            Program::Over(_) => 2,
+            Program::Shadow(_) | Program::DressedShadow(..) | Program::User(_, Stage::Shadow(_)) => 1,
+            // No picture waits for these.
+            Program::Told(..) | Program::User(_, Stage::Told(..)) => 0,
+        }
+    }
+}
+
+/// What of a frame an author's shader draws.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Stage {
+    Draw(PipeKey),
+    /// The shadow of what it moves.
+    Shadow(VertexShape),
+    Told(Told, PipeKey),
+    Sky,
+    Post,
+}
+
+/// An author's shader, itself.
+#[derive(Clone)]
+pub(super) struct Of(pub(super) Rc<Program3D>);
+
+impl PartialEq for Of {
+    fn eq(&self, other: &Of) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Of {}
+
+impl Hash for Of {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        Rc::as_ptr(&self.0).hash(h);
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Compiled {
+    /// But for those of an author's shader, which go with it.
+    made: RefCell<HashMap<Program, Made>>,
+    hosted: Cell<bool>,
+    lacking: RefCell<HashSet<Program>>,
+    /// What the host has drawn, for one that keeps it.
+    pub(super) drawn: RefCell<Drawn>,
+    /// What frames lacked, or are known to be drawn with, that the host has yet to be asked for.
+    wanted: RefCell<Vec<Program>>,
+    /// What the host is compiling, by ticket.
+    asked: RefCell<HashMap<u32, Program>>,
+}
+
+thread_local! {
+    /// Of every device: a ticket of one that is gone is none of another's.
+    static TICKETS: Cell<u32> = const { Cell::new(0) };
+}
+
+/// What a frame went without.
+#[derive(Default)]
+pub struct Lacking(HashSet<Program>);
+
+impl Lacking {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn add(&mut self, more: Lacking) {
+        self.0.extend(more.0);
+    }
+
+    /// How much of it there still isn't.
+    pub fn left(&mut self, shared: &Shared3D) -> usize {
+        self.0.retain(|p| shared.known(p).is_none());
+        self.0.len()
+    }
+}
+
+/// Compiling several at once is over soonest when the longest is begun first.
+fn dearest_first(mut programs: Vec<Program>) -> Vec<Program> {
+    programs.sort_by_key(|p| std::cmp::Reverse(p.cost()));
+    programs
+}
+
+impl Shared3D {
+    /// Whether the host compiles what drawing lacks from now on, rather than the draw that lacks it.
+    pub fn leave_to_host(&self, on: bool) {
+        self.compiled.hosted.set(on);
+    }
+
+    /// What has been drawn without since the last call: that picture isn't whole.
+    pub fn lacked(&self) -> Lacking {
+        let lacking = std::mem::take(&mut *self.compiled.lacking.borrow_mut());
+        self.compiled.wanted.borrow_mut().extend(dearest_first(lacking.iter().cloned().collect()));
+        Lacking(lacking)
+    }
+
+    /// How many pipelines there are for drawing scenes with, but for user shaders' own.
+    pub fn compiled(&self) -> usize {
+        self.compiled.made.borrow().len()
+    }
+
+    /// Whether there may be something to compile for what is going to be drawn.
+    pub fn unprepared(&self) -> bool {
+        self.ahead.borrow().news || !self.compiled.wanted.borrow().is_empty()
+    }
+
+    /// Makes each pipeline there isn't and the host isn't compiling yet, of what is known to be drawn and what frames lacked, for the
+    /// host to take its descriptor from the device: a ticket each, in that order. What is made is dropped; see [`take`](Self::take).
+    pub fn ask(&self) -> Vec<u32> {
+        let missing = self.missing();
+        let tickets = missing.into_iter().map(|program| {
+            // One an author's shader can't have is refused by the host's compile, not here.
+            let _ = self.make(&program);
+            let ticket = TICKETS.replace(TICKETS.get().wrapping_add(1));
+            self.compiled.asked.borrow_mut().insert(ticket, program);
+            ticket
+        });
+        tickets.collect()
+    }
+
+    /// The host has compiled what `ticket` is for, and the device answers with it now; or it is `refused`. False where the ticket
+    /// isn't of this device.
+    pub fn take(&self, ticket: u32, refused: Option<String>) -> bool {
+        let Some(program) = self.compiled.asked.borrow_mut().remove(&ticket) else { return false };
+        let made = refused.map_or_else(|| self.make(&program), |why| Err(self.refusal(&program, &why)));
+        self.keep(&program, made);
+        true
+    }
+
+    /// Compiles all that is known to be drawn, ahead of it.
+    pub fn compile(&self) {
+        for program in self.missing() {
+            let made = self.make(&program);
+            self.keep(&program, made);
+        }
+    }
+
+    fn missing(&self) -> Vec<Program> {
+        let mut seen: HashSet<Program> = self.compiled.asked.borrow().values().cloned().collect();
+        let wanted = std::mem::take(&mut *self.compiled.wanted.borrow_mut());
+        let ahead = dearest_first(self.ahead.borrow_mut().take_news(self.depth_first));
+        wanted.into_iter().chain(ahead).filter(|p| seen.insert(p.clone()) && self.known(p).is_none()).collect()
+    }
+
+    /// Has `program` compiled, which no frame waits for yet.
+    pub(super) fn want(&self, program: Program) {
+        self.compiled.wanted.borrow_mut().push(program);
+    }
+
+    /// What draws `program`, if it is there. A frame is whole without it, so none waits for it; it is there for later ones.
+    pub(super) fn spare(&self, program: Program) -> Option<wgpu::RenderPipeline> {
+        self.note(&program);
+        let known = self.known(&program);
+        if known.is_none() {
+            self.want(program);
+        }
+        known?.ok()
+    }
+
+    fn note(&self, program: &Program) {
+        if self.compiled.hosted.get() {
+            self.compiled.drawn.borrow_mut().note(program);
+        }
+    }
+
+    pub(super) fn known(&self, program: &Program) -> Option<Made> {
+        match program {
+            Program::User(of, stage) => of.0.kept(user::key_of(stage)),
+            own => self.compiled.made.borrow().get(own).cloned(),
+        }
+    }
+
+    fn keep(&self, program: &Program, made: Made) {
+        match program {
+            Program::User(of, stage) => of.0.keep(user::key_of(stage), made),
+            own => drop(self.compiled.made.borrow_mut().insert(own.clone(), made)),
+        }
+    }
+
+    fn refusal(&self, program: &Program, why: &str) -> String {
+        match program {
+            Program::User(of, _) => of.0.refusal(why),
+            _ => format!("the GPU refuses a pipeline 3D is drawn with, so what it draws is left out. It says: {why}"),
+        }
+    }
+
+    fn find(&self, program: &Program) -> Option<Made> {
+        self.note(program);
+        if let Some(made) = self.known(program) {
+            return Some(made);
+        }
+        if self.compiled.hosted.get() {
+            self.compiled.lacking.borrow_mut().insert(program.clone());
+            return None;
+        }
+        let made = self.make(program);
+        self.keep(program, made.clone());
+        Some(made)
+    }
+
+    fn make(&self, program: &Program) -> Made {
+        let own = match program {
+            Program::User(Of(p), stage) => {
+                return p.checked(&self.device, || match *stage {
+                    Stage::Draw(key) => self.make_user_pipeline(p, key),
+                    Stage::Shadow(shape) => self.make_user_shadow(p, shape),
+                    Stage::Told(asked, key) => self.make_id_pipeline(asked, key, &self.user_pipe_layout(p), Some(p)),
+                    Stage::Sky => self.make_full(p, "ms_fs_sky", true),
+                    Stage::Post => self.make_full(p, "ms_fs_post", false),
+                });
+            }
+            Program::Draw(key) => self.make_pipeline(*key, &self.pipe_layout, None),
+            Program::Shadow(shape) => self.make_shadow_pipeline(*shape),
+            Program::DressedShadow(cut, shape) => self.make_dressed_shadow(*cut, *shape),
+            Program::Told(asked, key) => self.make_id_pipeline(*asked, *key, &self.pipe_layout, None),
+            Program::Over(over) => self.passes.make(*over),
+            Program::Indirect(i) => self.make_indirect(*i),
+        };
+        Ok(own)
+    }
+}
+
+impl Renderer3D {
+    /// The pipeline that draws `program`, or none: the GPU refuses it, which `issues` says, or this frame is one that is drawn again
+    /// once there is one ([`Shared3D::lacked`]).
+    pub(super) fn pipe(&self, program: Program) -> Option<wgpu::RenderPipeline> {
+        match self.shared.find(&program)? {
+            Ok(pipeline) => Some(pipeline),
+            Err(why) => {
+                let mut refusals = self.refusals.borrow_mut();
+                if !refusals.contains(&why) {
+                    refusals.push(why);
+                }
+                None
+            }
+        }
+    }
+
+    /// [`pipe`](Self::pipe) of what `program` draws, where it is an author's.
+    pub(super) fn user_pipe(&self, program: &Rc<Program3D>, stage: Stage) -> Option<wgpu::RenderPipeline> {
+        self.pipe(Program::User(Of(program.clone()), stage))
+    }
+}

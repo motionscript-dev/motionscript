@@ -1,6 +1,8 @@
 /** @internal */ export * from './playback-controller';
 export * from './node-picking';
 export type { DrawnMaterialPlace, MaterialMark, MaterialMarkDraw, MaterialPlace } from './material-place';
+export type { NodeOutline, OutlineDraw } from './node-outline';
+export type { LiveEdit, LiveProps } from './live-edit';
 export type { SceneView, SceneViewDraw } from './scene-view';
 /** @internal */ export * from './node-picking3d';
 export * from './text-geometry';

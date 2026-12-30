@@ -1,6 +1,7 @@
 //! What is drawn over a lit scene: air, the effects in document order, the tone map, outlines.
 
 use super::*;
+use crate::passes::{self, Over, cover, cover_area};
 
 /// How far a point out of focus spreads at most, as a share of the picture's height.
 const WIDEST_BLUR: f32 = 0.06;
@@ -20,17 +21,17 @@ impl Renderer3D {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D) {
         let t = self.target.as_ref().unwrap();
-        let passes = &self.shared.passes;
         let marks = t.marks.as_ref().filter(|_| plan.marks);
         let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
-            return passes.present(&self.scratch, enc, target, self.format, &present);
+            return self.present(enc, target, &present);
         };
-        passes.resolve(&self.scratch, enc, &p.views[0], &present);
+        // The frame's samples as one linear picture, for its effects.
+        self.end(enc, passes::RESOLVE, &p.views[0], &Present { marks: None, ..present });
         let terms = [eye.proj.z_axis.z, eye.proj.w_axis.z, if eye.ortho { 1.0 } else { 0.0 }, FAR];
         let distance = match &self.prepass {
             Some(d) if plan.late_depth => {
-                passes.copy_depth(&self.scratch, enc, &t.depth, &d.distance, terms, plan.blur.is_some());
+                self.copy_depth(enc, &t.depth, &d.distance, terms, plan.blur.is_some());
                 &d.distance
             }
             _ => &self.shared.far,
@@ -52,7 +53,7 @@ impl Renderer3D {
             };
             let (buf, at) = self.full_uniforms(program, shader, engine_bytes(&engine));
             let Some(group) = self.user_group(program, shader, &buf, ENGINE_SIZE, &self.no_order) else { return };
-            let Some(pipeline) = self.full_pipeline(program, "ms_fs_post", false) else { return };
+            let Some(pipeline) = self.user_pipe(program, Stage::Post) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, &self.shared.no_layers);
             let mut pass = enc.over(label, &p.views[1 - *cur], false);
             pass.set_pipeline(&pipeline);
@@ -72,14 +73,14 @@ impl Renderer3D {
             let distance = match &self.seen {
                 Some(seen) if plan.through => {
                     self.draw_through(enc, f, &self.frame_group_for(&self.post_frame_buf, &self.shared.no_shadow, &self.shared.no_layers, distance, sky, &self.shared.no_layers));
-                    passes.copy_depth(&self.scratch, enc, &t.depth, &seen.distance, terms, true);
+                    self.copy_depth(enc, &t.depth, &seen.distance, terms, true);
                     &seen.distance
                 }
                 _ => distance,
             };
             let u = [[width, height, 0.0, 0.0], [blur.focus, blur.reach, WIDEST_BLUR * height, 0.0], [0.0; 4]];
             for entry in ["fs_dof", "fs_dof_fill"] {
-                passes.post(&self.scratch, enc, entry, &p.views[1 - cur], HDR_FORMAT, &p.views[cur], distance, u);
+                self.post(enc, entry, &p.views[1 - cur], HDR_FORMAT, &p.views[cur], distance, u);
                 cur = 1 - cur;
             }
         }
@@ -94,7 +95,44 @@ impl Renderer3D {
                 PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
             }
         }
-        passes.present(&self.scratch, enc, target, self.format, &Present { picture: Some(&p.views[cur]), area: None, ..present });
+        self.present(enc, target, &Present { picture: Some(&p.views[cur]), area: None, ..present });
+    }
+
+    /// Draws `entry` of `post.wgsl` over `target`, reading `src` and `data` (view distance, or object ids, or how much of a mark
+    /// there is). An outline and a mark are put onto what is there.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn post(&self, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, format: wgpu::TextureFormat, src: &wgpu::TextureView, data: &wgpu::TextureView, uniforms: [[f32; 4]; 3]) {
+        let over = Over::Post(entry, format);
+        let Some(pipeline) = self.pipe(Program::Over(over)) else { return };
+        let passes = &self.shared.passes;
+        let u = self.scratch.push(bytemuck::cast_slice(&uniforms));
+        use wgpu::BindingResource::{Sampler, TextureView};
+        cover(&self.device, enc, entry, target, passes::onto(entry), &passes.layout(over), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data))]);
+    }
+
+    /// Copies a multisampled depth buffer into `target` (R32Float) as view distance: a pixel's first sample, or its
+    /// `nearest`, for what must not miss a line thinner than a pixel.
+    fn copy_depth(&self, enc: &mut Recorder, depth: &wgpu::TextureView, target: &wgpu::TextureView, a: [f32; 4], nearest: bool) {
+        let Some(pipeline) = self.pipe(Program::Over(Over::Depth)) else { return };
+        let u = self.scratch.push(bytemuck::cast_slice(&[a, [f32::from(nearest), 0.0, 0.0, 0.0]]));
+        cover(&self.device, enc, "r3d-depth", target, false, &self.shared.passes.layout(Over::Depth), &pipeline, &[(0, u.binding()), (1, wgpu::BindingResource::TextureView(depth))]);
+    }
+
+    /// The frame on its canvas: tone mapped, encoded, premultiplied.
+    fn present(&self, enc: &mut Recorder, target: &wgpu::TextureView, from: &Present) {
+        self.end(enc, passes::end(from.picture.is_some(), from.marks.is_some(), self.format), target, from);
+    }
+
+    fn end(&self, enc: &mut Recorder, over: Over, target: &wgpu::TextureView, from: &Present) {
+        let Some(pipeline) = self.pipe(Program::Over(over)) else { return };
+        let u = self.scratch.push(bytemuck::cast_slice(&from.uniforms));
+        let mut bindings = vec![(0, u.binding())];
+        match from.picture {
+            Some(p) => bindings.push((3, wgpu::BindingResource::TextureView(p))),
+            None => bindings.push((1, wgpu::BindingResource::TextureView(from.samples))),
+        }
+        bindings.extend(from.marks.map(|m| (2, wgpu::BindingResource::TextureView(m))));
+        cover_area(&self.device, enc, if over == passes::RESOLVE { "r3d-resolve" } else { "r3d-present" }, target, false, &self.shared.passes.layout(over), &pipeline, &bindings, from.area);
     }
 
     /// Draws which object each pixel shows, then a line where they change.
@@ -148,7 +186,7 @@ impl Renderer3D {
             }
         }
         let u = [[width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, 0.0, 0.0], color.to_array()];
-        self.shared.passes.post(&self.scratch, enc, "fs_outline", target, self.format, &self.shared.white, &ids.view, u);
+        self.post(enc, "fs_outline", target, self.format, &self.shared.white, &ids.view, u);
     }
 
     pub(super) fn ensure_bloom(&mut self, width: u32, height: u32) {
@@ -200,22 +238,28 @@ impl Renderer3D {
     fn bloom(&self, enc: &mut Recorder, src: &wgpu::TextureView, out: &wgpu::TextureView, width: u32, height: u32, threshold: f32, strength: f32, radius: f32) {
         let levels = self.bloom.as_ref().unwrap();
         let size = |i: usize| (levels[i].0.width(), levels[i].0.height());
-        let p = &self.shared.passes;
         let texel = |w: u32, h: u32| [1.0 / w as f32, 1.0 / h as f32, 0.0, 0.0];
         let a = [threshold.max(0.0), strength.max(0.0), radius.clamp(0.0, 1.0), 0.0];
-        p.draw(&self.scratch, enc, "fs_bloom_bright", &levels[0].1, src, &self.shared.white, &p.linear, a, texel(width, height));
+        let draw = |enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, src: &wgpu::TextureView, base: &wgpu::TextureView, texel: [f32; 4]| {
+            let Some(pipeline) = self.pipe(Program::Over(Over::Bloom(entry))) else { return };
+            let passes = &self.shared.passes;
+            let u = self.scratch.push(bytemuck::cast_slice(&[a, texel]));
+            use wgpu::BindingResource::{Sampler, TextureView};
+            cover(&self.device, enc, entry, target, false, &passes.layout(Over::Bloom(entry)), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(base))]);
+        };
+        draw(enc, "fs_bloom_bright", &levels[0].1, src, &self.shared.white, texel(width, height));
         for i in 1..levels.len() {
             let (w, h) = size(i - 1);
-            p.draw(&self.scratch, enc, "fs_bloom_down", &levels[i].1, &levels[i - 1].1, &self.shared.white, &p.linear, a, texel(w, h));
+            draw(enc, "fs_bloom_down", &levels[i].1, &levels[i - 1].1, &self.shared.white, texel(w, h));
         }
         // Up again: each level blended with the one under it, into its second texture.
         let last = levels.len() - 1;
         for i in (0..last).rev() {
             let below = if i + 1 == last { &levels[last].1 } else { &levels[i + 1].3 };
             let (w, h) = size(i + 1);
-            p.draw(&self.scratch, enc, "fs_bloom_up", &levels[i].3, below, &levels[i].1, &p.linear, a, texel(w, h));
+            draw(enc, "fs_bloom_up", &levels[i].3, below, &levels[i].1, texel(w, h));
         }
         let glow = if last == 0 { &levels[0].1 } else { &levels[0].3 };
-        p.draw(&self.scratch, enc, "fs_bloom_add", out, glow, src, &p.linear, a, texel(width, height));
+        draw(enc, "fs_bloom_add", out, glow, src, texel(width, height));
     }
 }

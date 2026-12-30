@@ -129,21 +129,26 @@ pub fn end(picture: bool, marks: bool, format: wgpu::TextureFormat) -> Over {
     Over::End(entry, format)
 }
 
-/// Whether `entry` of `post.wgsl` is drawn over what is there.
-fn onto(entry: &str) -> bool {
-    matches!(entry, "fs_outline" | "fs_mark")
+/// Every one there is where frames end up in `canvas`, always in the same order.
+pub fn all(canvas: wgpu::TextureFormat) -> Vec<Over> {
+    let ends = [(false, false), (false, true), (true, false), (true, true)].map(|(picture, marks)| end(picture, marks, canvas));
+    let over = ["fs_outline", "fs_mark", "fs_around"].map(|entry| Over::Post(entry, canvas));
+    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends).chain(over).collect()
 }
 
-pub type Pass = (wgpu::BindGroupLayout, wgpu::RenderPipeline);
+/// Whether `entry` of `post.wgsl` is drawn over what is there.
+pub fn onto(entry: &str) -> bool {
+    matches!(entry, "fs_outline" | "fs_mark" | "fs_around")
+}
 
 pub struct Passes {
     device: wgpu::Device,
     pub linear: wgpu::Sampler,
+    layouts: RefCell<HashMap<Vec<Option<Slot>>, wgpu::BindGroupLayout>>,
     depth: OnceCell<wgpu::ShaderModule>,
     bloom: OnceCell<wgpu::ShaderModule>,
     post: OnceCell<wgpu::ShaderModule>,
     end: OnceCell<wgpu::ShaderModule>,
-    made: RefCell<HashMap<Over, Pass>>,
     sort: OnceCell<Sorter>,
 }
 
@@ -165,108 +170,39 @@ impl Passes {
         Passes {
             device: device.clone(),
             linear,
+            layouts: Default::default(),
             depth: OnceCell::new(),
             bloom: OnceCell::new(),
             post: OnceCell::new(),
             end: OnceCell::new(),
-            made: RefCell::new(HashMap::new()),
             sort: OnceCell::new(),
         }
     }
 
-    pub fn has(&self, over: Over) -> bool {
-        self.made.borrow().contains_key(&over)
-    }
-
-    pub fn count(&self) -> usize {
-        self.made.borrow().len()
-    }
-
-    pub fn keep(&self, over: Over, made: Pass) {
-        self.made.borrow_mut().entry(over).or_insert(made);
-    }
-
-    pub fn make(&self, over: Over) -> Pass {
-        let device = &self.device;
-        let source = |label: &str, wgsl: &str| module(device, label, wgsl);
-        let (slots, module, entry, format, blend) = match over {
-            Over::Depth => (vec![Some(Slot::Uniform), Some(Slot::Depth)], self.depth.get_or_init(|| source("r3d-depth", include_str!("shaders/depth.wgsl"))), "fs", wgpu::TextureFormat::R32Float, None),
-            Over::Bloom(entry) => (
-                vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Picture)],
-                self.bloom.get_or_init(|| source("r3d-passes", include_str!("shaders/passes.wgsl"))),
-                entry,
-                HDR_FORMAT,
-                None,
-            ),
-            Over::Post(entry, format) => (
-                vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)],
-                self.post.get_or_init(|| source("r3d-post", include_str!("shaders/post.wgsl"))),
-                entry,
-                format,
-                // A line and a mark go onto the picture, the rest in its place.
-                onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-            ),
-            Over::End(entry, format) => {
+    /// What `over` binds.
+    pub fn layout(&self, over: Over) -> wgpu::BindGroupLayout {
+        let slots = match over {
+            Over::Depth => vec![Some(Slot::Uniform), Some(Slot::Depth)],
+            Over::Bloom(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Picture)],
+            Over::Post(..) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)],
+            Over::End(entry, _) => {
                 let picture = entry.starts_with("fs_picture");
-                let slots = vec![Some(Slot::Uniform), (!picture).then_some(Slot::Samples), entry.ends_with("_marked").then_some(Slot::Samples), picture.then_some(Slot::Texels)];
-                (slots, self.end.get_or_init(|| source("r3d-present", PRESENT_WGSL)), entry, format, None)
+                vec![Some(Slot::Uniform), (!picture).then_some(Slot::Samples), entry.ends_with("_marked").then_some(Slot::Samples), picture.then_some(Slot::Texels)]
             }
         };
-        let l = layout(device, entry, &slots);
-        let p = fullscreen(device, &l, module, entry, format, blend, &[]);
-        (l, p)
+        self.layouts.borrow_mut().entry(slots).or_insert_with_key(|slots| layout(&self.device, "r3d-over", slots)).clone()
     }
 
-    fn pass(&self, over: Over) -> Pass {
-        self.made.borrow_mut().entry(over).or_insert_with(|| self.make(over)).clone()
-    }
-
-    /// Draws `entry` of `passes.wgsl` into `target`, reading `src` and `base`.
-    pub fn draw(&self, scratch: &Scratch, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, src: &wgpu::TextureView, base: &wgpu::TextureView, sampler: &wgpu::Sampler, a: [f32; 4], texel: [f32; 4]) {
-        let (layout, pipeline) = self.pass(Over::Bloom(entry));
-        let u = scratch.push(bytemuck::cast_slice(&[a, texel]));
-        use wgpu::BindingResource::{Sampler, TextureView};
-        cover(&self.device, enc, entry, target, false, &layout, &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(sampler)), (3, TextureView(base))]);
-    }
-
-    /// Draws `entry` of `post.wgsl` over `target`, reading `src` and `data` (view distance, or object ids, or how much of a mark
-    /// there is). An outline and a mark are put onto what is there.
-    #[allow(clippy::too_many_arguments)]
-    pub fn post(&self, scratch: &Scratch, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, format: wgpu::TextureFormat, src: &wgpu::TextureView, data: &wgpu::TextureView, uniforms: [[f32; 4]; 3]) {
-        let (layout, pipeline) = self.pass(Over::Post(entry, format));
-        let u = scratch.push(bytemuck::cast_slice(&uniforms));
-        use wgpu::BindingResource::{Sampler, TextureView};
-        cover(&self.device, enc, entry, target, onto(entry), &layout, &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&self.linear)), (3, TextureView(data))]);
-    }
-
-    /// Copies a multisampled depth buffer into `target` (R32Float) as view distance: a pixel's first sample, or its
-    /// `nearest`, for what must not miss a line thinner than a pixel.
-    pub fn copy_depth(&self, scratch: &Scratch, enc: &mut Recorder, depth: &wgpu::TextureView, target: &wgpu::TextureView, a: [f32; 4], nearest: bool) {
-        let (layout, pipeline) = self.pass(Over::Depth);
-        let u = scratch.push(bytemuck::cast_slice(&[a, [f32::from(nearest), 0.0, 0.0, 0.0]]));
-        cover(&self.device, enc, "r3d-depth", target, false, &layout, &pipeline, &[(0, u.binding()), (1, wgpu::BindingResource::TextureView(depth))]);
-    }
-
-    /// The frame's samples as one linear picture, for its effects.
-    pub fn resolve(&self, scratch: &Scratch, enc: &mut Recorder, target: &wgpu::TextureView, from: &Present) {
-        self.end(scratch, enc, RESOLVE, target, &Present { marks: None, ..*from });
-    }
-
-    /// The frame on its canvas: tone mapped, encoded, premultiplied.
-    pub fn present(&self, scratch: &Scratch, enc: &mut Recorder, target: &wgpu::TextureView, format: wgpu::TextureFormat, from: &Present) {
-        self.end(scratch, enc, end(from.picture.is_some(), from.marks.is_some(), format), target, from);
-    }
-
-    fn end(&self, scratch: &Scratch, enc: &mut Recorder, over: Over, target: &wgpu::TextureView, from: &Present) {
-        let (layout, pipeline) = self.pass(over);
-        let u = scratch.push(bytemuck::cast_slice(&from.uniforms));
-        let mut bindings = vec![(0, u.binding())];
-        match from.picture {
-            Some(p) => bindings.push((3, wgpu::BindingResource::TextureView(p))),
-            None => bindings.push((1, wgpu::BindingResource::TextureView(from.samples))),
-        }
-        bindings.extend(from.marks.map(|m| (2, wgpu::BindingResource::TextureView(m))));
-        cover_area(&self.device, enc, if over == RESOLVE { "r3d-resolve" } else { "r3d-present" }, target, false, &layout, &pipeline, &bindings, from.area);
+    pub fn make(&self, over: Over) -> wgpu::RenderPipeline {
+        let source = |label: &str, wgsl: &str| module(&self.device, label, wgsl);
+        let (module, entry, format, blend) = match over {
+            Over::Depth => (self.depth.get_or_init(|| source("r3d-depth", include_str!("shaders/depth.wgsl"))), "fs", wgpu::TextureFormat::R32Float, None),
+            Over::Bloom(entry) => (self.bloom.get_or_init(|| source("r3d-passes", include_str!("shaders/passes.wgsl"))), entry, HDR_FORMAT, None),
+            // A line and a mark go onto the picture, the rest in its place.
+            Over::Post(entry, format) => (self.post.get_or_init(|| source("r3d-post", include_str!("shaders/post.wgsl"))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            Over::End(entry, format) => (self.end.get_or_init(|| source("r3d-present", PRESENT_WGSL)), entry, format, None),
+        };
+        fullscreen(&self.device, &self.layout(over), module, entry, format, blend, &[])
     }
 
     fn sorter(&self) -> &Sorter {

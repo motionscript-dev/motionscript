@@ -518,7 +518,6 @@
     "line3d": "line",
     "tangentLine": "line",
     "canvas3d": "stage",
-    "axes3d": "stage",
     "box3d": "solid",
     "sphere3d": "solid",
     "cylinder3d": "solid",

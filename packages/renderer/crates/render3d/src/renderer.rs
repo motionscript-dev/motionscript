@@ -31,8 +31,10 @@ use std::sync::{Arc, Mutex};
 
 mod camera;
 mod casters;
+mod compiled;
 mod copies;
 mod deform;
+mod drawn;
 mod draws;
 mod effects;
 mod environment;
@@ -52,6 +54,7 @@ mod plan;
 mod scene_passes;
 mod shadows;
 mod shared;
+mod sight;
 mod stack;
 mod targets;
 mod textures;
@@ -61,6 +64,9 @@ mod user;
 use camera::{Blur, Eye};
 pub use camera::{orthographic_reversed, perspective_reversed};
 use casters::{Stops, boxed};
+use compiled::{Compiled, Program, Stage};
+pub use compiled::Lacking;
+pub use drawn::Drawn;
 use deform::{DeformSource, Deformed};
 use felt::{FeltKey, GpuFelt};
 use draws::{Draws, Extent, Item, Redrawn};
@@ -79,13 +85,14 @@ use pipelines::{Into, PipeKey, Switches, Told};
 use plan::{Plan, SceneGroups};
 use scene_passes::Frame;
 pub use shared::Shared3D;
+use sight::{Culled, Run, View, Views};
 use shared::upload_rgba;
 use stack::Stacks;
 use targets::{Layers, Pictures, Prepass, SceneTarget, Seen, Wide, mip_levels};
 pub(crate) use textures::sampler_key;
 pub use textures::TextureKind;
 use textures::*;
-pub use traced::{Mark3D, Picked};
+pub use traced::{Mark3D, Outline3D, Picked};
 use uniforms::*;
 use user::{ENGINE_SIZE, EngineU, GpuMesh, MESH_SHAPE, UserDraw, UserUniforms, VertexShape, engine_bytes};
 
@@ -138,8 +145,6 @@ pub struct Renderer3D {
     device: wgpu::Device,
     queue: wgpu::Queue,
     format: wgpu::TextureFormat,
-    /// Handles cloned from the shared caches, so passes borrow without locking.
-    pipelines: RefCell<HashMap<PipeKey, wgpu::RenderPipeline>>,
     textures: HashMap<u32, wgpu::TextureView>,
     /// Those of `textures` this renderer uploaded, and must destroy.
     uploaded: std::collections::HashSet<u32>,
@@ -213,6 +218,10 @@ pub struct Renderer3D {
     /// What a host shows the place of, over the finished picture.
     pub mark: Option<Mark3D>,
     marked: Option<traced::MarkTarget>,
+    /// What a host draws lines round, over the finished picture: the last on top.
+    pub outlines: Vec<Outline3D>,
+    outlined: Option<traced::OutlineTarget>,
+    outline_frames: Vec<wgpu::Buffer>,
     /// Material layer stacks: this frame's blocks and the pictures' atlases.
     stacks: Stacks,
     timers: Option<Timers>,
@@ -243,6 +252,8 @@ impl Drop for Renderer3D {
         self.seen.iter().for_each(Seen::destroy);
         self.pictures.iter().for_each(Pictures::destroy);
         self.marked.iter().for_each(traced::MarkTarget::destroy);
+        self.outlined.iter().for_each(traced::OutlineTarget::destroy);
+        self.outline_frames.iter().for_each(wgpu::Buffer::destroy);
         self.environments.destroy();
         self.deformed.values().for_each(Deformed::destroy);
         self.felt.values().for_each(GpuFelt::destroy);
@@ -311,7 +322,6 @@ impl Renderer3D {
             device: device.clone(),
             queue: shared.queue.clone(),
             format,
-            pipelines: Default::default(),
             textures,
             uploaded: Default::default(),
             packs: Packs::default(),
@@ -366,6 +376,9 @@ impl Renderer3D {
             sample: Default::default(),
             mark: None,
             marked: None,
+            outlines: Vec::new(),
+            outlined: None,
+            outline_frames: Vec::new(),
             stacks,
             timers: Timers::new(device),
         }
@@ -397,8 +410,8 @@ impl Renderer3D {
     /// view of the format given to [`new`](Self::new)). Buffer uploads go through
     /// the queue now, so submit `encoder` before the next `render`, and
     /// say so with [`submitted`](Self::submitted).
-    /// `programs` are the host's compiled user shaders, by id; a draw whose program isn't there yet is skipped. The
-    /// scene's GPU programs run first, in submissions of their own.
+    /// `programs` are the host's user shaders, by id; a draw whose program isn't there is skipped. The scene's GPU programs run
+    /// first, in submissions of their own. The picture is whole unless the host compiles what it lacks ([`Shared3D::lacked`]).
     pub fn render(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
         let mut timers = self.timers.take();
         let mut recorder = Recorder::new(encoder, timers.as_mut());
@@ -433,7 +446,7 @@ impl Renderer3D {
         self.run_programs(&scene, programs);
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
-        let (mut placed, mut extent) = self.place(&scene);
+        let (mut placed, mut extent) = self.place(&scene, programs);
         let shot = scene.shot.as_ref().map_or((scene.camera.as_ref(), width as f32 / height as f32), |(camera, shape)| (Some(camera), *shape));
         let shot = Eye::of(shot.0, extent.span, shot.1);
         let studio = lights::studio(&scene);
@@ -450,7 +463,7 @@ impl Renderer3D {
             scene.draws.push(ground);
             bodies.push(self.place_ground(&scene, &mut placed, &mut extent));
         }
-        let Extent { span, inside } = extent;
+        let Extent { span, inside, loose } = extent;
         let settings = &scene.settings;
         let eye = Eye::new(&scene, &self.sample, span, width, height);
         let mirrors = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.mirror.amount > 0.0 || m.surface.as_ref().is_some_and(|s| s.mirror)));
@@ -522,14 +535,14 @@ impl Renderer3D {
         if let Some(wide) = &wide {
             self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(wide));
         }
-        let lowest = bodies.iter().map(|b| b.lo.y).fold(f32::INFINITY, f32::min);
+        let lowest = if loose { f32::NEG_INFINITY } else { bodies.iter().map(|b| b.lo.y).fold(f32::INFINITY, f32::min) };
         let mirrored = plan.mirror.as_ref().filter(|_| plan.mirrored.is_some()).map(|m| m.frame(&frame, &eye));
-        self.cull(&mut draws, &eye, wide.as_ref(), mirrored.as_ref(), &lighting.layers, settings.shadow_map_size, lowest, height);
-        stats.copies = draws.opaque.iter().chain(&draws.readers).chain(&draws.transparent).filter_map(|it| Some((it, it.field?))).map(|(it, f)| {
-            let n: u32 = draws.fields[f].runs(copies::View::Picture).iter().map(|r| r.count).sum();
-            stats.triangles += (it.range.1 / 3) as u64 * n as u64;
-            n
-        }).sum();
+        self.cull(&mut draws, &placed, &Views { eye: &eye, picture: eye.proj * eye.view, wide: wide.as_ref(), mirror: mirrored.as_ref(), maps: &lighting.layers, size: settings.shadow_map_size, lowest, height });
+        for it in draws.items() {
+            let copies = draws.seen(it.field, it.placed, View::Picture).map_or(it.instances, |runs| runs.iter().map(|r| r.count).sum());
+            stats.copies += if it.field.is_some() { copies } else { 0 };
+            stats.triangles += if it.pipe.lines { 0 } else { (it.range.1 / 3) as u64 * copies as u64 };
+        }
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&frame));
         for buf in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf] {
             around.iter().for_each(|a| a.light(encoder, buf));
@@ -538,7 +551,8 @@ impl Renderer3D {
         let shadow = self.shadow_maps.as_ref().unwrap().view.clone();
         let sh = self.shared.clone();
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
-        let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows, areas: plan.areas };
+        let first = self.shared.depth_first && self.depth_first(&draws, &placed, &eye, plan.shadows, (width, height));
+        let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows, areas: plan.areas, first };
 
         self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {
@@ -575,6 +589,7 @@ impl Renderer3D {
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);
         }
         self.draw_mark(encoder, target, width, height, &f, &frame);
+        self.draw_outlines(encoder, target, width, height, &f, &frame);
 
         self.issues.append(self.refusals.get_mut());
         self.sweep();

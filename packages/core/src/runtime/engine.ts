@@ -6,6 +6,7 @@ import { Registry, type NodeConstructor, type RegistryOptions } from "@/document
 import { AudioSink } from "@/platform/audio-sink";
 import { Exporter } from "@/platform/exporter";
 import { Ticker } from "@/platform/ticker";
+import type { PrepareShadersOptions, ShaderList } from "@/platform/shader-list";
 import { StorageAdapter } from "@/platform/storage-adapter";
 import { CanvasRenderContext2D } from "@/render/canvas-render-context2d";
 import { MeasureContext2D } from "@/render/measure-context";
@@ -42,6 +43,8 @@ export interface EnginePlatform<TStorage extends StorageAdapter = StorageAdapter
      */
     createTicker(fps: number, audioDevice: AudioSink): Ticker | null;
     createExporter(): Exporter;
+    /** See {@link Engine.prepareShaders}. None where drawing waits for no compile. */
+    prepareShaders?(list: ShaderList, options?: PrepareShadersOptions): Promise<void>;
     /** Torn down with the engine. For a platform holding a device or a process. */
     dispose?(): void;
 }
@@ -152,6 +155,15 @@ export class Engine<TStorage extends StorageAdapter = StorageAdapter> {
     /** See `Registry.addShader` for why the key is never inferred from the pack. */
     registerShader(key: string, pack: unknown, options?: { replace?: boolean }): Shader {
         return this._registry.addShader(key, pack, options);
+    }
+
+    /**
+     * Compiles what a session was drawn with ({@link Session.shaderList}) ahead of opening the same document, from
+     * wherever the host is before that: a list of documents, or a page still loading this one. Settles once it is there.
+     * A list that no longer matches the document costs a little work; the session still asks for whatever it lacks.
+     */
+    async prepareShaders(list: ShaderList, options?: PrepareShadersOptions): Promise<void> {
+        await this.platform.prepareShaders?.(list, options);
     }
 
     dispose(): void {

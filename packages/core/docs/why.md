@@ -275,3 +275,24 @@ A stage's lights and a component's were two lists with other names, fields and s
 - Every stored strength changes meaning: divide a sun's, a sky's and an ambient light's by π, and set a spot's or a soft box's to what it should give at its target.
 - A lamp stays the odd one out, measured at a metre, because it has no target. A scene ten times as large needs a lamp a hundred times as strong.
 - A scene in other units (a molecule in nanometres, a town in kilometres) works, but its depth of field does not blur as a photograph of the real thing.
+
+## A frame is shown whole or not at all
+
+Status: accepted (2026-12-28).
+
+### Context
+
+Loading used to be hurried along by drawing what there was. A 3D material whose shader was still compiling was left out of the picture, a `before: "export"` load let a preview paint without its data and fade it in later, and a WGSL fill was blank for its first frames. Each made something appear sooner, and each made a picture that no export would ever hold: a scene missing its water, a thumbnail of half a model, a screenshot that depended on when it was taken. Hosts could not tell such a frame from a finished one, so a placeholder was taken away from a canvas that was still empty.
+
+### Decision
+
+- A frame comes onto the canvas with everything it draws, or it doesn't come and the frame before it stays. That holds for a shader or pipeline still compiling, a picture, model or panorama still loading, a video with no frame decoded yet, and a node that throws while it draws.
+- `RenderContext2D.shown` says whether the frame last executed is the one on the canvas, and `onShown` when one that had to wait gets there. `onFramePainted` is called for frames that are shown, so a host's placeholder can wait for the first.
+- Nothing has a gate for "later". The `"export"` gate and `arrived()` are gone.
+- What will never be there does not hold a frame: a file that failed to load, a shader the GPU refuses. The frame is drawn without it, and the issue says so.
+
+### Consequences
+
+- What takes long has to be started early rather than drawn around: looks are compiled ahead of the frames that show them, and `prefetch` starts the data of coming frames without anything waiting for it.
+- A first frame can take longer to come than a half-empty one did. It comes once.
+- In a preview three things stand in for what is on its way, each a whole picture of its own: a video's nearest decoded frame, the mesh an edited solid had before the edit, and an SVG at the size it was last rasterized for. A still, a screenshot and an export wait for the exact one.

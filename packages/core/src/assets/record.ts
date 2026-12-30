@@ -48,8 +48,6 @@ export interface AudioRecord extends BaseAssetRecord {
 export interface LoaderRecord extends BaseAssetRecord {
     type: 'loader';
     load: LoaderFn;
-    /** Every node that asks for it can be drawn before it is in (the `"export"` gate). */
-    behind?: boolean;
 }
 
 export type AssetRecord = ImageRecord | FontRecord | VideoRecord | AudioRecord | LoaderRecord;

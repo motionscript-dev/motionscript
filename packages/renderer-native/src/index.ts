@@ -86,12 +86,18 @@ export class NativeRenderer {
         this.r.prepare3D(words);
     }
 
-    missing3d(): number {
-        return this.r.missing3D();
+    /** Nothing waits for a pipeline here: what is known to be drawn is compiled when asked for, the rest as it is drawn. */
+    unprepared3d(): boolean {
+        return true;
     }
 
-    make3d(keep: boolean): void {
-        this.r.make3D(keep);
+    ask3d(): number[] {
+        this.r.compile3D();
+        return [];
+    }
+
+    lacking3d(): number {
+        return 0;
     }
 
     set_surface(id: number, root: number, width: number, height: number): void {
@@ -151,7 +157,11 @@ export class NativeRenderer {
         return this.r.shaderFormats(kind);
     }
 
-    /** Native frames are drawn when read; a canvas `render` has nothing to present to. */
+    /** Native frames are drawn, whole, when read; a canvas `render` has nothing to present to. */
+    prepare(): boolean {
+        return true;
+    }
+
     render(): void {}
 
     invalidate(): void {
@@ -182,8 +192,12 @@ export class NativeRenderer {
         this.r.scene3DMark(id, made, entry, r, g, b, a);
     }
 
-    scene3d_at(id: number, u: number, v: number): Promise<Uint32Array | null> {
-        return new Promise((resolve) => resolve(this.r.scene3DAt(id, u, v) ?? null));
+    scene3d_outline(id: number, made: Uint32Array, counts: Uint32Array, styles: Float32Array): void {
+        this.r.scene3DOutline(id, made, counts, styles);
+    }
+
+    scene3d_at(id: number, u: number, v: number, reach: number): Promise<Uint32Array | null> {
+        return new Promise((resolve) => resolve(this.r.scene3DAt(id, u, v, reach) ?? null));
     }
 
     wait_gpu(): Promise<void> {

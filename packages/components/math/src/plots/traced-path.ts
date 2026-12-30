@@ -32,7 +32,10 @@ interface TrailValues extends PlotValues {
     readonly tail: number;
 }
 
-/** The trail a point leaves as a value changes: the curve of its equation from where the value began to where it is. */
+/**
+ * The trail a point leaves as a value changes: the curve of its equation from where the value began to where it is.
+ * @deprecated Use a `FunctionPlot` and animate its `domain`. Remove in 3.0.0.
+ */
 export const TracedPath = traced(component2d({
     key: "tracedPath",
     state,

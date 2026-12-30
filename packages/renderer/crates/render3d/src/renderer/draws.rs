@@ -7,6 +7,8 @@ use copies::Field;
 pub(super) struct Item {
     pub(super) maps: MapKey,
     pub(super) geom: u64,
+    /// What it is a material of, by place among the placed.
+    pub(super) placed: Option<usize>,
     /// How its uvs lie on it, where its material asks.
     pub(super) laid: Option<wgpu::Buffer>,
     /// How curved and thick it is, where light gets into it.
@@ -44,6 +46,8 @@ pub(super) struct Item {
     pub(super) marked: bool,
     /// In the depth and normal pass.
     pub(super) prepass: bool,
+    /// `Look::firm`.
+    pub(super) firm: bool,
     /// In the wide view: the ground is too.
     pub(super) wide: bool,
     /// There, and something with a far side.
@@ -56,10 +60,9 @@ pub(super) struct Item {
 
 pub(super) struct ShadowCaster {
     pub(super) geom: u64,
+    pub(super) placed: usize,
     pub(super) laid: Option<wgpu::Buffer>,
     pub(super) inner: Option<wgpu::Buffer>,
-    /// The box it is inside, where that is known.
-    pub(super) within: Option<(Vec3, Vec3)>,
     pub(super) first_instance: u32,
     pub(super) instances: u32,
     pub(super) range: (u32, u32),
@@ -78,16 +81,21 @@ pub(super) struct ShadowCaster {
 }
 
 impl ShadowCaster {
-    /// The runs of copies that cast for a light: the first of each, and how many.
-    pub(super) fn copies(&self, light: usize) -> Vec<(u32, u32)> {
+    /// The copies that cast for a light, of those its map sees: all of them where nothing says which.
+    pub(super) fn copies(&self, light: usize, seen: Option<&[Run]>) -> Vec<Run> {
+        let mut spared = self.spares.iter().filter(|(_, lights)| lights & (1 << light) != 0).map(|s| s.0).peekable();
         let mut out = Vec::new();
-        let mut next = 0;
-        for (k, _) in self.spares.iter().filter(|(_, lights)| lights & (1 << light) != 0) {
-            out.push((next, k - next));
-            next = k + 1;
+        for run in seen.unwrap_or(&[Run { first: 0, count: self.instances }]) {
+            let (mut next, end) = (run.first, run.first + run.count);
+            while let Some(k) = spared.next_if(|k| *k < end) {
+                if k >= next {
+                    out.push(Run { first: next, count: k - next });
+                    next = k + 1;
+                }
+            }
+            out.push(Run { first: next, count: end - next });
         }
-        out.push((next, self.instances - next));
-        out.retain(|run| run.1 > 0);
+        out.retain(|run| run.count > 0);
         out
     }
 }
@@ -127,6 +135,8 @@ pub(super) struct Extent {
     /// The box everything drawn is inside. `None` where that isn't certain: a size in pixels, a sprite that turns to
     /// the camera, or vertices a shader, a pose or a program places.
     pub(super) inside: Option<(Vec3, Vec3)>,
+    /// A mesh may leave the box around it: nothing says how far its shader moves its vertices, or where a program puts them.
+    pub(super) loose: bool,
 }
 
 /// One draw's geometry and where its copies stand.
@@ -139,8 +149,9 @@ pub(super) struct Placed {
     /// The box one copy is inside, in its own space, and the one all are inside.
     pub(super) own: Option<(Vec3, Vec3)>,
     pub(super) within: Option<(Vec3, Vec3)>,
-    /// Whether nothing is drawn outside `within`.
-    sure: bool,
+    /// The box each copy stays in as it stands, for telling which views see it. `None` where that isn't certain, and for scattered
+    /// copies, whose sets know.
+    pub(super) boxes: Option<Vec<(Vec3, Vec3)>>,
     /// Something is drawn, and nothing says where.
     pub(super) lost: bool,
     /// Per material, and the copies that let lamps inside them through (`ShadowCaster::spares`); see `casters.rs`.
@@ -168,6 +179,8 @@ pub(super) struct Draws<'a> {
     pub(super) pending: Vec<Pending<'a>>,
     pub(super) meshes: Vec<GpuMesh>,
     pub(super) fields: Vec<Field>,
+    /// Which copies each view sees, once `cull` has asked.
+    pub(super) culled: Culled,
     /// What any item reads of the frame (`programs::USES_*`).
     pub(super) uses: u32,
 }
@@ -175,6 +188,14 @@ pub(super) struct Draws<'a> {
 impl Draws<'_> {
     pub(super) fn items(&self) -> impl Iterator<Item = &Item> {
         self.opaque.iter().chain(&self.readers).chain(&self.transparent)
+    }
+
+    /// The runs of a draw's copies that `view` sees. Nothing where all of them are to be drawn.
+    pub(super) fn seen(&self, field: Option<usize>, placed: Option<usize>, view: View) -> Option<&[Run]> {
+        match field {
+            Some(f) => Some(self.fields[f].runs(view)),
+            None => self.culled.runs(placed?, view),
+        }
     }
 
     /// The opaque items that leave the picture as it was with each `reflector` drawn again over itself: the reflectors,
@@ -200,6 +221,12 @@ impl Draws<'_> {
         Redrawn { items, afresh: false }
     }
 
+    /// The opaque items whose depth can all come before any of their light, with the picture the same. Something that blends and leaves
+    /// a depth keeps what it is over, however near what comes next is, so none after it.
+    pub(super) fn firm(&self) -> impl Iterator<Item = &Item> {
+        self.opaque.iter().take_while(|it| !(it.blends() && it.pipe.depth_write)).filter(|it| it.firm)
+    }
+
     fn has_flag(&self, item: &Item, flag: u32) -> bool {
         self.uniforms[item.uniform as usize].flags[1] & flag != 0
     }
@@ -222,10 +249,11 @@ impl Renderer3D {
     }
 
     /// Every draw's geometry, built if it is new, and how far all of it reaches.
-    pub(super) fn place(&mut self, scene: &Scene) -> (Vec<Placed>, Extent) {
+    pub(super) fn place(&mut self, scene: &Scene, programs: &Programs3D) -> (Vec<Placed>, Extent) {
         let mut placed = Vec::with_capacity(scene.draws.len());
         let mut bounds: Option<(Vec3, Vec3)> = None;
         let mut certain = true;
+        let mut loose = false;
         for (i, d) in scene.draws.iter().enumerate() {
             let mode = match d.kind {
                 DrawKind::Points => Mode::Points,
@@ -261,7 +289,8 @@ impl Renderer3D {
             }
             let instances: Vec<Mat4> =
                 if d.instances.is_empty() { vec![d.world] } else { d.instances.iter().map(|l| d.world * *l).collect() };
-            let reach = d.materials.iter().map(|m| m.reach()).fold(0.0, f32::max) / d.unit;
+            // An author's is in the mesh's own units, a height in metres.
+            let reach = d.materials.iter().map(|m| if m.surface.is_some() { Vec3::splat(m.reach()) } else { m.reach() / d.unit }).fold(Vec3::ZERO, Vec3::max);
             let sure = matches!(d.kind, DrawKind::Mesh | DrawKind::Line(_)) && d.deform.is_none() && d.indirect.is_none() && self.geoms[&geom].bounds.is_some()
                 && d.materials.iter().all(|m| m.surface.is_none() && m.reach() == 0.0);
             certain &= sure;
@@ -274,10 +303,18 @@ impl Renderer3D {
                 Some(c) => self.copies_box(c, &d.world),
                 None => moved.or(stated).or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - reach, hi + reach)),
             };
+            let stays = |m: &MaterialDesc| m.surface.as_ref().is_none_or(|s| s.reach > 0.0 || programs.get(&s.shader.program).is_some_and(|p| !p.uses(user_programs::HAS_VERTEX)));
+            let stays = d.materials.iter().all(stays) && match &d.geometry {
+                GeometryDesc::Gpu { .. } => stated.is_some() && d.indirect.is_none(),
+                _ => d.deform.is_none() || moved.is_some(),
+            };
+            loose |= mesh && !stays;
+            let mut boxes = (mode == Mode::Tri && mesh && d.copies.is_none() && stays && own.is_some()).then(|| Vec::with_capacity(instances.len()));
             let mut within: Option<(Vec3, Vec3)> = None;
             if let Some(own) = own {
                 for m in &instances {
                     let (lo, hi) = boxed(own, m);
+                    boxes.iter_mut().for_each(|b| b.push((lo, hi)));
                     if lo.is_finite() && hi.is_finite() {
                         within = Some(within.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
                     } else {
@@ -290,9 +327,9 @@ impl Renderer3D {
             }
             // Particles stand where a buffer says.
             let lost = d.particles.is_some() || (own.is_none() && matches!(d.geometry, GeometryDesc::Gpu { .. }));
-            placed.push(Placed { draw: i, geom, laid, folds, instances, own, within, sure, lost, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0, inside: false });
+            placed.push(Placed { draw: i, geom, laid, folds, instances, own, within, boxes, lost, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0, inside: false });
         }
-        (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain) })
+        (placed, Extent { span: bounds.map(|(a, b)| (b - a).max_element()), inside: bounds.filter(|_| certain), loose })
     }
 
     /// The scene's last draw is its ground, which came after all else was placed.
@@ -302,7 +339,7 @@ impl Renderer3D {
         let own = (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0));
         let (lo, hi) = boxed(own, &d.world);
         extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));
-        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, folds, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), sure: true, lost: false, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0, inside: false });
+        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, folds, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), boxes: Some(vec![(lo, hi)]), lost: false, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0, inside: false });
         shadows::Body { lo, hi, casts: false, receives: true, spares: 0, solid: false, scatters: false }
     }
 
@@ -326,6 +363,7 @@ impl Renderer3D {
             opaque.push(Item {
                 maps: NO_MAPS,
                 geom: 0,
+                placed: None,
                 laid: None,
                 inner: None,
                 folds: None,
@@ -349,6 +387,7 @@ impl Renderer3D {
                 glossy: false,
                 marked: false,
                 prepass: false,
+                firm: false,
                 wide: false,
                 closed: false,
                 through: false,
@@ -357,7 +396,7 @@ impl Renderer3D {
         }
 
         let mut models: HashMap<u32, u32> = HashMap::new();
-        for r in placed {
+        for (at, r) in placed.iter().enumerate() {
             let d = &scene.draws[r.draw];
             let g = &self.geoms[&r.geom];
             let first = instances.len() as u32;
@@ -589,6 +628,7 @@ impl Renderer3D {
                     let item = Item {
                         maps: dressed.keys,
                         geom: r.geom,
+                        placed: Some(at),
                         laid: laid.clone().filter(|_| reads_lay),
                         inner: inner.clone(),
                         folds: r.folds.filter(|_| m.folds(lines)).map(|f| felt_key(f, stack::reaches(m, g.bounds, d.unit))),
@@ -612,6 +652,7 @@ impl Renderer3D {
                         glossy: look.glossy,
                         marked: look.marked,
                         prepass: look.prepass,
+                        firm: look.firm,
                         wide,
                         closed,
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
@@ -619,9 +660,6 @@ impl Renderer3D {
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
                     stats.draws += 1;
-                    if !lines && field.is_none() {
-                        stats.triangles += (range.1 / 3) as u64 * copies as u64;
-                    }
                     if look.reads {
                         readers.push(item)
                     } else if m.transparent {
@@ -636,9 +674,9 @@ impl Renderer3D {
                     let moves = user.filter(|u| pending[*u].program.uses(user_programs::HAS_VERTEX) || d.particles.is_some() || field.is_some());
                     casters.push(ShadowCaster {
                         geom: r.geom,
+                        placed: at,
                         laid: laid.clone().filter(|_| reads_lay),
                         inner,
-                        within: r.within.filter(|_| r.sure),
                         first_instance: first,
                         instances: copies,
                         range,
@@ -659,7 +697,7 @@ impl Renderer3D {
         let back_to_front = |a: &Item, b: &Item| cmp(&a.render_order, &b.render_order).then(cmp(&b.z, &a.z)).then(a.order.cmp(&b.order));
         transparent.sort_by(back_to_front);
         readers.sort_by(back_to_front);
-        Draws { instances, uniforms, opaque, readers, transparent, casters, staged, pending, meshes, fields, uses }
+        Draws { instances, uniforms, opaque, readers, transparent, casters, staged, pending, meshes, fields, culled: Culled::default(), uses }
     }
 }
 
@@ -701,4 +739,19 @@ fn what_no_part_covers_is_drawn_with_the_meshs_own_material() {
     assert_eq!(of(&[(0, 3, "a"), (3, 9, "b")]), [(0, (0, 12))]);
     assert_eq!(of(&[(0, 90, "lid"), (20, 5, "lid")]), [(1, (0, 12))]);
     assert_eq!(of(&[]), [(0, (0, 12))]);
+}
+
+#[test]
+fn a_lamp_gets_past_the_copies_that_let_it_out() {
+    let caster = |spares: &[(u32, u32)]| ShadowCaster { geom: 0, placed: 0, laid: None, inner: None, first_instance: 0, instances: 9, range: (0, 3), user: None, dressed: None, shape: MESH_SHAPE, field: None, indirect: None, mesh: None, scatters: false, spares: spares.to_vec() };
+    let runs = |c: &ShadowCaster, light: usize, seen: Option<&[Run]>| c.copies(light, seen).iter().map(|r| (r.first, r.count)).collect::<Vec<_>>();
+    let seen = [Run { first: 0, count: 3 }, Run { first: 5, count: 4 }];
+    assert_eq!(runs(&caster(&[]), 0, None), [(0, 9)]);
+    assert_eq!(runs(&caster(&[]), 0, Some(&seen)), [(0, 3), (5, 4)]);
+    let c = caster(&[(0, 1), (4, 1), (5, 3), (7, 1)]);
+    assert_eq!(runs(&c, 0, None), [(1, 3), (6, 1), (8, 1)]);
+    assert_eq!(runs(&c, 0, Some(&seen)), [(1, 2), (6, 1), (8, 1)]);
+    assert_eq!(runs(&c, 1, Some(&seen)), [(0, 3), (6, 3)]);
+    assert_eq!(runs(&c, 2, Some(&seen)), [(0, 3), (5, 4)]);
+    assert!(runs(&c, 0, Some(&[])).is_empty());
 }

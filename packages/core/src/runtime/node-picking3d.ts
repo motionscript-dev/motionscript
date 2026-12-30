@@ -7,7 +7,7 @@ import { fieldOfView3D, resolveCameraPlacement, type CameraData3D } from "@/rend
 import type { Scene3D, Scene3DOp } from "@/render3d/scene3d";
 import type { Transform3D } from "@/render3d/transform";
 import {
-    geometryBounds3D, transformBox3, unionBox3, centeredBox3, corners3, type Box3,
+    geometryBounds3D, instancesBox3, transformBox3, unionBox3, centeredBox3, corners3, type Box3,
 } from "@/render3d/bounds3d";
 import { scatterBounds3D } from "@/render3d/scatter";
 import {
@@ -125,6 +125,12 @@ export interface Node3DFrame {
     bounds: Box3 | null;
     /** The same, in the scene's own frame: where the node stands, for placing something beside or in front of it. */
     sceneBounds: Box3 | null;
+    /** From the node's own frame to the scene's: 16 numbers, column by column. */
+    matrix: readonly number[];
+    /** From the frame its position is in to the scene's. `null` where that is no matrix: a parent with coordinates of its own. */
+    parentMatrix: readonly number[] | null;
+    /** Whether it or anything in it draws, so that {@link PlaybackController.outlineNodes} has a shape to go round. Not so for a light. */
+    drawn: boolean;
 }
 
 const ORIGIN_3D: Vector3 = { x: 0, y: 0, z: 0 };
@@ -165,6 +171,9 @@ export function projectNode3D(
         localPoints: project(own, localPoints),
         bounds: projection.localBounds,
         sceneBounds: projection.boxes.get(entry.node.id) ?? null,
+        matrix: own,
+        parentMatrix: place ? null : parent,
+        drawn: drawnKeys(canvas, () => true).has(entry.node.id),
     };
 }
 
@@ -209,6 +218,44 @@ export function pickNode3D(
     tolerance: number,
     path: string,
 ): NodeBox | null {
+    return pickWhere(canvas, frame, point, tolerance, path, () => true);
+}
+
+/** {@link pickNode3D} among the nodes the renderer cannot find by their surface: ones drawn in lines or particles alone. */
+/** @internal */
+export function pickFaint3D(canvas: Viewport3D, frame: Canvas3DFrame, point: Vector2, tolerance: number, path: string): NodeBox | null {
+    const surfaces = drawnKeys(canvas, (op) => !isFaint(op));
+    return pickWhere(canvas, frame, point, tolerance, path, (node) => !surfaces.has(node.id));
+}
+
+/** The nodes that draw one of those `among`, or that something in them does. A hidden one draws nothing. */
+function drawnKeys(canvas: Viewport3D, among: (op: Scene3DOp) => boolean): Set<string> {
+    const keys = new Set<string>();
+    const open: { key?: string; shown: boolean }[] = [];
+    for (const op of canvas._scene3D()?.ops() ?? []) {
+        if (op.kind === "push") open.push({ key: op.transform?.key, shown: op.transform?.visible !== false && open.at(-1)?.shown !== false });
+        else if (op.kind === "pop") open.pop();
+        else if (op.kind !== "light" && op.kind !== "camera" && open.at(-1)?.shown && among(op)) {
+            for (const { key } of open) if (key !== undefined) keys.add(key);
+        }
+    }
+    return keys;
+}
+
+const FAINT: ReadonlySet<Scene3DOp["kind"]> = new Set<Scene3DOp["kind"]>(["line", "points", "particles", "volume"]);
+
+function isFaint(op: Scene3DOp): boolean {
+    return FAINT.has(op.kind) || ("material" in op && (op.material as { wireframe?: boolean } | undefined)?.wireframe === true);
+}
+
+function pickWhere(
+    canvas: Viewport3D,
+    frame: Canvas3DFrame,
+    point: Vector2,
+    tolerance: number,
+    path: string,
+    among: (node: Node3D) => boolean,
+): NodeBox | null {
     const projection = canvas3DProjection(canvas);
     if (!projection) return null;
 
@@ -225,7 +272,7 @@ export function pickNode3D(
     let bestDepth = -Infinity;
     for (const entry of nodes3DOf(canvas, path)) {
         const world = projection.boxes.get(entry.node.id);
-        if (!world) continue;
+        if (!world || !among(entry.node)) continue;
         const projected = projectBox3(world, projection);
         if (!projected) continue;
         if (!rectContains(projected.rect, local, tolerance)) continue;
@@ -438,14 +485,8 @@ function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4, around?: B
     if (!local) return null;
 
     if (op.kind === "instances") {
-        /**
-         * Every instance is placed inside the op's own transform, so the union is taken in that space and mapped out
-         * once.
-         */
-        let box: Box3 | null = null;
-        for (const instance of op.instances) {
-            box = unionBox3(box, transformBox3(local, transformMatrix4(instance, null)));
-        }
+        // Every instance is placed inside the op's own transform, so the union is taken in that space and mapped out once.
+        const box = instancesBox3(local, op.instances);
         return box ? transformBox3(box, matrix) : null;
     }
 

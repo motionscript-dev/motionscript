@@ -3,8 +3,9 @@
 
 use std::rc::Weak;
 
+use super::compiled::{Of, Program, Stage};
 use super::*;
-use crate::passes::{self, Over};
+use crate::passes;
 use crate::programs::Program3D;
 use crate::scene::read_looks;
 
@@ -17,6 +18,8 @@ pub(super) struct Look {
     /// Reads what is behind it, so it is drawn after that, and over it.
     pub(super) reads: bool,
     pub(super) prepass: bool,
+    /// Covers all it is in front of, without holes, so that its depth can come before its light.
+    pub(super) firm: bool,
     /// Leaves no depth for the passes after, and has one: it may be what is seen (`fs_through`).
     pub(super) through: bool,
     /// Smooth enough, somewhere, for a screen-space reflection to show.
@@ -47,6 +50,7 @@ impl Look {
             blend,
             reads,
             prepass,
+            firm: prepass && !m.cuts() && own & user_programs::DISCARDS == 0,
             through: !m.depth_write && kind != DrawKind::Volume && blend < 3,
             // A ray is looked for from the depth and normals pass, which an opaque item without depth isn't in.
             glossy: shading == 1 && !lines && (prepass || reads || m.transparent) && smooth,
@@ -147,39 +151,6 @@ pub(super) mod does {
     pub const BOUNCE: u32 = 4096;
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
-enum Program {
-    Draw(PipeKey),
-    Shadow(VertexShape),
-    /// Of a mesh its heights move, or one that is cut out (true).
-    DressedShadow(bool, VertexShape),
-    Over(Over),
-    /// One of indirect light's (`indirect::PASSES`).
-    Indirect(usize),
-    /// With an author's shader.
-    User(Of, PipeKey),
-    /// The shadow of what an author's shader moves.
-    UserShadow(Of, VertexShape),
-}
-
-/// An author's shader, itself.
-#[derive(Clone)]
-struct Of(Rc<Program3D>);
-
-impl PartialEq for Of {
-    fn eq(&self, other: &Of) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl Eq for Of {}
-
-impl std::hash::Hash for Of {
-    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
-        Rc::as_ptr(&self.0).hash(h);
-    }
-}
-
 /// Something that is going to be drawn with an author's shader. The renderer that added the shader lets go of it.
 struct UserLook {
     words: Vec<u32>,
@@ -197,11 +168,10 @@ pub(super) struct Ahead {
     user_looks: Vec<UserLook>,
     said: std::collections::HashSet<Vec<u32>>,
     does: u32,
-    /// Something new is known since `making` was worked out.
-    news: bool,
-    making: Vec<Program>,
+    /// Something new is known since `take_news`.
+    pub(super) news: bool,
     /// What frames end up in.
-    canvas: Option<wgpu::TextureFormat>,
+    pub(super) canvas: Option<wgpu::TextureFormat>,
 }
 
 impl Ahead {
@@ -209,7 +179,12 @@ impl Ahead {
         Ahead { canvas: Some(canvas), ..Default::default() }
     }
 
-    fn programs(&self) -> Vec<Program> {
+    /// All that takes, if there is any news. `first`: a frame may lay its depth down before its light (`Shared3D::depth_first`).
+    pub(super) fn take_news(&mut self, first: bool) -> Vec<Program> {
+        if std::mem::take(&mut self.news) { self.programs(first) } else { Vec::new() }
+    }
+
+    fn programs(&self, first: bool) -> Vec<Program> {
         let own = self.looks.iter().map(|(kind, m, copies)| (kind, m, copies, None));
         let users = self.user_looks.iter().filter_map(|u| Some((&u.kind, &u.material, &u.copies, Some(Of(u.program.upgrade()?)))));
         let looks: Vec<(DrawKind, &MaterialDesc, Look, Option<Of>)> = own
@@ -269,7 +244,7 @@ impl Ahead {
             // As `Mirror::sees` has it.
             let unseen = own || m.surface.as_ref().is_some_and(|s| s.mirror) || uses(program, user_programs::USES_COLOR | user_programs::USES_DEPTH | user_programs::USES_MIRROR);
             let draw = |key: PipeKey| match program {
-                Some(p) => Program::User(p.clone(), key),
+                Some(p) => Program::User(p.clone(), Stage::Draw(key)),
                 None => Program::Draw(key),
             };
             for (side, _) in look.sides {
@@ -285,6 +260,10 @@ impl Ahead {
                             out.push(draw(PipeKey { into: *into, ..pipe }));
                         }
                     }
+                }
+                if look.firm && first {
+                    // One that is mirrored winds the other way, and has its own once it is drawn (`Shared3D::spare`).
+                    out.push(draw(look.pipe(*side, false).first()));
                 }
                 if look.through && on(does::LENS_BLUR) {
                     out.push(draw(pipe.through()));
@@ -306,7 +285,7 @@ impl Ahead {
             if on(does::SHADOWS) && matches!(kind, DrawKind::Mesh | DrawKind::Particles) && !look.pipe.lines {
                 let shape = look.pipe.shape;
                 let moved = |p: &&Of| p.0.uses(user_programs::HAS_VERTEX) || *kind == DrawKind::Particles || shape.copies;
-                out.push(if let Some(p) = program.as_ref().filter(moved) { Program::UserShadow(p.clone(), shape) } else if m.cut_out() || shape.copies || *kind == DrawKind::Mesh && m.moves(false) { Program::DressedShadow(m.cut_out(), shape) } else { Program::Shadow(shape) });
+                out.push(if let Some(p) = program.as_ref().filter(moved) { Program::User(p.clone(), Stage::Shadow(shape)) } else if m.cut_out() || shape.copies || *kind == DrawKind::Mesh && m.moves(false) { Program::DressedShadow(m.cut_out(), shape) } else { Program::Shadow(shape) });
             }
         }
         out
@@ -333,96 +312,6 @@ impl Shared3D {
         })?;
         ahead.learn(does);
         Ok(())
-    }
-
-    /// Whether there may be something to compile for what is going to be drawn.
-    pub fn unprepared(&self) -> bool {
-        self.ahead.borrow().news
-    }
-
-    /// How many pipelines there are for drawing scenes with, but for user shaders' own.
-    pub fn compiled(&self) -> usize {
-        let indirect = self.indirect.get().map_or(0, |i| i.pipelines.iter().filter(|p| p.get().is_some()).count());
-        indirect + self.passes.count() + self.pipelines.lock().unwrap().len() + self.shadow_pipelines.lock().unwrap().len() + self.dressed_shadow_pipelines.borrow().len()
-    }
-
-    /// Works out what is missing for all that is known to be drawn, and how many pipelines that is; [`make`](Self::make) compiles them.
-    pub fn missing(&self) -> usize {
-        let mut ahead = self.ahead.borrow_mut();
-        ahead.news = false;
-        let mut seen = std::collections::HashSet::new();
-        let programs = ahead.programs().into_iter().filter(|p| {
-            seen.insert(p.clone())
-                && !match p {
-                    Program::Draw(key) => self.pipelines.lock().unwrap().contains_key(key),
-                    Program::Shadow(shape) => self.shadow_pipelines.lock().unwrap().contains_key(shape),
-                    Program::DressedShadow(cut, shape) => self.dressed_shadow_pipelines.borrow().contains_key(&(*cut, *shape)),
-                    Program::Over(over) => self.passes.has(*over),
-                    Program::Indirect(i) => self.indirect().pipelines[*i].get().is_some(),
-                    Program::User(p, key) => p.0.has(user::key_of(key)),
-                    Program::UserShadow(p, shape) => p.0.has(user::key_of(("shadow", shape))),
-                }
-        });
-        let making: Vec<Program> = programs.collect();
-        ahead.making = making;
-        ahead.making.len()
-    }
-
-    /// Compiles what was `missing`, in the same order each time. Without `keep` they are thrown away, for a host that
-    /// takes their descriptors from the device and has it compile them on its own time.
-    pub fn make(&self, keep: bool) {
-        let making = if keep { std::mem::take(&mut self.ahead.borrow_mut().making) } else { self.ahead.borrow().making.clone() };
-        for program in making {
-            match program {
-                Program::Draw(key) => {
-                    let made = self.make_pipeline(key, &self.pipe_layout, None);
-                    if keep {
-                        self.pipelines.lock().unwrap().entry(key).or_insert(made);
-                    }
-                }
-                Program::Shadow(shape) => {
-                    let made = self.make_shadow_pipeline(shape);
-                    if keep {
-                        self.shadow_pipelines.lock().unwrap().entry(shape).or_insert(made);
-                    }
-                }
-                Program::DressedShadow(cut, shape) => {
-                    let made = self.make_dressed_shadow(cut, shape);
-                    if keep {
-                        self.dressed_shadow_pipelines.borrow_mut().entry((cut, shape)).or_insert(made);
-                    }
-                }
-                Program::Over(over) => {
-                    let made = self.passes.make(over);
-                    if keep {
-                        self.passes.keep(over, made);
-                    }
-                }
-                Program::Indirect(i) => {
-                    let made = self.make_indirect(i);
-                    if keep {
-                        self.indirect().pipelines[i].get_or_init(|| made);
-                    }
-                }
-                // One the GPU refuses is told of by the frame that draws with it.
-                Program::User(Of(p), key) => {
-                    let make = || self.make_user_pipeline(&p, key);
-                    if keep {
-                        let _ = p.pipeline(&self.device, user::key_of(key), make);
-                    } else {
-                        make();
-                    }
-                }
-                Program::UserShadow(Of(p), shape) => {
-                    let make = || self.make_user_shadow(&p, shape);
-                    if keep {
-                        let _ = p.pipeline(&self.device, user::key_of(("shadow", shape)), make);
-                    } else {
-                        make();
-                    }
-                }
-            }
-        }
     }
 
     /// A frame has done `what`: the next may do it to something new.

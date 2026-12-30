@@ -1,0 +1,258 @@
+//! What a surface's scenes have been drawn with, and the same in words: a host keeps them, and has it all compiled before those
+//! scenes are drawn again on another day. They are read by the build that wrote them alone.
+
+use std::collections::hash_map::Entry;
+
+use super::compiled::Of;
+use super::*;
+use crate::passes::{self, Over};
+
+/// Pipelines by the frame that was first drawn with them.
+#[derive(Default)]
+pub struct Drawn {
+    programs: HashMap<Program, u32>,
+    frame: u32,
+}
+
+impl Drawn {
+    pub(super) fn note(&mut self, program: &Program) {
+        if let Entry::Vacant(new) = self.programs.entry(program.clone()) {
+            new.insert(self.frame);
+        }
+    }
+
+    pub fn next_frame(&mut self) {
+        self.frame += 1;
+    }
+
+    /// An author's shader is gone.
+    pub fn forget(&mut self, gone: &Rc<user_programs::Program3D>) {
+        self.programs.retain(|p, _| !matches!(p, Program::User(of, _) if Rc::ptr_eq(&of.0, gone)));
+    }
+}
+
+const DRAW: u32 = 0;
+const SHADOW: u32 = 1;
+const DRESSED_SHADOW: u32 = 2;
+const TOLD: u32 = 3;
+const OVER: u32 = 4;
+const INDIRECT: u32 = 5;
+const USER: u32 = 6;
+const SKY: u32 = 7;
+const POST: u32 = 8;
+
+const TELLINGS: [Told; 4] = [Told::Object, Told::Material, Told::Share, Told::Shown];
+const PASSES: [Into; 8] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through];
+
+struct Words<'a>(std::slice::Iter<'a, u32>);
+
+impl Words<'_> {
+    fn u(&mut self) -> Option<u32> {
+        self.0.next().copied()
+    }
+
+    fn of<T: Copy>(&mut self, all: &[T]) -> Option<T> {
+        all.get(self.u()? as usize).copied()
+    }
+}
+
+fn place<T: PartialEq>(all: &[T], one: &T) -> Option<u32> {
+    all.iter().position(|a| a == one).map(|i| i as u32)
+}
+
+fn flags(all: &[bool]) -> u32 {
+    all.iter().enumerate().map(|(i, on)| (*on as u32) << i).sum()
+}
+
+fn write_shape(s: &VertexShape, out: &mut Vec<u32>) {
+    let VertexShape { shared_instance, gpu, laid, within, copies } = *s;
+    out.push(flags(&[shared_instance, laid, within, copies, gpu.is_some()]));
+    out.extend(gpu.into_iter().flat_map(|(stride, position, normal, uv)| [stride, position, normal, uv]));
+}
+
+fn read_shape(w: &mut Words) -> Option<VertexShape> {
+    let on = w.u()?;
+    let has = |i: u32| on >> i & 1 != 0;
+    let gpu = if has(4) { Some((w.u()?, w.u()?, w.u()?, w.u()?)) } else { None };
+    Some(VertexShape { shared_instance: has(0), laid: has(1), within: has(2), copies: has(3), gpu })
+}
+
+fn write_key(k: &PipeKey, out: &mut Vec<u32>) {
+    let PipeKey { lines, cull, cw, blend, depth_write, depth_test, background, into, bias, shape, reflections, shadows, areas, mapped, layered, stacked, rich, worn, broken, scatter, cuts } = *k;
+    out.push(flags(&[lines, cw, depth_write, depth_test, background, reflections, shadows, areas, mapped, layered, stacked, rich, worn, broken, scatter, cuts]));
+    out.extend([cull as u32, blend as u32, place(&PASSES, &into).unwrap_or(0), bias.0 as u32, bias.1]);
+    write_shape(&shape, out);
+}
+
+fn read_key(w: &mut Words) -> Option<PipeKey> {
+    let on = w.u()?;
+    let has = |i: u32| on >> i & 1 != 0;
+    Some(PipeKey {
+        lines: has(0),
+        cw: has(1),
+        depth_write: has(2),
+        depth_test: has(3),
+        background: has(4),
+        reflections: has(5),
+        shadows: has(6),
+        areas: has(7),
+        mapped: has(8),
+        layered: has(9),
+        stacked: has(10),
+        rich: has(11),
+        worn: has(12),
+        broken: has(13),
+        scatter: has(14),
+        cuts: has(15),
+        cull: w.u()? as u8,
+        blend: w.u()? as u8,
+        into: w.of(&PASSES)?,
+        bias: (w.u()? as i32, w.u()?),
+        shape: read_shape(w)?,
+    })
+}
+
+/// `shader`: where an author's shader is among those the words are written with; none leaves out what draws with it.
+fn write(program: &Program, overs: &[Over], shader: &impl Fn(&Of) -> Option<u32>) -> Option<Vec<u32>> {
+    let mut out = Vec::new();
+    match program {
+        Program::Draw(key) => {
+            out.push(DRAW);
+            write_key(key, &mut out);
+        }
+        Program::Shadow(shape) => {
+            out.push(SHADOW);
+            write_shape(shape, &mut out);
+        }
+        Program::DressedShadow(cut, shape) => {
+            out.extend([DRESSED_SHADOW, *cut as u32]);
+            write_shape(shape, &mut out);
+        }
+        Program::Told(told, key) => {
+            out.extend([TOLD, place(&TELLINGS, told)?]);
+            write_key(key, &mut out);
+        }
+        Program::Over(over) => out.extend([OVER, place(overs, over)?]),
+        Program::Indirect(i) => out.extend([INDIRECT, *i as u32]),
+        Program::User(of, stage) => {
+            out.extend([USER, shader(of)?]);
+            match stage {
+                Stage::Draw(key) => {
+                    out.push(DRAW);
+                    write_key(key, &mut out);
+                }
+                Stage::Shadow(shape) => {
+                    out.push(SHADOW);
+                    write_shape(shape, &mut out);
+                }
+                Stage::Told(told, key) => {
+                    out.extend([TOLD, place(&TELLINGS, told)?]);
+                    write_key(key, &mut out);
+                }
+                Stage::Sky => out.push(SKY),
+                Stage::Post => out.push(POST),
+            }
+        }
+    }
+    Some(out)
+}
+
+fn read(w: &mut Words, overs: &[Over], shader: &impl Fn(u32) -> Option<Of>) -> Option<Program> {
+    Some(match w.u()? {
+        DRAW => Program::Draw(read_key(w)?),
+        SHADOW => Program::Shadow(read_shape(w)?),
+        DRESSED_SHADOW => Program::DressedShadow(w.u()? != 0, read_shape(w)?),
+        TOLD => Program::Told(w.of(&TELLINGS)?, read_key(w)?),
+        OVER => Program::Over(w.of(overs)?),
+        INDIRECT => Program::Indirect(w.u().map(|i| i as usize).filter(|i| *i < indirect::PASSES.len())?),
+        USER => {
+            let of = shader(w.u()?)?;
+            let stage = match w.u()? {
+                DRAW => Stage::Draw(read_key(w)?),
+                SHADOW => Stage::Shadow(read_shape(w)?),
+                TOLD => Stage::Told(w.of(&TELLINGS)?, read_key(w)?),
+                SKY => Stage::Sky,
+                POST => Stage::Post,
+                _ => return None,
+            };
+            Program::User(of, stage)
+        }
+        _ => return None,
+    })
+}
+
+impl Shared3D {
+    /// Has what is drawn from now on noted in `drawn`, which takes the place of whatever it was noted in.
+    pub fn note_in(&self, drawn: &mut Drawn) {
+        std::mem::swap(drawn, &mut *self.compiled.drawn.borrow_mut());
+    }
+
+    /// `drawn` in words, each pipeline's after how many there are, those of the first frame first and in one frame those that take
+    /// longest to compile. `shaders`: the ids an author's shaders have in `programs`; the words name one by its place among them.
+    pub fn write_drawn(&self, drawn: &Drawn, programs: &Programs3D, shaders: &[u32]) -> Vec<u32> {
+        let overs = self.overs();
+        let shader = |of: &Of| shaders.iter().position(|id| programs.get(id).is_some_and(|p| Rc::ptr_eq(p, &of.0))).map(|i| i as u32);
+        let mut all: Vec<_> = drawn.programs.iter().filter(|(p, _)| self.known(p).is_some_and(|made| made.is_ok())).collect();
+        all.sort_by_key(|(p, frame)| (**frame, std::cmp::Reverse(p.cost())));
+        let words = all.into_iter().filter_map(|(p, _)| write(p, &overs, &shader));
+        words.flat_map(|w| std::iter::once(w.len() as u32).chain(w)).collect()
+    }
+
+    /// Has what [`write_drawn`](Self::write_drawn) wrote compiled, in its order. What can't be read is left out: a frame that lacks it asks for it.
+    pub fn prepare_drawn(&self, words: &[u32], programs: &Programs3D, shaders: &[u32]) {
+        let overs = self.overs();
+        let shader = |i: u32| programs.get(shaders.get(i as usize)?).cloned().map(Of);
+        let mut rest = words;
+        while let Some((n, tail)) = rest.split_first() {
+            let (one, tail) = tail.split_at((*n as usize).min(tail.len()));
+            rest = tail;
+            if let Some(program) = read(&mut Words(one.iter()), &overs, &shader) {
+                self.want(program);
+            }
+        }
+    }
+
+    fn overs(&self) -> Vec<Over> {
+        self.ahead.borrow().canvas.map_or_else(Vec::new, passes::all)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
+
+    fn key() -> PipeKey {
+        let shape = VertexShape { gpu: Some((48, 0, 16, 32)), laid: true, ..MESH_SHAPE };
+        PipeKey { cull: 1, cw: true, blend: 2, into: Into::WideLit, bias: (-3, 1.5f32.to_bits()), shape, shadows: true, stacked: true, cuts: true, ..BACKGROUND }
+    }
+
+    #[test]
+    fn what_is_written_is_read_back() {
+        let overs = passes::all(FORMAT);
+        let mut all = vec![
+            Program::Draw(key()),
+            Program::Draw(BACKGROUND),
+            Program::Shadow(MESH_SHAPE),
+            Program::DressedShadow(true, key().shape),
+            Program::Told(Told::Shown, key()),
+            Program::Indirect(3),
+        ];
+        all.extend(overs.iter().map(|over| Program::Over(*over)));
+        for program in all {
+            let words = write(&program, &overs, &|_| None).unwrap();
+            let mut left = Words(words.iter());
+            assert!(read(&mut left, &overs, &|_| None) == Some(program));
+            assert_eq!(left.u(), None);
+        }
+    }
+
+    #[test]
+    fn words_of_another_build_are_left_out() {
+        let overs = passes::all(FORMAT);
+        for words in [&[][..], &[99], &[DRAW, 1], &[INDIRECT, 5], &[OVER, 99], &[USER, 0, SKY]] {
+            assert!(read(&mut Words(words.iter()), &overs, &|_| None).is_none());
+        }
+    }
+}

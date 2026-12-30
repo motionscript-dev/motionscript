@@ -64,7 +64,7 @@ export type Graphics3DOp =
         material: Material3D;
         parts?: MaterialParts3D;
         misfits?: Readonly<Record<string, unknown>>;
-        /** Per-instance placement. Length drives the instance count. */
+        /** Per-instance placement. Length drives the instance count. The same array is taken to hold the same placements: give a new one when they change. */
         instances: readonly Transform3D[];
         /** Per-instance tint. Needs a material that reads instance colour. */
         colors?: readonly Color[];

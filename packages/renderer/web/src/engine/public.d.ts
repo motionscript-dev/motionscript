@@ -333,7 +333,6 @@ export type HostRenderContext = EngineRenderContext & {
     readPixels(): Promise<Uint8Array>;
     /** What this context draws on (the `HostRendererOptions.createSurface` result), for a host that drives it beyond a readback. */
     readonly hostSurface: HostSurface;
-    whenShadersReady(): Promise<void>;
 };
 
 export interface HostRendererOptions {

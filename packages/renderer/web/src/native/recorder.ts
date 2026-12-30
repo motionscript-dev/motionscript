@@ -183,11 +183,16 @@ export class RecordingRenderer {
         this.out.recordWords(REC.SCENE3D, [id, width, height], words instanceof Uint32Array ? words : Uint32Array.from(words));
     }
 
-    /** An export has no playback to hold up: the host compiles each pipeline as it draws with it. */
-    missing3d(): number {
+    /** The host that replays the stream compiles each pipeline as it draws with it. */
+    unprepared3d(): boolean {
+        return false;
+    }
+    lacking3d(): number {
         return 0;
     }
-    make3d(_keep: boolean) {}
+    prepare(): boolean {
+        return true;
+    }
 
     set_surface(id: number, root: number, width: number, height: number) {
         this.out.record(REC.SURFACE, [id, root, width, height]);

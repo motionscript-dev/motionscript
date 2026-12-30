@@ -413,6 +413,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
     flag(mentions(source, "scene_depth") || matches!(kind, KIND_VOLUME | KIND_AIR), USES_DEPTH);
     flag(mentions(source, "reflection"), USES_MIRROR);
     flag(mentions(source, "time") || mentions(source, "clock"), USES_TIME);
+    flag(mentions(source, "discard") || kind == KIND_VOLUME, DISCARDS);
 
     let mut out = String::new();
     let types = &packed.types;

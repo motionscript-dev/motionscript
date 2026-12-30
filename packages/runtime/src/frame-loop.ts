@@ -345,7 +345,9 @@ export async function renderTimeline<TAudio>(
             for (let f = start; f < end; f++) {
                 signal?.throwIfAborted();
 
-                await assetManager.loadAt(f, { ahead: "start" });
+                const loaded = assetManager.loadAt(f);
+                assetManager.prefetch(f);
+                await loaded;
                 await drawFrame(harness, stateEvaluator, measurer, f, plan, seen, params.onIssue);
                 drainIssues(renderContext, seen, params.onIssue, assetManager.loadIssues(f));
 

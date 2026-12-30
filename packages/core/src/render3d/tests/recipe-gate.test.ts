@@ -13,7 +13,7 @@ import { FakeAudioSink, FakeStorageAdapter, asStorage, makeAssetTimelineResult }
 
 /**
  * How the gate a GLB waits behind treats a geometry built from a recipe, keyed by the recipe's hash: one build for a
- * recipe that holds still, and one per frame, all of them before the first frame, for one a tween changes.
+ * recipe that holds still, and one per frame for one a tween changes, of which the first frame waits for its own.
  */
 
 const Wall = component3d({
@@ -29,7 +29,7 @@ const Wall = component3d({
 
 const catalog = () => new ManifestAssetCatalog({ image: {}, video: {}, audio: {}, font: {} });
 
-async function buildsBeforeFrameZero(seconds: number, tweened: boolean, ahead: "wait" | "start" = "wait"): Promise<{ keys: number; built: number }> {
+async function buildsAtFrameZero(seconds: number, tweened: boolean): Promise<{ keys: number; first: number; ahead: number }> {
     const doc = project([track("a", comp(
         [node("view", "canvas3d", { width: 100, height: 50 }), node("wall", "recipeWall", {}, "view")],
         tweened ? [{ target: "wall", type: "grow", args: {}, duration: seconds }] : [],
@@ -43,25 +43,29 @@ async function buildsBeforeFrameZero(seconds: number, tweened: boolean, ahead: "
     let built = 0;
     Object.assign(storage, { loadResource3D: async () => { built++; } });
     const manager = new AssetManager(makeAssetTimelineResult({ assets, tracks: [] }), asStorage(storage), new FakeAudioSink());
-    await manager.loadAt(0, { ahead });
+    await manager.loadAt(0);
+    const first = built;
+    manager.prefetch(0);
     store.dispose();
-    return { keys: [...records.keys()].filter((k) => k.startsWith("3d:gltf:recipe:")).length, built };
+    return { keys: [...records.keys()].filter((k) => k.startsWith("3d:gltf:recipe:")).length, first, ahead: built - first };
 }
 
 describe("a recipe behind the model gate", () => {
     it("builds a still recipe once", async () => {
-        expect(await buildsBeforeFrameZero(3, false)).toEqual({ keys: 1, built: 1 });
+        expect(await buildsAtFrameZero(3, false)).toEqual({ keys: 1, first: 1, ahead: 0 });
     });
 
-    it("builds every frame of a tweened recipe before the first frame draws", async () => {
-        const { keys, built } = await buildsBeforeFrameZero(3, true);
+    it("holds the first frame for its own form of a tweened recipe, and builds the rest behind it", async () => {
+        const { keys, first, ahead } = await buildsAtFrameZero(3, true);
         expect(keys).toBeGreaterThanOrEqual(30);
-        expect(built).toBe(keys);
+        // Its own, and the next frame's.
+        expect(first).toBe(2);
+        expect(first + ahead).toBe(keys);
     });
 
     it("opens at most 120 frames ahead", async () => {
-        const { keys, built } = await buildsBeforeFrameZero(20, true);
-        expect(built).toBe(121);
-        expect(keys).toBeGreaterThan(built);
+        const { keys, first, ahead } = await buildsAtFrameZero(20, true);
+        expect(first + ahead).toBe(121);
+        expect(keys).toBeGreaterThan(121);
     });
 });

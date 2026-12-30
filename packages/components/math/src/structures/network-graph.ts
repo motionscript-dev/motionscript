@@ -91,6 +91,7 @@ export type GraphValues = Values<typeof state>;
 /**
  * Vertices and the edges between them, arranged by a rule (circle, springs, tree,
  * grid). Its `fill` is the vertices and its `stroke` the edges. (`layout` is every node's own box.)
+ * @deprecated Draw the vertices as ellipses and the edges as paths. Remove in 3.0.0.
  */
 export const NetworkGraph = component2d({
     key: "networkGraph",

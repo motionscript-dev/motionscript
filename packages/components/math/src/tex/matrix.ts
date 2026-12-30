@@ -69,7 +69,10 @@ const state = {
     }),
 };
 
-/** A matrix typeset from its entries inside its brackets; each entry is a formula part, addressable by its source. */
+/**
+ * A matrix typeset from its entries inside its brackets; each entry is a formula part, addressable by its source.
+ * @deprecated Use {@link Latex} with a `bmatrix`. Remove in 3.0.0.
+ */
 export const LatexMatrix = formula(component2d({
     key: "latexMatrix",
     state,

@@ -2,9 +2,10 @@
 // context mounted on a <canvas>, with the preview knobs a host sets (pixel
 // ratio, view, frame, clipToFrame, frameBackground).
 
-import { type DrawnMaterialPlace, renderIssueKey, type RenderIssue, type Size2D, type SvgExport, type SvgExportOptions, type TextBlockLayout, type TextState } from "@motionscript/core";
+import { type DrawnMaterialPlace, renderIssueKey, type RenderIssue, type ShaderList, type Size2D, type SurfaceSize, type SvgExport, type SvgExportOptions, type TextBlockLayout, type TextState } from "@motionscript/core";
 import { WgpuRenderContext } from "../adapter/context";
 import { WgpuBackend } from "../backend-wgpu";
+import { breath, Compiler } from "../compiler";
 import { Doc, type Node, type Xform } from "../doc";
 import { partsToSvg, type Box } from "../svg/doc-to-svg";
 import { imageDataUrl } from "../svg/image-href";
@@ -19,7 +20,7 @@ type Shaper = ReturnType<typeof shaperFor>;
 /** What the adapter could not draw, logged once per kind per page. */
 const reported = new Set<string>();
 
-/** Kinds that mean "not loaded yet", which a settled frame waits out. */
+/** Kinds that mean a file or a decode isn't there. A frame waits for one on its way, and its loader says what is wrong with one that isn't. */
 export const TRANSIENT = /-not-(?:decoded|loaded)$/;
 
 /** What a feature the adapter does not draw is called, by its exact kind or by its kind's prefix. */
@@ -64,17 +65,25 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
      * device that finishes starting after the host resized the canvas would
      * shrink it back; this, not the canvas, is the size to draw at.
      */
-    private size = { width: 1, height: 1 };
+    private size: SurfaceSize = { width: 1, height: 1 };
+    /** `size` is not the canvas's yet: the next whole picture brings it. */
+    private unsized = false;
+    /** The canvas shows a whole picture. */
+    private pictured = false;
     private backend: WgpuBackend | null = null;
     private starting: Promise<void> | null = null;
     /** The last mount rejected: a settled frame has nothing to wait for. */
     private startFailed = false;
     private startToken: object | null = null;
     private lastDoc: Doc | null = null;
+    /** Settles once the last recording is on the canvas or may be, while it lacks something that is being made. */
+    private waiting: Promise<void> | null = null;
+    private isShown = false;
     private viewportKey = "";
     private readonly shaper: Shaper;
     private readonly stopFonts: () => void;
     private readonly stopLooks: () => void;
+    private readonly stopEffects: () => void;
     private readonly stopSettle: () => void;
     private readonly stopFaults: () => void;
     /** Page-wide faults (a lost device, a WebGPU error, a panic) since the last takeRenderIssues. */
@@ -90,12 +99,9 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         this.images = store.images;
         this.stopFonts = store.onFont((f) => this.backend?.registerFont(f.bytes, f.family));
         this.stopLooks = store.onLook3D((look) => this.backend?.prepare3d(look));
-        // A settled frame (an export's, a seek's) is drawn again once its shaders
-        // compile, or once a surface remounting after a lost device can draw.
-        this.stopSettle = store.addSettler(() => {
-            if (this.starting && !this.startFailed) return this.starting.catch(() => {});
-            return this.backend?.shaders.hasPending() ? this.backend.whenShadersReady() : null;
-        });
+        this.stopEffects = store.onEffect((type) => this.backend?.prepareEffect(type));
+        // A settled frame (an export's, a seek's) is one that is on the canvas.
+        this.stopSettle = store.addSettler(() => ((this.starting && !this.startFailed) || this.waiting ? this.whenShown() : null));
         this.stopFaults = addFaultTarget({
             queueIssue: (issue) => this.faults.push(issue),
             remount: () => this.remount(),
@@ -108,9 +114,11 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         return this.backend?.stats() ?? null;
     }
 
-    mount(target: unknown): void {
+    mount(target: unknown, size?: SurfaceSize): void {
         const canvas = target as HTMLCanvasElement;
-        this.size = { width: Math.max(1, canvas.width), height: Math.max(1, canvas.height) };
+        const { width, height, taken } = size ?? canvas as SurfaceSize;
+        this.size = { width: Math.max(1, width), height: Math.max(1, height), taken: size && taken };
+        if (canvas !== this.canvas || !this.pictured) this.takeSize(canvas);
         if (canvas === this.canvas && (this.backend || this.starting)) {
             // A resize: the next present reconfigures to the new size.
             this.present();
@@ -136,18 +144,42 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
             backend.setKeep(this.options.live ?? false);
             // Every frame is a new document, so unused definitions can go.
             backend.collectUnused = true;
-            // A user shader that finishes compiling shows on the next draw.
-            backend.onShaderReady = () => this.present();
+            for (const look of this.store.looks3d.values()) {
+                backend.readShaders3d(look);
+                await breath();
+                if (this.startToken !== token) {
+                    if (!this.halted) backend.destroy();
+                    return;
+                }
+            }
+            // From here on nothing waits: what the store comes to have meanwhile would be missed.
             for (const f of this.store.fonts) backend.registerFont(f.bytes, f.family);
-            for (const look of this.store.looks3d.values()) void backend.prepare3d(look);
+            for (const look of this.store.looks3d.values()) backend.prepare3d(look);
+            for (const type of this.store.effects) backend.prepareEffect(type);
             this.backend = backend;
             this.starting = null;
-            this.present();
+            this.presentLate();
         })());
         starting.catch((e) => {
             if (this.starting === starting) this.startFailed = true;
             console.error("[wgpu] the renderer failed to start:", e);
         });
+    }
+
+    /** Writing a canvas's size wipes it, also where it stays the same. */
+    private takeSize(canvas: HTMLCanvasElement): void {
+        const { width, height, taken } = this.size;
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        this.size = { width, height };
+        taken?.();
+    }
+
+    /** A whole picture was drawn, on this task. */
+    private landed(): void {
+        this.unsized = false;
+        this.pictured = true;
+        if (this.canvas) this.takeSize(this.canvas);
     }
 
     /** Settles once the mounted canvas has a device to draw with; rejects if it can't get one. */
@@ -168,23 +200,46 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     execute(callback: () => void): void {
         const canvas = this.canvas;
         if (!canvas || this.isDisposed()) return;
+        // One that throws has no whole picture: the canvas keeps the one it has.
+        super.execute(callback);
         if (this.averaged && !this.averaging) {
             this.averaged = false;
             this.backend?.accumClear();
         }
-        try {
-            super.execute(callback);
-        } finally {
-            this.lastDoc = this.doc;
-            // While averaging, the canvas shows only the average (`endSamples`).
-            if (this.averaging) this.syncDoc();
-            else this.present();
-            for (const kind of this.missing) {
-                if (reported.has(kind) || kind.endsWith("-not-decoded")) continue;
-                reported.add(kind);
-                console.warn(`[wgpu] not drawn yet: ${kind}`);
-            }
+        this.lastDoc = this.doc;
+        this.present();
+        if (!this.isShown) return;
+        for (const kind of this.missing) {
+            if (reported.has(kind)) continue;
+            reported.add(kind);
+            console.warn(`[wgpu] not drawn yet: ${kind}`);
         }
+    }
+
+    /** One frame on the GPU while the next is recorded is what keeps both busy; a second only waits behind the first. */
+    override get behind(): boolean {
+        return (this.backend?.drawing ?? 0) > 1;
+    }
+
+    override get compiling(): { done: number; total: number } | null {
+        return Compiler.progress();
+    }
+
+    override shaderList(): ShaderList | null {
+        return this.halted ? null : (this.backend?.drawnShaders(this.store.effects) ?? null);
+    }
+
+    override nextFrame(): Promise<void> {
+        return new Promise((resolve) => {
+            // A hidden page has no frames, and nobody who would see one late.
+            const look = () => (this.behind && !document.hidden ? requestAnimationFrame(look) : resolve());
+            if (document.hidden) resolve();
+            else requestAnimationFrame(look);
+        });
+    }
+
+    override get shown(): boolean {
+        return this.isShown;
     }
 
     /**
@@ -235,23 +290,29 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         if (this.halted) return;
         try {
             this.backend?.accumEnd();
+            this.landed();
         } catch (e) {
             console.error("[wgpu] frame failed:", e);
         }
     }
 
-    override async materialAt(nodeId: string, u: number, v: number): Promise<DrawnMaterialPlace | null> {
+    override get tellsMaterials(): boolean {
+        return !this.halted && this.backend !== null;
+    }
+
+    override async materialAt(nodeId: string, u: number, v: number, reach = 0): Promise<DrawnMaterialPlace | null> {
         const backend = this.halted ? null : this.backend;
         // A view of the scene is drawn after the frame it is in.
         const image = this.lastDoc?.images.filter((i) => i.scene3d && !i.dropped && i.of3d?.nodeId === nodeId).at(-1);
         if (!backend || !image) return null;
         const [across, down] = image.of3d?.box ?? [1, 1];
-        return backend.materialAt(image.id, 0.5 + (u - 0.5) * across, 0.5 + (v - 0.5) * down);
+        return backend.materialAt(image.id, 0.5 + (u - 0.5) * across, 0.5 + (v - 0.5) * down, reach * image.width * across * (image.scale3d ?? 1));
     }
 
-    /** Settles once every user shader the last frames used has compiled (or failed); an export waits on it. */
-    whenShadersReady(): Promise<void> {
-        return this.backend?.whenShadersReady() ?? Promise.resolve();
+    /** Settles once the frame last executed is on the canvas, or is known to need another draw to get there. */
+    private async whenShown(): Promise<void> {
+        await this.starting?.catch(() => {});
+        while (this.waiting) await this.waiting;
     }
 
     override layoutTextBlock(state: Partial<TextState>): TextBlockLayout | null {
@@ -309,7 +370,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         // A resize makes the next sync a full upload, viewport and clear colour included.
         backend.resize(width, height);
         backend.sync(part);
-        backend.render();
+        if (backend.render()) return null;
         const pw = Math.max(1, Math.round(box[2] * perUnit)), ph = Math.max(1, Math.round(box[3] * perUnit));
         const out = document.createElement("canvas");
         out.width = pw;
@@ -321,13 +382,14 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     }
 
     /**
-     * The frame (or the whole surface) copied into a fresh 2D canvas. A WebGPU
+     * The frame (or the whole surface) copied into a fresh 2D canvas; none while it can't be drawn whole. A WebGPU
      * canvas is only readable in the task that drew it, so this draws it again first.
      */
     snapshotCanvas(): HTMLCanvasElement | undefined {
         const canvas = this.canvas;
         if (!canvas || !this.backend || !this.lastDoc) return undefined;
         this.present();
+        if (!this.isShown) return undefined;
         let [x, y, w, h] = [0, 0, canvas.width, canvas.height];
         if (this.frame) {
             const pr = this.pixelRatio, z = this.view.zoom;
@@ -351,6 +413,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         this.releaseBackend();
         this.stopFonts();
         this.stopLooks();
+        this.stopEffects();
         this.stopSettle();
         this.stopFaults();
         this.canvas = null;
@@ -383,42 +446,64 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         return this.frame ?? super.frameSize();
     }
 
-    /** Hands the last recorded frame to the renderer, once it has started. */
+    /**
+     * Puts the last recorded frame on the canvas, if all it takes is there. Until it is, the canvas keeps the picture it
+     * has: the frame comes by itself once its shaders are compiled, and with another draw where a file or a decode is on
+     * its way, which only a new recording can draw. While averaging, the canvas shows only the average (`endSamples`).
+     */
     private present(): void {
-        if (!this.syncDoc()) return;
+        this.waiting = null;
+        this.isShown = false;
+        const backend = this.backend, doc = this.lastDoc;
+        if (!backend || !this.canvas || !doc || this.halted) return;
+        this.syncViewport(backend, doc);
         try {
-            this.backend!.render();
+            backend.sync(doc);
+            const wait = this.averaging || !this.store.complete ? backend.prepare() : backend.render();
+            if (wait) this.waiting = this.after(wait);
+            else {
+                this.isShown = this.store.complete;
+                if (this.isShown && !this.averaging) this.landed();
+            }
         } catch (e) {
             console.error("[wgpu] frame failed:", e);
         }
     }
 
-    /** The last recorded frame, synced but not drawn; whether there was one to sync. */
-    private syncDoc(): boolean {
-        const backend = this.backend, canvas = this.canvas, doc = this.lastDoc;
-        if (!backend || !canvas || !doc || this.halted) return false;
-        this.syncViewport(backend, doc);
-        try {
-            backend.sync(doc);
-            return true;
-        } catch (e) {
-            console.error("[wgpu] frame failed:", e);
-            return false;
-        }
+    /** Presents again after `wait`, unless another frame has been by then. */
+    private after(wait: Promise<void>): Promise<void> {
+        const waiting: Promise<void> = wait.then(
+            () => {
+                if (this.waiting === waiting) this.presentLate();
+            },
+            (e) => {
+                if (this.waiting !== waiting) return;
+                this.waiting = null;
+                console.error("[wgpu] frame failed:", e);
+            },
+        );
+        return waiting;
+    }
+
+    /** Presents a frame its host was told isn't on the canvas. */
+    private presentLate(): void {
+        this.present();
+        if (this.isShown && !this.averaging) this.onShown?.();
     }
 
     /**
      * The viewport (size, scale, clear colour) is written on a full upload, which a resize asks for. A canvas left at
-     * another size (see `size`) is configured back.
+     * another size (see `size`) is configured back, by the picture that is drawn on it.
      */
     private syncViewport(backend: WgpuBackend, doc: Doc | null = this.lastDoc): void {
         const canvas = this.canvas;
         if (!canvas) return;
         const { width, height } = this.size;
         const key = `${width}x${height}/${doc?.width}/${doc?.background.join(",")}`;
-        if (doc && key === this.viewportKey && canvas.width === width && canvas.height === height) return;
-        if (!doc && canvas.width === width && canvas.height === height) return;
+        const fits = this.unsized || (canvas.width === width && canvas.height === height);
+        if (fits && (!doc || key === this.viewportKey)) return;
         backend.resize(width, height);
+        this.unsized = true;
         if (doc) this.viewportKey = key;
     }
 
@@ -430,9 +515,14 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     private releaseBackend(): void {
         this.starting = null;
         this.startToken = null;
-        if (!this.halted) this.backend?.destroy();
+        this.waiting = null;
+        this.isShown = false;
+        if (this.halted) this.backend?.stop();
+        else this.backend?.destroy();
         this.backend = null;
         this.viewportKey = "";
+        this.unsized = false;
+        this.pictured = false;
     }
 
     /** The device was lost: the same canvas, mounted again on the new one (fonts, pipelines and shaders rebuilt). */

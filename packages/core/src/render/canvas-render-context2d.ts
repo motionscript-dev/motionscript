@@ -1,4 +1,6 @@
+import type { ShaderList } from "@/platform/shader-list";
 import type { DrawnMaterialPlace, MaterialMarkDraw } from "../runtime/material-place";
+import type { OutlineDraw } from "../runtime/node-outline";
 import { Graphics2D } from "./graphics2d";
 import type { Clip } from "./clip";
 import type { RenderIssue } from "./render-issue";
@@ -92,8 +94,34 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
         this._disposed = true;
     }
 
-    /** Runs `callback`, which issues shape/paint calls, then flushes to the render target. A throwing callback still throws, and the next pass starts clean. */
+    /**
+     * Runs `callback`, which issues shape/paint calls, then flushes to the render target. A frame is shown whole or
+     * not at all: one that has to wait (for a shader still compiling, for a decode) leaves the frame before it standing,
+     * and so does one whose callback throws, which still throws, and the next pass starts clean. See {@link shown}.
+     */
     abstract execute(callback: () => void): void;
+    /** Whether the frame last executed is what the surface shows. */
+    get shown(): boolean {
+        return true;
+    }
+    /** Called synchronously as a frame that had to wait comes onto the surface by itself. */
+    onShown: (() => void) | null = null;
+    /** Of the shaders and pipelines being compiled for the frames to come, how many are there; `null` while none are. */
+    get compiling(): { done: number; total: number } | null {
+        return null;
+    }
+    /** What the frames so far were drawn with, or `null` where there is nothing to prepare from it. See {@link ShaderList}. */
+    shaderList(): ShaderList | null {
+        return null;
+    }
+    /** Whether the GPU has fallen behind: it is still at a frame before the last one it was handed. A frame it is handed now would show late. */
+    get behind(): boolean {
+        return false;
+    }
+    /** Settles at the display's next frame that finds the GPU caught up (see {@link behind}). */
+    nextFrame(): Promise<void> {
+        return Promise.resolve();
+    }
     /** What the frames since the last call drew without failing but not as the document says (a missing blend mode, a shader that doesn't compile, a lost GPU device), once per kind, feature and node. Playback reports them as render errors, export hands them to `onIssue`. */
     takeRenderIssues(): RenderIssue[] {
         return [];
@@ -136,11 +164,19 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
     /** What the next {@link execute}s mark over 3D scenes, or `null` for nothing. A backend that cannot ignores it. */
     markMaterial(mark: MaterialMarkDraw | null): void { }
 
+    /** What the next {@link execute}s draw lines round in 3D scenes. A backend that cannot ignores it. */
+    outlineNodes(outlines: readonly OutlineDraw[]): void { }
+
+    /** Whether {@link materialAt} knows. */
+    get tellsMaterials(): boolean {
+        return false;
+    }
+
     /**
-     * Which material shows at a point of the 3D scene `nodeId` drew last, `u` and `v` across and down its box from 0 to 1.
-     * `null` where there is none, and from a backend that cannot tell.
+     * Which material shows at a point of the 3D scene `nodeId` drew last, `u` and `v` across and down its box from 0 to 1, or
+     * nearest to it at most `reach` box widths off. `null` where there is none, and from a backend that cannot tell.
      */
-    materialAt(nodeId: string, u: number, v: number): Promise<DrawnMaterialPlace | null> {
+    materialAt(nodeId: string, u: number, v: number, reach?: number): Promise<DrawnMaterialPlace | null> {
         return Promise.resolve(null);
     }
 

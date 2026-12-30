@@ -25,8 +25,8 @@ const project = (clip: object, over: Record<string, unknown> = {}): ProjectDocum
 
 describe("a document's format version", () => {
     it("started again at 1, so nothing a 0.x engine wrote is read, and has a step for each format since", () => {
-        expect(DOCUMENT_FORMAT_VERSION).toBe(4);
-        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3]);
+        expect(DOCUMENT_FORMAT_VERSION).toBe(5);
+        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4]);
     });
 
     it("is its formatVersion, or the current one when it has none", () => {
@@ -215,6 +215,54 @@ describe("format 3 to 4: the strengths of 3D lights", () => {
         for (const doc of [stage(lit), stage(lit, { formatVersion: DOCUMENT_FORMAT_VERSION }), stage({ lights: [] }, { formatVersion: 3 })]) expect(issues(doc)).toEqual([]);
         const { document } = migrateDocument(stage(lit, { formatVersion: 3 }) as never);
         expect(issues(JSON.parse(JSON.stringify(document)))).toEqual([]);
+    });
+});
+
+describe("format 4 to 5: a 3D graph is an object in a scene", () => {
+    const row = (id: string, type: string, parentId: string | null, props: object = {}) => ({ id, type, parentId, layerOrder: 0, props });
+    const migrated = (nodes: object[], commands: object[] = []) => {
+        const { document, changes } = migrateDocument({ ...still({ formatVersion: 4 }), kind: "composition", nodes, commands } as never) as unknown as {
+            document: { nodes: Record<string, unknown>[]; commands: Record<string, unknown>[] }; changes: unknown[];
+        };
+        return { ...document, changes };
+    };
+
+    it("puts it in a canvas3d that keeps its id, its place and its camera", () => {
+        const { nodes, changes } = migrated([row("g", "axes3d", null, { x: 40, width: 800, distance: 14, xRange: [0, 5], color: "red" })]);
+        expect(nodes).toEqual([
+            row("g", "canvas3d", null, { x: 40, width: 800, distance: 14, ground: false, tone: "none", indirect: false }),
+            row("g-graph", "axes3d", "g", { material: { shading: "unlit" }, xRange: [0, 5], fill: "red" }),
+        ]);
+        expect(changes).toHaveLength(1);
+    });
+
+    it("rules it with a stroke where it had a grid", () => {
+        const grid = (props: object) => (migrated([row("g", "axes3d", null, props)]).nodes[1].props as { gridStroke?: unknown }).gridStroke;
+        expect(grid({ grid: true, gridLineColor: "blue" })).toEqual([{ fill: "blue", weight: 12 }]);
+        expect(grid({ gridLineColor: "blue" })).toBeUndefined();
+    });
+
+    it("moves what stood in the graph into it, and leaves what lay over it", () => {
+        const { nodes } = migrated([row("g", "axes3d", null), row("ball", "sphere3d", "g"), row("knot", "torus-knot3d", "g"), row("title", "text", "g"), row("inner", "box3d", "ball")]);
+        expect(nodes.map(({ id, parentId }) => [id, parentId])).toEqual([["g", null], ["g-graph", "g"], ["ball", "g-graph"], ["knot", "g-graph"], ["title", "g"], ["inner", "ball"]]);
+    });
+
+    it("sends each command to the one it is about, and a tween of both to both", () => {
+        const command = (id: string, type: string, args: object) => ({ id, type, targetId: "g", at: 1, duration: 2, args });
+        const { commands } = migrated([row("g", "axes3d", null), row("g-graph", "rect", null)], [
+            command("a", "orbitTo", { azimuth: 40 }), command("b", "rangeTo", { xRange: [0, 9] }), command("c", "to", { opacity: 0, thickness: 0.1, color: "red" }),
+            command("d", "to", { distance: 9 }),
+        ]);
+        expect(commands).toEqual([
+            command("a", "orbitTo", { azimuth: 40 }), { ...command("b", "rangeTo", { xRange: [0, 9] }), targetId: "g-graph-" }, command("c", "to", { opacity: 0 }),
+            { ...command("c-graph", "to", { thickness: 0.1, fill: "red" }), targetId: "g-graph-" }, command("d", "to", { distance: 9 }),
+        ]);
+    });
+
+    it("leaves a graph that is in a scene already, and a document without one", () => {
+        const nodes = [row("scene", "canvas3d", null), row("g", "axes3d", "scene")];
+        expect(migrated(nodes)).toMatchObject({ nodes, changes: [] });
+        expect(migrated([row("a", "rect", null)]).changes).toEqual([]);
     });
 });
 

@@ -105,8 +105,11 @@ function boundsShape<const K extends string>(key: K, kind: ShapeOutlineKind) {
 
 export const Triangle = boundsShape("triangle", "triangle");
 export const RightTriangle = boundsShape("rightTriangle", "rightTriangle");
+/** @deprecated Use a `polygon` of 5 sides, which is regular rather than stretched to its box. Remove in 3.0.0. */
 export const Pentagon = boundsShape("pentagon", "pentagon");
+/** @deprecated Use a `polygon` of 6 sides, which is regular rather than stretched to its box. Remove in 3.0.0. */
 export const Hexagon = boundsShape("hexagon", "hexagon");
+/** @deprecated Use a `polygon` of 8 sides, which is regular rather than stretched to its box. Remove in 3.0.0. */
 export const Octagon = boundsShape("octagon", "octagon");
 
 export const Star = component2d({

@@ -72,6 +72,8 @@ export class VideoReader {
     private idle: ReturnType<typeof setTimeout> | null = null;
     private failed = false;
     private closed = false;
+    /** Times read with nothing to show for it: the clip has no picture there, or its decoder gave up. */
+    private readonly empty = new Set<number>();
 
     constructor(
         readonly duration: number,
@@ -89,6 +91,11 @@ export class VideoReader {
         if (!frame) return null;
         frame.used = ++this.clock;
         return frame.bitmap;
+    }
+
+    /** Whether decoding at `time` has been tried and gave nothing. */
+    isEmpty(time: number): boolean {
+        return this.failed || this.empty.has(time);
     }
 
     /** The decoded frame closest to `time`, so a draw keeps a picture while the exact one decodes. */
@@ -145,6 +152,7 @@ export class VideoReader {
         this.playing = playing;
         if (playing) {
             this.failed = false;
+            this.empty.clear();
             this.pump();
         } else {
             this.wake?.();
@@ -213,13 +221,15 @@ export class VideoReader {
 
     private async read(t: number): Promise<void> {
         if (this.find(t)) return;
-        if (!(await this.reaches(t))) await this.open(t);
         try {
+            if (!(await this.reaches(t))) await this.open(t);
             await this.advance(t);
         } catch (error) {
+            this.empty.add(t);
             await this.closeStream();
             throw error;
         }
+        if (!this.find(t)) this.empty.add(t);
     }
 
     /** Whether reading on from where the stream stands gets to `t` no slower than opening a new one there. */

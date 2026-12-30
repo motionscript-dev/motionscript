@@ -9,11 +9,10 @@ use crate::scene::IndirectDesc;
 pub(super) struct IndirectPasses {
     layout: wgpu::BindGroupLayout,
     module: wgpu::ShaderModule,
-    pub(super) pipelines: [std::cell::OnceCell<wgpu::RenderPipeline>; PASSES.len()],
 }
 
 /// Gathering and evening out, of occlusion alone and with a bounce, and evening out once more, the same for both.
-const PASSES: [(&str, Option<bool>); 5] = [("fs_gather", Some(false)), ("fs_even", Some(false)), ("fs_gather", Some(true)), ("fs_even", Some(true)), ("fs_wider", None)];
+pub(super) const PASSES: [(&str, Option<bool>); 5] = [("fs_gather", Some(false)), ("fs_even", Some(false)), ("fs_gather", Some(true)), ("fs_even", Some(true)), ("fs_wider", None)];
 
 /// Which of them a frame takes. The others aren't made: each is a tenth of a second and more to compile.
 pub(super) fn passes(bounce: bool) -> [usize; 3] {
@@ -124,7 +123,6 @@ impl Shared3D {
         self.indirect.get_or_init(|| IndirectPasses {
             layout: layout(&self.device, "r3d-indirect", &[Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)]),
             module: module(&self.device, "r3d-indirect", include_str!("../shaders/indirect.wgsl")),
-            pipelines: Default::default(),
         })
     }
 
@@ -152,10 +150,11 @@ impl Renderer3D {
         let area = Some(view.inner());
         use wgpu::BindingResource::{Sampler, TextureView};
         let (shape, light, found) = (&wide.layers[0], &wide.layers[1], &wide.layers[2]);
-        let [gather, even, wider] = passes(o.bounce > 0.0).map(|i| made.pipelines[i].get_or_init(|| self.shared.make_indirect(i)));
-        for (label, pipeline, from, into) in [("r3d-gather", gather, light, found), ("r3d-even", even, found, light), ("r3d-even", wider, light, found)] {
+        let [gather, even, wider] = passes(o.bounce > 0.0);
+        for (label, pass, from, into) in [("r3d-gather", gather, light, found), ("r3d-even", even, found, light), ("r3d-even", wider, light, found)] {
+            let Some(pipeline) = self.pipe(Program::Indirect(pass)) else { continue };
             let bindings = [(0, u.binding()), (1, TextureView(shape)), (2, TextureView(from)), (3, Sampler(&self.shared.passes.linear)), (4, TextureView(&wide.far_sides))];
-            cover_area(&self.device, encoder, label, into, false, &made.layout, pipeline, &bindings, area);
+            cover_area(&self.device, encoder, label, into, false, &made.layout, &pipeline, &bindings, area);
         }
     }
 }

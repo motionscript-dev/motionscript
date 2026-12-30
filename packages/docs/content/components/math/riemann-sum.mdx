@@ -52,7 +52,7 @@ export default {
 
 ## Notes
 
-- It goes in a coordinate system (`axes2d`, `numberPlane`, `numberLine`, `polarPlane`), beside the plot it reads, which it names in `on`. It has its own span on the timeline.
+- It goes in a coordinate system (`axes2d`, `numberLine`, `polarPlane`), beside the plot it reads, which it names in `on`. It has its own span on the timeline.
 - The rectangles stand on the x axis, held inside the system's y range. The last one is cut at the end of `domain`, and a rectangle whose sample point has no curve value is left out.
 - It draws at most 2000 rectangles; past that a [`curveArea`](/docs/components/math/curve-area) is the better mark.
 - It takes a `fill` and a `stroke`, and has no outline trim (`start`, `end`, `progressTo`). It appears with `domainTo`, its timeline span or its opacity.

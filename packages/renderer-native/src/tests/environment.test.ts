@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Env, Mat, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, type EnvironmentData3D } from "@motionscript/core";
+import { Env, Graphics3D, Mat, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, type EnvironmentData3D } from "@motionscript/core";
 import { adapter, flat, grey, lab, NORMALS, type Rgb } from "./lab.js";
 
 /** What environments light: measured on a sphere that fills the canvas, seen straight on without perspective. */
@@ -99,6 +99,33 @@ describe.skipIf(!adapter)("an environment", () => {
         const passes = one.passes();
         expect(passes).not.toContain("r3d-environment-light");
         if (passes.length > 0) expect(passes).toContain("r3d-environment-mix");
+        one.free();
+    });
+
+    it("has a shader's sky painted again when it would be another, and only then", { timeout: 60_000 }, async () => {
+        const one = lab();
+        const ball = new Graphics3D().sphere({ radius: 1, segments: 64, material: Mat.lit({ fill: "#ffffff" }) });
+        const still = "struct Params { up: f32 }\nfn sky(d: vec3f) -> vec3f { return vec3f(0.3 + u.up * d.y); }";
+        const moving = "struct Params { up: f32 }\nfn sky(d: vec3f) -> vec3f { return vec3f(0.3 + u.up * d.y * sin(time())); }";
+        const seen = async (source: string, up: number, elapsed: number, distance = 10) => {
+            const pixels = Buffer.from(await one.draw(Object.assign(one.front(ball, Env.shader(source, { uniforms: { up } }), distance), { elapsed })));
+            const passes = one.passes();
+            return { pixels, painted: passes.length > 0 ? passes.includes("r3d-sky") : null };
+        };
+        const painted = (yes: boolean, was: boolean | null) => expect(was ?? yes).toBe(yes);
+        const first = await seen(still, 0.2, 0);
+        painted(true, first.painted);
+        for (const same of [await seen(still, 0.2, 0, 12), await seen(still, 0.2, 1)]) {
+            painted(false, same.painted);
+            expect(same.pixels.equals(first.pixels)).toBe(true);
+        }
+        const other = await seen(still, -0.2, 1);
+        painted(true, other.painted);
+        expect(other.pixels.equals(first.pixels)).toBe(false);
+        const early = await seen(moving, 0.2, 0.5), late = await seen(moving, 0.2, 1.5);
+        painted(true, late.painted);
+        expect(late.pixels.equals(early.pixels)).toBe(false);
+        painted(false, (await seen(moving, 0.2, 1.5, 12)).painted);
         one.free();
     });
 

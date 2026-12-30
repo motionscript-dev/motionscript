@@ -37,16 +37,24 @@ fn distance_attenuation(d: f32, cutoff: f32, nearest: f32) -> f32 {
     return falloff;
 }
 
-// How much of the environment's light on a white surface at `p` the studio's panels no longer send there.
-fn studio_shade(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, hard: bool, on: bool) -> vec3<f32> {
+// How much of each map's light gets to the fragment, by its slot. `find_shadows` asks the maps for all of them from one place: a
+// GPU's compiler puts the whole filter in wherever it is called, which takes it longer than all the rest.
+var<private> seen_by: vec4<f32>;
+
+// `all` with `one` at `slot`. Not `all[slot] = one`: Direct3D's older compiler refuses that in a loop.
+fn at_slot(all: vec4<f32>, slot: i32, one: f32) -> vec4<f32> {
+    return select(all, vec4<f32>(one), vec4<i32>(slot) == vec4<i32>(0, 1, 2, 3));
+}
+
+// How much of the environment's light on a white surface the studio's panels no longer send there.
+fn studio_shade(n: vec3<f32>, on: bool) -> vec3<f32> {
     var gone = vec3<f32>(0.0);
     let first = u32(frame.tone.w);
     for (var i = first; i < first + u32(frame.places.w); i = i + 1u) {
         let light = frame.lights[i];
-        let facing = saturate(dot(n, light.position.xyz));
         let slot = i32(light.info.y);
         if (SHADOWS && on && slot >= 0) {
-            gone = gone + light.color.rgb * (facing * (1.0 - pixel_shadow(slot, p, n, pixel, hard, facing > 0.0)));
+            gone = gone + light.color.rgb * (saturate(dot(n, light.position.xyz)) * (1.0 - seen_by[slot]));
         }
     }
     return gone;
@@ -102,9 +110,9 @@ fn matt_light(p: vec3<f32>, n: vec3<f32>, shadows_on: bool) -> MattLight {
 }
 
 // What is left of the light on level ground at `p`, as a share of all there would be.
-fn ground_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, indirect: Indirect) -> f32 {
+fn ground_light(p: vec3<f32>, n: vec3<f32>, indirect: Indirect) -> f32 {
     var all = luminance(frame.ambient.rgb) * RECIPROCAL_PI + luminance(env_diffuse(n));
-    var here = all - luminance(studio_shade(p, n, pixel, false, true));
+    var here = all - luminance(studio_shade(n, true));
     here = max(here, all * 0.1);
     for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
         let light = frame.lights[i];
@@ -125,7 +133,7 @@ fn ground_light(p: vec3<f32>, n: vec3<f32>, pixel: vec2<f32>, indirect: Indirect
         let own = luminance(incident.color) * saturate(dot(n, incident.direction)) * RECIPROCAL_PI;
         var seen = 1.0;
         if (SHADOWS && light.info.y >= 0.0) {
-            seen = light_shadow(light, p, n, pixel, false, own > 0.0);
+            seen = seen_by[i32(light.info.y)];
         }
         all = all + own;
         here = here + own * seen;

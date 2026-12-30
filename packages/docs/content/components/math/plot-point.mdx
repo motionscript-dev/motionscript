@@ -57,11 +57,11 @@ Its `radius`, `labelSize`, `labelColor` and `fill` animate with `to`.
 
 ## Notes
 
-- It goes in a coordinate system (`axes2d`, `numberPlane`, `numberLine`, `polarPlane`) or inside a `functionPlot`. In a `numberLine`, `x` is a value on the line and `y` is pixels above it.
+- It goes in a coordinate system (`axes2d`, `numberLine`, `polarPlane`) or inside a `functionPlot`. In a `numberLine`, `x` is a value on the line and `y` is pixels above it.
 - Riding a plot, its own `y` is not used, except where the curve has no value (off the end of `sqrt(x)`, say): there the point stays at its own `y` rather than vanishing.
 - A point inside one plot that names another in `on` rides the one it names.
 - `radius` and `labelSize` are pixels, so the dot keeps its size when the axes zoom. A point riding a plot follows it through a `morphTo` and the axes through a `rangeTo`.
 - It has no outline trim: no `start`, `end` or `progressTo`. Bring it in with its timeline span, or animate `radius` or opacity.
 - In code, `value` reads the graph height the point is at.
-- Any number of props can follow the same variable: a [`tangentLine`](/docs/components/math/tangent-line) and [`dropLines`](/docs/components/math/drop-lines) bound to `t` move with the dot.
+- Any number of props can follow the same variable: a [`tangentLine`](/docs/components/math/tangent-line) bound to `t` moves with the dot.
 - Manim's `Dot`, `LabeledDot` and `axes.i2gp`. For a dot in a 3D graph, see [`plotPoint3d`](/docs/components/math/plot-point3d).

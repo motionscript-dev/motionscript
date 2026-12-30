@@ -6,14 +6,16 @@ import type {
     BuildError,
     Engine,
     NodeBox,
+    SeenNode,
     NodeHandle,
     Node3DFrame,
-    NodeOverride,
+    LiveEdit,
     NodeState,
     NodeTextLayout,
     PlaybackController,
     AssetTimelineResult,
     MaterialMark,
+    NodeOutline,
     MaterialPlace,
     ProjectDocument,
     ReparentPlacement,
@@ -230,18 +232,23 @@ export interface Player {
     getTextLayout(path: string): NodeTextLayout | null;
     /** `tolerance` is grab-slop in scene units. */
     pickNode(point: Vector2, tolerance?: number): NodeBox | null;
-    /** Layer transient props over a node without rebuilding its track. */
-    setNodeOverride(path: string, props: NodeOverride): void;
-    clearNodeOverrides(path?: string): void;
+    /** Begins a change by hand, shown without the document having it; `null` before the player has a session. */
+    beginEdit(): LiveEdit | null;
     /**
      * Look round one 3D viewport's scene over the whole surface, or back at the frame (`null`). It is the player's,
      * not the document's: a screenshot or an export shows the frame.
      */
     setSceneView(view: SceneView | null): void;
+    /** Compiles what {@link setSceneView} draws and a frame doesn't, so that the first view is there at once. For once a frame is up. */
+    prepareSceneView(): void;
     /** Which material of a 3D node shows under `point`. The answer comes from the GPU: ask once a frame at most. */
     materialAt(point: Vector2): Promise<MaterialPlace | null>;
     /** Show where a material is, or nothing (`null`). Like {@link setSceneView}, never in a screenshot or an export. */
     markMaterial(mark: MaterialMark | null): void;
+    /** What a click at `point` lands on, 3D nodes by where they are drawn rather than their boxes. Asks the GPU: once a frame at most. */
+    nodeAt(point: Vector2, tolerance?: number): Promise<SeenNode | null>;
+    /** Draw lines round nodes of 3D scenes, or none (`[]`). Like {@link setSceneView}, never in a screenshot or an export. */
+    outlineNodes(outlines: readonly NodeOutline[]): void;
     /** Points of the scene in the 3D viewport at `path`, in viewport space; `null` entries are behind the camera. */
     projectScene3D(path: string, points: readonly Vector3[]): (Vector2 | null)[] | null;
 }
@@ -436,8 +443,10 @@ export function useMotionPlayer(options: MotionPlayerOptions): Player {
     }, [session, muted]);
 
     const sceneViewRef = useRef<SceneView | null>(null);
+    const outlinesRef = useRef<readonly NodeOutline[]>([]);
     useEffect(() => {
         if (sceneViewRef.current) controllerRef.current?.setSceneView(sceneViewRef.current);
+        if (outlinesRef.current.length > 0) controllerRef.current?.outlineNodes(outlinesRef.current);
     }, [session]);
 
     // Parks a new session on the frame the playhead holds, so a rebuild keeps its
@@ -532,15 +541,19 @@ export function useMotionPlayer(options: MotionPlayerOptions): Player {
             getTextLayout: (path: string) => controllerRef.current?.getTextLayout(path) ?? null,
             pickNode: (point: Vector2, tolerance?: number) =>
                 controllerRef.current?.pickNode(point, tolerance) ?? null,
-            setNodeOverride: (path: string, props: NodeOverride) =>
-                controllerRef.current?.setNodeOverride(path, props),
-            clearNodeOverrides: (path?: string) => controllerRef.current?.clearNodeOverrides(path),
+            beginEdit: () => controllerRef.current?.beginEdit() ?? null,
             setSceneView: (view: SceneView | null) => {
                 sceneViewRef.current = view;
                 controllerRef.current?.setSceneView(view);
             },
+            prepareSceneView: () => controllerRef.current?.prepareSceneView(),
             materialAt: (point: Vector2) => controllerRef.current?.materialAt(point) ?? Promise.resolve(null),
             markMaterial: (mark: MaterialMark | null) => controllerRef.current?.markMaterial(mark),
+            nodeAt: (point: Vector2, tolerance?: number) => controllerRef.current?.nodeAt(point, tolerance) ?? Promise.resolve(null),
+            outlineNodes: (outlines: readonly NodeOutline[]) => {
+                outlinesRef.current = outlines;
+                controllerRef.current?.outlineNodes(outlines);
+            },
             projectScene3D: (path: string, points: readonly Vector3[]) =>
                 controllerRef.current?.projectScene3D(path, points) ?? null,
         };

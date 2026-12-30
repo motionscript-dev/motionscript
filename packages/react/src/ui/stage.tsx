@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 
-import type { EngineRenderContext, Size2D } from "@motionscript/core";
+import type { EngineRenderContext, Size2D, SurfaceSize } from "@motionscript/core";
 
 import { isSessionDisposed, type Player } from "./use-motion-player";
 
 /** Core compiles without the DOM lib, so `RenderSurface.mount` takes `unknown`; narrowed here, where `HTMLCanvasElement` exists. */
 type StageRenderContext = Omit<EngineRenderContext, "mount"> & {
-    mount(canvas: HTMLCanvasElement): void;
+    mount(canvas: HTMLCanvasElement, size: SurfaceSize): void;
 };
 
 const IDENTITY_VIEW = Object.freeze({ zoom: 1, x: 0, y: 0 });
@@ -87,6 +87,12 @@ export function MotionStage({
     const bufferWidth = Math.max(1, Math.round((surfaceSize?.width ?? viewport.width) * renderScale));
     const bufferHeight = Math.max(1, Math.round((surfaceSize?.height ?? viewport.height) * renderScale));
 
+    // `surfaceSize` is honoured literally, not stretched to the box: it is
+    // quantized, so it is usually a little larger than the box and a different
+    // shape, and stretching would squash one axis.
+    const cssWidth = surfaceSize ? `${surfaceSize.width}px` : "100%";
+    const cssHeight = surfaceSize ? `${surfaceSize.height}px` : "100%";
+
     // Without both `surfaceSize` and `view` the canvas is the frame, so all four revert to defaults.
     const activeView = surfaceSize && view ? view : IDENTITY_VIEW;
     const activeFrame = surfaceSize && view ? viewport : null;
@@ -108,14 +114,12 @@ export function MotionStage({
         ctxRef.current = session ? (session.surface as StageRenderContext) : null;
     });
 
-    // Bind the surface and rebuild it when the backing store changes. An effect,
-    // not a callback, because React has written the canvas's new `width`/`height`
-    // by the time effects run and the renderer reads them when it builds the
-    // surface: mounting before the resize would build the previous size. A layout
-    // effect, because a repaint a parent asks for in its own would otherwise land
-    // on the old surface, which sizes the canvas back to what it was.
-    // `repaint()` because a new surface starts blank and a paused clock would not
-    // fill it.
+    // Bind the surface and rebuild it when the backing store changes. React never
+    // writes the canvas's size: that wipes it, and a frame at the new size can have
+    // shaders to wait for, so the renderer sizes it with the picture (`SurfaceSize`)
+    // and its box goes with it. A layout effect, because a repaint a parent asks
+    // for in its own would otherwise land at the old size. `repaint()` because a
+    // paused clock would not draw at the new one.
     useLayoutEffect(() => {
         const canvas = canvasRef.current;
         const ctx = ctxRef.current;
@@ -126,11 +130,16 @@ export function MotionStage({
         ctx.frame = frameRectRef.current;
         ctx.clipToFrame = clipToFrameRef.current;
         ctx.frameBackground = frameBackgroundRef.current;
-        // Detaches the old surface first, which drops the texture-backed images
-        // that belong to it.
-        ctx.mount(canvas);
+        ctx.mount(canvas, {
+            width: bufferWidth,
+            height: bufferHeight,
+            taken: () => {
+                canvas.style.width = cssWidth;
+                canvas.style.height = cssHeight;
+            },
+        });
         session.controller.repaint();
-    }, [session, renderScale, bufferWidth, bufferHeight]);
+    }, [session, renderScale, bufferWidth, bufferHeight, cssWidth, cssHeight]);
 
     // Keyed on the view's fields, not the object: callers pass a fresh
     // `{zoom, x, y}` every render, which would repaint every render.
@@ -158,17 +167,10 @@ export function MotionStage({
         <div className={className} style={{ position: "relative", width: "100%", height: "100%", ...style }}>
             <canvas
                 ref={canvasRef}
-                width={bufferWidth}
-                height={bufferHeight}
                 style={{
                     display: session ? "block" : "none",
                     ...(surfaceSize
                         ? {
-                              // `surfaceSize` is honoured literally, not stretched
-                              // to the box: it is quantized, so it is usually a
-                              // little larger than the box and a different shape,
-                              // and stretching would squash one axis.
-                              //
                               // Centred because `executePass` puts the scene origin
                               // at the surface's centre, so this lands the frame
                               // where the layout says; the spare pixels hang off
@@ -176,11 +178,9 @@ export function MotionStage({
                               position: "absolute",
                               left: "50%",
                               top: "50%",
-                              width: `${surfaceSize.width}px`,
-                              height: `${surfaceSize.height}px`,
                               transform: "translate(-50%, -50%)",
                           }
-                        : { width: "100%", height: "100%" }),
+                        : undefined),
                 }}
             />
         </div>

@@ -14,15 +14,6 @@
       "flatten": true
     },
     {
-      "name": "latex-matrix",
-      "description": "A matrix typeset from its entries, each one addressable as a part.",
-      "root": "src/tex",
-      "files": [
-        "matrix.ts"
-      ],
-      "flatten": true
-    },
-    {
       "name": "number-line",
       "description": "One axis with ticks and numbers; children sit at a value along it.",
       "root": "src/systems",
@@ -33,19 +24,10 @@
     },
     {
       "name": "axes2d",
-      "description": "An x and a y axis whose children sit in graph coordinates.",
+      "description": "An x and a y axis, over a grid if wanted, whose children sit in graph coordinates.",
       "root": "src/systems",
       "files": [
         "axes2d.ts"
-      ],
-      "flatten": true
-    },
-    {
-      "name": "number-plane",
-      "description": "Axes over a full grid with square units.",
-      "root": "src/systems",
-      "files": [
-        "number-plane.ts"
       ],
       "flatten": true
     },
@@ -113,29 +95,11 @@
       "flatten": true
     },
     {
-      "name": "drop-lines",
-      "description": "Guide lines from a graph point to the axes.",
-      "root": "src/marks",
-      "files": [
-        "drop-lines.ts"
-      ],
-      "flatten": true
-    },
-    {
       "name": "curly-brace",
       "description": "A curly brace along a node, a part of a formula, or two points.",
       "root": "src/annotate",
       "files": [
         "curly-brace.ts"
-      ],
-      "flatten": true
-    },
-    {
-      "name": "angle-mark",
-      "description": "The arc or square of an angle, with its label.",
-      "root": "src/annotate",
-      "files": [
-        "angle-mark.ts"
       ],
       "flatten": true
     },
@@ -217,33 +181,6 @@
       "root": "src/plots",
       "files": [
         "stream-lines.ts"
-      ],
-      "flatten": true
-    },
-    {
-      "name": "traced-path",
-      "description": "The trail a point leaves as a value changes.",
-      "root": "src/plots",
-      "files": [
-        "traced-path.ts"
-      ],
-      "flatten": true
-    },
-    {
-      "name": "network-graph",
-      "description": "Vertices and edges arranged in a circle, by springs, as a tree or in a grid.",
-      "root": "src/structures",
-      "files": [
-        "network-graph.ts"
-      ],
-      "flatten": true
-    },
-    {
-      "name": "sample-space",
-      "description": "A probability's whole cut into parts whose areas are their probabilities.",
-      "root": "src/structures",
-      "files": [
-        "sample-space.ts"
       ],
       "flatten": true
     }

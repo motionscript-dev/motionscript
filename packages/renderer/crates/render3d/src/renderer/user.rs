@@ -71,11 +71,11 @@ impl Shared3D {
         let layouts = vertex_layouts(shape);
         let told = Switches::colour(shape).told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let (module, told) = program.told(&self.device, &told);
+        let module = program.module(&self.device, &told, &["ms_vs_shadow"]);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("user-shadow"),
             layout: Some(&layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("ms_vs_shadow"), compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() }, buffers: &layouts },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("ms_vs_shadow"), compilation_options: Default::default(), buffers: &layouts },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
@@ -207,59 +207,40 @@ impl Renderer3D {
         })
     }
 
-    /// Program `program`'s pipeline under `key`, or none where the GPU refuses it, which `issues` says.
-    pub(super) fn accepted(&self, program: &Program3D, key: impl Hash, make: impl FnOnce() -> wgpu::RenderPipeline) -> Option<wgpu::RenderPipeline> {
-        match program.pipeline(&self.device, key_of(key), make) {
-            Ok(pipeline) => Some(pipeline),
-            Err(why) => {
-                let mut refusals = self.refusals.borrow_mut();
-                if !refusals.contains(&why) {
-                    refusals.push(why);
-                }
-                None
-            }
-        }
-    }
+}
 
-    /// The pipeline drawing `key` with `program`.
-    pub(super) fn user_pipeline(&self, program: &Program3D, key: PipeKey) -> Option<wgpu::RenderPipeline> {
-        self.accepted(program, key, || self.shared.make_user_pipeline(program, key))
-    }
-
-    pub(super) fn user_shadow_pipeline(&self, program: &Program3D, shape: VertexShape) -> Option<wgpu::RenderPipeline> {
-        self.accepted(program, ("shadow", shape), || self.shared.make_user_shadow(program, shape))
-    }
-
+impl Shared3D {
     /// A fullscreen pipeline of a post pass or a sky.
-    pub(super) fn full_pipeline(&self, program: &Program3D, entry: &'static str, sky: bool) -> Option<wgpu::RenderPipeline> {
-        self.accepted(program, ("full", entry), || {
-            let told = Switches::all().told("ms_");
-            let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-            // A sky's module is without the meshes'.
-            let (module, told) = program.told(&self.device, if sky { &[] } else { &told });
-            let layout = if sky {
-                self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-sky"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 })
-            } else {
-                self.shared.user_pipe_layout(program)
-            };
-            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some("ms_vs_full"), compilation_options: Default::default(), buffers: &[] },
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions { constants: told, ..Default::default() },
-                    targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+    pub(super) fn make_full(&self, program: &Program3D, entry: &str, sky: bool) -> wgpu::RenderPipeline {
+        let told = Switches::all().told("ms_");
+        let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
+        // A sky's module is without the meshes'.
+        let module = program.module(&self.device, if sky { &[] } else { &told }, &["ms_vs_full", entry]);
+        let layout = if sky {
+            self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-sky"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 })
+        } else {
+            self.user_pipe_layout(program)
+        };
+        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(entry),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("ms_vs_full"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
         })
     }
+}
+
+impl Renderer3D {
 
     /// Uploads the frame's user uniforms and makes each use's bind group, then drops the draws of any shader whose inputs
     /// aren't there.

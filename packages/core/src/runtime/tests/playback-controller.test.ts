@@ -506,53 +506,6 @@ describe("PlaybackController – direct manipulation", () => {
         expect(controller.pickNode({ x: 300, y: 0 })).toBeNull();
     });
 
-    it("setNodeOverride moves the live node and survives a seek away and back", async () => {
-        const { controller } = makeCardController();
-        await controller.seek(10);
-        expect(controller.getNodeBox("0")!.center.x).toBeCloseTo(200, 6);
-
-        controller.setNodeOverride("0", { x: -150 });
-        expect(controller.getNodeBox("0")!.center.x).toBeCloseTo(-150, 6);
-
-        // Every evaluation rewrites `x`; the override is re-applied after each.
-        await controller.seek(3);
-        expect(controller.getNodeBox("0")!.center.x).toBeCloseTo(-150, 6);
-        await controller.seek(10);
-        expect(controller.getNodeBox("0")!.center.x).toBeCloseTo(-150, 6);
-    });
-
-    it("merges successive overrides for the same node", async () => {
-        const { controller } = makeCardController();
-        await controller.seek(0);
-        controller.setNodeOverride("0", { x: 40 });
-        controller.setNodeOverride("0", { y: 25 });
-        const center = controller.getNodeBox("0")!.center;
-        expect(center.x).toBeCloseTo(40, 6);
-        expect(center.y).toBeCloseTo(25, 6);
-    });
-
-    it("clearNodeOverrides restores the document's value", async () => {
-        const { controller } = makeCardController();
-        await controller.seek(10);
-        controller.setNodeOverride("0", { x: -150 });
-        expect(controller.getNodeBox("0")!.center.x).toBeCloseTo(-150, 6);
-
-        controller.clearNodeOverrides();
-        expect(controller.getNodeBox("0")!.center.x).toBeCloseTo(200, 6);
-    });
-
-    it("clearNodeOverrides(path) drops only that node", async () => {
-        const { controller } = makeCardController();
-        await controller.seek(0);
-        controller.setNodeOverride("0", { x: 40 });
-        controller.setNodeOverride("0.0", { x: 10 });
-
-        controller.clearNodeOverrides("0.0");
-        expect(controller.getNodeBox("0")!.center.x).toBeCloseTo(40, 6);
-        // The child is back on its parent's centre (its own x reset to 0).
-        expect(controller.getNodeBox("0.0")!.center.x).toBeCloseTo(40, 6);
-    });
-
     it("setEditorStates repaints the frame with the node hidden, and again once cleared", async () => {
         const { controller, rc, log } = makeController();
         await controller.seek(3);
@@ -598,13 +551,6 @@ describe("PlaybackController – direct manipulation", () => {
         const after = rc.renderCount;
         controller.repaint();
         expect(rc.renderCount).toBe(after + 1);
-    });
-
-    it("an override on a stale path is silently ignored", async () => {
-        const { controller } = makeCardController();
-        await controller.seek(0);
-        expect(() => controller.setNodeOverride("9.9", { x: 1 })).not.toThrow();
-        expect(controller.getNodeBox("0")!.center.x).toBe(0);
     });
 });
 
@@ -815,6 +761,52 @@ describe("PlaybackController – onFramePainted", () => {
         await clock.simulateTick(0.37);
 
         expect(painted).toEqual([3]);
+    });
+
+    /** A surface whose frames wait, as one whose shaders compile does. */
+    class Waiting extends FakeRenderContext {
+        waits = true;
+        issues: { kind: "shader"; feature: string; message: string }[] = [];
+        override get shown(): boolean { return !this.waits; }
+        override takeRenderIssues() { return this.issues.splice(0); }
+        arrive(): void {
+            this.waits = false;
+            this.onShown?.();
+        }
+    }
+
+    function waiting() {
+        const rc = new Waiting();
+        const { controller } = openController(project([track("a", comp([probe()], [1]))]), { registry: probeRegistry().registry, renderContext: rc });
+        const painted: number[] = [];
+        controller.onFramePainted = (frame) => painted.push(frame);
+        return { controller, rc, painted };
+    }
+
+    it("is told of a frame that had to wait once it is on the canvas, and what it lacks is reported then", async () => {
+        const { controller, rc, painted } = waiting();
+        await controller.seek(4);
+        expect(painted).toEqual([]);
+
+        rc.issues.push({ kind: "shader", feature: "shader:fill", message: "does not compile" });
+        rc.arrive();
+        expect(painted).toEqual([4]);
+        expect(controller.buildErrors.map((e) => e.message)).toEqual(["does not compile"]);
+        rc.arrive();
+        expect(painted).toEqual([4]);
+        controller.dispose();
+    });
+
+    it("never hears of a waiting frame another took the place of", async () => {
+        const { controller, rc, painted } = waiting();
+        await controller.seek(4);
+        await controller.seek(5);
+        rc.arrive();
+        expect(painted).toEqual([5]);
+        await controller.seek(6);
+        expect(painted).toEqual([5, 6]);
+        controller.dispose();
+        expect(rc.onShown).toBeNull();
     });
 
     it("logs a listener that throws and carries on rather than failing the frame", async () => {

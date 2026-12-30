@@ -23,7 +23,6 @@ export class HostRenderContext extends WgpuRenderContext {
     private readonly shaper: ReturnType<typeof shaperFor>;
     private readonly stopFonts: () => void;
     private readonly stopLooks: () => void;
-    private readonly stopSettle: () => void;
     private viewportKey = "";
     /** Kinds `execute` has warned about, as a surface warns once per page. */
     private readonly reported = new Set<string>();
@@ -42,9 +41,8 @@ export class HostRenderContext extends WgpuRenderContext {
         this.backend.collectUnused = true;
         for (const f of store.fonts) this.backend.registerFont(f.bytes, f.family);
         this.stopFonts = store.onFont((f) => this.backend.registerFont(f.bytes, f.family));
-        for (const look of store.looks3d.values()) void this.backend.prepare3d(look);
+        for (const look of store.looks3d.values()) this.backend.prepare3d(look);
         this.stopLooks = store.onLook3D((look) => this.backend.prepare3d(look));
-        this.stopSettle = store.addSettler(() => (this.backend.shaders.hasPending() ? this.backend.whenShadersReady() : null));
     }
 
     mount(): void {}
@@ -90,28 +88,30 @@ export class HostRenderContext extends WgpuRenderContext {
 
     execute(callback: () => void): void {
         if (this.isDisposed()) return;
+        // One that throws has no whole picture: what is read back stays the frame before it.
+        super.execute(callback);
         if (this.averaged && !this.averaging) {
             this.averaged = false;
             this.backend.accumClear();
         }
-        try {
-            super.execute(callback);
-        } finally {
-            const doc = this.doc;
-            const key = `${this.size.width}x${this.size.height}/${doc.width}/${doc.background.join(",")}`;
-            if (key !== this.viewportKey) {
-                this.backend.resize(this.size.width, this.size.height);
-                this.viewportKey = key;
-            }
-            this.backend.sync(doc);
-            if (this.warnNotDrawn) {
-                for (const kind of this.missing) {
-                    if (this.reported.has(kind) || kind.endsWith("-not-decoded")) continue;
-                    this.reported.add(kind);
-                    console.warn(`[wgpu] not drawn yet: ${kind}`);
-                }
-            }
+        const doc = this.doc;
+        const key = `${this.size.width}x${this.size.height}/${doc.width}/${doc.background.join(",")}`;
+        if (key !== this.viewportKey) {
+            this.backend.resize(this.size.width, this.size.height);
+            this.viewportKey = key;
         }
+        this.backend.sync(doc);
+        if (!this.warnNotDrawn || !this.shown) return;
+        for (const kind of this.missing) {
+            if (this.reported.has(kind)) continue;
+            this.reported.add(kind);
+            console.warn(`[wgpu] not drawn yet: ${kind}`);
+        }
+    }
+
+    /** Whether what was last drawn is whole. What isn't is drawn again once what it lacks has loaded, before it is read. */
+    override get shown(): boolean {
+        return this.store.complete;
     }
 
     /** The frame last drawn, as the renderer's RGBA8 readback (premultiplied alpha). */
@@ -122,11 +122,6 @@ export class HostRenderContext extends WgpuRenderContext {
     /** What this context draws on, for a host that drives it beyond a readback (the native renderer's video export). */
     get hostSurface(): HostSurface {
         return this.surfaceValue;
-    }
-
-    /** Settles once every user shader the last frames used has compiled (or failed). */
-    whenShadersReady(): Promise<void> {
-        return this.backend.whenShadersReady();
     }
 
     override takeRenderIssues(): RenderIssue[] {
@@ -157,7 +152,6 @@ export class HostRenderContext extends WgpuRenderContext {
     override dispose(): void {
         this.stopFonts();
         this.stopLooks();
-        this.stopSettle();
         this.store.dispose();
         this.backend.destroy();
         super.dispose();

@@ -116,8 +116,8 @@ fn fs_panels_find(@builtin(position) pos: vec4<f32>) -> Panels {
                 let hides = hides_at(q, q.shape * o * far);
                 if (hides > 0.0 && hides >= max(abs(o.x), abs(o.y)) * far) {
                     let near = log2(max(hides, 1.0));
-                    out.seen[slot] = max(out.seen[slot], FOUND + near);
-                    out.sharp[slot] = max(out.sharp[slot], FOUND - near);
+                    out.seen = at_slot(out.seen, slot, max(out.seen[slot], FOUND + near));
+                    out.sharp = at_slot(out.sharp, slot, max(out.sharp[slot], FOUND - near));
                 }
                 w = w / GLANCE;
             }
@@ -149,17 +149,17 @@ fn fs_panels(@builtin(position) pos: vec4<f32>) -> Panels {
             continue;
         }
         let slot = i32(light.info.y);
-        out.sharp[slot] = 0.0;
+        out.sharp = at_slot(out.sharp, slot, 0.0);
         if (most[slot] > 0.0) {
             let q = panel_of(slot, light, world.xyz);
             let off = panel_off(slot, light);
             let got = panel_rays(q, light, lit_normal, nth_of(texel), 64, 1.0, off, off, exp2(FOUND - least[slot]), min(1.1 * exp2(most[slot] - FOUND), q.most), TILE_RAYS, vec2<f32>(0.0));
             if (got.y > 0.0) {
-                out.seen[slot] = got.x / got.y;
-                out.sharp[slot] = got.z / got.y;
+                out.seen = at_slot(out.seen, slot, got.x / got.y);
+                out.sharp = at_slot(out.sharp, slot, got.z / got.y);
             } else {
                 // Its rays go to parts of the box behind the face: nothing to say, which isn't light.
-                out.sharp[slot] = -1.0;
+                out.sharp = at_slot(out.sharp, slot, -1.0);
             }
         }
     }

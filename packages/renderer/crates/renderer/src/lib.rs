@@ -10,8 +10,12 @@ mod coverage_test;
 mod layout_parity_test;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod accum;
+#[cfg_attr(not(any(target_arch = "wasm32", feature = "native")), allow(dead_code))]
+mod checked;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod core_renderer;
+#[cfg_attr(not(any(target_arch = "wasm32", feature = "native")), allow(dead_code))]
+mod effect_programs;
 mod field;
 mod frame;
 mod fxhash;
@@ -246,17 +250,45 @@ mod api {
             self.core.prepare3d(words).map_err(|e| JsValue::from_str(&e))
         }
 
-        /// How many pipelines what is known to be drawn still lacks; `make3d` compiles them.
-        pub fn missing3d(&self) -> usize {
-            self.core.missing3d()
+        /// What the 3D scenes have been drawn with so far, for `prepare_drawn3d`: each pipeline as a count and that many words, those of
+        /// the first frame first. `shaders`: ids of authors' shaders, which the words name by their place in it.
+        pub fn drawn3d(&self, shaders: &[u32]) -> Vec<u32> {
+            self.core.gpu.drawn3d(shaders)
         }
 
-        /// Compiles what was missing, always in one order; without `keep`, only for the device to be asked for them.
-        pub fn make3d(&self, keep: bool) {
-            self.core.make3d(keep);
+        /// Has pipelines that this same build (`stamp`) wrote with `drawn3d` compiled ahead of a scene; `shaders` as there.
+        pub fn prepare_drawn3d(&mut self, words: &[u32], shaders: &[u32]) {
+            self.core.gpu.prepare_drawn3d(words, shaders);
         }
 
-        /// What the last 3D scenes recorded that `ms-render3d` doesn't draw.
+        /// What tells this build from every other: what one writes down for itself, no other can read.
+        pub fn stamp() -> String {
+            env!("MS_STAMP").into()
+        }
+
+        /// Whether `ask3d` may have something to ask for.
+        pub fn unprepared3d(&self) -> bool {
+            self.core.unprepared3d().is_some()
+        }
+
+        /// Asks the device for each 3D pipeline that is going to be needed, or that a frame lacked, and isn't asked for yet: one
+        /// `createRenderPipeline` and one ticket each, in the same order. What the device answers is dropped, so the caller can have it
+        /// compile them on its own time; then `take3d`.
+        pub fn ask3d(&self) -> Vec<u32> {
+            self.core.unprepared3d().map_or_else(Vec::new, |s| s.ask())
+        }
+
+        /// Asks the device for `ticket`'s pipeline again, which has it compiled now, and keeps it for every renderer on it. `refused`:
+        /// why it can't be had. False where the ticket isn't one of this renderer's device.
+        pub fn take3d(&self, ticket: u32, refused: Option<String>) -> bool {
+            self.core.gpu.known3d().is_some_and(|s| s.take(ticket, refused))
+        }
+
+        /// How many pipelines the last frame, or `scene3d_at`, still waits for.
+        pub fn lacking3d(&mut self) -> usize {
+            self.core.gpu.lacking3d()
+        }
+
         pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
             self.core.scene3d_skipped(id)
         }
@@ -287,15 +319,16 @@ mod api {
             self.core.set_keep(on);
         }
 
-        /// Renders the current scene to the canvas.
+        /// Draws what the current scene is made of, its 3D scenes. False where one lacks a pipeline: it is no frame to show, and is
+        /// prepared again once `lacking3d` is 0.
+        pub fn prepare(&mut self) -> bool {
+            self.core.prepare(true)
+        }
+
+        /// Shows the scene last prepared on the canvas.
         pub fn render(&mut self) -> Result<(), JsValue> {
-            self.core.prepare();
             let t0 = core_renderer::now();
-            let surface = self.core.gpu.surface.as_ref().ok_or_else(|| JsValue::from_str("no surface"))?;
-            let tex = match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-                other => return Err(JsValue::from_str(&format!("surface texture unavailable: {other:?}"))),
-            };
+            let tex = self.core.gpu.next_picture().map_err(|e| JsValue::from_str(&e))?;
             let view = tex.texture.create_view(&Default::default());
             self.core.encode(&view, false, None);
             self.core.gpu.queue.present(tex);
@@ -337,10 +370,21 @@ mod api {
             self.core.scene3d_mark(id, made, entry, [r, g, b, a]);
         }
 
-        /// Which material of 3D scene `id` is at a point of its image, across and down from 0 to 1. The promise yields the op of the stream
-        /// that drew it, which of that op's materials it is, and which entry of it (as `scene3d_mark`), or null.
-        pub fn scene3d_at(&mut self, id: u32, u: f32, v: f32) -> js_sys::Promise {
-            let Some(picked) = self.core.gpu.scene3d_at(id, u, v) else { return js_sys::Promise::resolve(&JsValue::NULL) };
+        /// Draws lines round things of 3D scene `id` until told otherwise: `made` names what each is round, one after
+        /// another, `counts` how many of those pairs each has, and `styles` how each looks (`Core::scene3d_outline`).
+        pub fn scene3d_outline(&mut self, id: u32, made: &[u32], counts: &[u32], styles: &[f32]) {
+            self.core.scene3d_outline(id, made, counts, styles);
+        }
+
+        /// Which material of 3D scene `id` is at a point of its image, across and down from 0 to 1, or nearest to it at most
+        /// `reach` of its pixels off. The promise yields the op of the stream
+        /// that drew it, which of that op's materials it is, and which entry of it (as `scene3d_mark`), or null; undefined while it
+        /// can't be told for lack of a pipeline (`lacking3d`).
+        pub fn scene3d_at(&mut self, id: u32, u: f32, v: f32, reach: u32) -> js_sys::Promise {
+            let Some(picked) = self.core.gpu.scene3d_at(id, u, v, reach, true) else {
+                let none = if self.core.gpu.lacking3d() > 0 { JsValue::UNDEFINED } else { JsValue::NULL };
+                return js_sys::Promise::resolve(&none);
+            };
             let picked = Rc::new(picked);
             js_sys::Promise::new(&mut |resolve, _| {
                 let picked = picked.clone();
@@ -426,7 +470,17 @@ mod api {
         /// asynchronously first (see `web/src/user-shaders.ts`). Returns the
         /// report `validate_shader` does, as JSON.
         pub fn shader_add(&mut self, id: u32, kind: u32, source: &str) -> String {
-            user_shader::report_json(&self.core.shader_add(id, kind, source))
+            user_shader::report_json(self.core.shader_add(id, kind, source).as_ref().map(|s| &s.compiled))
+        }
+
+        /// `shader_add` of a source this same build (`stamp`) has checked before, with what `shader_checked` then gave.
+        pub fn shader_add_checked(&mut self, id: u32, kind: u32, source: &str, checked: &[u8]) -> String {
+            user_shader::report_json(self.core.shader_add_checked(id, kind, source, checked).as_ref().map(|s| &s.compiled))
+        }
+
+        /// What checking program `id` found, which takes tens of milliseconds to find again.
+        pub fn shader_checked(&self, id: u32) -> Vec<u8> {
+            self.core.gpu.user_checked(id)
         }
 
         /// Creates program `id`'s pipelines; from the next render it draws.
@@ -458,6 +512,17 @@ mod api {
             core_renderer::CoreRenderer::effect_names().into_iter().map(String::from).collect()
         }
 
+        /// Asks the device for what built-in effect `index` is drawn with, for the host to take the descriptors from it and
+        /// compile them on its own time; then `effect_make`.
+        pub fn effect_ask(&self, index: u32) {
+            self.core.gpu.effect_ask(index);
+        }
+
+        /// Makes what `effect_ask` asked for.
+        pub fn effect_make(&self, index: u32) {
+            self.core.gpu.effect_make(index);
+        }
+
         pub fn adapter_info(&self) -> String {
             self.core.gpu.adapter_info.clone()
         }
@@ -477,5 +542,5 @@ mod api {
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn validate_shader(kind: u32, source: &str) -> String {
-    user_shader::report_json(&user_shader::compile(kind, source))
+    user_shader::report_json(user_shader::compile(kind, source).as_ref())
 }

@@ -223,7 +223,7 @@ export function makeLoaderRecord(
         type: "loader",
         src: "loader-key",
         startFrame: 0,
-        endFrame: 0,
+        endFrame: 10,
         load: async () => () => { },
         ...over,
     };

@@ -190,10 +190,6 @@ pub(super) fn over_box([a, b, c, _]: [f32; 4], lo: Vec3, hi: Vec3) -> [f32; 4] {
 impl Shared3D {
     /// The shadow pass of a mesh its heights move, or of one that is cut out: `vs_dressed_shadow` of `mesh/vertex.wgsl`, over the main
     /// pass's groups and the shadow layer's projection in group 3.
-    pub(super) fn dressed_shadow_pipeline(&self, cut: bool, shape: VertexShape) -> wgpu::RenderPipeline {
-        self.dressed_shadow_pipelines.borrow_mut().entry((cut, shape)).or_insert_with(|| self.make_dressed_shadow(cut, shape)).clone()
-    }
-
     pub(super) fn make_dressed_shadow(&self, cut: bool, shape: VertexShape) -> wgpu::RenderPipeline {
         let layout = self.dressed_shadow_layout.get_or_init(|| {
             self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -205,11 +201,11 @@ impl Shared3D {
         let layouts = user::vertex_layouts(shape);
         let told = Switches::colour(shape).told("");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let told = wgpu::PipelineCompilationOptions { constants: &told, ..Default::default() };
+        let module = self.mesh_module(&told, if cut { &["vs_dressed_shadow", "fs_cut_shadow"] } else { &["vs_dressed_shadow"] });
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-dressed-shadow"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs_dressed_shadow"), compilation_options: told.clone(), buffers: &layouts },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_dressed_shadow"), compilation_options: Default::default(), buffers: &layouts },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
@@ -219,7 +215,7 @@ impl Shared3D {
                 bias: Default::default(),
             }),
             multisample: Default::default(),
-            fragment: cut.then(|| wgpu::FragmentState { module: &self.module, entry_point: Some("fs_cut_shadow"), compilation_options: told, targets: &[] }),
+            fragment: cut.then(|| wgpu::FragmentState { module: &module, entry_point: Some("fs_cut_shadow"), compilation_options: Default::default(), targets: &[] }),
             multiview_mask: None,
             cache: None,
         })

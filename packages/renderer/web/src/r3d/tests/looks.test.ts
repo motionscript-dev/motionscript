@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Mat, type Look3D } from "@motionscript/core";
 
 import type { Renderer } from "../../../pkg/ms_renderer.js";
@@ -26,72 +26,126 @@ describe("a look", () => {
 
 const NOTHING = { does: 0, drawn: [] };
 
-/** A renderer that needs two pipelines for all it is told of, on a device that compiles beside the page. */
+/** Renderers on a device that compiles beside the page, each needing two pipelines for all it is told of; they share those, as `Shared3D` does. */
 function fake(browser = true) {
     const log: string[] = [];
-    const finish: (() => void)[] = [];
+    const finish: ((refused?: string) => void)[] = [];
     const device = {
         createRenderPipeline: (d: { label: string }) => { log.push(`stops for ${d.label}`); return d.label; },
-        createRenderPipelineAsync: (d: { label: string }) => new Promise<string>((resolve) => { log.push(`starts ${d.label}`); finish.push(() => resolve(`made ${d.label}`)); }),
+        createRenderPipelineAsync: (d: { label: string }) => new Promise<string>((resolve, reject) => {
+            log.push(`starts ${d.label}`);
+            finish.push((refused) => (refused ? reject(new Error(refused)) : resolve(`made ${d.label}`)));
+        }),
     };
-    let missing = 0;
-    const kept: unknown[] = [];
-    const r = {
-        gpu_device: () => (browser ? device : null),
-        prepare3d: () => { missing = 2; },
-        missing3d: () => missing,
-        make3d: (keep: boolean) => {
-            if (!browser) log.push("compiles");
-            else for (const label of ["a", "b"]) { const made = device.createRenderPipeline({ label }); if (keep) kept.push(made); }
-            if (keep) missing = 0;
-        },
+    let wanted: string[] = [], ticket = 0;
+    const asked = new Map<number, string>(), kept = new Map<string, unknown>();
+    const renderer = () => {
+        const lacks = new Set<string>();
+        const r = {
+            gpu_device: () => (browser ? device : null),
+            prepare3d: () => { wanted.push("a", "b"); },
+            draw: (label: string) => { if (!kept.has(label)) { lacks.add(label); wanted.push(label); } },
+            unprepared3d: () => wanted.length > 0,
+            ask3d: () => {
+                const missing = [...new Set(wanted)].filter((label) => !kept.has(label) && ![...asked.values()].includes(label));
+                wanted = [];
+                if (!browser) { log.push(`compiles ${missing.join()}`); return []; }
+                return missing.map((label) => { device.createRenderPipeline({ label }); asked.set(ticket, label); return ticket++; });
+            },
+            take3d: (of: number, refused?: string) => {
+                const label = asked.get(of);
+                if (label === undefined) return false;
+                asked.delete(of);
+                kept.set(label, refused ?? device.createRenderPipeline({ label }));
+                return true;
+            },
+            lacking3d: () => { for (const label of lacks) if (kept.has(label)) lacks.delete(label); return lacks.size; },
+        };
+        return { r, pipelines: new Pipelines3D(r as unknown as Renderer) };
     };
-    return { r, pipelines: new Pipelines3D(r as unknown as Renderer), log, kept, device, finish: () => finish.splice(0).forEach((f) => f()) };
+    const settle = async (refused?: string) => { finish.splice(0).forEach((f) => f(refused)); await new Promise((resolve) => setTimeout(resolve)); };
+    return { ...renderer(), another: renderer, log, kept, device, settle };
 }
 
-describe("pipelines of what is going to be drawn", () => {
-    it("are compiled beside the page, and settle when they are there", async () => {
-        const { pipelines, log, kept, device, finish } = fake();
+describe("pipelines of what is drawn", () => {
+    it("are compiled beside the page, ahead of the frame", async () => {
+        const { pipelines, log, kept, device, settle } = fake();
         const own = device.createRenderPipeline;
-        let ready = false;
-        const done = pipelines.prepare(NOTHING).then(() => (ready = true));
+        pipelines.prepare(NOTHING);
+        pipelines.prepare(NOTHING);
+        expect(log).toEqual([]);
         await Promise.resolve();
+        // Both looks' in one round, each once.
         expect(log).toEqual(["starts a", "starts b"]);
-        expect(ready).toBe(false);
         // The device answers for itself meanwhile: a frame may draw.
         expect(device.createRenderPipeline).toBe(own);
-        finish();
-        await done;
-        expect(kept).toEqual(["made a", "made b"]);
+        await settle();
+        expect([...kept]).toEqual([["a", "made a"], ["b", "made b"]]);
         expect(log).toHaveLength(2);
     });
 
-    it("wait for another renderer's on the same device, whose list of missing ones is theirs too", async () => {
-        const { r, pipelines, log, kept, finish } = fake();
-        const missing = vi.spyOn(r, "missing3d");
-        const second = new Pipelines3D({ ...r } as unknown as Renderer);
-        const done = pipelines.prepare(NOTHING);
+    it("that a frame lacked are waited for, and no others", async () => {
+        const { r, pipelines, log, settle } = fake();
+        pipelines.prepare(NOTHING);
         await Promise.resolve();
-        const after = second.compile();
-        // Asking again would replace the list the first is halfway through.
-        expect(missing).toHaveBeenCalledTimes(1);
-        finish();
-        await Promise.all([done, after]);
-        expect(missing).toHaveBeenCalledTimes(2);
-        expect(kept).toEqual(["made a", "made b"]);
-        expect(log).toHaveLength(2);
+        r.draw("a");
+        r.draw("c");
+        pipelines.compile();
+        expect(log).toEqual(["starts a", "starts b", "starts c"]);
+        let whole = false;
+        const done = pipelines.whole().then(() => (whole = true));
+        await Promise.resolve();
+        expect(whole).toBe(false);
+        await settle();
+        await done;
+        await fake().pipelines.whole();
     });
 
-    it("are left to the frame where one can't be compiled", async () => {
-        const { pipelines, device } = fake();
-        device.createRenderPipelineAsync = () => Promise.reject(new Error("no"));
-        await expect(pipelines.prepare(NOTHING)).resolves.toBeUndefined();
+    it("are every renderer's on the device, also once the one that asked is gone", async () => {
+        const { pipelines, another, log, kept, settle } = fake();
+        const { r, pipelines: second } = another();
+        pipelines.prepare(NOTHING);
+        await Promise.resolve();
+        r.draw("a");
+        second.compile();
+        expect(log).toEqual(["starts a", "starts b"]);
+        const whole = second.whole();
+        pipelines.stop();
+        await settle();
+        await whole;
+        expect(kept.get("a")).toBe("made a");
+    });
+
+    it("the device refuses are told of, and not waited for", async () => {
+        const { r, pipelines, kept, settle } = fake();
+        r.draw("a");
+        pipelines.compile();
+        const whole = pipelines.whole();
+        await settle("too much of it");
+        await whole;
+        expect(kept.get("a")).toBe("too much of it");
+    });
+
+    it("nothing is compiling are an error rather than a wait without end", async () => {
+        const { r, pipelines } = fake();
+        r.draw("a");
+        await expect(pipelines.whole()).rejects.toThrow("waits for 1 pipelines");
+    });
+
+    it("are waited for no more once the renderer goes", async () => {
+        const { r, pipelines, settle } = fake();
+        r.draw("a");
+        pipelines.compile();
+        const whole = pipelines.whole();
+        pipelines.stop();
+        await settle();
+        await expect(whole).resolves.toBeUndefined();
     });
 
     it("are compiled at once where there is no page", async () => {
         const { pipelines, log } = fake(false);
-        await pipelines.prepare(NOTHING);
-        await pipelines.compile();
-        expect(log).toEqual(["compiles"]);
+        pipelines.prepare(NOTHING);
+        await Promise.resolve();
+        expect(log).toEqual(["compiles a,b"]);
     });
 });

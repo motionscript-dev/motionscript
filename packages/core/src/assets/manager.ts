@@ -27,6 +27,8 @@ export class AssetManager {
     /** Keys of the loaders a track measures against, which no window may evict. */
     private layoutGateKeys: ReadonlySet<string>;
     private disposed = false;
+    /** The files of the last {@link loadAt} that isn't through. */
+    private awaited: { done: number; total: number } | null = null;
 
     private loaderDisposers = new Map<string, Disposer>();
     /** In-flight loader runs, keyed by loader key, to dedupe concurrent calls. */
@@ -63,29 +65,32 @@ export class AssetManager {
         for (const key of [...this.loaderIssues.keys()]) this.evictLoader(key);
     }
 
-    /** Blocking load for seek and initial render: waits for every asset whose `cacheAt <= frame <= endFrame`, then schedules audio. With `ahead: "start"` a loader no frame has needed yet is started but not waited for: an export walks every frame, so holding each one for what a later one draws would load a stream of remote files one at a time; so is, always, one that frame can be drawn before. `behind` is handed the loads the frame can be drawn before, in place of waiting for them. */
-    async loadAt(
-        frame: number,
-        { ahead = "wait", behind }: { readonly ahead?: "wait" | "start"; readonly behind?: (job: Promise<void>, key: string) => void } = {},
-    ): Promise<void> {
+    /** Loads what `frame` draws with and waits for it, then schedules audio. What only later frames draw with is {@link prefetch}'s: a frame held for it would come late for nothing it shows. */
+    async loadAt(frame: number): Promise<void> {
         const jobs: Promise<void>[] = [];
-
         for (const [key, track] of this.precomp.assets) {
-            if (track.record.type === 'loader') {
-                const job = this.syncLoader(key, track, frame);
-                // One that fails early is tried again, and reported, by the frame that needs it.
-                if ((ahead === "start" || track.record.behind) && track.record.startFrame > frame) job?.catch(() => undefined);
-                else if (job && behind && track.record.behind) behind(job, key);
-                else if (job) jobs.push(job);
-                continue;
-            }
-            if (track.cacheAt <= frame && track.record.endFrame >= frame) {
-                jobs.push(this.storageAdapter.loadAsset(key, track.record));
-            }
+            this.evictOutside(key, track, frame);
+            if (!drawsWith(track.record, frame)) continue;
+            const job = this.load(key, track.record);
+            if (job) jobs.push(job);
         }
-
-        await Promise.all(jobs);
+        await this.all(jobs);
         if (this.audioDevice.schedulesAudio) this.syncAudio(frame);
+    }
+
+    /** Of the files the last {@link loadAt} waits for, how many are there; `null` once it has them all. */
+    get loading(): { done: number; total: number } | null {
+        return this.awaited && { ...this.awaited };
+    }
+
+    private async all(jobs: readonly Promise<void>[]): Promise<void> {
+        if (jobs.length === 0) return;
+        const awaited = (this.awaited = { done: 0, total: jobs.length });
+        try {
+            await Promise.all(jobs.map((job) => job.then(() => void awaited.done++)));
+        } finally {
+            if (this.awaited === awaited) this.awaited = null;
+        }
     }
 
     /** Whether `key` — a loader key or a stored asset's — is resident now. */
@@ -95,42 +100,26 @@ export class AssetManager {
 
     /** Loads `records` whatever their windows say: layout gates must be resident before a track measures regardless of the frame drawn. */
     async loadRecords(records: readonly AssetRecord[]): Promise<void> {
-        await Promise.all(records.map((record) => record.type === 'loader'
-            ? this.runLoader(record.src, record.load)
-            : this.storageAdapter.loadAsset(record.src, record)));
+        await Promise.all(records.map((record) => this.load(record.src, record)));
     }
 
-    /** Non-blocking prefetch after each render tick; fires loads for assets whose `cacheAt` window was reached. */
+    /** Starts, and never waits for, what the frames after `frame` draw with, from each asset's `cacheAt` on. One that fails here is tried again by the frame that needs it, which says so. */
     prefetch(frame: number): void {
         for (const [key, track] of this.precomp.assets) {
-            if (track.record.type === 'loader') {
-                this.syncLoader(key, track, frame)?.catch(err => {
-                    console.error(`[AssetManager] loader failed for ${key}:`, err);
-                });
-                continue;
-            }
-            if (track.cacheAt <= frame && track.record.endFrame >= frame) {
-                this.storageAdapter.loadAsset(key, track.record).catch(err => {
-                    console.error(`[AssetManager] prefetch failed for ${key}:`, err);
-                });
-            }
+            this.evictOutside(key, track, frame);
+            if (track.cacheAt <= frame && track.record.endFrame >= frame) this.load(key, track.record)?.catch(() => undefined);
         }
     }
 
-    /** Drives one loader toward the state `frame` requires: inside `[cacheAt, discardAt]` run it (deduped, skipped once loaded), outside dispose it if loaded. Returns the in-flight promise a blocking caller can await, else `undefined`. */
-    private syncLoader(key: string, track: AssetTrack, frame: number): Promise<void> | undefined {
-        if (track.record.type !== 'loader') return undefined;
-        const discardAt = track.discardAt ?? Infinity;
-        const inWindow = track.cacheAt <= frame && frame <= discardAt;
+    /** `undefined` for a loader that has run. */
+    private load(key: string, record: AssetRecord): Promise<void> | undefined {
+        return record.type === 'loader' ? this.runLoader(key, record.load) : this.storageAdapter.loadAsset(key, record);
+    }
 
-        if (!inWindow) {
-            // A layout gate is loaded by `loadRecords` whatever frame is drawn; disposing it here made `isReady` false and the next frame load it again.
-            if (this.layoutGateKeys.has(key)) return undefined;
-            this.evictLoader(key);
-            return undefined;
-        }
-
-        return this.runLoader(key, track.record.load);
+    /** Lets a loader go once `frame` is outside its `[cacheAt, discardAt]`. A layout gate stays: {@link loadRecords} has it in whatever frame is drawn. */
+    private evictOutside(key: string, track: AssetTrack, frame: number): void {
+        if (track.record.type !== 'loader' || this.layoutGateKeys.has(key)) return;
+        if (frame < track.cacheAt || frame > (track.discardAt ?? Infinity)) this.evictLoader(key);
     }
 
     private runLoader(key: string, load: LoaderFn): Promise<void> | undefined {
@@ -269,7 +258,13 @@ function layoutGatesOf(precomp: AssetTimelineResult): ReadonlySet<string> {
     return keys;
 }
 
-/** Stand-in for a loader that resolved nothing — see the note in {@link AssetManager.syncLoader}. */
+/** Whether a draw at `frame` reaches for `record`. Between two frames, what comes in with the next is there already. */
+function drawsWith(record: AssetRecord, frame: number): boolean {
+    const at = Math.floor(frame);
+    return record.startFrame <= at + 1 && at <= record.endFrame;
+}
+
+/** Stand-in for a loader that resolved nothing — see the note in {@link AssetManager.runLoader}. */
 const NO_DISPOSE: Disposer = () => { };
 
 /** A deterministic key for an audio request's playback identity, including its effects, ramps, transitions and bus chain: editing any changes what it sounds like, so the device must stop the stale source and rebuild the graph. */

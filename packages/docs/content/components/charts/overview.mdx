@@ -73,12 +73,11 @@ value. A chart names the columns it reads.
 | `barChart` | `categoryField`, `series` | One row per category. `categoryField` captions each slot; each series plots one column as a bar |
 | `pieChart` | `categoryField`, `valueField` | One row per slice. `categoryField` names it, `valueField` sizes it |
 | `radarChart` | `categoryField`, `series` | One row per spoke. `categoryField` names the spoke; each series plots one column as a polygon |
-| `radialChart` | `categoryField`, `valueField` | One row per ring. `categoryField` names it, `valueField` sets how far round it sweeps |
 
 A series is `{ field, label, fill?, enabled? }`: the column it plots, its legend
 caption, a paint override, and whether it shows at first (`true` unless set).
-Without a `fill` a series takes the style palette's entry for its index (a pie's or
-radial's row takes it the same way), so an unstyled chart comes out in distinct
+Without a `fill` a series takes the style palette's entry for its index (a pie's
+row takes it the same way), so an unstyled chart comes out in distinct
 colours.
 
 A cell plots only when it is a finite number. A numeric string (`'12'`), `NaN`,
@@ -120,15 +119,15 @@ entry in step with its marks, and a spotlit series' entry dims with it.
 
 Colours, type, grid, marks, value labels and the legend all live in
 [`style`](/docs/components/charts/styling). One style, or one of the eight presets,
-dresses any of the five charts; a field a chart does not draw is ignored. A `to`
+dresses any of the four charts; a field a chart does not draw is ignored. A `to`
 command on `style` tweens a restyle.
 
 ### Read once, at construction
 
 Some props shape which parts a chart builds, so they are read when the node is
 built: the series list (count, labels, `enabled`), the bar chart's `orientation`,
-`showCenter`, axis captions, the bar chart's category captions, the pie's and
-radial's label and legend-row counts, `labelMode`, `gap`, `centerLabel` and
+`showCenter`, axis captions, the bar chart's category captions, the pie's
+label and legend-row counts, `labelMode`, `gap`, `centerLabel` and
 `centerCaption`, and the style fields that add or remove a part: `legend`,
 `showXAxis`, `showYAxis`, `values`, `labelPlacement` and `spokeLabels`. A `set` or
 `to` of them changes nothing; editing the document rebuilds the node, which does.
@@ -148,6 +147,5 @@ and weight are `style.fontSize` and `style.fontWeight`.
 - [BarChart](/docs/components/charts/bar-chart): grouped, stacked or percent bars, vertical or horizontal.
 - [PieChart](/docs/components/charts/pie-chart): a pie or donut, one slice per row.
 - [RadarChart](/docs/components/charts/radar-chart): one polygon per series over a web of spokes.
-- [RadialChart](/docs/components/charts/radial-chart): one concentric ring per row, swept by its share.
 
 [Styling](/docs/components/charts/styling) lists every style field and the presets.

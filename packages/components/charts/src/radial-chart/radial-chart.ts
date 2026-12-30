@@ -86,6 +86,7 @@ function partsOf(children: readonly ChildView[]) {
  * each an arc from `startAngle` sweeping `value / max` of `sweep` degrees.
  * Rows are the marks and none can be hidden; `selectRing` thickens a ring and
  * dims the rest.
+ * @deprecated Use a `PieChart` with an inner radius, or an ellipse per ring. Remove in 3.0.0.
  */
 export const RadialChart = component2d({
   key: "radialChart",

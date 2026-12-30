@@ -119,8 +119,8 @@ describe("what a renderer compiles for a scene", () => {
     });
 });
 
-/** What is asked for before the frame at `frame` draws, in a clip where a box gets a coat and fades from its third second. */
-async function preparedAt(frame: number): Promise<unknown[]> {
+/** What the frame at `frame` asks for, and what is asked for behind it, in a clip where a box gets a coat and fades from its third second. */
+async function preparedAt(frame: number): Promise<{ first: unknown[]; ahead: unknown[] }> {
     const catalog = new ManifestAssetCatalog({ image: {}, video: {}, audio: {}, font: {} });
     const doc = project([track("a", comp(
         [node("view", "canvas3d", { width: 100, height: 50 }), node("box", "box3d", { fill: "red" }, "view")],
@@ -134,25 +134,21 @@ async function preparedAt(frame: number): Promise<unknown[]> {
     store.discover("a");
     const assets = new ProjectAssets(10, catalog).update([{ id: "a", startFrame: 0, records: store.trackAssets("a")!.assetRecords }]);
     const storage = new FakeStorageAdapter();
-    const behind: Promise<void>[] = [];
     const manager = new AssetManager(makeAssetTimelineResult({ assets, tracks: [] }), asStorage(storage), new FakeAudioSink());
-    await manager.loadAt(frame, { behind: (job) => behind.push(job) });
-    // None of them holds a preview's paint, and those of a later frame are not waited for at all.
-    expect(behind.length).toBeGreaterThan(0);
-    expect(behind.length).toBeLessThan(storage.prepare3DCalls.length);
+    await manager.loadAt(frame);
+    const first = storage.prepare3DCalls.slice();
+    manager.prefetch(frame);
     store.dispose();
-    return storage.prepare3DCalls;
+    return { first, ahead: storage.prepare3DCalls.slice(first.length) };
 }
 
 describe("a clip's looks", () => {
     it("are asked for ahead of the frame that shows them, once each through a tween", async () => {
         // The stage's own: its indirect light, its shadows, and the ground both fall on.
         const stage = [{ kind: "frame", indirect: true, bounce: true, shadows: true }, { kind: "mesh", material: { type: "shadow", depthWrite: false } }];
-        const asked = await preparedAt(0);
-        expect(asked.slice(0, 2)).toEqual(stage);
-        expect(asked.slice(2)).toEqual([
-            { kind: "mesh", material: {} },
-            { kind: "mesh", material: { opacity: 0.5, coat: {} } },
-        ]);
+        expect(await preparedAt(0)).toEqual({
+            first: [...stage, { kind: "mesh", material: {} }],
+            ahead: [{ kind: "mesh", material: { opacity: 0.5, coat: {} } }],
+        });
     });
 });

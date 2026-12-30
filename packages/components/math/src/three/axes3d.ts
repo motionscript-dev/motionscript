@@ -1,56 +1,40 @@
 import {
-    component2d,
-    Flow,
+    component3d,
     Solid,
     Graphics3D,
-    Mat,
-    Paint,
+    Material,
+    Paint3D,
     provides,
-    Shapes,
     Types,
-    View3D,
-    themeColor,
     type NodeOf,
-    type Scene3D,
     type Transform3D,
     type Values,
     type Vector3,
     type Vector3Input,
     // Named so the emitted declaration reaches these through the sdk, not core.
-    type Alignment as _Alignment,
-    type CornerRadiusResolved as _CornerRadiusResolved,
-    type CornerStyleResolved as _CornerStyleResolved,
-    type Fill as _Fill,
-    type FillResolved as _FillResolved,
-    type FlowMode as _FlowMode,
-    type FlowResolved as _FlowResolved,
-    type GapSize as _GapSize,
-    type Node2D as _Node2D,
-    type Node2DProps as _Node2DProps,
+    type Blend3D as _Blend3D,
     type Color as _Color,
-
-    type NormalizedColor as _NormalizedColor,
-    type PostEffect3D as _PostEffect3D,
-    type RectCornerRadius as _RectCornerRadius,
-    type RectCornerStyle as _RectCornerStyle,
-    type Shadow as _Shadow,
-    type ShadowResolved as _ShadowResolved,
-    type Shadows3D as _Shadows3D,
-    type StageLight3D as _StageLight3D,
-    type StageLightResolved3D as _StageLightResolved3D,
-    type Stroke as _Stroke,
-    type StrokeResolved as _StrokeResolved,
-    type ToneMapping3D as _ToneMapping3D,
-    type Vector2 as _Vector2,
+    type Faces3D as _Faces3D,
+    type Fill3D as _Fill3D,
     type Finish as _Finish,
     type FinishResolved as _FinishResolved,
-    type StageEnvironment3D as _StageEnvironment3D,
-    type StageFog3D as _StageFog3D,
+    type Geometry3D as _Geometry3D,
+    type Material3D as _Material3D,
+    type MaterialLayer3D as _MaterialLayer3D,
+    type Node3D as _Node3D,
+    type Node3DProps as _Node3DProps,
+    type NormalizedColor as _NormalizedColor,
+    type Shading3D as _Shading3D,
+    type StageShader3D as _StageShader3D,
+    type Stroke as _Stroke,
+    type StrokeResolved as _StrokeResolved,
+    type Texture3D as _Texture3D,
 } from "@motionscript/sdk";
 import type { Interval } from "../kit/coords";
 import { AXIS_COLOR, intervalEntry } from "../kit/furniture";
 import { clamp } from "../kit/geometry";
 import { formatTick, ticksFor } from "../kit/ticks";
+import { drawPart, meshEntries } from "./entries";
 import { drawLabel3D, type LabelStyle3D } from "./label3d";
 import { GRAPH_3D, graphSpace, type Graph3D, type GraphSpace } from "./space";
 
@@ -65,8 +49,10 @@ const ALONG: Record<AxisName, Vector3Input> = { x: [90, 0, 0], y: [0, 0, -90], z
 /** The graph axis each axis's tick marks lie along. */
 const TICK_ALONG: Record<AxisName, AxisName> = { x: "y", y: "x", z: "y" };
 
-/** The axes' own entries, beside a 3D canvas's. */
-const own = {
+
+const state = {
+    /** What the lines, their tips and their ticks are made of. */
+    ...meshEntries,
     xRange: intervalEntry([-3, 3]),
     yRange: intervalEntry([-3, 3]),
     zRange: intervalEntry([-2, 2]),
@@ -78,16 +64,13 @@ const own = {
     xStep: Types.number(0, { min: 0 }),
     yStep: Types.number(0, { min: 0 }),
     zStep: Types.number(0, { min: 0 }),
-    color: Types.color(AXIS_COLOR),
     /** The radius of an axis line, in scene units. */
     thickness: Types.number(0.02, { min: 0, step: 0.005 }),
     tips: Types.boolean(true, { animatable: false }),
     ticks: Types.boolean(true, { animatable: false }),
     tickSize: Types.number(0.16, { min: 0, step: 0.01 }),
-    /** Lines across the plane the x and y axes lie in, at each of their ticks. */
-    grid: Types.boolean(false, { animatable: false }),
-    /** (`gridColor` is the viewport's own reference grid.) */
-    gridLineColor: Types.color(themeColor("rule", "#374151")),
+    /** Lines across the plane the x and y axes lie in, at each of their ticks; empty draws none. A `weight` is in millimetres of the scene. */
+    gridStroke: Paint3D.state.stroke,
     /** A number at each tick. */
     labels: Types.boolean(false, { animatable: false }),
     /** The height of a label's text, in scene units. */
@@ -100,39 +83,36 @@ const own = {
     zLabel: Types.text("z", { animatable: false }),
 };
 
-type AxesValues = Values<typeof own>;
+type AxesValues = Values<typeof state>;
 
-/** A 3D graph: three axes through a box of graph coordinates, z up, seen through its own camera. Its 3D children sit in graph coordinates. */
-export const Axes3d = component2d({
+/**
+ * A 3D graph: three axes through a box of graph coordinates, z up. It stands in a scene as any other object does, in
+ * that scene's light, and its children sit in its graph coordinates.
+ */
+export const Axes3d = component3d({
     key: "axes3d",
-    state: { ...Paint.state, ...Flow.state, ...Shapes.corners, ...View3D.state, ...own },
-    // A graph fills the picture, stands on nothing, and its colours mean something: none is bent to look like a photograph.
-    defaults: { width: "fill", height: "fill", distance: 20, ground: false, tone: "none", indirect: false },
+    state,
+    defaults: { fill: AXIS_COLOR },
+    renamed: { color: "fill" },
+    removed: {
+        ...Material.removed,
+        grid: "give it a `gridStroke`: empty draws no grid.",
+        gridLineColor: "colour the `gridStroke`.",
+    },
     commands: {
-        ...Paint.commands,
-        ...View3D.commands,
+        ...Material.commands,
         /** Animate the window of values the axes show; everything drawn in them follows. */
         rangeTo: { args: ["xRange", "yRange", "zRange"] },
     },
-    removed: View3D.removed,
-    allowedChildren: ["2d", "3d"],
     load: (loader, s) => {
-        View3D.load(loader, furnish(s), s);
         if (s.fontFamily !== "") loader.font(s.fontFamily);
     },
     provide: (s) => [provides(GRAPH_3D, graphOfAxes(s))],
     space: (s) => axesSpace(s),
-    measure: (measurer, s, children) => Flow.measure(measurer, s, children, Paint.inset(s)),
-    layout: (box, s, children) => Flow.layout(box, s, children, Paint.inset(s)),
-    render: (ctx, s) => View3D.draw(ctx, s, furnish(s)),
+    render: (ctx, s) => ctx.draw(furniture(s)),
 });
 
 export type Axes3d = NodeOf<typeof Axes3d>;
-
-/** The axes' own drawing, added to the scene: what `render` draws and `load` declares. */
-function furnish(s: AxesValues): (scene: Scene3D) => void {
-    return (scene) => scene.draw(furniture(s));
-}
 
 /** The last space worked out for each axes, kept while its ranges and lengths are unchanged. */
 const spaces = new WeakMap<object, { readonly key: string; readonly space: GraphSpace }>();
@@ -185,11 +165,11 @@ function furniture(s: AxesValues): Graphics3D {
     };
 
     const { thickness, tickSize } = s;
-    const paint = Mat.lit({ fill: s.color, shading: "unlit" });
     const style: LabelStyle3D = { size: s.labelSize, color: s.labelColor, fontFamily: s.fontFamily };
     const tipLength = s.tips ? thickness * 9 : 0;
     const marks: Transform3D[] = [];
-    const plane: Vector3[] = [];
+    const plane: Paint3D.Segment3D[] = [];
+    const spot = ({ x, y, z }: Vector3): Paint3D.Vec3 => [x, y, z];
 
     for (const axis of ["x", "y", "z"] as const) {
         const [min, max] = ranges[axis];
@@ -199,12 +179,12 @@ function furniture(s: AxesValues): Graphics3D {
         if (thickness > 0) {
             const from = at(axis, min);
             const to = at(axis, max);
-            g3.mesh(Solid.cylinder({ radius: thickness, height: length, segments: [12, 1] }), paint, {
+            drawPart(g3, s, Solid.cylinder({ radius: thickness, height: length, segments: [12, 1] }), {
                 position: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 },
                 rotation: ALONG[axis],
             });
             if (s.tips) {
-                g3.mesh(Solid.cone({ radius: thickness * 3.2, height: tipLength, segments: [16, 1] }), paint, {
+                drawPart(g3, s, Solid.cone({ radius: thickness * 3.2, height: tipLength, segments: [16, 1] }), {
                     position: at(axis, max, { [axis]: tipLength / 2 }),
                     rotation: ALONG[axis],
                 });
@@ -223,19 +203,19 @@ function furniture(s: AxesValues): Graphics3D {
         }
         drawLabel3D(g3, titles[axis], at(axis, max, { [axis]: tipLength + style.size * 0.9 }), style);
 
-        if (s.grid && axis !== "z") {
+        if (s.gridStroke.length > 0 && axis !== "z") {
             const other = axis === "x" ? "y" : "x";
             for (const value of ticks.values) {
                 const a = { x: 0, y: 0, z: cross.z, [axis]: value, [other]: ranges[other][0] };
                 const b = { ...a, [other]: ranges[other][1] };
-                plane.push(space.toLocal(a.x, a.y, a.z), space.toLocal(b.x, b.y, b.z));
+                plane.push([spot(space.toLocal(a.x, a.y, a.z)), spot(space.toLocal(b.x, b.y, b.z))]);
             }
         }
     }
 
     if (marks.length > 0) {
-        g3.instances(Solid.cylinder({ radius: Math.max(thickness * 0.7, 0.008), height: tickSize, segments: [8, 1] }), paint, marks);
+        const tick = Solid.cylinder({ radius: Math.max(thickness * 0.7, 0.008), height: tickSize, segments: [8, 1] });
+        for (const op of Material.mesh(s, tick).ops()) if (op.kind === "mesh") g3.instances(op.geometry, op.material, marks);
     }
-    if (plane.length > 0) g3.line({ points: plane, segments: true, stroke: { fill: s.gridLineColor } });
-    return g3;
+    return Paint3D.lines(g3, s.gridStroke, plane);
 }

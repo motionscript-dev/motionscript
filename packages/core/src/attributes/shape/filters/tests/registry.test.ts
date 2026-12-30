@@ -189,10 +189,12 @@ describe('declareFilter', () => {
         }
     });
 
-    it('declares nothing for an effect-backed filter that loads nothing', () => {
+    it('declares only its shader for an effect-backed filter that loads nothing', () => {
         const [oilPaint] = [...Adjustments.oilPaint(3)];
         const assets = declare(oilPaint);
-        for (const call of Object.values(assets)) expect(call).not.toHaveBeenCalled();
+        const { loader, ...others } = assets;
+        expect(loader.mock.calls).toEqual([["effect:oilPaint", expect.any(Function)]]);
+        for (const call of Object.values(others)) expect(call).not.toHaveBeenCalled();
     });
 
     it('declares nothing for a type no one registered', () => {

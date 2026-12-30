@@ -9,7 +9,7 @@ const OWN: Record<string, string[]> = {
     latex: ["morphTo", "partFillTo", "writeTo"],
     latexMatrix: ["entriesTo", "morphTo", "partFillTo", "writeTo"],
     numberLine: ["rangeTo"],
-    axes2d: ["rangeTo"],
+    axes2d: ["rangeTo", "transformTo", "warpTo"],
     numberPlane: ["rangeTo", "transformTo", "warpTo"],
     polarPlane: ["rangeTo"],
     functionPlot: ["domainTo", "morphTo", "paramsTo"],
@@ -61,18 +61,14 @@ const PAINTS: Record<string, string[]> = {
 
 /** The 3D nodes, and the commands each adds to what a mesh already has. */
 const OWN_3D: Record<string, string[]> = {
-    surfacePlot3d: ["domainTo", "morphTo", "paramsTo"],
+    axes3d: ["rangeTo"],
+    surfacePlot3d: ["domainTo", "morphTo", "paramsTo", "strokeTo"],
     curvePlot3d: ["domainTo", "morphTo", "paramsTo", "progressTo"],
     plotPoint3d: [],
     vectorArrow3d: ["endpointsTo"],
 };
 
-/** The 3D graph, a viewport of its own, and the commands it adds to a 3D canvas's. */
-const OWN_VIEWPORT: Record<string, string[]> = {
-    axes3d: ["rangeTo"],
-};
-
-const ALL = { ...OWN, ...OWN_3D, ...OWN_VIEWPORT };
+const ALL = { ...OWN, ...OWN_3D };
 
 /** What a kit node may redeclare of a shape's own props: how it is painted and sized, never what a prop means. */
 const RESTATED = new Set(["stroke", "fill", "width", "height", "padding"]);
@@ -125,29 +121,6 @@ describe("the math kit's node types", () => {
         expect(registry.describe(key)!.dimension).toBe("3d");
     });
 
-    it.each(Object.entries(OWN_VIEWPORT))("%s publishes its own commands beside a 3D canvas's, and is a 2D node", (key, own) => {
-        const commands = registry.commandKeys(key);
-        const canvas = new Set(registry.commandKeys("canvas3d"));
-        expect(commands.filter((name) => !canvas.has(name)).sort()).toEqual(own);
-        expect(commands).toContain("orbitTo");
-        expect(registry.describe(key)!.dimension).toBe("2d");
-    });
-
-    it("takes no name a 3D canvas already gives a prop for something else", () => {
-        const canvas = registry.describe("canvas3d")!.properties ?? {};
-        // The same kind and default is the same prop: one may carry more hints (a unit, a step).
-        const meaning = (p: { kind?: string; default?: unknown } | undefined) => JSON.stringify([p?.kind, p?.default]);
-        // Where a graph starts them otherwise, on purpose.
-        const starts = ["distance", "ground", "tone", "indirect"];
-        for (const key of Object.keys(OWN_VIEWPORT)) {
-            const properties = registry.describe(key)!.properties ?? {};
-            const shadowed = Object.keys(properties).filter(
-                (name) => name in canvas && !starts.includes(name) && meaning(properties[name]) !== meaning(canvas[name]),
-            );
-            expect(shadowed, key).toEqual([]);
-        }
-    });
-
     it("takes no name a mesh already gives a prop for something else", () => {
         const mesh = registry.describe("mesh3d")!.properties ?? {};
         // A mark may start its fill in a colour of its own: the same prop, with its own default.
@@ -176,10 +149,10 @@ describe("the math kit's node types", () => {
     });
 
     // Where each node goes and what it needs beside it (`within`, `beside`, `closed`) are the host's to keep.
-    it("stands a 3D graph on a 2D stage, never inside a 3D canvas", () => {
-        expect(parentIssue(registry, "axes3d", null)).toBeNull();
-        expect(parentIssue(registry, "axes3d", "rect")).toBeNull();
-        expect(parentIssue(registry, "axes3d", "canvas3d")).toEqual({ kind: "dimension", parent: "canvas3d" });
+    it("stands a 3D graph in a 3D scene, never on a 2D stage by itself", () => {
+        expect(parentIssue(registry, "axes3d", "canvas3d")).toBeNull();
+        expect(parentIssue(registry, "axes3d", "group3d")).toBeNull();
+        expect(parentIssue(registry, "axes3d", "rect")).toEqual({ kind: "dimension", parent: "rect" });
     });
 
     it("declares its paint where a host reads it: built from its described defaults, it paints as it does bare", () => {

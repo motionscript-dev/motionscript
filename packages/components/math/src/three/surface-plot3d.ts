@@ -1,17 +1,18 @@
 import {
-    colorOps,
     component3d,
     Geo,
     Graphics3D,
-    Mat,
+    isGradientFill3D,
     Material,
+    Paint3D,
+    resolveFill3D,
     Types,
     type ChildSpace3D,
-    type Color,
+    type Fill3D,
     type Geometry3D,
+    type LitMaterial3D,
     type Material3D,
     type NodeOf,
-    type NormalizedColor,
     type Values,
     type Vector3,
     // Named so the emitted declaration reaches these through the sdk, not core.
@@ -33,10 +34,21 @@ import { parseSurface, surfaceParams, type SurfaceEquation } from "../kit/equati
 import type { ExpressionScope } from "../kit/expression";
 import { PLOT_COLOR } from "../kit/furniture";
 import { clamp } from "../kit/geometry";
-import { colorAt, lerpScale, readScale } from "../kit/scale";
 import { lerpParams, lerpSource, readSource, revisionOf, scopeFor, type PlotSource } from "../kit/source";
 import { domainEntry, meshEntries } from "./entries";
 import { graphEntry, graphOf, type GraphSpace } from "./space";
+
+/** How finely a surface is sampled, each way. */
+const SEGMENTS = 96;
+/** What the lines across it weigh, in millimetres: about a pixel on axes that fill a picture. */
+const LINE_WEIGHT = 12;
+
+/** Colours by height, lowest first, as the gradient that paints them; `undefined` for none. */
+function heightFill(scale: unknown): object | undefined {
+    if (!Array.isArray(scale) || scale.length === 0) return undefined;
+    if (scale.length === 1) return [{ type: "solid", color: scale[0] }];
+    return [{ type: "linear-gradient", colors: scale, start: { x: 0, y: -1 }, end: { x: 0, y: 1 } }];
+}
 
 /** A graph point for grid coordinate `(u, v)`, both 0 to 1, written into `out`. */
 type SurfaceSampler = (u: number, v: number, out: Vector3) => void;
@@ -57,15 +69,10 @@ const state = {
     vDomain: domainEntry(-3, 3),
     /** The equation's named values: any name in it that is not a variable, a function or a constant. */
     params: Types.custom<ExpressionScope>({}, { lerp: lerpParams }),
-    /** How finely the surface is sampled, each way. */
-    segments: Types.number(48, { min: 2, max: 256, step: 1, animatable: false }),
-    /** Colours by height, lowest first, over the axes' z range. Empty paints the surface in its fill. */
-    colorScale: Types.custom<Color[], NormalizedColor[]>([], { resolve: readScale, lerp: lerpScale, kind: "vector" }),
-    /** How many lines are drawn across the surface each way; zero leaves it bare. */
+    /** How many lines cross the surface each way, painted with `stroke`. */
     meshLines: Types.number(12, { min: 0, max: 64, step: 1, animatable: false }),
-    meshColor: Types.custom<Color, Color>("#0b1220", { kind: "color" }),
-    /** The opacity of the surface's shadow, laid flat on the floor of the axes and coloured by height; zero draws none. */
-    floorShadow: Types.number(0, { min: 0, max: 1, step: 0.01 }),
+    /** The lines across the surface; empty draws none. A `weight` is in millimetres of the scene, as every 3D stroke's is. */
+    stroke: Paint3D.state.stroke,
     graph: graphEntry(),
 };
 
@@ -78,8 +85,22 @@ export type SurfaceValues = Values<typeof state> & { readonly x: number; readonl
 export const SurfacePlot3d = component3d({
     key: "surfacePlot3d",
     state,
-    defaults: { fill: PLOT_COLOR },
+    defaults: { fill: PLOT_COLOR, stroke: { fill: "#0b1220", weight: LINE_WEIGHT } },
+    // What engine 1 called them: a row a host wrote states the `fill` too, so the scale is read there as well.
+    renamed: { colorScale: "fill", meshColor: "stroke" },
+    migrate: {
+        colorScale: (scale) => heightFill(scale),
+        fill: (fill, row) => heightFill(row.colorScale) ?? fill,
+        meshColor: (color) => (color === undefined ? undefined : [{ fill: color, weight: LINE_WEIGHT }]),
+    },
+    removed: {
+        ...Material.removed,
+        segments: "a surface is sampled finely enough by itself: leave it out.",
+        floorShadow: "leave it out: the viewport's `ground` takes the surface's own shadow.",
+    },
     commands: {
+        ...Material.commands,
+        strokeTo: Paint3D.commands.strokeTo,
         /** Change the equation, the surface bending from the one into the other. */
         morphTo: { args: ["expression"] },
         /** Animate the equation's named values. */
@@ -119,18 +140,19 @@ function surfaceSpace(s: SurfaceValues): ChildSpace3D | null {
 
 /** Its paint on a stand-in: only a material loads, and reading no equation keeps a morph from re-declaring. */
 function declaredSurface(s: SurfaceValues): Graphics3D {
-    const paint = Material.shorthand(s);
-    return new Graphics3D().plane(s.colorScale.length > 0 ? { ...paint, fill: "white" } : paint);
+    const g3 = new Graphics3D().plane(Material.shorthand(s));
+    return s.meshLines > 0 ? Paint3D.lines(g3, s.stroke, [[[0, 0, 0], [1, 0, 0]]]) : g3;
 }
 
 function drawSurface(s: SurfaceValues): Graphics3D {
     const g3 = new Graphics3D();
     const space = graphOf(s);
-    const lines = space ? meshLines(s, space) : [];
-    const scaled = s.colorScale.length > 0;
-    // Seen from both sides, unless its material says otherwise; a vertex colour multiplies the fill, so a scale is shown on white.
-    const surface = { ...s, material: { faces: "both", ...s.material, ...(scaled ? { vertexColors: true } : {}) } as Material3D, ...(scaled ? { fill: "white" } : {}) };
-    for (const op of Material.mesh(surface, space ? surfaceGeometry(s, space) : undefined).ops()) {
+    const grid = space ? gridOf(s, space) : null;
+    if (!space || !grid) return g3;
+    const lines = s.stroke.length > 0 ? meshLines(s, space) : [];
+    // Seen from both sides, unless its material says otherwise.
+    const surface = { ...s, ...paintOver(s, space, grid) };
+    for (const op of Material.mesh(surface, surfaceGeometry(grid)).ops()) {
         if (op.kind !== "mesh") continue;
         g3.mesh(op.geometry, {
             ...op.material,
@@ -139,44 +161,72 @@ function drawSurface(s: SurfaceValues): Graphics3D {
             ...((s.opacity ?? 1) < 1 ? { depthWrite: false } : {}),
         } as Material3D, op.transform, op.parts);
     }
-    if (lines.length > 0) {
-        const color = colorOps.resolve(s.meshColor);
-        g3.line({ points: lines, segments: true, stroke: { fill: color }, opacity: color[3] * (s.opacity ?? 1) });
-    }
-    const shadow = space && s.floorShadow > 0 ? floorShadow(s, space) : undefined;
-    if (shadow) {
-        g3.mesh(shadow, Mat.lit({
-            shading: "unlit",
-            fill: scaled ? "white" : PLOT_COLOR,
-            vertexColors: scaled,
-            opacity: s.floorShadow * (s.opacity ?? 1),
-            transparent: true,
-            // Translucent and under everything: writing depth would hide the floor's grid lines behind it.
-            depthWrite: false,
-            faces: "both",
-        }));
-    }
-    return g3;
+    return Paint3D.lines(g3, s.stroke, lines, { joined: true, opacity: s.opacity ?? 1 });
 }
 
-function surfaceGeometry(s: SurfaceValues, space: GraphSpace): Geometry3D | undefined {
+/**
+ * What the surface is painted with. A gradient runs over the axes and not over the surface, bottom to top of the z
+ * range and along y: one colour is one height on every surface in a graph, and stays put while one bends.
+ */
+function paintOver(s: SurfaceValues, space: GraphSpace, { low, high }: SurfaceGrid): Pick<SurfaceValues, "fill" | "material"> {
+    const material = { faces: "both", ...s.material } as LitMaterial3D;
+    const map = material.fillSpan === undefined && isGradientFill3D(s.fill) ? resolveFill3D(s.fill).map : undefined;
+    if (map === undefined) return { fill: s.fill, material };
+    const from = space.offset(0, space.yRange[0] - s.y, space.zRange[0] - s.z);
+    const to = space.offset(0, space.yRange[1] - s.y, space.zRange[1] - s.z);
+    // The renderer lays a picture over the mesh's own box, so it is told which piece of the axes that is.
+    const share = (at: "x" | "y"): [number, number] => {
+        const span = to[at] - from[at];
+        return span > 0 ? [(high[at] - low[at]) / span, (low[at] - from[at]) / span] : [1, 0];
+    };
+    const [across, up] = [share("x"), share("y")];
+    const fill = { ...(map as object), repeat: [across[0], up[0]], offset: [across[1], up[1]] } as unknown as Fill3D;
+    return { fill, material: { ...material, fillSpan: "object" } };
+}
+
+/** A surface's points, `SEGMENTS` a side in its own space, and the box they lie in. */
+interface SurfaceGrid {
+    readonly key: string;
+    readonly points: readonly Vector3[];
+    readonly low: Vector3;
+    readonly high: Vector3;
+}
+
+/** The last points worked out for each surface, kept while its equation and its graph are unchanged. */
+const grids = new WeakMap<object, SurfaceGrid>();
+
+function gridOf(s: SurfaceValues, space: GraphSpace): SurfaceGrid | null {
+    const key = keyOf(s, space);
+    const kept = grids.get(s);
+    if (kept?.key === key) return kept;
     const sample = sampler(s, space);
-    if (!sample) return undefined;
-    const scale = s.colorScale;
-    const point: Vector3 = { x: 0, y: 0, z: 0 };
-    const low = space.offset(0, 0, space.zRange[0] - s.z).y;
-    const high = space.offset(0, 0, space.zRange[1] - s.z).y;
+    if (!sample) return null;
+    const points: Vector3[] = [];
+    const at: Vector3 = { x: 0, y: 0, z: 0 };
+    const low = { x: Infinity, y: Infinity, z: Infinity };
+    const high = { x: -Infinity, y: -Infinity, z: -Infinity };
+    for (let j = 0; j <= SEGMENTS; j++) {
+        for (let i = 0; i <= SEGMENTS; i++) {
+            sample(i / SEGMENTS, j / SEGMENTS, at);
+            const point = space.offset(at.x, at.y, at.z);
+            points.push(point);
+            for (const axis of ["x", "y", "z"] as const) {
+                if (point[axis] < low[axis]) low[axis] = point[axis];
+                if (point[axis] > high[axis]) high[axis] = point[axis];
+            }
+        }
+    }
+    const grid = { key, points, low, high };
+    grids.set(s, grid);
+    return grid;
+}
+
+function surfaceGeometry({ key, points }: SurfaceGrid): Geometry3D {
     return Geo.parametric({
-        segments: Math.max(2, Math.round(s.segments)),
-        vertex: (u, v) => {
-            sample(u, v, point);
-            return space.offset(point.x, point.y, point.z);
-        },
-        ...(scale.length > 0
-            ? { color: (_u, _v, position) => colorAt(scale, high > low ? (position.y - low) / (high - low) : 0) }
-            : {}),
+        segments: SEGMENTS,
+        vertex: (u, v) => points[Math.round(v * SEGMENTS) * (SEGMENTS + 1) + Math.round(u * SEGMENTS)],
         computeNormals: true,
-        revision: revisionOf(`${keyOf(s, space)}|${JSON.stringify(scale)}`),
+        revision: revisionOf(key),
     });
 }
 
@@ -237,54 +287,35 @@ function surfaceOf(s: SurfaceValues, source: string, space: GraphSpace): Surface
     };
 }
 
-function floorShadow(s: SurfaceValues, space: GraphSpace): Geometry3D | undefined {
-    const sample = sampler(s, space);
-    if (!sample) return undefined;
-    const scale = s.colorScale;
-    const [low, high] = space.zRange;
-    const floor = low - s.z;
-    const point: Vector3 = { x: 0, y: 0, z: 0 };
-    return Geo.parametric({
-        segments: Math.max(2, Math.round(s.segments)),
-        vertex: (u, v) => {
-            sample(u, v, point);
-            return space.offset(point.x, point.y, floor);
-        },
-        ...(scale.length > 0
-            ? {
-                color: (u: number, v: number) => {
-                    sample(u, v, point);
-                    return colorAt(scale, high > low ? (point.z + s.z - low) / (high - low) : 0);
-                },
-            }
-            : {}),
-        revision: revisionOf(`${keyOf(s, space)}|${JSON.stringify(scale)}|floor`),
-    });
-}
-
 /** The last lines drawn for each surface, kept while what they are drawn from is unchanged. */
-const linesDrawn = new WeakMap<object, { readonly key: string; readonly lines: Vector3[] }>();
+const linesDrawn = new WeakMap<object, { readonly key: string; readonly lines: Paint3D.Segment3D[] }>();
 
-function meshLines(s: SurfaceValues, space: GraphSpace): Vector3[] {
+function meshLines(s: SurfaceValues, space: GraphSpace): Paint3D.Segment3D[] {
     const count = Math.round(s.meshLines);
     const sample = count > 0 ? sampler(s, space) : null;
     if (!sample) return [];
-    const steps = Math.max(2, Math.round(s.segments));
-    const key = `${keyOf(s, space)}|${count}|${steps}`;
+    const key = `${keyOf(s, space)}|${count}`;
     const kept = linesDrawn.get(s);
     if (kept?.key === key) return kept.lines;
-    const lines: Vector3[] = [];
+    const lines: Paint3D.Segment3D[] = [];
     const point: Vector3 = { x: 0, y: 0, z: 0 };
-    const at = (u: number, v: number): Vector3 => {
+    const at = (u: number, v: number): Paint3D.Vec3 => {
         sample(u, v, point);
-        return space.offset(point.x, point.y, point.z);
+        const { x, y, z } = space.offset(point.x, point.y, point.z);
+        return [x, y, z];
+    };
+    const run = (along: (t: number) => Paint3D.Vec3) => {
+        let from = along(0);
+        for (let j = 1; j <= SEGMENTS; j++) {
+            const to = along(j / SEGMENTS);
+            lines.push([from, to]);
+            from = to;
+        }
     };
     for (let i = 0; i <= count; i++) {
         const fixed = i / count;
-        for (let j = 0; j < steps; j++) {
-            lines.push(at(fixed, j / steps), at(fixed, (j + 1) / steps));
-            lines.push(at(j / steps, fixed), at((j + 1) / steps, fixed));
-        }
+        run((t) => at(fixed, t));
+        run((t) => at(t, fixed));
     }
     linesDrawn.set(s, { key, lines });
     return lines;

@@ -12,8 +12,9 @@ An arrow from `tail` to `head`, two graph points, straight or bent into an arc. 
 export default {
   kind: 'composition',
   nodes: [
-    { id: 'plane', type: 'numberPlane', parentId: null, layerOrder: 0,
-      props: { width: 860, height: 480, xRange: [-6, 6], fontFamily: 'Inter' } },
+    { id: 'plane', type: 'axes2d', parentId: null, layerOrder: 0,
+      props: { width: 860, height: 480, xRange: [-6, 6], squareUnits: true, fontFamily: 'Inter',
+        gridStroke: { weight: 1.5, fill: '#3b4658' } } },
     // The two basis vectors, drawn on from the origin.
     { id: 'i', type: 'vectorArrow', parentId: 'plane', layerOrder: 0,
       props: { head: { x: 1, y: 0 }, end: 0,
@@ -57,9 +58,9 @@ export default {
 
 ## Notes
 
-- It goes in a coordinate system: `axes2d`, `numberPlane`, `numberLine` or `polarPlane`. Outside one a graph unit is a pixel, so `tail` and `head` are pixels.
+- It goes in a coordinate system: `axes2d`, `numberLine` or `polarPlane`. Outside one a graph unit is a pixel, so `tail` and `head` are pixels.
 - Its own `x` and `y` shift the whole arrow, in graph units, on top of `tail` and `head`.
 - The head is any [end marker](/docs/attributes/strokes#end-markers): `'triangle'`, `'stealth'`, `'arrow'` and the rest, or a plain cap for a segment. A `startCap` marker makes a double arrow, and `dash` a dashed one.
 - It is a line only: it takes a `stroke` and no `fill`.
-- On a `numberPlane`, arrows go with the plane through `transformTo` and `warpTo`.
+- On an `axes2d`, arrows go with the plane through `transformTo` and `warpTo`.
 - Manim's `Arrow`, `Vector`, `DoubleArrow`, and a `Line` on axes. In a 3D graph, see [`vectorArrow3d`](/docs/components/math/vector-arrow3d); for a grid of arrows, [`vectorField`](/docs/components/math/vector-field).

@@ -196,7 +196,6 @@ export class AssetIndex {
         let start = Infinity;
         let end = -Infinity;
         let layoutLoader = false;
-        let behind = true;
 
         const visit = (list: AssetSegment[] | undefined): void => {
             if (!list) return;
@@ -210,9 +209,7 @@ export class AssetIndex {
                     first = segment;
                 }
                 if (to > end) end = to;
-                if (segment.decl.type !== "loader") continue;
-                if (segment.decl.gate === "layout") layoutLoader = true;
-                if (segment.decl.gate !== "export") behind = false;
+                if (segment.decl.type === "loader" && segment.decl.gate === "layout") layoutLoader = true;
             }
         };
         for (const ownerKey of owners) {
@@ -224,7 +221,7 @@ export class AssetIndex {
 
         if (first === undefined) return undefined;
         return {
-            record: recordOf(first.decl, start, end, behind),
+            record: recordOf(first.decl, start, end),
             layout: first.decl.type === "font" || layoutLoader,
         };
     }
@@ -236,7 +233,7 @@ function appendSegment(map: Map<string, AssetSegment[]>, segment: AssetSegment):
     else map.set(segment.key, [segment]);
 }
 
-export function recordOf(decl: AssetDecl, startFrame: number, endFrame: number, behind: boolean): AssetRecord {
+export function recordOf(decl: AssetDecl, startFrame: number, endFrame: number): AssetRecord {
     switch (decl.type) {
         case "image":
             return { type: "image", startFrame, endFrame, src: decl.src };
@@ -248,7 +245,7 @@ export function recordOf(decl: AssetDecl, startFrame: number, endFrame: number, 
         case "font":
             return { type: "font", startFrame, endFrame, fontWeight: decl.weight, fontFamily: decl.family, src: decl.family };
         case "loader":
-            return { type: "loader", src: decl.key, startFrame, endFrame, load: decl.load, ...(behind && { behind }) };
+            return { type: "loader", src: decl.key, startFrame, endFrame, load: decl.load };
     }
 }
 
@@ -262,7 +259,7 @@ function sameRecord(a: AssetRecord, b: AssetRecord): boolean {
         case "font":
             return a.fontWeight === (b as typeof a).fontWeight;
         case "loader":
-            return a.load === (b as typeof a).load && a.behind === (b as typeof a).behind;
+            return a.load === (b as typeof a).load;
         default:
             return true;
     }

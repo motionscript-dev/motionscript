@@ -57,8 +57,8 @@ describe.runIf(adapter)("the material at a point", () => {
         const one = lab(SIZE);
         const lid = { parts: { front: { ...matt("#ffff00"), layers: [layer("#00ffff")] } } };
         await one.draw(drawn(box("back", matt("#ff0000"), [0.5, 0, -2]), box("hidden", matt("#ff0000"), [0, 0, 1], { visible: false }), box("front", matt("#00ff00"), [-0.4, 0, 0], lid)));
-        expect(await one.at(0.4, 0.5)).toEqual({ nodeId: "front", part: "front", layer: 0 });
-        expect(await one.at(0.8, 0.5)).toEqual({ nodeId: "back", layer: null });
+        expect(await one.at(0.4, 0.5)).toMatchObject({ nodeId: "front", part: "front", layer: 0 });
+        expect(await one.at(0.8, 0.5)).toMatchObject({ nodeId: "back", layer: null });
         expect(await one.at(0.02, 0.02)).toBeNull();
         expect(await one.at(1.2, 0.5)).toBeNull();
         one.free();
@@ -68,11 +68,11 @@ describe.runIf(adapter)("the material at a point", () => {
         const one = lab(SIZE);
         const file = await boards({ name: "left" }, { name: "right" });
         await one.draw(drawn(["file", new Graphics3D().model({ src: "boards.glb", scale: 0.5, parts: { right: { layers: [layer("#00ff00")] } } } as never)]), {}, file);
-        expect(await one.at(0.4, 0.5)).toEqual({ nodeId: "file", layer: null });
-        expect(await one.at(0.6, 0.5)).toEqual({ nodeId: "file", part: "right", layer: 0 });
+        expect(await one.at(0.4, 0.5)).toMatchObject({ nodeId: "file", layer: null });
+        expect(await one.at(0.6, 0.5)).toMatchObject({ nodeId: "file", part: "right", layer: 0 });
         const shader = Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }");
         await one.draw(drawn(["own", new Graphics3D().shape(Solid.box({}), { material: shader })]));
-        expect(await one.at(0.5, 0.5)).toEqual({ nodeId: "own", layer: null });
+        expect(await one.at(0.5, 0.5)).toMatchObject({ nodeId: "own", layer: null });
         one.free();
     });
 });

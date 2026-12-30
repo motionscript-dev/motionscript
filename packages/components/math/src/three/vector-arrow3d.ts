@@ -3,6 +3,7 @@ import {
     Solid,
     Graphics3D,
     lerpVector3,
+    Material,
     resolveVector3,
     Types,
     type NodeOf,
@@ -47,7 +48,9 @@ const state = {
 export const VectorArrow3d = component3d({
     key: "vectorArrow3d",
     state,
+    removed: Material.removed,
     commands: {
+        ...Material.commands,
         /** Animate either end, or both. */
         endpointsTo: { args: ["tail", "head"] },
     },

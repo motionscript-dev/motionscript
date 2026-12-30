@@ -213,14 +213,16 @@ const INK: [number, number, number, number] = [0.137, 0.149, 0.169, 1];
 const DISCS: [number, number, number][] = [[0.98, 0.45, 0.4], [0.35, 0.8, 0.5], [0.35, 0.65, 0.98]];
 
 /**
- * One preview surface on its own WebGPU device. `draw` never waits: a program
- * still compiling draws what lies beneath, and the last input is drawn again
- * when it is ready (`onDraw` says so).
+ * One preview surface on its own WebGPU device. The canvas keeps the picture it
+ * has while a program is compiling, and the last input is drawn by itself once
+ * it is ready (`onDraw` says so).
  */
 export class ShaderPreview {
     /** Called after a redraw the preview made by itself (a program became ready). */
     onDraw: (() => void) | null = null;
     private last: ShaderPreviewInput | null = null;
+    /** Settles once the last input is drawn, while it isn't. */
+    private drawn: Promise<void> | null = null;
     private images = new WeakMap<ImageBitmap, number>();
     private version = 0;
     private size = "";
@@ -233,13 +235,7 @@ export class ShaderPreview {
         await backend.init(canvas as HTMLCanvasElement, Math.max(1, canvas.width), Math.max(1, canvas.height));
         backend.setOptions(false, false);
         backend.collectUnused = true;
-        const preview = new ShaderPreview(backend, canvas);
-        backend.onShaderReady = () => {
-            if (!preview.last) return;
-            preview.draw(preview.last);
-            preview.onDraw?.();
-        };
-        return preview;
+        return new ShaderPreview(backend, canvas);
     }
 
     /** Draws `input` at the canvas's current size. */
@@ -252,14 +248,17 @@ export class ShaderPreview {
         }
         const doc = this.build(input, w, h);
         this.backend.sync(doc);
-        this.backend.render();
+        const wait = this.backend.render();
+        this.drawn = wait && wait.then(() => {
+            if (this.last !== input) return;
+            this.draw(input);
+            if (!this.drawn) this.onDraw?.();
+        });
         return this.status(input.scope, input.source);
     }
 
     /** Draws `input` once its program has compiled, and resolves to the frame (straight alpha). */
     async pixels(input: ShaderPreviewInput): Promise<ImageData> {
-        this.draw(input);
-        await this.whenReady();
         this.draw(input);
         const px = await this.backend.readPixels();
         const w = Math.max(1, this.canvas.width), h = Math.max(1, this.canvas.height);
@@ -282,9 +281,9 @@ export class ShaderPreview {
         return out.convertToBlob({ type, quality });
     }
 
-    /** Settles once every program drawn so far is ready or failed. */
-    whenReady(): Promise<void> {
-        return this.backend.whenShadersReady();
+    /** Settles once the last input is drawn. */
+    async whenReady(): Promise<void> {
+        while (this.drawn) await this.drawn;
     }
 
     /** A program's state and diagnostics (compiling it if it is new). */
@@ -295,7 +294,6 @@ export class ShaderPreview {
     }
 
     destroy(): void {
-        this.backend.onShaderReady = undefined;
         this.backend.destroy();
         this.last = null;
     }

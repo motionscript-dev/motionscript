@@ -6,7 +6,7 @@ sidebar_position: 1
 # Math
 
 `@motionscript/math` draws mathematics: coordinate systems, plots of equations,
-the marks that go on a graph, formulas, diagrams and 3D graphs. Its components
+the marks that go on a graph, formulas and 3D graphs. Its components
 are composable. An `axes2d` is a container, and whatever you put inside it sits
 in its graph coordinates.
 
@@ -53,9 +53,9 @@ Where a mark is placed says what it reads:
 
 | Goes | Marks | |
 |---|---|---|
-| Inside a plot | `tangentLine`, and a `plotPoint` or `dropLines` that should follow the curve | It reads the plot it is in, and appears and leaves with it |
+| Inside a plot | `tangentLine`, and a `plotPoint` that should follow the curve | It reads the plot it is in, and appears and leaves with it |
 | Beside the plots, in the coordinate system | `curveArea`, `riemannSum` | It names its plot in `on` (an area may name a second in `under`), and has its own life on the timeline |
-| In the coordinate system, on its own | `plotPoint`, `dropLines`, `vectorArrow`, `pointsPlot` | Free: placed by its own graph `x`/`y` |
+| In the coordinate system, on its own | `plotPoint`, `vectorArrow`, `pointsPlot` | Free: placed by its own graph `x`/`y` |
 
 ```tsx
 { id: 'curve', type: 'functionPlot', parentId: 'axes', layerOrder: 0, props: { expression: '2(x - 5)^2' } },
@@ -71,25 +71,24 @@ variables: [{ id: 't', value: 0 }],
 commands: [{ id: 'slide', type: 'variableTo', targetId: 't', at: 0, duration: 2, args: { value: 5 } }],
 ```
 
-Any number of props can follow the same variable. A `tangentLine`, a
-`dropLines` and a dot on a `numberLine` bound to `t` all move together.
+Any number of props can follow the same variable. A `tangentLine`
+and a dot on a `numberLine` bound to `t` all move together.
 
 ## Paints
 
-Each mark takes only the paints it draws. A plot, a tangent, drop lines and an
+Each mark takes only the paints it draws. A plot, a tangent and an
 arrow are a `stroke` with no `fill`; an area is a `fill` with no `stroke`; a
 Riemann sum and a dot take both; a field is one `stroke` for every arrow or line.
 A plot or an arrow draws on with `progressTo`; an area, a Riemann sum, a dot and a
-field have no outline trim, and a `tracedPath` appears with `traceTo`.
+field have no outline trim.
 
 ## Components
 
 | Group | Components |
 |---|---|
-| Formulas | [Latex](/docs/components/math/latex), [LatexMatrix](/docs/components/math/latex-matrix) |
-| Coordinate systems | [NumberLine](/docs/components/math/number-line), [Axes2d](/docs/components/math/axes2d), [NumberPlane](/docs/components/math/number-plane), [PolarPlane](/docs/components/math/polar-plane) |
-| Plots | [FunctionPlot](/docs/components/math/function-plot), [PointsPlot](/docs/components/math/points-plot), [VectorField](/docs/components/math/vector-field), [StreamLines](/docs/components/math/stream-lines), [TracedPath](/docs/components/math/traced-path) |
-| Marks | [PlotPoint](/docs/components/math/plot-point), [VectorArrow](/docs/components/math/vector-arrow), [CurveArea](/docs/components/math/curve-area), [RiemannSum](/docs/components/math/riemann-sum), [TangentLine](/docs/components/math/tangent-line), [DropLines](/docs/components/math/drop-lines) |
-| Annotations | [CurlyBrace](/docs/components/math/curly-brace), [AngleMark](/docs/components/math/angle-mark), [EmphasisMark](/docs/components/math/emphasis-mark) |
-| Structures | [NetworkGraph](/docs/components/math/network-graph), [SampleSpace](/docs/components/math/sample-space) |
+| Formulas | [Latex](/docs/components/math/latex) |
+| Coordinate systems | [NumberLine](/docs/components/math/number-line), [Axes2d](/docs/components/math/axes2d), [PolarPlane](/docs/components/math/polar-plane) |
+| Plots | [FunctionPlot](/docs/components/math/function-plot), [PointsPlot](/docs/components/math/points-plot), [VectorField](/docs/components/math/vector-field), [StreamLines](/docs/components/math/stream-lines) |
+| Marks | [PlotPoint](/docs/components/math/plot-point), [VectorArrow](/docs/components/math/vector-arrow), [CurveArea](/docs/components/math/curve-area), [RiemannSum](/docs/components/math/riemann-sum), [TangentLine](/docs/components/math/tangent-line) |
+| Annotations | [CurlyBrace](/docs/components/math/curly-brace), [EmphasisMark](/docs/components/math/emphasis-mark) |
 | 3D | [Axes3d](/docs/components/math/axes3d), [SurfacePlot3d](/docs/components/math/surface-plot3d), [CurvePlot3d](/docs/components/math/curve-plot3d), [PlotPoint3d](/docs/components/math/plot-point3d), [VectorArrow3d](/docs/components/math/vector-arrow3d) |

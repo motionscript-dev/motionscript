@@ -41,6 +41,8 @@ export const PlotPoint3d = component3d({
         labelColor: Types.color(INK_COLOR),
         fontFamily: Types.text("", { animatable: false }),
     },
+    removed: Material.removed,
+    commands: Material.commands,
     load: (loader, s) => {
         if (s.fontFamily !== "") loader.font(s.fontFamily);
     },

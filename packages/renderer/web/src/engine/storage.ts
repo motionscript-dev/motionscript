@@ -130,7 +130,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private vectors = new Map<string, { vector: VectorImage; edge: number }>();
     /** Vector keys a draw wants sharper, and the long edge (px) it wants. */
     private upgrades = new Map<string, number>();
-    /** Other work a settled frame waits for (a surface's shader compiles): a promise while there is some. */
+    /** Other work a settled frame waits for (a surface that can't show it yet): a promise while there is some. */
     private settlers = new Set<() => Promise<void> | null>();
     /** Panoramas and cube faces by asset key, and the panoramas made of faces. */
     private floats = new Map<string, FloatImage | Sky>();
@@ -171,12 +171,31 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         return () => this.settlers.delete(settler);
     }
 
+    /** What the last render drew without though it is on its way. */
+    private coming = new Set<Promise<unknown>>();
+    /** Whether the last render drew a video no frame of is decoded yet. */
+    private unseen = false;
+
+    /** Whether the last render had all it drew with, but for what can't be had. */
+    get complete(): boolean {
+        return this.coming.size === 0 && !this.unseen;
+    }
+
+    private lacks(load: Promise<unknown> | undefined): null {
+        if (load) this.coming.add(load);
+        return null;
+    }
+
+    lacksImage(src: string): void {
+        this.lacks(this.imageLoads.get(assetKey(src)));
+    }
+
     /** What the clip is going to draw in 3D , each once; renderers replay them. */
     readonly looks3d = new Map<string, ReadLook3D>();
-    private lookListeners = new Set<(look: ReadLook3D) => Promise<void> | undefined>();
+    private lookListeners = new Set<(look: ReadLook3D) => void>();
 
-    /** Calls `listener` for each 3D look asked for from now on; the asking waits for what it gives back. */
-    onLook3D(listener: (look: ReadLook3D) => Promise<void> | undefined): () => void {
+    /** Calls `listener` for each 3D look asked for from now on. */
+    onLook3D(listener: (look: ReadLook3D) => void): () => void {
         this.lookListeners.add(listener);
         return () => this.lookListeners.delete(listener);
     }
@@ -185,7 +204,23 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         if (look.kind === "model") await this.loadResource3D("gltf", look.src).catch(() => {}); // Said by its own load.
         const read = readLook3D(look, look.kind === "model" ? this.model(look.src) : null);
         this.looks3d.set(JSON.stringify(look), read);
-        await Promise.all([...this.lookListeners].map((listener) => listener(read)));
+        for (const listener of this.lookListeners) listener(read);
+    }
+
+    /** The built-in effects the clip is going to draw with. */
+    readonly effects = new Set<string>();
+    private effectListeners = new Set<(type: string) => void>();
+
+    /** Calls `listener` for each built-in effect asked for from now on. */
+    onEffect(listener: (type: string) => void): () => void {
+        this.effectListeners.add(listener);
+        return () => this.effectListeners.delete(listener);
+    }
+
+    override prepareEffect(type: string): void {
+        if (this.effects.has(type)) return;
+        this.effects.add(type);
+        for (const listener of this.effectListeners) listener(type);
     }
 
     /** Calls `listener` for each font registered from now on. */
@@ -256,7 +291,8 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     model(src: string): ModelFile | null {
-        return this.models.get(assetKey(src)) ?? null;
+        const key = assetKey(src);
+        return this.models.get(key) ?? this.lacks(this.imageLoads.get(`model:${key}`));
     }
 
     /** A model's images join the others, under keys of their own. */
@@ -295,13 +331,13 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
             const key = assetKey(src);
             let image = this.floats.get(key);
             if (image && !(image instanceof Sky)) this.floats.set(key, (image = new Sky(image, MAX_PANORAMA)));
-            return image ?? null;
+            return image ?? this.lacks(this.imageLoads.get(`float:${key}`));
         }
         if (!faces) return null;
         const key = faces.map(assetKey).join("|");
         let cube = this.cubes.get(key);
         if (!cube) {
-            const images = faces.map((f) => this.floats.get(assetKey(f)));
+            const images = faces.map((f) => this.floats.get(assetKey(f)) ?? this.lacks(this.imageLoads.get(`float:${assetKey(f)}`)));
             if (images.some((i) => !i || i instanceof Sky)) return null;
             this.cubes.set(key, (cube = new Sky(panoramaOf(images as FloatImage[]), MAX_PANORAMA)));
         }
@@ -329,7 +365,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     videoFrame(src: string, time: number): DecodedSource | null {
         const key = assetKey(src);
         const video = this.videos.get(key);
-        if (!video) return null;
+        if (!video) return this.lacks(this.videoLoads.get(key));
         if (this.playing) video.reader.follow(time, this.pass);
         const exact = video.reader.frameAt(time);
         if (exact) return exact;
@@ -339,7 +375,9 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         times.set(timeKey(time), time);
         // The nearest answer keeps playback from flashing empty while the
         // exact frame decodes; a settled render waits for it.
-        return video.reader.nearest(time);
+        const near = video.reader.nearest(time);
+        if (!near && !video.reader.isEmpty(time)) this.unseen = true;
+        return near;
     }
 
     /** A render starts: what an earlier one drew without is no longer wanted. */
@@ -347,6 +385,8 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.pass++;
         this.solids.begin();
         this.pending.clear();
+        this.coming.clear();
+        this.unseen = false;
     }
 
     override setDecodePolicy(policy: DecodePolicy): void {
@@ -396,11 +436,13 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     }
 
     override hasPendingDecodes(): boolean {
-        return this.pending.size > 0 || this.solids.pending() !== null;
+        return this.pending.size > 0 || this.coming.size > 0 || this.solids.pending() !== null;
     }
 
     override async warmPendingDecodes(): Promise<boolean> {
-        const other = [...[...this.settlers].map((s) => s()), this.solids.pending()].filter((p) => p !== null);
+        const other: Promise<unknown>[] = [...[...this.settlers].map((s) => s()), this.solids.pending()].filter((p) => p !== null);
+        // What fails to load is drawn without; its loader says why.
+        if (this.coming.size > 0) other.push(Promise.allSettled([...this.coming]));
         if (this.pending.size === 0 && other.length === 0) return false;
         const jobs = [...this.pending];
         this.pending.clear();
@@ -466,6 +508,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.floats.clear();
         this.cubes.clear();
         this.models.clear();
+        this.coming.clear();
         this.fontListeners.clear();
         this.imageLoads.clear();
         this.videoLoads.clear();

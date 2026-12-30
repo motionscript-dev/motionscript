@@ -108,6 +108,7 @@ export const Torus3D = shape3d("torus3d", Solid.torus, {
 }, ["radius", "thickness", "segments", "capped", ...SWEEP_KEYS], [32, 96]);
 export type Torus3D = NodeOf<typeof Torus3D>;
 
+/** @deprecated Use a `tube3d` along points of the knot. Remove in 3.0.0. */
 export const TorusKnot3D = shape3d("torus-knot3d", Solid.torusKnot, {
     radius: size(), thickness: optionalNumber({ min: 0, step: 0.05 }), segments: segments(),
     windings: optionalNumeric<readonly [number, number]>({ min: 1, step: 1 }),

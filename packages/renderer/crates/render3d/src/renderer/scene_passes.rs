@@ -1,7 +1,7 @@
 //! The passes that draw the scene's own geometry: shadow maps, the mirror, depth and normals, then the scene itself, once
 //! where nothing reads it and in two where something does.
 
-use super::copies::View;
+use super::compiled::Of;
 use super::targets::ShadowMaps;
 use super::*;
 
@@ -13,6 +13,8 @@ pub(super) struct Frame<'a> {
     pub(super) standins: wgpu::BindGroup,
     pub(super) shadows: bool,
     pub(super) areas: bool,
+    /// Depth comes before light.
+    pub(super) first: bool,
 }
 
 /// How a pass draws an item, beside what the item says itself.
@@ -23,11 +25,35 @@ struct How {
     flip: bool,
 }
 
+impl Frame<'_> {
+    /// The pipeline `it` is drawn with; `reflections`: it mirrors some of the scene there.
+    fn key(&self, it: &Item, how: How, reflections: bool) -> PipeKey {
+        let lit = !matches!(how.into, Into::Prepass | Into::Wide | Into::FarSides);
+        let key = PipeKey {
+            into: how.into,
+            cw: it.pipe.cw != how.flip,
+            reflections,
+            shadows: self.shadows && it.pipe.shadows && lit,
+            areas: self.areas && it.pipe.areas && lit,
+            cuts: it.pipe.cuts || how.flip,
+            ..it.pipe
+        };
+        match how.into {
+            Into::Through => key.through(),
+            Into::FarSides => key.far_sides(),
+            Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
+            _ => key,
+        }
+    }
+}
+
 /// How a pass takes over the scene's targets.
 struct Begin<'a> {
     label: &'static str,
     /// Draws onto what the pass before left.
     onto: bool,
+    /// What it draws has laid its depth down already.
+    deep: bool,
     /// Where the samples are averaged into when it ends.
     resolve: Option<&'a wgpu::TextureView>,
     /// What later passes read.
@@ -50,7 +76,8 @@ impl Renderer3D {
         for (at, (view, reductions)) in layers.iter().enumerate().take(if maps.is_empty() { 0 } else { layers.len() }) {
             let (k, by_itself) = (at % maps.len(), at >= maps.len());
             let map = &maps[k];
-            let casts = |c: &draws::ShadowCaster| !c.within.is_some_and(|b| map.misses(b));
+            let seen = |c: &draws::ShadowCaster| f.draws.seen(c.field, Some(c.placed), View::Shadow(k));
+            let casts = |c: &draws::ShadowCaster| !seen(c).is_some_and(<[Run]>::is_empty);
             // Nothing asks how far it is to a studio's panel, nor a map that no such body reaches.
             if by_itself && (map.light >= lights || !f.draws.casters.iter().any(|c| c.scatters && casts(c))) {
                 continue;
@@ -70,15 +97,11 @@ impl Renderer3D {
                 let mesh = c.mesh.map(|m| &f.draws.meshes[m]);
                 let vbuf = mesh.map_or(&g.vbuf, |m| &m.vertices);
                 let inst = if c.shape.shared_instance { c.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 };
-                let field = c.field.map(|i| &f.draws.fields[i]);
-                let copies = field.and_then(|x| self.set_of(x)).map(|s| &s.buf);
-                if field.is_some_and(|x| x.runs(View::Shadow(k)).is_empty()) {
-                    continue;
-                }
+                let copies = c.field.and_then(|i| self.set_of(&f.draws.fields[i])).map(|s| &s.buf);
                 match c.user {
                     Some((u, engine)) => {
                         let Some(d) = &f.users[u] else { continue };
-                        let Some(pipeline) = self.user_shadow_pipeline(&d.program, c.shape) else { continue };
+                        let Some(pipeline) = self.user_pipe(&d.program, Stage::Shadow(c.shape)) else { continue };
                         pass.set_pipeline(&pipeline);
                         pass.set_bind_group(0, &f.standins, &[]);
                         pass.set_bind_group(1, &self.draw_group, &[0]);
@@ -92,7 +115,8 @@ impl Renderer3D {
                     }
                     None if c.dressed.is_some() => {
                         let (uniform, maps, cut) = c.dressed.unwrap();
-                        pass.set_pipeline(&self.shared.dressed_shadow_pipeline(cut, c.shape));
+                        let Some(pipeline) = self.pipe(Program::DressedShadow(cut, c.shape)) else { continue };
+                        pass.set_pipeline(&pipeline);
                         pass.set_bind_group(0, &f.standins, &[]);
                         pass.set_bind_group(1, &self.draw_group, &[(uniform as u64 * DRAW_STRIDE) as u32]);
                         pass.set_bind_group(2, &self.map_groups[&maps], &[]);
@@ -104,19 +128,15 @@ impl Renderer3D {
                         pass.set_vertex_buffer(4, c.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
                     }
                     None => {
-                        pass.set_pipeline(&self.shared.shadow_pipeline(c.shape));
+                        let Some(pipeline) = self.pipe(Program::Shadow(c.shape)) else { continue };
+                        pass.set_pipeline(&pipeline);
                         pass.set_bind_group(0, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
                         pass.set_vertex_buffer(0, vbuf.slice(..));
                         pass.set_vertex_buffer(1, self.inst_buf.slice(inst..));
                     }
                 }
-                if let Some(field) = field {
-                    self.draw_copies(&mut pass, field, g, c.range, View::Shadow(k));
-                    continue;
-                }
-                for (first, copies) in c.copies(map.light) {
-                    draw_geometry(&mut pass, g, mesh, c.range, first + if c.shape.shared_instance { 0 } else { c.first_instance }, copies, c.indirect.as_ref());
-                }
+                let first = if c.shape.shared_instance || c.field.is_some() { 0 } else { c.first_instance };
+                draw_geometry(&mut pass, g, mesh, c.range, c.copies(map.light, seen(c)).into_iter().map(|r| Run { first: first + r.first, ..r }), c.indirect.as_ref());
             }
             drop(pass);
             for (i, (from, into)) in reductions.iter().take(if by_itself { 0 } else { map.reductions() }).enumerate() {
@@ -141,7 +161,7 @@ impl Renderer3D {
     pub(super) fn draw_mirror(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, mirror: &Mirror, layer: u32) {
         let items: Vec<&Item> = f.draws.items().filter(|it| mirror.sees(it)).collect();
         let resolve = Some(&self.layers.as_ref().unwrap().levels[layer as usize][0]);
-        let begin = Begin { label: "r3d-mirror", onto: false, resolve, store: wgpu::StoreOp::Discard, store_depth: wgpu::StoreOp::Discard };
+        let begin = Begin { label: "r3d-mirror", onto: false, deep: false, resolve, store: wgpu::StoreOp::Discard, store_depth: wgpu::StoreOp::Discard };
         self.scene_pass(encoder, f, begin, group, &items, How { into: Into::Scene, flip: true }, |_| mirror.fade > 0.0);
         self.draw_mips(encoder, layer);
     }
@@ -219,19 +239,69 @@ impl Renderer3D {
         let mirrors = |it: &Item| plan.mirror.is_some_and(|m| m.shows_in(it));
         let store_depth = if plan.late_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         let Some(layer) = plan.capture else {
-            let begin = Begin { label: "r3d-scene", onto: false, resolve: None, store: wgpu::StoreOp::Store, store_depth };
+            let deep = self.draw_first(encoder, f, &groups.all, how, mirrors);
+            let begin = Begin { label: "r3d-scene", onto: false, deep, resolve: None, store: wgpu::StoreOp::Store, store_depth };
             return self.scene_pass(encoder, f, begin, &groups.all, &f.draws.items().collect::<Vec<_>>(), how, mirrors);
         };
         let resolve = Some(&self.layers.as_ref().unwrap().levels[layer as usize][0]);
-        let begin = Begin { label: "r3d-scene", onto: false, resolve, store: wgpu::StoreOp::Store, store_depth: wgpu::StoreOp::Store };
+        let deep = self.draw_first(encoder, f, &groups.before_capture, how, mirrors);
+        let begin = Begin { label: "r3d-scene", onto: false, deep, resolve, store: wgpu::StoreOp::Store, store_depth: wgpu::StoreOp::Store };
         self.scene_pass(encoder, f, begin, &groups.before_capture, &f.draws.opaque.iter().collect::<Vec<_>>(), how, mirrors);
         self.draw_mips(encoder, layer);
         // A reflector is in the picture it reads, so it is drawn again over itself.
         let traces = |it: &Item| plan.ssr.is_some() && it.glossy && !mirrors(it);
         let Redrawn { mut items, afresh } = f.draws.redrawn(traces);
         items.extend(f.draws.readers.iter().chain(&f.draws.transparent));
-        let begin = Begin { label: "r3d-readers", onto: !afresh, resolve: None, store: wgpu::StoreOp::Store, store_depth };
+        let begin = Begin { label: "r3d-readers", onto: !afresh, deep: false, resolve: None, store: wgpu::StoreOp::Store, store_depth };
         self.scene_pass(encoder, f, begin, &groups.all, &items, how, |it| mirrors(it) || traces(it));
+    }
+
+    /// The depth of what the scene's first pass covers without holes, so that pass shades only what is in front. Says whether it did.
+    /// It draws the same vertices with the same samples, so the picture is the same; no frame waits for its pipelines, and what has
+    /// none yet leaves its depth as it is shaded.
+    fn draw_first(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, how: How, reflects: impl Fn(&Item) -> bool) -> bool {
+        if !f.first {
+            return false;
+        }
+        let seen = f.draws.firm().filter(|it| !f.draws.seen(it.field, it.placed, View::Picture).is_some_and(<[Run]>::is_empty));
+        let ready: Vec<(&Item, wgpu::RenderPipeline)> = seen.filter_map(|it| Some((it, self.first_pipeline(f, it, f.key(it, how, reflects(it)))?))).collect();
+        if ready.is_empty() {
+            return false;
+        }
+        let depth = wgpu::RenderPassDepthStencilAttachment {
+            view: &self.target.as_ref().unwrap().depth,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
+            stencil_ops: None,
+        };
+        let mut pass = encoder.render("r3d-depth-first", &[], Some(depth));
+        pass.set_bind_group(0, group, &[]);
+        for (it, pipeline) in ready {
+            pass.set_pipeline(&pipeline);
+            self.bind_look(&mut pass, f, it);
+            self.draw_mesh(&mut pass, f, it, View::Picture);
+        }
+        true
+    }
+
+    /// What lays down the depth of what `key` shades, if it is compiled.
+    fn first_pipeline(&self, f: &Frame, it: &Item, key: PipeKey) -> Option<wgpu::RenderPipeline> {
+        let first = it.pipe.first();
+        let Some(u) = it.user else { return self.shared.spare(Program::Draw(first)) };
+        let program = &f.users[u].as_ref()?.program;
+        // A shader the GPU refuses to shade with would leave a hole.
+        self.user_pipe(program, Stage::Draw(key))?;
+        self.shared.spare(Program::User(Of(program.clone()), Stage::Draw(first)))
+    }
+
+    /// Binds what `it` is made of.
+    fn bind_look(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item) {
+        match it.user.and_then(|u| f.users[u].as_ref()) {
+            Some(d) => {
+                pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
+                pass.set_bind_group(2, &self.user_map_groups[&it.maps], &[]);
+            }
+            None => pass.set_bind_group(2, &self.map_groups[&it.maps], &[]),
+        }
     }
 
     fn scene_pass(&self, encoder: &mut Recorder, f: &Frame, begin: Begin, group: &wgpu::BindGroup, items: &[&Item], how: How, reflects: impl Fn(&Item) -> bool) {
@@ -244,7 +314,7 @@ impl Renderer3D {
         }
         let depth = wgpu::RenderPassDepthStencilAttachment {
             view: &t.depth,
-            depth_ops: Some(wgpu::Operations { load: if begin.onto { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(0.0) }, store: begin.store_depth }),
+            depth_ops: Some(wgpu::Operations { load: if begin.onto || begin.deep { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(0.0) }, store: begin.store_depth }),
             stencil_ops: None,
         };
         let mut pass = encoder.render(begin.label, &color, Some(depth));
@@ -260,38 +330,17 @@ impl Renderer3D {
             _ if how.flip => View::Mirror,
             _ => View::Picture,
         };
-        if it.field.is_some_and(|x| f.draws.fields[x].runs(view).is_empty()) {
+        if f.draws.seen(it.field, it.placed, view).is_some_and(<[Run]>::is_empty) {
             return;
         }
-        let lit = !matches!(how.into, Into::Prepass | Into::Wide | Into::FarSides);
-        let key = PipeKey {
-            into: how.into,
-            cw: it.pipe.cw != how.flip,
-            reflections,
-            shadows: f.shadows && it.pipe.shadows && lit,
-            areas: f.areas && it.pipe.areas && lit,
-            cuts: it.pipe.cuts || how.flip,
-            ..it.pipe
+        let key = f.key(it, how, reflections);
+        let pipeline = match it.user {
+            Some(u) => f.users[u].as_ref().and_then(|d| self.user_pipe(&d.program, Stage::Draw(key))),
+            None => self.pipe(Program::Draw(key)),
         };
-        let key = match how.into {
-            Into::Through => key.through(),
-            Into::FarSides => key.far_sides(),
-            Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
-            _ => key,
-        };
-        match it.user {
-            Some(u) => {
-                let Some(d) = &f.users[u] else { return };
-                let Some(pipeline) = self.user_pipeline(&d.program, key) else { return };
-                pass.set_pipeline(&pipeline);
-                pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
-                pass.set_bind_group(2, &self.user_map_groups[&it.maps], &[]);
-            }
-            None => {
-                pass.set_pipeline(&self.pipeline(key));
-                pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
-            }
-        }
+        let Some(pipeline) = pipeline else { return };
+        pass.set_pipeline(&pipeline);
+        self.bind_look(pass, f, it);
         self.draw_mesh(pass, f, it, view);
     }
 
@@ -307,15 +356,14 @@ impl Renderer3D {
         let mesh = it.mesh.map(|m| &f.draws.meshes[m]);
         pass.set_vertex_buffer(0, mesh.map_or(&g.vbuf, |m| &m.vertices).slice(..));
         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
-        let field = it.field.map(|i| &f.draws.fields[i]);
-        let copies = field.and_then(|x| self.set_of(x)).map(|s| &s.buf);
+        let copies = it.field.and_then(|i| self.set_of(&f.draws.fields[i])).map(|s| &s.buf);
         let shared = it.pipe.shape.shared_instance;
         pass.set_vertex_buffer(2, copies.unwrap_or(&self.inst_buf).slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
         pass.set_vertex_buffer(3, it.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
         pass.set_vertex_buffer(4, it.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
-        if let Some(field) = field {
-            return self.draw_copies(pass, field, g, it.range, view);
-        }
-        draw_geometry(pass, g, mesh, it.range, if shared { 0 } else { it.first_instance }, it.instances, it.indirect.as_ref());
+        let first = if shared || it.field.is_some() { 0 } else { it.first_instance };
+        let all = [Run { first: 0, count: it.instances }];
+        let seen = f.draws.seen(it.field, it.placed, view).unwrap_or(&all);
+        draw_geometry(pass, g, mesh, it.range, seen.iter().map(|r| Run { first: first + r.first, ..*r }), it.indirect.as_ref());
     }
 }

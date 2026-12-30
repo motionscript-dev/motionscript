@@ -1,4 +1,4 @@
-import { FunctionPlot, NumberPlane, VectorArrow } from '@motionscript/math';
+import { Axes2d, FunctionPlot, VectorArrow } from '@motionscript/math';
 import { createRef, easeInOut, el, scene } from '../doc';
 import { holdTail } from './_lib';
 
@@ -7,15 +7,19 @@ import { holdTail } from './_lib';
  * with its two basis arrows and a circle, sheared by a matrix over its own
  * ghost, then straightened and bent by a function of its points.
  */
-const plane = createRef<NumberPlane>();
+const plane = createRef<Axes2d>();
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(
-        el(NumberPlane, {
+        el(Axes2d, {
             ref: plane,
             width: 860,
             height: 480,
             xRange: [-6, 6],
+            squareUnits: true,
+            stroke: { weight: 2, fill: '#9ca3af', align: 'center' },
+            gridStroke: { weight: 1.5, fill: '#3b4658', align: 'center' },
+            minorStroke: { weight: 1, fill: '#232b38', align: 'center' },
             labels: false,
             ticks: false,
             children: [

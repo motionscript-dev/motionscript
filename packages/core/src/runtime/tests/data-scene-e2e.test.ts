@@ -78,7 +78,7 @@ describe("data-scene — prop-built children + inherited style over the evaluato
         }
     });
 
-    it("seeking either way, or rebuilding, never accumulates children", () => {
+    it("seeking either way never accumulates children", () => {
         const doc = comp([node("board", "statBoard", { stats: [{ label: "A", value: "1" }, { label: "B", value: "2" }] })], [1]);
         const ev = evaluatorFor(project([track("a", doc)]), { registry: registry() });
 
@@ -93,11 +93,6 @@ describe("data-scene — prop-built children + inherited style over the evaluato
         expectOneBoardOfTwo();
 
         ev.stateAt(9);
-        ev.stateAt(0);
-        expectOneBoardOfTwo();
-
-        // A rebuild runs the constructor again, into a fresh tree.
-        ev.rebuild();
         ev.stateAt(0);
         expectOneBoardOfTwo();
     });

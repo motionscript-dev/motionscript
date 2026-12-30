@@ -111,12 +111,9 @@ impl NativeRenderer {
         self.core.prepare3d(words)
     }
 
-    pub fn missing3d(&self) -> usize {
-        self.core.missing3d()
-    }
-
-    pub fn make3d(&self, keep: bool) {
-        self.core.make3d(keep);
+    /// Compiles what is going to be drawn in 3D, as `prepare3d` was told.
+    pub fn compile3d(&self) {
+        self.core.unprepared3d().inspect(|s| s.compile());
     }
 
     pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
@@ -152,7 +149,7 @@ impl NativeRenderer {
 
     /// [`Self::shader_add`] returning the WASM `shader_add`'s JSON report.
     pub fn shader_add_report(&mut self, id: u32, kind: u32, source: &str) -> String {
-        crate::user_shader::report_json(&self.core.shader_add(id, kind, source))
+        crate::user_shader::report_json(self.core.shader_add(id, kind, source).as_ref().map(|s| &s.compiled))
     }
 
     /// An `Err` says why the GPU refused the program; it then draws nothing.
@@ -172,7 +169,11 @@ impl NativeRenderer {
         self.core.shader_remove(id);
     }
 
+    /// What scenes could not do since the last call: those told but not drawn yet are drawn now, as a frame would.
     pub fn scene3d_issues(&mut self) -> Vec<String> {
+        if self.core.gpu.waiting3d() {
+            self.core.prepare(false);
+        }
         self.core.scene3d_issues()
     }
 
@@ -218,9 +219,14 @@ impl NativeRenderer {
         self.core.scene3d_mark(id, made, entry, color);
     }
 
-    /// Which material of 3D scene `id` is at a point of its image, across and down from 0 to 1: the op, which of its materials, which entry.
-    pub fn scene3d_at(&mut self, id: u32, u: f32, v: f32) -> Result<Option<[u32; 3]>, String> {
-        let Some(picked) = self.core.gpu.scene3d_at(id, u, v) else { return Ok(None) };
+    /// Draws lines round things of 3D scene `id` (`Renderer::scene3d_outline` of the WASM build).
+    pub fn scene3d_outline(&mut self, id: u32, made: &[u32], counts: &[u32], styles: &[f32]) {
+        self.core.scene3d_outline(id, made, counts, styles);
+    }
+
+    /// Which material of 3D scene `id` is at a point of its image, across and down from 0 to 1, or nearest to it at most `reach` pixels off: the op, which of its materials, which entry.
+    pub fn scene3d_at(&mut self, id: u32, u: f32, v: f32, reach: u32) -> Result<Option<[u32; 6]>, String> {
+        let Some(picked) = self.core.gpu.scene3d_at(id, u, v, reach, false) else { return Ok(None) };
         let (tx, rx) = std::sync::mpsc::channel();
         picked.buffer.slice(..).map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
@@ -237,7 +243,7 @@ impl NativeRenderer {
     /// of this renderer, and submits. `extra` records after the frame in the
     /// same submission (a conversion or copy of the result).
     pub fn render_into(&mut self, view: &wgpu::TextureView, extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>) {
-        self.core.prepare();
+        self.core.prepare(false);
         self.core.encode(view, true, extra);
     }
 

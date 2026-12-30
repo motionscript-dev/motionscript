@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Canvas2D, evaluateParametric, Graphics3D, Registry, Scene3D, type Solid, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
-import { AssetDeclaration, ClipTimeline, ManifestAssetCatalog } from "@motionscript/core";
+import { Graphics3D, migrateNodeProps, Registry, Scene3D, type Solid, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
+import { AssetDeclaration, ManifestAssetCatalog } from "@motionscript/core";
 import { EQUATION_KINDS, parseSpaceCurve, parseSurface, spaceCurveError, surfaceError, surfaceParams } from "../kit/equation3d";
 import { NODES } from "../nodes";
 import { aim, graphSpace } from "../three/space";
@@ -16,11 +16,14 @@ const shapeOf = (geometry: Geometry3D) => (geometry.type === "solid" ? Object.va
 
 const registry = new Registry({ nodes: NODES });
 
+const STAGE: Row = { id: "stage", type: "canvas3d", props: { width: 800, height: 600 } };
+
 /** Axes twice as long as they are wide in graph units on x, and one to one on y and z. */
 const AXES: Row = {
     id: "axes",
     type: "axes3d",
-    props: { width: 800, height: 600, xRange: [-3, 3], yRange: [-3, 3], zRange: [-2, 2], xLength: 12, yLength: 6, zLength: 4 },
+    parentId: "stage",
+    props: { xRange: [-3, 3], yRange: [-3, 3], zRange: [-2, 2], xLength: 12, yLength: 6, zLength: 4 },
 };
 
 /** The scene a viewport records this frame. */
@@ -29,20 +32,13 @@ function sceneOf(view: unknown): Scene3D {
 }
 
 function recorded(rows: Row[], steps: Step[] = [], at = 0): { ops: readonly Scene3DOp[]; node(id: string): Node3D } {
-    const played = play(scene([AXES, ...rows], steps));
+    const played = play(scene([STAGE, AXES, ...rows], steps));
     played.at(at);
-    return { ops: sceneOf(played.node("axes")).ops(), node: (id) => played.node(id) as unknown as Node3D };
+    return { ops: sceneOf(played.node("stage")).ops(), node: (id) => played.node(id) as unknown as Node3D };
 }
 
-/** What the axes drew themselves: the drawing outside every child's group. */
-function furniture(ops: readonly Scene3DOp[]): Scene3DOp[] {
-    let depth = 0;
-    return ops.filter((op) => {
-        if (op.kind === "push") depth++;
-        else if (op.kind === "pop") depth--;
-        return depth === 0 && ["mesh", "instances", "sprite", "line"].includes(op.kind);
-    });
-}
+/** What the axes drew themselves. */
+const furniture = (ops: readonly Scene3DOp[]) => drawnBy(ops, "axes").own;
 
 /** What the node `id` drew itself, and where its group was put. */
 function drawnBy(ops: readonly Scene3DOp[], id: string): { position: Vector3; own: Scene3DOp[] } {
@@ -65,13 +61,6 @@ function imagesDeclared(node: Node3D): string[] {
 
 afterEach(() => {
     vi.restoreAllMocks();
-});
-
-it("says what a stage no longer takes on axes too", () => {
-    const axes = { ...AXES, props: { ...AXES.props, zoom: 2 } };
-    const timeline = new ClipTimeline(scene([axes]), registry, new Canvas2D({ id: "", width: 100, height: 100 } as never));
-    timeline.build();
-    expect(timeline.issues().map((i) => i.message)).toEqual([expect.stringContaining("`distance`")]);
 });
 
 function surfaceOf(own: Scene3DOp[]): ParametricGeometry3D {
@@ -146,17 +135,38 @@ describe("3D axes", () => {
 
     it("number the ticks and rule the plane of x and y only when asked", () => {
         const bare = furniture(recorded([]).ops);
-        expect(bare.some((op) => op.kind === "line")).toBe(false);
-        const full: Row = { ...AXES, props: { ...AXES.props, labels: true, grid: true, xLabel: "", yLabel: "", zLabel: "" } };
-        const played = play(scene([full]));
+        expect(bare.filter((op) => op.kind === "instances")).toHaveLength(1);
+        const full: Row = { ...AXES, props: { ...AXES.props, labels: true, gridStroke: { fill: "#ffffff", weight: 12 }, xLabel: "", yLabel: "", zLabel: "" } };
+        const played = play(scene([STAGE, full]));
         played.at(0);
-        const own = furniture(sceneOf(played.node("axes")).ops());
-        const ruled = own.find((op) => op.kind === "line") as Extract<Scene3DOp, { kind: "line" }>;
-        const heights = Array.from((ruled.geometry as { position: ArrayLike<number> }).position).filter((_, i) => i % 3 === 1);
+        const own = furniture(sceneOf(played.node("stage")).ops());
+        const ruled = own.filter((op) => op.kind === "instances")[1] as Extract<Scene3DOp, { kind: "instances" }>;
+        const heights = (ruled.instances as unknown as readonly { position: Vector3 | readonly number[] }[]).map(({ position }) => (Array.isArray(position) ? position[1] : (position as Vector3).y));
         // Where the axes cross: the graph's z = 0, which is the middle of this box.
         expect(new Set(heights)).toEqual(new Set([0]));
         // The crossing and the tipped end go unmarked: x is twice as long, so it is marked every half.
         expect(own.filter((op) => op.kind === "sprite")).toHaveLength(11 + 5 + 3);
+    });
+});
+
+describe("axes in a scene", () => {
+    const meshes = (props: Record<string, unknown>) => {
+        const played = play(scene([STAGE, { ...AXES, props: { ...AXES.props, ...props } }]));
+        played.at(0);
+        return furniture(sceneOf(played.node("stage")).ops())
+            .filter((op): op is Extract<Scene3DOp, { kind: "mesh" | "instances" }> => op.kind === "mesh" || op.kind === "instances");
+    };
+
+    it("are made of what a mesh is, their ticks too", () => {
+        for (const op of meshes({ fill: "#ffcc00", metalness: 1, roughness: 0.2 })) expect(op.material).toMatchObject({ metalness: 1, roughness: 0.2 });
+    });
+
+    it("are moved as one with what is in them", () => {
+        const played = play(scene([STAGE, { ...AXES, props: { ...AXES.props, y: 3 } }, { id: "ball", type: "sphere3d", parentId: "axes", props: { x: 1 } }]));
+        played.at(0);
+        const ops = sceneOf(played.node("stage")).ops();
+        expect(drawnBy(ops, "axes").position).toMatchObject({ y: 3 });
+        expect(drawnBy(ops, "ball").position).toEqual({ x: 0, y: 0, z: 2 });
     });
 });
 
@@ -202,53 +212,66 @@ describe("a surface", () => {
         expect(revision(1.5)).not.toBe(revision(0));
     });
 
-    it("is coloured by height over the axes' z range when given a scale", () => {
-        const plain = recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props: { expression: "x" } }]);
-        expect(surfaceOf(drawnBy(plain.ops, "s").own).color).toBeUndefined();
-        const props = { expression: "x", colorScale: ["#000000", "#ffffff"], meshLines: 0 };
-        const { own } = drawnBy(recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props }]).ops, "s");
-        const mesh = own.find((op) => op.kind === "mesh") as Extract<Scene3DOp, { kind: "mesh" }>;
-        expect(mesh.material).toMatchObject({ vertexColors: true, faces: "both" });
-        const colours = evaluateParametric({ ...surfaceOf(own), segments: 2 }).color!;
-        // Three columns of x: -3, 0 and 3, held at the range's -2 and 2.
-        expect([colours[0], colours[3], colours[6]].map((value) => Number(value.toFixed(3)))).toEqual([0, 0.214, 1]);
+    describe("painted with a gradient", () => {
+        const gradient = [{ type: "linear-gradient", colors: ["#000000", "#ffffff"], start: { x: 0, y: -1 }, end: { x: 0, y: 1 } }];
+        const surface = (props: Record<string, unknown>) => {
+            const { own } = drawnBy(recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props: { stroke: [], ...props } }]).ops, "s");
+            return (own.find((op) => op.kind === "mesh") as Extract<Scene3DOp, { kind: "mesh" }>).material as unknown as Record<string, unknown>;
+        };
+
+        it("lays it over the axes, so one colour is one height on every surface", () => {
+            // Half as tall as the axes' z range, from its middle up: the top half of the gradient.
+            expect(surface({ expression: "1 + x / 3", fill: gradient })).toMatchObject({ fillSpan: "object", faces: "both", fill: { repeat: [1, 0.5], offset: [0, 0.5] } });
+            // The whole range, held at its ends.
+            expect(surface({ expression: "x", fill: gradient })).toMatchObject({ fill: { repeat: [1, 1], offset: [0, 0] } });
+            // Flat: no height of its own, and still the colour of the height it lies at.
+            expect(surface({ expression: "1", fill: gradient })).toMatchObject({ fill: { repeat: [1, 0], offset: [0, 0.75] } });
+        });
+
+        it("lays it over the mesh when the material says how", () => {
+            const made = surface({ expression: "1 + x / 3", fill: gradient, material: { fillSpan: "side" } });
+            expect(made.fillSpan).toBe("side");
+            expect((made.fill as { repeat?: unknown }).repeat).toBeUndefined();
+        });
+
+        it("leaves a colour alone", () => {
+            expect(surface({ expression: "x", fill: "#ff0000" }).fillSpan).toBeUndefined();
+        });
     });
 
-    it("draws its mesh lines on top, and none when there are none", () => {
-        const lined = drawnBy(recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props: { expression: "x", meshLines: 4, segments: 8 } }]).ops, "s").own;
-        const line = lined.find((op) => op.kind === "line") as Extract<Scene3DOp, { kind: "line" }>;
-        // Five lines each way, eight pieces each, two ends a piece.
-        expect((line.geometry as { position: ArrayLike<number> }).position.length / 3).toBe(5 * 8 * 2 * 2);
+    it("draws its lines with its stroke, and none when that is empty", () => {
+        const drawn = (props: Record<string, unknown>) =>
+            drawnBy(recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props: { expression: "x", meshLines: 4, ...props } }]).ops, "s").own;
+        const lined = drawn({ stroke: { fill: "#ff0000", weight: 20 }, opacity: 0.5 });
+        const bars = lined.find((op) => op.kind === "instances") as Extract<Scene3DOp, { kind: "instances" }>;
+        expect(bars.material).toMatchObject({ fill: [1, 0, 0, 1], opacity: 0.5 });
         expect(lined.find((op) => op.kind === "mesh")).toMatchObject({ material: { polygonOffset: true } });
-        const bare = drawnBy(recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props: { expression: "x", meshLines: 0 } }]).ops, "s").own;
-        expect(bare.some((op) => op.kind === "line")).toBe(false);
+        for (const none of [{ stroke: [] }, { meshLines: 0 }]) {
+            const bare = drawn(none);
+            expect(bare.map((op) => op.kind)).toEqual(["mesh"]);
+            expect((bare[0] as Extract<Scene3DOp, { kind: "mesh" }>).material).not.toHaveProperty("polygonOffset");
+        }
     });
 
-    it("lays a shadow on the floor, coloured by the height above it, only when asked", () => {
-        const meshes = (props: Record<string, unknown>) =>
-            drawnBy(recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props }]).ops, "s").own
-                .filter((op): op is Extract<Scene3DOp, { kind: "mesh" }> => op.kind === "mesh");
-        const props = { expression: "x", colorScale: ["#000000", "#ffffff"], meshLines: 0 };
-        expect(meshes(props)).toHaveLength(1);
-        const [surface, shadow] = meshes({ ...props, floorShadow: 0.3 });
-        expect(shadow.material).toMatchObject({ shading: "unlit", vertexColors: true, opacity: 0.3, depthWrite: false });
-        const flat = evaluateParametric({ ...(shadow.geometry as ParametricGeometry3D), segments: 2 });
-        const heights = Array.from({ length: flat.position.length / 3 }, (_, i) => flat.position[i * 3 + 1]);
-        // The floor is the bottom of the z range, which is 2 below the axes' middle.
-        expect(new Set(heights)).toEqual(new Set([-2]));
-        const lit = evaluateParametric({ ...(surface.geometry as ParametricGeometry3D), segments: 2 });
-        expect(Array.from(flat.color!)).toEqual(Array.from(lit.color!));
+    it("reads what engine 1 called its paint", () => {
+        const moved = (props: Record<string, unknown>) => {
+            const { props: next, removed } = migrateNodeProps(registry, "surfacePlot3d", props);
+            return { next, removed: removed.map((note) => note.prop) };
+        };
+        expect(moved({ colorScale: ["#000000", "#ffffff"], fill: "#58a6ff", meshColor: "#ff0000", segments: 80, floorShadow: 0 })).toEqual({
+            next: { fill: [{ type: "linear-gradient", colors: ["#000000", "#ffffff"], start: { x: 0, y: -1 }, end: { x: 0, y: 1 } }], stroke: [{ fill: "#ff0000", weight: 12 }] },
+            removed: ["segments", "floorShadow"],
+        });
+        expect(moved({ colorScale: [], fill: "#58a6ff" }).next).toEqual({ fill: "#58a6ff" });
+        expect(moved({ colorScale: ["#ff0000"] }).next).toEqual({ fill: [{ type: "solid", color: "#ff0000" }] });
     });
 
     it("declares the textures it is painted with, without sampling its equation", () => {
         const props = { expression: "x", fill: "skin.png", material: { maps: { normal: "bumps.png" } }, meshLines: 6 };
         const { node } = recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props }]);
-        const lines = vi.spyOn(Graphics3D.prototype, "line");
+        const meshes = vi.spyOn(Graphics3D.prototype, "mesh");
         expect(imagesDeclared(node("s"))).toEqual(["bumps.png", "skin.png"]);
-        expect(lines).not.toHaveBeenCalled();
-        // A scale paints the surface white, so its fill's image is never drawn.
-        const scaled = recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props: { ...props, colorScale: ["#000000", "#ffffff"] } }]);
-        expect(imagesDeclared(scaled.node("s"))).toEqual(["bumps.png"]);
+        expect(meshes).not.toHaveBeenCalled();
     });
 
     it("carries a point put inside it at its own height", () => {
@@ -360,6 +383,13 @@ describe("3D equations", () => {
         expect(EQUATION_KINDS.surfaceEquation.params("a * u + v")).toEqual(["a"]);
         expect(EQUATION_KINDS.equation.params("a * u + v")).toEqual(["a", "u", "v"]);
         expect(EQUATION_KINDS.spaceCurveEquation.error("sin(t)")).not.toBeNull();
+        const spans = (kind: keyof typeof EQUATION_KINDS, source: string) => EQUATION_KINDS[kind].spans(source).map(({ variable, auto }) => [variable, auto]);
+        expect(spans("surfaceEquation", "x * y")).toEqual([["x", "xRange"], ["y", "yRange"]]);
+        expect(spans("surfaceEquation", "(u, v, u)")).toEqual([["u", [0, 1]], ["v", [0, 1]]]);
+        expect(spans("equation", "sin(x)")).toEqual([["x", "xRange"]]);
+        expect(spans("equation", "x = y^2")).toEqual([["y", "yRange"]]);
+        expect(spans("equation", "x^2 + y^2 = 4")).toEqual([]);
+        expect(spans("equation", "r = theta")).toEqual([["theta", [0, 2 * Math.PI]]]);
     });
 
     it("take any other name as a named value", () => {
@@ -403,7 +433,19 @@ describe("a finish", () => {
     });
 
     it("keeps a surface's colours by height", () => {
-        const [made] = meshes("surfacePlot3d", { expression: "x + y", colorScale: ["#000000", "#ffffff"], finish });
-        expect(made.vertexColors).toBe(true);
+        const [made] = meshes("surfacePlot3d", { expression: "x + y", fill: [{ type: "linear-gradient", colors: ["#000000", "#ffffff"], start: { x: 0, y: -1 }, end: { x: 0, y: 1 } }], finish });
+        expect(made).toMatchObject({ fillSpan: "object", fill: { repeat: [1, 1] } });
+    });
+
+    it.each([
+        ["surfacePlot3d", { expression: "x + y" }],
+        ["curvePlot3d", { expression: "(cos(t), sin(t), t)" }],
+        ["plotPoint3d", {}],
+        ["vectorArrow3d", {}],
+    ])("and a material are changed on %s with materialTo", (type, props) => {
+        const steps: Step[] = [{ type: "materialTo", targetId: "m", args: { roughness: 1, coat: { amount: 1 } }, at: 0 }];
+        const { own } = drawnBy(recorded([{ id: "m", type, parentId: "axes", props: { ...props, material: { roughness: 0 } } }], steps, 0.5).ops, "m");
+        const mesh = own.find((op) => op.kind === "mesh") as Extract<Scene3DOp, { kind: "mesh" }>;
+        expect(mesh.material).toMatchObject({ roughness: 0.5, coat: { amount: 0.5 } });
     });
 });

@@ -15,8 +15,10 @@ surface changes. It ships in `@motionscript/math`; register the package's
 export default {
   kind: 'composition',
   nodes: [
-    { id: 'axes', type: 'axes3d', parentId: null, layerOrder: 0,
-      props: { width: 960, height: 540, fontFamily: 'Inter' } },
+    { id: 'scene', type: 'canvas3d', parentId: null, layerOrder: 0,
+      props: { width: 960, height: 540, distance: 20 } },
+    { id: 'axes', type: 'axes3d', parentId: 'scene', layerOrder: 0,
+      props: { fontFamily: 'Inter' } },
     { id: 'bump', type: 'surfacePlot3d', parentId: 'axes', layerOrder: 0,
       props: { expression: '1.8 exp(-(x^2 + y^2) / 2)' } },
     // On the surface: x and y say where, the height is the surface's.

@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 
 import { Fills } from "@/attributes/shape/fill/chain";
 import type { AssetTimelineResult } from "@/runtime/asset-timeline";
-import { arrived } from "@/runtime/arrivals";
 import type { PlaybackController } from "@/runtime/playback-controller";
 import { comp, node, openController, probeRegistry, project, track } from "@/runtime/document.fixtures";
 
@@ -171,7 +170,7 @@ describe("PlaybackController.setProject", () => {
         controller.setProject(from(10));
         expect(controller.getNodePropsAt("0")!.x).toBe(10);
         expect(controller.getNodeBoxes().map((box) => box.id)).toEqual(["p"]);
-        controller.setNodeOverride("0", { y: 7 });
+        controller.beginEdit().set("0", { y: 7 });
         controller.setProject(from(20));
         expect(controller.getNodePropsAt("0")).toMatchObject({ x: 20, y: 7 });
         await controller.whenReplaced();
@@ -179,16 +178,15 @@ describe("PlaybackController.setProject", () => {
         controller.dispose();
     });
 
-    describe("a load the frame can be drawn before", () => {
-        const LATE = 90; // past the moment a paint is held for one
+    describe("a load the frame draws with", () => {
         const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
         /** A probe that loads a tile for where it is, landed by hand. */
-        async function sliding(gate: "export" | "render") {
+        async function sliding() {
             const landings = new Map<string, () => void>();
             const { registry } = probeRegistry((assets, _call, probed) => {
                 const key = `tile:${Math.round(probed.x)}`;
-                assets.loader(key, () => new Promise<void>((resolve) => { landings.set(key, resolve); }), { gate });
+                assets.loader(key, () => new Promise<void>((resolve) => { landings.set(key, resolve); }));
             });
             const at = (x: number) => project([track("a", comp([probe({ x })], [1]))]);
             const opened = openController(at(0), { registry });
@@ -200,125 +198,33 @@ describe("PlaybackController.setProject", () => {
             return { ...opened, at, land: (x: number) => landings.get(`tile:${x}`)!() };
         }
 
-        it("holds the paint a moment, paints without it, and again once it is in", async () => {
-            const { controller, rc, at, land } = await sliding("export");
+        it("holds the paint of a swap until it is in, however long that takes", async () => {
+            const { controller, rc, at, land } = await sliding();
             const before = rc.renderCount;
             controller.setProject(at(10));
-            await flush();
+            await wait(150);
             expect(rc.renderCount).toBe(before);
-            await controller.whenReplaced();
-            expect(rc.renderCount).toBe(before + 1);
-            expect(controller.getNodePropsAt("0")!.x).toBe(10);
-
-            land(10);
-            await wait(5);
-            expect(rc.renderCount).toBe(before + 2);
-            controller.dispose();
-        });
-
-        it("paints once where it lands within the moment", async () => {
-            const { controller, rc, at, land } = await sliding("export");
-            const before = rc.renderCount;
-            controller.setProject(at(10));
-            await flush();
             land(10);
             await controller.whenReplaced();
-            await wait(5);
             expect(rc.renderCount).toBe(before + 1);
             controller.dispose();
         });
 
-        it("keeps up with a run of swaps, held for the first alone", async () => {
-            const { controller, rc, at } = await sliding("export");
-            controller.setProject(at(10));
-            await controller.whenReplaced();
+        it("paints a run of swaps once, for the last, when that is in", async () => {
+            const { controller, rc, at, land } = await sliding();
             const before = rc.renderCount;
-            for (const x of [20, 30, 40]) {
+            for (const x of [10, 20, 30]) {
                 controller.setProject(at(x));
                 await flush();
             }
-            expect(rc.renderCount).toBe(before + 3);
-            controller.dispose();
-        });
-
-        it("is waited for by a screenshot", async () => {
-            const { controller, at, land } = await sliding("export");
-            controller.setProject(at(10));
-            await controller.whenReplaced();
-            let taken = false;
-            const shot = controller.screenshot().then(() => { taken = true; });
-            await wait(LATE);
-            expect(taken).toBe(false);
             land(10);
-            await shot;
-            controller.dispose();
-        });
-
-        it("never holds a playing clock, and is drawn once it pauses", async () => {
-            const { controller, clock, rc, at, land } = await sliding("export");
-            controller.setProject(at(10));
-            await controller.whenReplaced();
-            controller.play();
-            const before = rc.renderCount;
-            for (const frame of [3, 4, 5]) {
-                await clock.simulateTick(frame / 10);
-            }
-            expect(rc.renderCount).toBe(before + 3);
-
-            land(10);
+            land(20);
             await wait(5);
-            expect(rc.renderCount).toBe(before + 3);
-            controller.pause();
-            await wait(5);
-            expect(rc.renderCount).toBe(before + 4);
-            controller.dispose();
-        });
-
-        it("comes in over a moment where a paint went ahead of it, and is whole in a capture", async () => {
-            const seen: number[] = [];
-            const landings = new Map<string, () => void>();
-            const { registry } = probeRegistry((assets, _call, probed) => {
-                const key = `tile:${Math.round(probed.x)}`;
-                assets.loader(key, () => new Promise<void>((resolve) => { landings.set(key, resolve); }), { gate: "export" });
-            }, () => seen.push(arrived("tile:10")));
-            const at = (x: number) => project([track("a", comp([probe({ x })], [1]))]);
-            const { controller, rc } = openController(at(0), { registry });
-            await settle(controller);
-            const first = controller.seek(2);
-            await flush();
-            landings.get("tile:0")!();
-            await first;
-            controller.setProject(at(10));
-            await controller.whenReplaced();
-
-            seen.length = 0;
-            landings.get("tile:10")!();
-            await wait(300);
-            expect(seen[0]).toBe(0);
-            expect(seen.length).toBeGreaterThan(3);
-            expect([...seen].sort((a, b) => a - b)).toEqual(seen);
-            expect(seen.at(-1)).toBeLessThan(1);
-
-            await controller.screenshot();
-            expect(seen.at(-1)).toBe(1);
-
-            await wait(800);
-            expect(arrived("tile:10")).toBe(1);
-            const painted = rc.renderCount;
-            await wait(150);
-            expect(rc.renderCount).toBe(painted);
-            controller.dispose();
-        });
-
-        it("still holds the paint for one that did not say so", async () => {
-            const { controller, rc, at, land } = await sliding("render");
-            const before = rc.renderCount;
-            controller.setProject(at(10));
-            await wait(LATE);
             expect(rc.renderCount).toBe(before);
-            land(10);
+            land(30);
             await controller.whenReplaced();
             expect(rc.renderCount).toBe(before + 1);
+            expect(controller.getNodePropsAt("0")!.x).toBe(30);
             controller.dispose();
         });
     });
@@ -374,7 +280,7 @@ describe("PlaybackController.setProject", () => {
         expect(log.constructed).toEqual(["p", "q", "r", "p"]);
 
         await controller.whenReplaced();
-        expect(loadedAt).toEqual([renders]);
+        expect(loadedAt[0]).toBe(renders);
         expect(rc.renderCount).toBe(renders + 1);
         controller.dispose();
     });

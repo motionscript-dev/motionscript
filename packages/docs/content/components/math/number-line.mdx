@@ -66,12 +66,11 @@ trim the line, as on any [stroke](/docs/attributes/strokes).
   below), so a dot or a label sits on a number. Children keep their own size, and
   `rangeTo` carries them with the values they sit on.
 - Plots and marks that go in a coordinate system (`functionPlot`, `pointsPlot`,
-  `plotPoint`, `vectorArrow`, `dropLines`, `curveArea`, `riemannSum`, ...) accept
+  `plotPoint`, `vectorArrow`, `curveArea`, `riemannSum`, ...) accept
   a number line as their parent. Any other node can go inside it too.
 - Unlike [axes](/docs/components/math/axes2d), a number line marks every step,
   zero included; use `labelExclude` to leave a number out.
 - The line runs across the plot area, the box less its `padding`
   ([layout](/docs/attributes/layout)), through its vertical middle.
 - Manim's `NumberLine` and `UnitInterval` (a `range` of `[0, 1]`).
-- Related: [Axes2d](/docs/components/math/axes2d), [PlotPoint](/docs/components/math/plot-point),
-  [DropLines](/docs/components/math/drop-lines).
+- Related: [Axes2d](/docs/components/math/axes2d), [PlotPoint](/docs/components/math/plot-point).

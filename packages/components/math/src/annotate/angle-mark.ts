@@ -60,6 +60,7 @@ interface AngleValues {
  * to another, or the small square of a right angle, with an optional label.
  * Directions are degrees counter-clockwise from the right, so binding one to a
  * variable opens and closes the angle. A label of `°` shows the angle's size.
+ * @deprecated Draw a path, or an ellipse with a `sweep`. Remove in 3.0.0.
  */
 export const AngleMark = component2d({
     key: "angleMark",

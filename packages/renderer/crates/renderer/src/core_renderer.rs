@@ -26,6 +26,9 @@ pub(crate) fn now() -> f64 {
     EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
+/// How many numbers a line of `scene3d_outline` looks by.
+const OUTLINE_STYLE: usize = 8;
+
 pub(crate) struct CoreRenderer {
     pub scene: scene::Scene,
     pub gpu: gpu::Gpu,
@@ -175,14 +178,9 @@ impl CoreRenderer {
         self.gpu.prepare_looks(words)
     }
 
-    /// How many pipelines what is known to be drawn still lacks; `make3d` compiles them.
-    pub fn missing3d(&self) -> usize {
-        self.gpu.known3d().filter(|s| s.unprepared()).map_or(0, |s| s.missing())
-    }
-
-    /// Compiles what was missing. Without `keep`, only for the device to be asked for them (`Shared3D::make`).
-    pub fn make3d(&self, keep: bool) {
-        self.gpu.known3d().inspect(|s| s.make(keep));
+    /// What scenes share, where it may have something to compile.
+    pub fn unprepared3d(&self) -> Option<&ms_render3d::Shared3D> {
+        self.gpu.known3d().filter(|s| s.unprepared())
     }
 
     pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
@@ -232,18 +230,13 @@ impl CoreRenderer {
 
     /// Validates user shader `source` (`kind` 0 = fill, 1 = effect, 11 = brush) and, when
     /// valid, adds it as program `id`. Its draws are skipped until `shader_build`.
-    pub fn shader_add(&mut self, id: u32, kind: u32, source: &str) -> Result<user_shader::Compiled, Vec<user_shader::Diagnostic>> {
-        let result = user_shader::compile(kind, source).and_then(|c| match self.gpu.missing_features(&c.requires).as_slice() {
-            [] => Ok(c),
-            missing => Err(vec![user_shader::Diagnostic { line: 0, column: 0, length: 0, message: format!("this GPU has no {}", missing.join(" or ")) }]),
-        });
-        if let Ok(c) = &result {
-            match kind {
-                user_shader::KIND_FILL | user_shader::KIND_EFFECT | user_shader::KIND_BRUSH => self.gpu.user_add(id, kind, &c.wgsl),
-                _ => self.gpu.user_add3d(id, c.program(kind)),
-            }
-        }
-        result
+    pub fn shader_add(&mut self, id: u32, kind: u32, source: &str) -> Result<std::rc::Rc<crate::gpu::Shader>, Vec<user_shader::Diagnostic>> {
+        self.gpu.user_add(id, kind, source)
+    }
+
+    /// [`shader_add`](Self::shader_add) with what checking it found before (`shader_checked`).
+    pub fn shader_add_checked(&mut self, id: u32, kind: u32, source: &str, checked: &[u8]) -> Result<std::rc::Rc<crate::gpu::Shader>, Vec<user_shader::Diagnostic>> {
+        self.gpu.user_add_checked(id, kind, source, checked)
     }
 
     pub fn shader_build(&mut self, id: u32) -> Result<(), String> {
@@ -254,11 +247,8 @@ impl CoreRenderer {
         self.gpu.user_remove(id);
     }
 
-    /// What scenes could not do since the last call: those told but not drawn yet are drawn now, as a frame would.
+    /// What scenes could not do since the last call.
     pub fn scene3d_issues(&mut self) -> Vec<String> {
-        if self.gpu.waiting3d() {
-            self.prepare();
-        }
         std::mem::take(&mut self.gpu.issues3d)
     }
 
@@ -362,15 +352,17 @@ impl CoreRenderer {
         self.scene.viewport.as_ref().map(|v| v.clear).unwrap_or([0.0, 0.0, 0.0, 1.0])
     }
 
-    /// Builds the frame and draws the 3D scenes it samples; then [`Self::encode`].
-    pub fn prepare(&mut self) {
+    /// Builds the frame and draws the 3D scenes it samples; then [`Self::encode`]. `hosted`: what they lack is left for the host to
+    /// compile, and while they lack any the answer is false: that frame isn't one to show.
+    pub fn prepare(&mut self, hosted: bool) -> bool {
         self.build();
         let t0 = now();
         self.gpu.refresh_maps3d();
         let t1 = now();
-        self.gpu.draw_scenes3d();
+        let whole = self.gpu.draw_scenes3d(hosted);
         self.scene3d_maps_ms = t1 - t0;
         self.scene3d_draw_ms = now() - t1;
+        whole
     }
 
     /// Records and submits the prepared frame into `view`. `rgba8` when `view`
@@ -460,7 +452,7 @@ impl CoreRenderer {
         if !self.accum.enabled {
             return;
         }
-        self.prepare();
+        self.prepare(false);
         let (w, h) = self.gpu.size();
         let device = self.gpu.device.clone();
         let view = self.accum.target(&device, w, h);
@@ -491,6 +483,22 @@ impl CoreRenderer {
     pub fn scene3d_mark(&mut self, id: u32, made: &[u32], entry: u32, color: [f32; 4]) {
         let made: Vec<(u32, u32)> = made.chunks_exact(2).map(|m| (m[0], m[1])).collect();
         self.gpu.scene3d_mark(id, (!made.is_empty()).then_some(ms_render3d::Mark3D { made, entry, color }));
+    }
+
+    /// Draws lines over 3D scene `id`: for each, how many of `made` (as for a mark, flat) it is round, and how it looks in
+    /// `styles`: the colour, width, share left where hidden, how dark its edge is, grid step. None for no lines.
+    pub fn scene3d_outline(&mut self, id: u32, made: &[u32], counts: &[u32], styles: &[f32]) {
+        let mut rest = made.chunks_exact(2).map(|m| (m[0], m[1]));
+        let outlines = counts.iter().zip(styles.chunks_exact(OUTLINE_STYLE)).map(|(n, s)| ms_render3d::Outline3D {
+            made: rest.by_ref().take(*n as usize).collect(),
+            color: [s[0], s[1], s[2], s[3]],
+            width: s[4],
+            hidden: s[5],
+            shade: s[6],
+            grid: s[7],
+        });
+        let outlines = outlines.collect();
+        self.gpu.scene3d_outline(id, outlines);
     }
 
     fn resolve_into(&mut self, view: &wgpu::TextureView, format: wgpu::TextureFormat, extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>) {

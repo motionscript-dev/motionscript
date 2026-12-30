@@ -21,8 +21,8 @@ export async function renderSettled(
         if (!isCurrent()) return "superseded";
         render();
         const warmed = await adapter.warmPendingDecodes();
-        if (!warmed) return "settled";
         if (!isCurrent()) return "superseded";
+        if (!warmed) return "settled";
     }
     return "exhausted";
 }

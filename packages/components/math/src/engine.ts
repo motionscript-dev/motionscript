@@ -26,8 +26,7 @@ export type { BoundedCache } from './kit/cache';
 
 export { BACKDROP, drawSystem, plotArea, systemLayout, systemMap, systemOpenPlane, systemProvides, systemSize } from './kit/system';
 export type { MapFor, SystemState } from './kit/system';
-// A number plane is axes with a grid, so a copied one builds on these rather than a copy of them.
-export { Axes2d, AXES, AXES_COMMANDS, axesFurniture, axesMap, axesOf, loadAxes } from './systems/axes2d';
+export { Axes2d, AXES, AXES_COMMANDS, AXES_SPEC, axesFurniture, axesMap, axesOf, loadAxes, planeMap, spills } from './systems/axes2d';
 export type { Axes2dProps, AxesValues, AxisLayout } from './systems/axes2d';
 export type { Anchor } from './kit/place';
 export { anchored, openPlane, placeOnMap } from './kit/place';
@@ -61,7 +60,7 @@ export type { FollowProps, FollowValues, Parted, Quad, Retarget, Target } from '
 export {
     parseSpaceCurve, parseSurface, spaceCurveError, spaceCurveParams, surfaceError, surfaceParams, EQUATION_KINDS, EQUATION_VARIABLES_3D,
 } from './kit/equation3d';
-export type { EquationLanguage, SpaceCurveEquation, SurfaceEquation } from './kit/equation3d';
+export type { EquationLanguage, EquationSpan, SpaceCurveEquation, SurfaceEquation } from './kit/equation3d';
 export { aim, graphEntry, graphOf, graphSpace, GRAPH_3D } from './three/space';
 export type { Graph3D, GraphSpace } from './three/space';
 export { domainEntry, drawPart, meshEntries } from './three/entries';
@@ -75,7 +74,7 @@ export type { FieldDrawing, FieldProps, FieldSampler, FieldStroke, FieldValues }
 export { fieldError, fieldParams, parseField, FIELD_VARIABLES } from './kit/field';
 export type { FieldEquation } from './kit/field';
 export { traceContour } from './kit/contour';
-export { colorAt, fillAt, lerpFillScale, lerpScale, readFillScale, readScale } from './kit/scale';
+export { fillAt, lerpFillScale, readFillScale } from './kit/scale';
 export {
     IDENTITY_MATRIX, isIdentityMatrix, lerpMatrix, lineThrough, readMatrix, transformedMap, warpedMap,
 } from './kit/coords';

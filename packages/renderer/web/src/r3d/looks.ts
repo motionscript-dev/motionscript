@@ -3,6 +3,7 @@
 
 import { bareMaterial3D, partMaterial3D, type Look3D, type Material3D } from "@motionscript/core";
 import type { Renderer } from "../../pkg/ms_renderer.js";
+import { Compiler } from "../compiler";
 import { Writer } from "./encode";
 import type { ModelFile } from "./gltf";
 import { writeMaterial, type MaterialContext } from "./materials";
@@ -64,87 +65,69 @@ export function encodeLook3D({ does, drawn }: ReadLook3D, host?: ProgramHost): U
     return w.result();
 }
 
-type Create = (descriptor: object) => unknown;
-interface Device {
-    createRenderPipeline: Create;
-    createRenderPipelineAsync(descriptor: object): Promise<unknown>;
-}
-
-/** Has `device` answer with `create` while `run` does. */
-function answering(device: Device, create: Create, run: () => void): void {
-    const own = Object.getOwnPropertyDescriptor(device, "createRenderPipeline");
-    Object.defineProperty(device, "createRenderPipeline", { value: create, configurable: true, writable: true });
-    try {
-        run();
-    } finally {
-        if (own) Object.defineProperty(device, "createRenderPipeline", own);
-        else delete (device as Partial<Device>).createRenderPipeline;
-    }
-}
-
-/** What is being compiled on each device. Its renderers share their pipelines and the list of missing ones, which a second run would replace under the first. */
-const running = new WeakMap<Device, Promise<void>>();
-
 /**
- * Compiles a renderer's 3D pipelines before a frame needs them. A browser does it beside the page's own work: the
- * renderer is asked for the pipelines twice, once to take their descriptors from it and once to give it what came of them.
+ * Compiles a renderer's 3D pipelines: ahead of the frames that need them, and those a frame turned out to lack, which
+ * isn't shown until they are there. A browser compiles beside the page's own work ({@link Compiler}).
  */
 export class Pipelines3D {
-    private soon: Promise<void> | null = null;
+    private readonly compiler: Compiler | null;
+    private soon = false;
+    private stopped = false;
 
-    constructor(private readonly r: Renderer, private readonly shaders?: ProgramHost) {}
+    constructor(private readonly r: Renderer, private readonly shaders?: ProgramHost) {
+        this.compiler = Compiler.of(r);
+    }
 
-    /** Settles once `look` can be drawn. */
-    prepare(look: ReadLook3D): Promise<void> {
+    /** Has what drawing `look` takes compiled before a frame does. */
+    prepare(look: ReadLook3D): void {
         // One that records what is drawn compiles nothing.
-        if (!(this.r as Partial<Renderer>).prepare3d) return Promise.resolve();
-        const programs: Promise<void>[] = [];
-        const words = encodeLook3D(look, this.shaders && {
-            program: (scope, packed) => {
-                const program = this.shaders!.program(scope, packed);
-                programs.push(program.settled);
-                return program;
-            },
+        if (this.stopped || !(this.r as Partial<Renderer>).prepare3d) return;
+        this.r.prepare3d(encodeLook3D(look, this.shaders));
+        // A clip's looks come one after the other: what they take together is known once all are in.
+        if (this.soon) return;
+        this.soon = true;
+        queueMicrotask(() => {
+            this.soon = false;
+            this.compile();
         });
-        // Its pipelines are made from an author's shader once the renderer has that.
-        if (programs.length > 0) return Promise.all(programs).then(() => this.take(words)).catch(() => {});
-        return this.take(words);
     }
 
-    private take(words: Uint32Array): Promise<void> {
-        this.r.prepare3d(words);
-        // A clip's looks come one after the other, to be compiled beside each other.
-        return (this.soon ??= Promise.resolve().then(() => {
-            this.soon = null;
-            return this.compile();
-        }));
-    }
-
-    /** Compiles what is known to be drawn and isn't there yet; after a frame, which may have shown a new way all of it is drawn. */
-    compile(): Promise<void> {
-        const device = this.r.gpu_device() as Device | null;
-        const before = device && running.get(device);
-        if (before) return before.then(() => this.compile()).catch(() => {});
-        if (this.r.missing3d() === 0) return Promise.resolve();
-        if (!device) {
-            this.r.make3d(true);
-            return Promise.resolve();
+    /** Starts compiling what is known to be drawn, or what a frame lacked, and isn't compiled or under way yet. */
+    compile(): void {
+        if (this.stopped || !this.r.unprepared3d()) return;
+        const { compiler } = this;
+        if (!compiler) {
+            this.r.ask3d();
+            return;
         }
-        // One that fails is compiled, and reported, by the frame that draws with it.
-        const run = this.make(device).catch(() => {}).finally(() => running.delete(device));
-        running.set(device, run);
-        return run;
+        const { result: tickets, descriptors } = compiler.asked(() => this.r.ask3d());
+        tickets.forEach((ticket, i) => {
+            const run = compiler.run(() => compiler.make(descriptors[i])).then(
+                (made) => compiler.given([made], () => take(compiler, ticket)),
+                (e) => take(compiler, ticket, String((e as Error)?.message ?? e)),
+            ).finally(() => compiler.compiling.delete(run));
+            compiler.compiling.add(run);
+        });
     }
 
-    private async make(device: Device): Promise<void> {
-        const asked: object[] = [];
-        answering(device, (descriptor) => asked.push(descriptor) && {}, () => this.r.make3d(false));
-        // An author's shader may be one the GPU refuses, which is no reason to leave out the rest: the device says so when asked for it.
-        const made = await Promise.allSettled(asked.map((descriptor) => device.createRenderPipelineAsync(descriptor)));
-        const create = device.createRenderPipeline;
-        answering(device, (descriptor) => {
-            const next = made.shift();
-            return next?.status === "fulfilled" ? next.value : create.call(device, descriptor);
-        }, () => this.r.make3d(true));
+    /** Settles once there is all that the last frame lacked, or that telling what is at a point did. */
+    async whole(): Promise<void> {
+        while (!this.stopped) {
+            const lacking = this.r.lacking3d();
+            if (lacking === 0) return;
+            const compiling = this.compiler?.compiling;
+            if (!compiling?.size) throw new Error(`A 3D scene waits for ${lacking} pipelines that nothing is compiling.`);
+            await Promise.race(compiling);
+        }
     }
+
+    /** The renderer is going: nothing is asked of it again. */
+    stop(): void {
+        this.stopped = true;
+        this.compiler?.renderers.delete(this.r);
+    }
+}
+
+function take(compiler: Compiler, ticket: number, refused?: string): void {
+    for (const r of compiler.renderers) if (r.take3d(ticket, refused)) return;
 }

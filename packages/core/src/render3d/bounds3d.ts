@@ -1,6 +1,7 @@
-import type { Geometry3D } from "./geometry";
-import { applyMatrix4, type Matrix4 } from "./matrix4";
+import type { BufferGeometry3D, Geometry3D } from "./geometry";
+import { applyMatrix4, transformMatrix4, type Matrix4 } from "./matrix4";
 import { solidOf } from "./solid/solid";
+import type { Transform3D } from "./transform";
 import type { Vector3 } from "./vector3";
 
 /**
@@ -77,7 +78,7 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
         // Raw vertex data — the one case that is a walk, because there is nothing
         // else to read it off.
         case "buffer":
-            return geometry.bounds ?? positionBounds3(geometry.position);
+            return geometry.bounds ?? bufferBounds3(geometry);
 
         // A derived geometry has its source's extent: an outline of a shape is
         // the same size as the shape.
@@ -97,6 +98,34 @@ export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null 
             return null;
     }
 }
+
+/** Boxes of vertices already walked, by their array. */
+const walked = new WeakMap<object, { readonly revision: number | undefined; readonly box: Box3 | null }>();
+
+/** The box of a buffer's vertices, walked once for as long as the geometry says they are the same: an array may be written to in place. */
+function bufferBounds3({ position, revision, staticData }: BufferGeometry3D): Box3 | null {
+    if (revision === undefined && !staticData) return positionBounds3(position);
+    const known = walked.get(position);
+    if (known && known.revision === revision) return known.box;
+    const box = positionBounds3(position);
+    walked.set(position, { revision, box });
+    return box;
+}
+
+/** Boxes of placements already gone through, by their array: of what geometry's box, and together. */
+const placed = new WeakMap<readonly Transform3D[], { readonly of: Box3; readonly box: Box3 | null }>();
+
+/** @internal The box around a geometry whose own is `of`, at every one of `instances`. The same array is the same placements (`Graphics3D.instances`), so it is gone through once. */
+export function instancesBox3(of: Box3, instances: readonly Transform3D[]): Box3 | null {
+    const known = placed.get(instances);
+    if (known && sameBox3(known.of, of)) return known.box;
+    let box: Box3 | null = null;
+    for (const instance of instances) box = unionBox3(box, transformBox3(of, transformMatrix4(instance, null)));
+    placed.set(instances, { of, box });
+    return box;
+}
+
+const sameBox3 = (a: Box3, b: Box3): boolean => a === b || (["min", "max"] as const).every((end) => a[end].x === b[end].x && a[end].y === b[end].y && a[end].z === b[end].z);
 
 /** Bounds of a flat `[x, y, z, …]` position buffer. */
 function positionBounds3(position: ArrayLike<number>): Box3 | null {

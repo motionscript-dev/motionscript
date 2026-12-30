@@ -56,7 +56,7 @@ const json = option('--json', '');
 const shadows = option('--shadows', '');
 const indirect = option('--indirect', '');
 const SIZES = option('--sizes', '1080,2160').split(',').map((lines) => ({ label: `${(Number(lines) * 16) / 9}×${lines}`, scale: Number(lines) / 540 }));
-const scenes = argv.length > 0 ? argv : ['view3d-basic', 'real-product', 'real-room', 'real-outdoor', 'real-organic'];
+const scenes = argv.length > 0 ? argv : ['view3d-basic', 'real-product', 'real-room', 'real-outdoor', 'real-organic', 'many-trees'];
 
 const set = NativeRenderer.prototype.set_scene3d;
 const read = NativeRenderer.prototype.read_pixels;

@@ -1,8 +1,9 @@
 // User shaders: WGSL fills, effects and brushes written against the contract in
 // DESIGN.md §6.3. naga (in the WASM) validates and reflects a source at once;
-// the browser then compiles its pipelines asynchronously, and only when they
-// are ready does the renderer draw with them. A frame never waits: until then
-// the fill or brush draws nothing and the effect passes its input through.
+// the browser then compiles it on its own time. What draws with one that is
+// still compiling isn't shown until it is there (`WgpuBackend.prepare`), and
+// one that fails is drawn without: a fill or brush draws nothing, an effect
+// passes its input through.
 
 import { validate_shader } from "../pkg/ms_renderer.js";
 import type { Renderer } from "../pkg/ms_renderer.js";
@@ -109,12 +110,15 @@ export type ProgramState = "compiling" | "ready" | "failed";
 export interface UserProgram {
     id: number;
     scope: ShaderScope;
+    source: string;
     report: ShaderReport;
     state: ProgramState;
     /** The browser's own messages (`getCompilationInfo`), once compiled. */
     browser: ShaderDiagnostic[];
     /** Settles when the program is ready or has failed. */
     settled: Promise<void>;
+    /** The renderer let go of it: what was defined with it is to be defined again. */
+    dropped?: boolean;
 }
 
 /** Max programs kept per device before the least recently used go. */
@@ -122,9 +126,10 @@ const MAX_PROGRAMS = 256;
 
 /**
  * How long the browser may take to compile a program and its pipelines. A
- * compile that never settles would hold an export waiting on it forever.
+ * compile that never settles would hold a frame, or an export, forever; one
+ * that queues behind a scene's on a slow machine may well take many seconds.
  */
-export const COMPILE_TIMEOUT_MS = 10_000;
+export const COMPILE_TIMEOUT_MS = 60_000;
 
 function withinTimeout<T>(work: Promise<T>, what: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -138,15 +143,12 @@ function withinTimeout<T>(work: Promise<T>, what: string): Promise<T> {
 export class UserShaders {
     private programs = new Map<string, UserProgram>();
     private nextId = 0;
-    private pending = new Set<Promise<void>>();
-    /** Drawn with before the browser had looked at them. */
-    private early = new WeakSet<UserProgram>();
+    private stopped = false;
 
-    /** `onReady` runs when a program becomes drawable, so its host can draw again. */
-    constructor(private readonly r: Renderer, private readonly onReady: () => void) {}
+    constructor(private readonly r: Renderer) {}
 
-    /** The program for `source`, added (and compiling) on first use. */
-    program(scope: ShaderScope, source: string): UserProgram {
+    /** The program for `source`, added (and compiling) on first use. `checked`: what {@link checked} gave for it in this build. */
+    program(scope: ShaderScope, source: string, checked?: Uint8Array): UserProgram {
         const key = `${scope}\n${source}`;
         const known = this.programs.get(key);
         if (known) {
@@ -155,82 +157,77 @@ export class UserShaders {
             this.programs.set(key, known);
             return known;
         }
-        if (this.programs.size >= MAX_PROGRAMS) {
-            const [oldKey, old] = this.programs.entries().next().value!;
-            this.programs.delete(oldKey);
-            if (old.state !== "compiling") this.r.shader_remove(old.id);
-        }
         const id = this.nextId++;
-        const report = parse(this.r.shader_add(id, KIND[scope], source));
-        const p: UserProgram = { id, scope, report, state: report.ok ? "compiling" : "failed", browser: [], settled: Promise.resolve() };
-        if (report.ok) {
-            const settled = this.compile(p).finally(() => this.pending.delete(settled));
-            this.pending.add(settled);
-            p.settled = settled;
-        }
+        const report = parse(checked ? this.r.shader_add_checked(id, KIND[scope], source, checked) : this.r.shader_add(id, KIND[scope], source));
+        const p: UserProgram = { id, scope, source, report, state: report.ok ? "compiling" : "failed", browser: [], settled: Promise.resolve() };
+        if (report.ok) p.settled = this.compile(p);
         this.programs.set(key, p);
         return p;
     }
 
-    /**
-     * The program for a 3D `source` a frame draws with. One nobody asked for ahead is built there and then: the frame
-     * waits, where it would be shown without what the shader draws.
-     */
-    now(scope: ShaderScope, source: string): UserProgram {
-        const p = this.program(scope, source);
-        if (p.state === "compiling" && !this.early.has(p) && this.r.gpu_device()) {
-            this.early.add(p);
-            this.r.shader_build(p.id);
+    /** Those that are drawn with, longest unused first. */
+    ready(): UserProgram[] {
+        return [...this.programs.values()].filter((p) => p.state === "ready");
+    }
+
+    /** What naga found in `p`, which takes tens of milliseconds to find again. */
+    checked(p: UserProgram): Uint8Array {
+        return this.r.shader_checked(p.id);
+    }
+
+    /** Lets go of the programs over the limit, those used longest ago first; none `inUse`. */
+    trim(inUse: ReadonlySet<UserProgram>): void {
+        for (const [key, p] of this.programs) {
+            if (this.programs.size <= MAX_PROGRAMS) return;
+            if (inUse.has(p) || p.state === "compiling") continue;
+            this.programs.delete(key);
+            p.dropped = true;
+            this.r.shader_remove(p.id);
         }
-        return p;
     }
 
-    /** Whether a program is still compiling. */
-    hasPending(): boolean {
-        return this.pending.size > 0;
-    }
-
-    /** Settles once every program added so far is ready or has failed (export waits on this). */
-    async whenReady(): Promise<void> {
-        while (this.pending.size) await Promise.all([...this.pending]);
+    /** The renderer is going: what is still compiling isn't for it any more. */
+    stop(): void {
+        this.stopped = true;
     }
 
     /**
-     * The browser's compile of the module, then its pipelines, asynchronously
+     * The browser's compile of the module, then, in 2D, its pipelines, asynchronously
      * (`createRenderPipelineAsync`, descriptors mirroring gpu.rs). The
      * renderer's own pipelines are created after, from the same descriptors,
-     * which the browser serves from its cache.
+     * which the browser serves from its cache. In 3D they depend on what draws
+     * with it: the renderer has it at once, and asks for them with a scene's
+     * others (`r3d/looks.ts`).
      */
     private async compile(p: UserProgram): Promise<void> {
         const device = this.r.gpu_device() as any;
         const wgsl = p.report.wgsl!;
         try {
+            if (!device || !isFlat(p.scope)) this.r.shader_build(p.id);
             if (device) {
                 const module = device.createShaderModule({ code: wgsl });
                 const info = await withinTimeout<{ messages: any[] }>(module.getCompilationInfo(), "compile it");
+                if (this.stopped) return;
                 p.browser = browserDiagnostics(info.messages, wgsl);
-                if (info.messages.some((m: { type: string }) => m.type === "error")) {
-                    p.state = "failed";
-                    this.r.shader_remove(p.id);
-                    // The frame that drew with it is drawn again without.
-                    if (this.early.has(p)) this.onReady();
-                    return;
+                if (info.messages.some((m: { type: string }) => m.type === "error")) return this.fail(p);
+                if (isFlat(p.scope)) {
+                    const scope = p.scope, formats = this.r.shader_formats(KIND[scope]);
+                    await withinTimeout(Promise.all(formats.map((f, k) => device.createRenderPipelineAsync(pipelineDesc(device, module, scope, f, scope === "brush" && k === formats.length - 1)))), "build its pipelines");
+                    if (this.stopped) return;
+                    this.r.shader_build(p.id);
                 }
-                // A 3D program's pipelines depend on what draws with it, so the renderer makes each at its first use.
-                const formats = isFlat(p.scope) ? this.r.shader_formats(KIND[p.scope]) : [];
-                await withinTimeout(Promise.all(formats.map((f, k) => device.createRenderPipelineAsync(pipelineDesc(device, module, p.scope as FlatScope, f, p.scope === "brush" && k === formats.length - 1)))), "build its pipelines");
-                // Built again, it would lose the pipelines a frame has made with it.
-                if (!this.early.has(p)) this.r.shader_build(p.id);
-            } else {
-                this.r.shader_build(p.id);
             }
             p.state = "ready";
-            this.onReady();
         } catch (e) {
-            p.state = "failed";
-            this.r.shader_remove(p.id);
+            if (this.stopped) return;
             p.browser.push({ line: 0, column: 0, length: 0, message: `error: ${String((e as Error)?.message ?? e)}`, source: "browser" });
+            this.fail(p);
         }
+    }
+
+    private fail(p: UserProgram): void {
+        p.state = "failed";
+        this.r.shader_remove(p.id);
     }
 }
 

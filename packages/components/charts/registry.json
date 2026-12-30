@@ -27,12 +27,6 @@
       "description": "A radar chart: one polygon per series over a spoked grid.",
       "root": "src/radar-chart",
       "files": ["index.ts", "radar-chart.ts", "radar-grid.ts", "radar-series.ts", "shared.ts"]
-    },
-    {
-      "name": "radial-chart",
-      "description": "A radial bar chart: one concentric ring per row, with a revealable centre.",
-      "root": "src/radial-chart",
-      "files": ["index.ts", "radial-chart.ts", "radial-rings.ts", "shared.ts"]
     }
   ]
 }

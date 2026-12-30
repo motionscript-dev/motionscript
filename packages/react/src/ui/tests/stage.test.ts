@@ -1,7 +1,7 @@
 import { act, createElement, StrictMode, Suspense, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Engine, ProjectDocument, Session, Size2D } from "@motionscript/core";
+import type { Engine, ProjectDocument, Session, Size2D, SurfaceSize } from "@motionscript/core";
 import { MotionStage } from "../stage";
 import { useMotionPlayer } from "../use-motion-player";
 
@@ -11,15 +11,17 @@ import { useMotionPlayer } from "../use-motion-player";
 class FakeSurface {
     disposed = false;
     readonly mounts: { width: number; height: number }[] = [];
+    taken: (() => void) | undefined;
     pixelRatio = 1;
     view: unknown = null;
     frame: unknown = null;
     clipToFrame = true;
     frameBackground = "black";
 
-    mount(canvas: HTMLCanvasElement) {
+    mount(_canvas: HTMLCanvasElement, size: SurfaceSize) {
         if (this.disposed) throw new Error("mounted a disposed surface");
-        this.mounts.push({ width: canvas.width, height: canvas.height });
+        this.mounts.push({ width: size.width, height: size.height });
+        this.taken = size.taken;
     }
 }
 
@@ -95,6 +97,18 @@ describe("MotionStage", () => {
         expect(fake.surfaces).toHaveLength(2);
         expect(fake.surfaces[0]!.mounts).toEqual([{ width: 640, height: 360 }]);
         expect(fake.surfaces[1]!.mounts).toEqual([{ width: 360, height: 640 }]);
+    });
+
+    // A frame of the new size can have shaders to wait for, and a canvas that is sized before it is blank until then.
+    it("leaves the canvas its size and its box until the surface takes the new ones", async () => {
+        await render({ width: 640, height: 360 });
+        const canvas = container.querySelector("canvas")!;
+        const size = [canvas.width, canvas.height];
+        expect(canvas.style.width).toBe("");
+        await render({ width: 360, height: 640 });
+        expect([canvas.width, canvas.height]).toEqual(size);
+        fake.surfaces[1]!.taken!();
+        expect(canvas.style.width).toBe("100%");
     });
 
     // A sibling suspending after the session opened hides the boundary, which

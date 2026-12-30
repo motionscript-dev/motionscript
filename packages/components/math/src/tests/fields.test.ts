@@ -6,7 +6,8 @@ import { EQUATION_KINDS } from "../kit/equation3d";
 import { fieldError, fieldParams, parseField } from "../kit/field";
 import { NODES } from "../nodes";
 import { plotArea } from "../kit/system";
-import { planeMap, type NumberPlane } from "../systems/number-plane";
+import { planeMap } from "../systems/axes2d";
+import {type NumberPlane } from "../systems/number-plane";
 import { inkOf, play, scene, type Row, type Step } from "./harness";
 
 const registry = new Registry({ nodes: NODES });

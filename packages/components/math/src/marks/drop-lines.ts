@@ -39,6 +39,7 @@ interface DropValues {
 /**
  * Guide lines from a graph point to the axes, reading its coordinates off them.
  * The point is this node's `x`/`y`, or the point of a plot above its `x`.
+ * @deprecated Draw a dashed path. Remove in 3.0.0.
  */
 export const DropLines = traced(component2d({
     key: "dropLines",

@@ -15,17 +15,17 @@ fn vs(@builtin(vertex_index) i: u32) -> Out {
 }
 
 struct PostU {
-    // width, height
+    // width, height; around: how much of the line is left behind something
     size: vec4<f32>,
-    // dof: focus, blur for each |d - focus| / d as a share of the height, widest blur (px). outline: half thickness (id texels), id texels per pixel.
+    // dof: focus, blur for each |d - focus| / d as a share of the height, widest blur (px). outline: half thickness (id texels), id texels per pixel. around: width (px), how dark its edge is.
     a: vec4<f32>,
-    // outline, mark: the colour
+    // outline, mark, around: the colour
     b: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: PostU;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var src_sampler: sampler;
-// view distance, object ids, or how much of a mark there is
+// view distance, object ids, how much of a mark there is, or what of a thing nothing hides (and its grid)
 @group(0) @binding(3) var data: texture_2d<f32>;
 
 const GOLDEN: f32 = 2.399963229728653;
@@ -125,4 +125,51 @@ fn fs_outline(o: Out) -> @location(0) vec4<f32> {
 fn fs_mark(o: Out) -> @location(0) vec4<f32> {
     let alpha = at(vec2<i32>(o.pos.xy)) * u.b.a;
     return vec4<f32>(u.b.rgb * alpha, alpha);
+}
+
+// How much of the thing is at `p`, where there is a picture.
+fn whole(p: vec2<i32>) -> f32 {
+    return textureLoad(src, p, 0).r;
+}
+
+// A line round a thing, outside its shape, and along the picture's edge where the shape goes on past it; fainter and
+// thinner where something stands in front. Its grid, where it shows.
+@fragment
+fn fs_around(o: Out) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(o.pos.xy);
+    let size = vec2<i32>(textureDimensions(src));
+    let own = whole(p);
+    let reach = i32(ceil(u.a.x + 1.5));
+    // How far the shape is, and how much of what is near of it shows.
+    var near = 0.5 - own + select(0.0, 1e6, own == 0.0);
+    var there = own;
+    var shows = textureLoad(data, p, 0).r;
+    for (var y = -reach; y <= reach; y = y + 1) {
+        for (var x = -reach; x <= reach; x = x + 1) {
+            let q = p + vec2<i32>(x, y);
+            if ((x == 0 && y == 0) || any(q < vec2<i32>(0)) || any(q >= size)) {
+                continue;
+            }
+            let c = whole(q);
+            if (c == 0.0) {
+                continue;
+            }
+            let away = length(vec2<f32>(f32(x), f32(y)));
+            near = min(near, away + 0.5 - c);
+            // The nearest of it decides.
+            let weight = exp(-2.0 * away);
+            there = there + c * weight;
+            shows = shows + textureLoad(data, q, 0).r * weight;
+        }
+    }
+    let seen = saturate(shows / max(there, 1e-6));
+    let width = u.a.x * mix(0.6, 1.0, seen);
+    let edge = min(o.pos.xy, u.size.xy - o.pos.xy);
+    let rim = own * saturate(width - min(edge.x, edge.y) + 0.5);
+    let line = max(saturate(near + 0.5) * saturate(width - near + 0.5), rim);
+    let dark = max(saturate(near + 0.5) * saturate(width - near + 1.5), own * saturate(width - min(edge.x, edge.y) + 1.5));
+    let left = u.b.a * mix(u.size.z, 1.0, seen);
+    let alpha = max(line * left, textureLoad(data, p, 0).g * 0.75 * u.b.a);
+    let under = dark * u.a.y * left * (1.0 - alpha);
+    return vec4<f32>(u.b.rgb * alpha, alpha + under);
 }

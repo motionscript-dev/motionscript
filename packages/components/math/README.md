@@ -32,8 +32,7 @@ Every node also has the shape commands (`moveTo`, `fadeTo`, `fillTo`,
 | Key | What it is | Goes in | Own commands |
 | --- | --- | --- | --- |
 | `numberLine` | One axis with ticks and numbers | anywhere | `rangeTo({ range })` |
-| `axes2d` | An x and a y axis, linear or log | anywhere | `rangeTo({ xRange, yRange })` |
-| `numberPlane` | Axes over a full grid, square units | anywhere | `rangeTo`, `transformTo({ matrix })`, `warpTo({ warp })` |
+| `axes2d` | An x and a y axis, linear or log, over a grid when it has a `gridStroke` | anywhere | `rangeTo({ xRange, yRange })`, `transformTo({ matrix })`, `warpTo({ warp })` |
 | `polarPlane` | Rings and spokes about an origin | anywhere | `rangeTo({ radius })` |
 | `functionPlot` | The curve of an equation | a system | `morphTo({ expression })`, `paramsTo({ params })`, `domainTo({ domain })` |
 | `pointsPlot` | A line or closed shape through listed graph points | a system | `pointsTo({ points })` |
@@ -42,24 +41,22 @@ Every node also has the shape commands (`moveTo`, `fadeTo`, `fillTo`,
 | `curveArea` | The region under a plot, or between two | a system, beside a `functionPlot` | `domainTo({ domain })` |
 | `riemannSum` | Rectangles approximating that region | a system, beside a `functionPlot` | `refineTo({ dx })`, `domainTo({ domain })` |
 | `tangentLine` | The tangent to a plot, or a secant with its run and rise | a `functionPlot` | |
-| `dropLines` | Guides from a graph point to the axes | a system or a `functionPlot` | |
 | `latex` | A typeset formula with nameable parts | anywhere | `morphTo({ latex })`, `partFillTo({ part, fill })`, `writeTo({ written })` |
-| `latexMatrix` | A matrix typeset from its entries | anywhere | `entriesTo({ entries })`, and a formula's |
 | `curlyBrace` | A brace along a node, a part of a formula, or two points | anywhere | `retargetTo({ on, part })` |
 | `emphasisMark` | A box, circle, underline or cross on a node or a part | anywhere | `retargetTo({ on, part })` |
-| `angleMark` | An angle's arc or square, with its label | anywhere | `radiusTo({ radius })` |
-| `axes3d` | A 3D graph: three axes through a box of graph coordinates, z up, seen through its own camera | anywhere 2D (it is a `canvas3d`) | `rangeTo({ xRange, yRange, zRange })`, and a `canvas3d`'s `orbitTo` |
+| `axes3d` | A 3D graph: three axes through a box of graph coordinates, z up | a `canvas3d` | `rangeTo({ xRange, yRange, zRange })` |
 | `surfacePlot3d` | A surface: a height over x and y, or three parts in u and v | an `axes3d` | `morphTo({ expression })`, `paramsTo({ params })`, `domainTo({ uDomain, vDomain })` |
 | `curvePlot3d` | A curve through space, three parts in t | an `axes3d` | `morphTo`, `paramsTo`, `domainTo({ domain })`, `progressTo({ start, end })` |
 | `plotPoint3d` | A labelled dot, free or riding a surface | an `axes3d` or a `surfacePlot3d` | |
 | `vectorArrow3d` | An arrow from `tail` to `head` | an `axes3d` | `endpointsTo({ tail, head })` |
 | `vectorField` | A grid of arrows showing a field, `(P, Q)` in x and y | a system | `morphTo({ expression })`, `paramsTo({ params })` |
 | `streamLines` | The lines a field carries a point along | a system | `flowTo({ phase })`, `morphTo`, `paramsTo` |
-| `tracedPath` | The trail a point leaves as a value changes | a system | `traceTo({ value })`, and a plot's |
-| `networkGraph` | Vertices and edges, arranged in a circle, by springs, as a tree or in a grid | anywhere | `arrangeTo({ arrangement })`, `partFillTo({ part, fill })` |
-| `sampleSpace` | A probability's whole cut into parts whose areas are their probabilities | anywhere | `divideTo({ columnShares, rowShares })` |
 
-A system is a `numberLine`, an `axes2d`, a `numberPlane` or a `polarPlane`. The
+`numberPlane`, `latexMatrix`, `tracedPath`, `dropLines`, `angleMark`, `networkGraph` and
+`sampleSpace` are deprecated and go in 3.0.0. They stay registered, so a document with one
+draws as it did; each one's `@deprecated` comment says what to write instead.
+
+A system is a `numberLine`, an `axes2d` or a `polarPlane`. The
 Goes in column is where each node is made to go; offering it only there is the
 host's to do, since the engine is told only a node's key, entries and commands.
 Nothing checks it when a document builds: a plot outside a system builds and
@@ -69,8 +66,8 @@ Each node takes only the paints it draws. A node spreads the shape paints
 (`fill`, `stroke` and the outline trim `start`, `end`, `progressTo`) it
 has a use for and leaves the rest out, so they are not offered: a plot, a tangent, an arrow or a brace is a line with
 no fill; an area is a fill with no outline; a field is one stroke for every arrow
-or line; a formula and a traced path reveal themselves (`writeTo`, `traceTo`)
-rather than by trimming; a dot, a sample space and a Riemann sum have nothing a
+or line; a formula reveals itself (`writeTo`)
+rather than by trimming; a dot and a Riemann sum have nothing a
 trim would draw on. `shadow` stays on all of them.
 
 A node with a fill, and every 3D solid, takes a `finish`: a theme's hatching, wash or print dots in place of flat
@@ -103,17 +100,17 @@ const document = {
   size; `moveTo` moves it in graph units; a range tween carries it. On a
   `numberLine`, `x` is a value on the line and `y` is pixels above it.
 - **A mark is drawn through the system's map.** `functionPlot`, `pointsPlot`,
-  `vectorArrow`, `curveArea`, `riemannSum`, `tangentLine` and `dropLines` are
+  `vectorArrow`, `curveArea`, `riemannSum` and `tangentLine` are
   marks (`traced`): their geometry is in graph coordinates and their box is the tight box of
   their ink. A plot's or an arrow's own `x`/`y` shift it in graph units; a
-  `tangentLine`'s and a `dropLines`'s `x` is where along the graph they are.
+  `tangentLine`'s `x` is where along the graph it is.
   Outside a system a graph unit is a pixel and a plot draws nothing.
-- **Riding a plot.** A `plotPoint`, `tangentLine` or `dropLines` inside a
+- **Riding a plot.** A `plotPoint` or `tangentLine` inside a
   `functionPlot` follows that plot, appears, moves and leaves with it, and is
   drawn over the curve: a mark's stroke is its ink, painted before its children
   rather than last as a shape's outline is (a mark drawn with `drawMark` that
   strokes its ink its own way passes its own `ink`). In the system instead, a
-  point or guide names a plot by id in `on`, or none and is free. `curveArea`
+  point names a plot by id in `on`, or none and is free. `curveArea`
   and `riemannSum` sit in the system beside the plots they read and name one in
   `on` (an area a second in `under`). A point that rides a plot
   takes its height from the curve and keeps its own `y` only where the curve has
@@ -137,23 +134,26 @@ const document = {
 
 ```ts
 nodes: [
-  { id: 'axes', type: 'axes3d', parentId: null, layerOrder: 0, props: { width: 960, height: 540, labels: true, fontFamily: 'Inter' } },
+  { id: 'scene', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 960, height: 540, distance: 20 } },
+  { id: 'axes', type: 'axes3d', parentId: 'scene', layerOrder: 0, props: { labels: true, fontFamily: 'Inter' } },
   { id: 'bump', type: 'surfacePlot3d', parentId: 'axes', layerOrder: 0,
-    props: { expression: '1.8 exp(-(x^2 + y^2) / 2)', colorScale: ['#1d4ed8', '#22c55e', '#facc15', '#ef4444'] } },
+    props: { expression: '1.8 exp(-(x^2 + y^2) / 2)', fill: [{ type: 'linear-gradient', colors: ['#1d4ed8', '#22c55e', '#facc15', '#ef4444'],
+      start: { x: 0, y: -1 }, end: { x: 0, y: 1 } }] } },
   { id: 'dot', type: 'plotPoint3d', parentId: 'bump', layerOrder: 0, props: { x: 0.8, y: -0.6, label: 'P' } },
 ],
 commands: [
-  { id: 'a', type: 'orbitTo', targetId: 'axes', at: 0, duration: 2, args: { orbit: 80, elevation: 32 } },
+  { id: 'a', type: 'orbitTo', targetId: 'scene', at: 0, duration: 2, args: { orbit: 80, elevation: 32 } },
   { id: 'b', type: 'morphTo', targetId: 'bump', at: 2, duration: 1, args: { expression: '(x^2 - y^2) / 5' } },
 ],
 ```
 
 - **A 3D graph is right-handed with z up.** The scene has y up, so graph x, y and
   z run along the scene's z, x and y: seen head-on, y is to the right and z is
-  up, and the axes' default camera shows x coming toward the viewer.
-- **An `axes3d` is its own viewport.** It is a `canvas3d` (camera, lights,
-  `orbitTo`, a box on the stage), so it needs no canvas around it and cannot go
-  inside one; a 3D shape you want beside the graph goes inside it instead.
+  up, and a scene's default camera shows x coming toward the viewer.
+- **An `axes3d` is an object in a `canvas3d`**, made of what a mesh is (`fill`,
+  `material`, `roughness`…) and lit as the scene is. A `gridStroke` rules the plane of
+  its x and y axes. Before format 5 it was a viewport of its own; opening such a document
+  puts it in a `canvas3d` with its id.
 - **The axes are a box, `xLength` by `yLength` by `zLength` scene units, centred
   in the scene**, showing the three ranges. An axis crosses the others at their
   zero, or at the nearest end of a range without one.
@@ -166,11 +166,14 @@ commands: [
   height and 0 to 1 for a parametric surface.
 - **A point put inside a surface rides it**: its `x` and `y` say where, and its
   height is the surface's, which `surfaceValueAt(surface, x, y)` reads.
-- **`colorScale` colours a surface by height** over the axes' z range, lowest
-  first; without one it is painted in its `fill`, the plot blue unless given one
-  (a `curvePlot3d` too). `meshLines` rules it each way.
-- **A surface takes the mesh material props** (`opacity`, `roughness`, `wireframe`,
-  …) and is lit by the axes' lights; it is drawn from both sides.
+- **A gradient `fill` colours a surface by height.** It runs over the axes, bottom
+  to top of the z range, and not over the surface: one colour is one height on
+  every surface in a graph. Without a `fill` it is the plot blue (a `curvePlot3d`
+  too). `meshLines` says how many lines rule it each way and `stroke` paints them,
+  its `weight` in millimetres of the scene; an empty `stroke` draws none.
+- **A surface, a curve, a point and an arrow take a `material`**, as any mesh does,
+  and `materialTo` changes it. They are lit by the scene's lights; a surface is drawn
+  from both sides.
 - **Lines are tubes and labels are cards.** A `curvePlot3d`'s and an axis's
   `thickness`, a point's `radius` and a label's `labelSize` are scene units, so
   they keep their size when a range changes. A label always faces the camera.
@@ -213,9 +216,9 @@ A `functionPlot`'s `expression` is read the way it is written:
 - **A curve is sampled adaptively** and broken at an asymptote or the edge of its
   domain, so `1/x`, `tan(x)` and `sqrt(x)` draw as they should.
 
-## Planes, fields and trails
+## Planes and fields
 
-- **A number plane can be transformed.** `matrix` (`[[a, b], [c, d]]`, or flat)
+- **A plane can be transformed.** `matrix` (`[[a, b], [c, d]]`, or flat)
   sends every point of the plane through a linear map about its origin, and
   `warp` (two parts in x and y, `(x + sin(y), y + sin(x))`) bends it by a
   function of its own points. The grid, the axes and everything on the plane go
@@ -242,41 +245,14 @@ A `functionPlot`'s `expression` is read the way it is written:
   first; without one, in the stroke's own paint.
   `streamLines.window` shows a stretch of each line and `flowTo({ phase })` sends
   the stretches along: one whole turn of `phase` runs every line end to end.
-- **A traced path is a plot whose end follows a value.** It draws its equation
-  from `from` to `value`; bind `value` to a variable (`"=[t]"`) and the trail
-  grows as the variable is driven, or drive it with `traceTo({ value })`. `tail`
-  keeps only its most recent stretch.
-
-## Graphs and sample spaces
-
-- **A network graph is its `vertices` (names) and `edges` (`{ from, to }`, or
-  pairs).** Its `fill` paints the vertices and its `stroke` the edges; with
-  `directed` each edge ends in an arrowhead, and an edge each way between two
-  vertices bows apart. Labels are the vertices' names.
-- **`arrangement` places the vertices**: `circular` (the first at the top,
-  clockwise), `spring` (edges pull, every pair pushes; the same every time),
-  `tree` (levels down from `root`, a parent over its children), `grid`. A vertex
-  in `positions` is placed by hand, from -1 to 1 each way. `arrangeTo` moves every
-  vertex to where another arrangement puts it. (`layout` is every node's own box,
-  hence the other word.) `vertexPoints(graph, size)` says where each vertex is drawn.
-- **`partFillTo({ part, fill })` paints a vertex by its name, or an edge written
-  `a-b`**, arriving over the graph's own paint, as a formula's parts are painted;
-  `partFills` holds them.
-- **A sample space's `columnShares` cut it across** (any numbers, read as shares
-  of their sum) **and each column's entry in `rowShares` cuts that column**
-  (its upper share, 0 to 1), so each part's area is its probability. Braces name
-  the columns below (`columnLabels`) and the rows on the left (`rowLabels`);
-  `values` writes each part's probability in it; `divideTo` moves the cuts.
-  `sampleParts(space, size)` gives each part's box and probability.
 
 ## Annotations
 
-`curlyBrace`, `emphasisMark` (box, circle, underline, cross) and `angleMark`
+`curlyBrace` and `emphasisMark` (box, circle, underline, cross)
 work anywhere, not only on a graph. A brace or an emphasis mark names a node
 in `on`, and optionally one `part` of a formula, and is drawn on it wherever
 the two are in the tree; `retargetTo` slides it to another. A brace with no
-`on` spans `tail` to `head`. An angle mark sits at its own position and sweeps
-`fromAngle` to `toAngle` in degrees, so binding one to a variable opens it.
+`on` spans `tail` to `head`.
 A label written between dollar signs is typeset, on these and on a plot point
 or an axis. `FOLLOW_STATE`, `FOLLOW_COMMANDS` and `followedQuad` in
 `@motionscript/math/kit` are what a custom mark of this kind is built on.
@@ -320,8 +296,7 @@ export default {
 - **`written`** writes the formula on glyph by glyph, each outlined and then
   filled; `writeTo` animates it. It is how a formula appears, so a formula has
   no outline trim (`start`, `end`, `progressTo`).
-- **`latexMatrix`** typesets `entries` in the `brackets` it is given. Each entry
-  is a part; `entriesTo` morphs to new ones.
+- **A matrix** is a `bmatrix`, `pmatrix`, `vmatrix`… in the source. Each entry is a part.
 - **`buildLatexPath(latex, fontSize)`**, the underlying helper that turns TeX
   into positioned `LatexToken` glyph paths plus intrinsic size and bounds, for
   callers that want the geometry directly.
@@ -350,13 +325,11 @@ scene, such as [`@motionscript/browser`](https://github.com/motionscript-dev/mot
 The defaults follow the document's theme by its conventional names, each
 falling back to the colour it had, so an unthemed scene looks as before:
 axes, ticks and their numbers in `muted`; plots, fields, areas and surfaces in
-`primary`; labels and the strokes of arrows, points, braces and angle marks in
+`primary`; labels and the strokes of arrows, points and braces in
 `ink`; an emphasis and a `partFillTo` highlight in `accent`; a tangent in
-`secondary`; a plane's major grid and a 3D grid in `rule`; a sample space's
-parts in `series-1`… and its gaps in `background`. A plane's minor grid, a
-network's nodes, labels and edges, and a surface's mesh lines keep their
-literals: they are set against each other (a dark label on a light node, a
-minor grid fainter than the major), which one theme colour cannot keep.
+`secondary`; a plane's major grid and a 3D grid in `rule`. A plane's minor grid and a surface's mesh lines keep their
+literals: they are set against each other (a minor grid fainter
+than the major), which one theme colour cannot keep.
 
 ## Morphing, fills and what the host supplies
 

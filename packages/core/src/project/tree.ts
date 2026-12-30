@@ -26,7 +26,7 @@ export interface WaveformInfo {
 export interface TreeState {
     /** The node's `NodeSpec.id` for a document row, else a per-instance UUID (changes on rebuild for a composite-built node; {@link path} is stable for both). */
     id: string;
-    /** Structural path from the scene root (`""` root, `"0.2"` third child of the first), stable across rebuilds for every node so a host can key selection and overrides on it; what `getNodeBox` / `setNodeOverride` accept. */
+    /** Structural path from the scene root (`""` root, `"0.2"` third child of the first), stable across rebuilds for every node so a host can key selection and live edits on it; what `getNodeBox` / `LiveEdit.set` accept. */
     path: string;
     type: string;
     meta?: Record<string, unknown>;

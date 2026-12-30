@@ -5,21 +5,38 @@
 import { type DrawnMaterials, encodeScene3D, GeometryTable } from "./r3d/encode";
 import { grayOf } from "./r3d/mask-picture";
 import { texelBytes, TextureTable } from "./r3d/textures";
-import { Pipelines3D, type ReadLook3D } from "./r3d/looks";
-import { ProgramTable, shaderLacks } from "./r3d/programs";
+import { encodeLook3D, Pipelines3D, type ReadLook3D } from "./r3d/looks";
+import { type ProgramHost, ProgramTable, shaderLacks } from "./r3d/programs";
 import { stepIssue } from "./r3d/solid-store";
 import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
-import { checkMaterialLayers3D, type DrawnMaterialPlace, type EnvironmentData3D, isWgslShader, type LitMaterial3D, type Material3D, normalizeUniforms, type RenderIssue, type Solid, withTheme } from "@motionscript/core";
-import { EFFECT_BLEND, packParams, type UserProgram, UserShaders } from "./user-shaders";
+import { checkMaterialLayers3D, type DrawnMaterialPlace, type EnvironmentData3D, isWgslShader, type LitMaterial3D, type Material3D, normalizeUniforms, type PrepareShadersOptions, type RenderIssue, type ShaderList, type Solid, withTheme } from "@motionscript/core";
+import { breath, Compiler } from "./compiler";
+import { EffectPrograms } from "./effects/_programs";
+import { EFFECT_BLEND, packParams, type ShaderScope, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
 const USER_EFFECT = 0x4000_0000;
 
 /** A core `shader` effect as the backend reads it. */
 interface UserEffect { source: string; language?: string; reach?: number; uniforms?: unknown; mode?: string; blendMode?: string; clip?: boolean }
+
+/** What scenes were drawn with, as {@link WgpuBackend.drawnShaders} writes it and {@link WgpuBackend.prepareDrawn} reads it. */
+export interface DrawnShaders extends ShaderList {
+    readonly shaders: readonly { readonly scope: ShaderScope; readonly source: string; readonly checked: Uint8Array }[];
+    /** Each pipeline in the renderer's words, after how many there are (`Renderer.drawn3d`). */
+    readonly pipelines: Uint32Array;
+    readonly effects: readonly string[];
+}
+
+/** How many of `words` are the next `most` pipelines, from `from` on. */
+function pipelinesEnd(words: Uint32Array, from: number, most: number): number {
+    let at = from;
+    for (let n = 0; n < most && at < words.length; n++) at += 1 + words[at];
+    return at;
+}
 
 let wasm: Promise<{ memory: WebAssembly.Memory }> | null = null;
 
@@ -70,6 +87,21 @@ function placeOf(drawn: ReadonlyMap<number, DrawnMaterials>, place: DrawnMateria
     return { made: Uint32Array.from(made), entry };
 }
 
+/** What `outlines` are round and how each looks, as `scene3d_outline` takes them. */
+function outlinesOf(drawn: ReadonlyMap<number, DrawnMaterials>, outlines: NonNullable<Doc["images"][number]["outlines3d"]>): [made: Uint32Array, counts: Uint32Array, styles: Float32Array] {
+    const made: number[] = [], counts: number[] = [], styles: number[] = [];
+    for (const { nodeIds, color, width, hidden, shade, grid } of outlines) {
+        const round = new Set(nodeIds);
+        const from = made.length;
+        for (const [op, { node, materials }] of drawn) {
+            if (round.has(node)) materials.forEach((_, nth) => made.push(op, nth));
+        }
+        counts.push((made.length - from) / 2);
+        styles.push(...color, width, hidden, shade, grid);
+    }
+    return [Uint32Array.from(made), Uint32Array.from(counts), Float32Array.from(styles)];
+}
+
 const JOIN = { miter: 0, round: 1, bevel: 2 } as const;
 const CAP = { butt: 0, round: 1, square: 2 } as const;
 const TILE = { clamp: 0, repeat: 1, mirror: 2, decal: 3 } as const;
@@ -100,8 +132,8 @@ function auxSource(aux: AuxTexture): OffscreenCanvas | RgbaImage {
 /** Syncs an unused path or paint is kept before its id is freed for reuse. */
 const KEEP_UNUSED = 120;
 
-/** A path or paint definition and the sync that last used it. */
-interface Interned { id: number; used: number; live: boolean }
+/** A path or paint definition and the sync that last used it; `program`: the shader a paint is of. */
+interface Interned { id: number; used: number; live: boolean; program?: UserProgram }
 
 // After each multiply, the shift folds the high bits down. A multiply alone carries a word's bit 31 (a float's
 // sign) only to bit 31, so flipping every sign of an even count of words (a path or gradient mirrored through the
@@ -159,7 +191,7 @@ export class WgpuBackend {
     private viewport = { w: 0, h: 0 };
     lastDeltaWords = 0;
 
-    async init(canvas: HTMLCanvasElement, width: number, height: number) {
+    async init(canvas: HTMLCanvasElement | OffscreenCanvas, width: number, height: number) {
         const exports = await loadRendererWasm();
         // A failure surfaces from `create`, which asks again.
         await prewarmDevice().catch(() => {});
@@ -176,29 +208,75 @@ export class WgpuBackend {
         this.w = new DeltaWriter(this.r, memory);
         this.effectIndex = new Map(this.r.effect_names().map((n, i) => [n, i]));
         this.viewport = { w: width, h: height };
-        this.shaders = new UserShaders(this.r, () => this.onShaderReady?.());
+        this.shaders = new UserShaders(this.r);
+        this.effectPrograms = new EffectPrograms(this.r);
         this.pipelines3d = new Pipelines3D(this.r, this.shaders);
     }
 
     /** User WGSL programs on this device. */
     shaders!: UserShaders;
     private pipelines3d!: Pipelines3D;
-    /** Compiles what is going to be drawn in 3D, settling once it can be. */
-    prepare3d(look: ReadLook3D): Promise<void> {
-        return this.pipelines3d.prepare(look);
+    private effectPrograms!: EffectPrograms;
+    private stopped = false;
+    /** Has what is going to be drawn in 3D compiled ahead of it. */
+    prepare3d(look: ReadLook3D): void {
+        this.pipelines3d.prepare(look);
     }
-    /** Called when a user shader finishes compiling, so the host can draw again. */
-    onShaderReady?: () => void;
+    /** Checks the shaders an author wrote for it, tens of milliseconds each, which `prepare3d` otherwise does all at once. */
+    readShaders3d(look: ReadLook3D): void {
+        encodeLook3D(look, this.shaders);
+    }
+    /** The build of the renderer, the only one that reads what it writes down. */
+    static build(): string {
+        return Renderer.stamp();
+    }
+    /** What has been drawn with so far; `effects`: the built-in ones of the clip. */
+    drawnShaders(effects: Iterable<string>): DrawnShaders {
+        const programs = this.shaders.ready();
+        return {
+            build: WgpuBackend.build(),
+            shaders: programs.map((p) => ({ scope: p.scope, source: p.source, checked: this.shaders.checked(p) })),
+            pipelines: this.r.drawn3d(Uint32Array.from(programs, (p) => p.id)),
+            effects: [...effects],
+        };
+    }
+    /** Has all of `drawn` compiled, and settles once it is. */
+    async prepareDrawn({ shaders, pipelines, effects }: DrawnShaders, { idle, signal }: PrepareShadersOptions = {}): Promise<void> {
+        const gone = () => this.stopped || signal?.aborted;
+        const programs: UserProgram[] = [];
+        for (const { scope, source, checked } of shaders) {
+            programs.push(this.shaders.program(scope, source, checked));
+            await breath();
+            if (gone()) return;
+        }
+        const ids = Uint32Array.from(programs, (p) => p.id);
+        const compiler = Compiler.of(this.r);
+        for (let from = 0; from < pipelines.length; ) {
+            const end = pipelinesEnd(pipelines, from, idle && compiler ? Math.ceil(compiler.room / 2) : Infinity);
+            this.r.prepare_drawn3d(pipelines.subarray(from, end), ids);
+            this.pipelines3d.compile();
+            from = end;
+            if (idle) await compiler?.free();
+            if (gone()) return;
+        }
+        for (const type of effects) this.prepareEffect(type);
+        this.shaders.trim(new Set(programs));
+        await Promise.all([...programs.map((p) => p.settled), ...(compiler?.compiling ?? [])]);
+    }
+    /** Has a built-in effect that is going to be drawn with compiled ahead of it. */
+    prepareEffect(type: string): void {
+        const index = this.effectIndex.get(type);
+        if (index !== undefined) this.effectPrograms.prepare(index);
+    }
+    /** The doc last synced, and the user programs it draws with. */
+    private doc: Doc | null = null;
+    private readonly drawnWith = new Set<UserProgram>();
     /** User shader problems seen while syncing, by message; drained by the host. */
     readonly shaderIssues = new Set<string>();
 
-    /** Settles once every user shader seen so far is ready or failed (an export waits on this). */
-    whenShadersReady(): Promise<void> {
-        return this.shaders.whenReady();
-    }
-
     private userProgram(scope: "fill" | "effect" | "brush", source: string): UserProgram {
         const p = this.shaders.program(scope, source);
+        this.drawnWith.add(p);
         const d = p.report.diagnostics[0] ?? p.browser.find((m) => m.message.startsWith("error"));
         if (p.state === "failed" && d) {
             this.shaderIssues.add(`A WGSL shader ${scope} does not compile${d.line ? ` (line ${d.line}:${d.column})` : ""}: ${d.message}`);
@@ -230,22 +308,29 @@ export class WgpuBackend {
         this.synced = false;
     }
 
+    /** The id `p` is defined under, if it still is. */
+    private knownPaint(p: Paint | BrushProgram): number | null {
+        const known = this.paintIds.get(p);
+        if (!known?.live || known.program?.dropped) return null;
+        known.used = this.generation;
+        if (known.program) this.drawnWith.add(known.program);
+        return known.id;
+    }
+
     private paint(p: Paint | undefined): number {
         if (!p) return NONE;
-        const known = this.paintIds.get(p);
-        if (known?.live) {
-            known.used = this.generation;
-            return known.id;
-        }
-        if (p.kind === "shader" && p.fallback && this.userProgram("fill", p.source).state === "failed") return this.paint(p.fallback);
+        const known = this.knownPaint(p);
+        if (known !== null) return known;
+        const program = p.kind === "shader" ? this.userProgram("fill", p.source) : undefined;
+        if (p.kind === "shader" && p.fallback && program!.state === "failed") return this.paint(p.fallback);
         // Image paints key on the asset id, not its bytes or source.
         const key = p.kind === "image" ? `image:${p.image.id}:${p.fit ?? "fill"}:${p.box.join(",")}:${p.matrix?.join(",") ?? ""}:${p.tile ?? ""}`
-            : p.kind === "shader" ? `shader:${this.userProgram("fill", p.source).id}:${p.box.join(",")}:${p.time}:${p.texture?.id ?? ""}:${p.more?.map((t) => t.id).join(",") ?? ""}:${JSON.stringify(p.uniforms)}`
+            : p.kind === "shader" ? `shader:${program!.id}:${p.box.join(",")}:${p.time}:${p.texture?.id ?? ""}:${p.more?.map((t) => t.id).join(",") ?? ""}:${JSON.stringify(p.uniforms)}`
             : JSON.stringify(p);
         let entry = this.paintByKey.get(key);
         if (entry) entry.used = this.generation;
         else {
-            entry = { id: this.freePaints.pop() ?? this.nextPaint++, used: this.generation, live: true };
+            entry = { id: this.freePaints.pop() ?? this.nextPaint++, used: this.generation, live: true, program };
             this.paintByKey.set(key, entry);
             const id = entry.id;
             const w = this.w;
@@ -328,11 +413,8 @@ export class WgpuBackend {
 
     /** A brush program as a paint (kind 11): geom = seed, time, print step, weight; color = flags, first texture, program, how many more; stops as a user fill's. */
     private brush(b: BrushProgram): number {
-        const known = this.paintIds.get(b);
-        if (known?.live) {
-            known.used = this.generation;
-            return known.id;
-        }
+        const known = this.knownPaint(b);
+        if (known !== null) return known;
         const prog = this.userProgram("brush", b.source);
         const [texture, ...more] = b.textures;
         const geom = [b.seed, b.time, b.step ?? 0, b.weight];
@@ -341,7 +423,7 @@ export class WgpuBackend {
         let entry = this.paintByKey.get(key);
         if (entry) entry.used = this.generation;
         else {
-            entry = { id: this.freePaints.pop() ?? this.nextPaint++, used: this.generation, live: true };
+            entry = { id: this.freePaints.pop() ?? this.nextPaint++, used: this.generation, live: true, program: prog };
             this.paintByKey.set(key, entry);
             this.programPaint(entry.id, 11, geom, flags, prog, b.uniforms, texture ?? null, more);
         }
@@ -693,6 +775,7 @@ export class WgpuBackend {
     private forgetScene3d(id: number) {
         this.sampled3d.delete(id);
         this.marked3d.delete(id);
+        this.outlined3d.delete(id);
         this.drawn3d.delete(id);
         this.textures3d.delete(id);
         this.geometries3d.delete(id);
@@ -704,6 +787,7 @@ export class WgpuBackend {
     /** Scenes last told a subframe of their own, which must be told when there is none. */
     private sampled3d = new Set<number>();
     private marked3d = new Set<number>();
+    private outlined3d = new Set<number>();
     private drawn3d = new Map<number, ReadonlyMap<number, DrawnMaterials>>();
     /** The last sync's 3D encode (and signature) time and words. */
     private encode3dMs = 0;
@@ -762,6 +846,7 @@ export class WgpuBackend {
                 if (port.backdropOnly && !backdrop) continue;
                 const p = port.pack(e);
                 if (!p) continue;
+                this.effectPrograms.use(index);
                 packed.push({ index, flags: (e.clip ? 1 : 0) | (backdrop ? 2 : 0) | (backdrop && surface === "filter" ? 4 : 0) | (p.field ? 8 : 0), aux: this.auxId(p.aux), p });
             }
         }
@@ -817,6 +902,17 @@ export class WgpuBackend {
 
     sync(doc: Doc) {
         this.generation++;
+        if (doc !== this.doc) {
+            this.doc = doc;
+            this.drawnWith.clear();
+        }
+        const host: ProgramHost = {
+            program: (scope, packed) => {
+                const p = this.shaders.program(scope, packed);
+                this.drawnWith.add(p);
+                return p;
+            },
+        };
         this.encode3dMs = 0;
         this.words3d = 0;
         // Ids restart with every frame's doc: what an earlier frame's scene got wrong is not this one's.
@@ -854,7 +950,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host: { program: (scope, packed) => this.shaders.now(scope, packed) }, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
                 this.issues3d.set(img.id, report.issues);
                 this.drawn3d.set(img.id, report.drawn);
                 // A scene handed over again unchanged (every frame, when the
@@ -890,6 +986,10 @@ export class WgpuBackend {
                     this.r.scene3d_mark(img.id, made, entry, ...img.mark3d.color);
                     this.marked3d.add(img.id);
                 } else if (this.marked3d.delete(img.id)) this.r.scene3d_mark(img.id, new Uint32Array(0), 0, 0, 0, 0, 0);
+                if (img.outlines3d) {
+                    this.r.scene3d_outline(img.id, ...outlinesOf(report.drawn, img.outlines3d));
+                    this.outlined3d.add(img.id);
+                } else if (this.outlined3d.delete(img.id)) this.r.scene3d_outline(img.id, new Uint32Array(0), new Uint32Array(0), new Float32Array(0));
                 this.bindTextures3d(img, table);
             } else {
                 this.forgetScene3d(img.id);
@@ -913,25 +1013,66 @@ export class WgpuBackend {
         for (const n of doc.dirty) n.dirty = 0;
         doc.dirty.clear();
         if (this.collectUnused && this.generation % 30 === 0) this.sweep();
+        this.shaders.trim(this.drawnWith);
         w.flush();
         this.lastDeltaWords = w.takeCount();
     }
 
-    render() {
-        this.r.render();
-        void this.pipelines3d.compile();
+    /**
+     * Readies the doc last synced to be drawn. Null when all it takes is there; else a picture of it would lack
+     * something, and this settles once it is worth syncing and preparing again.
+     */
+    prepare(): Promise<void> | null {
+        const whole = this.r.prepare();
+        this.pipelines3d.compile();
+        const compiling = [...this.drawnWith].filter((p) => p.state === "compiling");
+        const effects = this.effectPrograms.lacking();
+        if (whole && compiling.length === 0 && !effects) return null;
+        const programs = compiling.map(async (p) => {
+            await p.settled;
+            if (p.state === "failed") this.redefine();
+        });
+        return Promise.all([...programs, effects, whole ? null : this.pipelines3d.whole()]).then(() => {});
     }
 
-    /** Which material shows at a point of 3D scene `id`, `u` and `v` across and down it from 0 to 1. */
-    async materialAt(id: number, u: number, v: number): Promise<DrawnMaterialPlace | null> {
+    /** Draws the doc last synced and answers null, or answers as {@link prepare} does and leaves the canvas as it is. */
+    render(): Promise<void> | null {
+        const wait = this.prepare();
+        if (!wait) {
+            this.r.render();
+            this.drawing++;
+            const drawn = () => { this.drawing--; };
+            (this.r.gpu_device() as GPUDevice).queue.onSubmittedWorkDone().then(drawn, drawn);
+        }
+        return wait;
+    }
+
+    /** Frames handed to the GPU that it has not finished. */
+    drawing = 0;
+
+    /** A shader turned out not to compile: the next sync writes all again, with what is drawn in its place. */
+    private redefine() {
+        this.synced = false;
+        this.paintIds = new WeakMap();
+        for (const id of this.scene3dSigs.keys()) this.uploaded.delete(id);
+    }
+
+    /** Which material shows at a point of 3D scene `id`, `u` and `v` across and down it from 0 to 1, or nearest to it at most `reach` of its texels off. */
+    async materialAt(id: number, u: number, v: number, reach = 0): Promise<DrawnMaterialPlace | null> {
         const drawn = this.drawn3d.get(id);
         if (!drawn || !(u >= 0 && u < 1 && v >= 0 && v < 1)) return null;
-        const found = (await this.r.scene3d_at(id, u, v)) as Uint32Array | null;
+        let found: Uint32Array | null | undefined;
+        while ((found = (await this.r.scene3d_at(id, u, v, Math.round(reach))) as Uint32Array | null | undefined) === undefined) {
+            this.pipelines3d.compile();
+            await this.pipelines3d.whole();
+            if (this.stopped) return null;
+        }
         if (!found) return null;
         const [op, nth, entry] = found;
+        const [x, y, z] = new Float32Array(found.slice(3).buffer);
         const op3d = drawn.get(op), made = op3d?.materials[nth];
         if (!op3d || !made) return null;
-        return { nodeId: op3d.node, ...(made.part !== undefined && { part: made.part }), layer: entry === 0 ? null : layersOf(made.material)[entry - 1] ?? null };
+        return { nodeId: op3d.node, ...(made.part !== undefined && { part: made.part }), layer: entry === 0 ? null : layersOf(made.material)[entry - 1] ?? null, at: { x, y, z } };
     }
 
     invalidate() {
@@ -962,9 +1103,11 @@ export class WgpuBackend {
     }
 
     async readPixels(): Promise<Uint8Array> {
-        const pixels = (await this.r.read_pixels()) as Uint8Array;
-        void this.pipelines3d.compile();
-        return pixels;
+        for (let wait = this.prepare(); wait; wait = this.prepare()) {
+            await wait;
+            this.sync(this.doc!);
+        }
+        return (await this.r.read_pixels()) as Uint8Array;
     }
 
     stats(): Record<string, number> {
@@ -983,7 +1126,15 @@ export class WgpuBackend {
         }
     }
 
+    /** Nothing asks anything of the renderer again. */
+    stop() {
+        this.stopped = true;
+        this.shaders.stop();
+        this.pipelines3d.stop();
+    }
+
     destroy() {
+        this.stop();
         this.r.free();
     }
 }

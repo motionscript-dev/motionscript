@@ -1,0 +1,16 @@
+
+// ─── Of what covers all it is drawn on and has nothing over it, or is an author's: see `traced.part.txt` ───
+@fragment
+fn fs_picked() -> @location(0) vec2<u32> {
+    return vec2<u32>(draw.flags.z >> 8u, 0u);
+}
+
+@fragment
+fn fs_share() -> @location(0) vec4<f32> {
+    return vec4<f32>(f32(frame.reflections.x == 0.0));
+}
+
+@fragment
+fn fs_shown(@location(0) world_pos: vec3<f32>) -> @location(0) vec4<f32> {
+    return shown(world_pos);
+}

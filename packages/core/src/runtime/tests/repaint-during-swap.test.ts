@@ -69,16 +69,19 @@ describe("PlaybackController – a host repaint during a document swap", () => {
         expect(log.renderTimes.slice(drawn)).toEqual([expect.closeTo(0.5)]);
     });
 
-    it("clearNodeOverrides in that window waits for the swap too", async () => {
+    it("cancelling an edit in that window waits for the swap too", async () => {
         const { a, controller, rc, log } = await parkedInB();
-        controller.setNodeOverride("0", { x: 1 });
+        const edit = controller.beginEdit();
+        edit.set("0", { x: 1 });
+        await Promise.resolve();
         const renders = rc.renderCount;
         const drawn = log.renderTimes.length;
 
         controller.setProject(project([a, editedB()]));
-        // Clearing repaints so the node snaps back — but not before the swap
+        // Cancelling paints so the node snaps back — but not before the swap
         // has loaded, and never as frame `-1`.
-        controller.clearNodeOverrides("0");
+        edit.cancel();
+        await Promise.resolve();
         expect(rc.renderCount).toBe(renders);
         expect(log.renderTimes.length).toBe(drawn);
 

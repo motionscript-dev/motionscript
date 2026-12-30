@@ -44,7 +44,7 @@ export function App() {
 - **`useMotionPlayer`**: opens a session on an engine and gives you the
   transport for it — `play`/`pause`/`seek`/`speed`/`mute`/`loop`, the duration,
   build errors, and the editor surface (`getTreeState`, `pickNode`,
-  `setNodeOverride`, `materialAt`, `getTrackSpans`, …). A new `document` is reconciled onto the
+  `nodeAt`, `outlineNodes`, `beginEdit`, `materialAt`, `getTrackSpans`, …). A new `document` is reconciled onto the
   running session and the player keeps its place — the playhead stays put
   (clamped if the timeline got shorter) and playback carries on. The session
   patches only what the edit touched: a track whose clip is unchanged keeps its
@@ -65,7 +65,9 @@ export function App() {
   `frameBackground` — and nothing about what is in it or when. A change to
   `renderScale` or to the canvas's buffer size re-creates the GPU surface, which
   drops decoded video frames and 3D composites (they re-upload on demand), so
-  quantize them to a few steps and never drive them from a resize observer.
+  quantize them to a few steps and never drive them from a resize observer. The
+  canvas takes a new size, and its box with it, on the task that draws the first
+  frame there, so it shows the last picture until then rather than nothing.
   `view`, `clipToFrame` and `frameBackground` apply only when `surfaceSize` and
   `view` are both given; a `view` change costs a repaint and nothing else.
   `player.screenshot()` returns the surface at its buffer size, so `renderScale`

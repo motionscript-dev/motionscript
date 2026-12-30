@@ -4,6 +4,7 @@ import { linearRgb } from "@/components/builtins/three/grid-geometry3d";
 import { fieldOfView3D, type CameraData3D } from "@/render3d/camera";
 import type { BufferGeometry3D } from "@/render3d/geometry";
 import { Graphics3D } from "@/render3d/graphics3d";
+import type { Look3D } from "@/render3d/looks";
 import type { Scene3D } from "@/render3d/scene3d";
 import type { Vector3Input } from "@/render3d/vector3";
 
@@ -34,6 +35,8 @@ export interface SceneView {
     inset: Box | null;
     /** Behind the scene where the viewport has no solid fill of its own. */
     background: Color;
+    /** Whether the floor grid is drawn; it is unless this is `false`. */
+    grid?: boolean;
 }
 
 /** What a backend needs to draw a {@link SceneView}. */
@@ -61,6 +64,10 @@ export function sceneViewCamera(view: SceneView, lens: CameraData3D | null, exte
 
 let grid: { key: string; geometry: BufferGeometry3D } | null = null;
 
+const FLOOR = { type: "lineBasic", vertexColors: true, toneMapped: false } as const;
+/** What a view draws that no frame does. */
+export const SCENE_VIEW_LOOK: Look3D = { kind: "line", material: FLOOR };
+
 const CELLS = 60;
 const MAJOR = 10;
 const AXIS_X = "#c8404f";
@@ -71,11 +78,7 @@ export function sceneViewGrid(view: SceneView, background: Color): Graphics3D {
     const cell = 10 ** Math.round(Math.log10(Math.max(view.distance, 1e-6) / 12));
     const key = `${cell}:${JSON.stringify(background)}`;
     if (grid?.key !== key) grid = { key, geometry: gridOf(cell, background) };
-    return new Graphics3D().line({
-        geometry: grid.geometry,
-        segments: true,
-        material: { type: "lineBasic", vertexColors: true, toneMapped: false },
-    });
+    return new Graphics3D().line({ geometry: grid.geometry, segments: true, material: FLOOR });
 }
 
 function gridOf(cell: number, background: Color): BufferGeometry3D {

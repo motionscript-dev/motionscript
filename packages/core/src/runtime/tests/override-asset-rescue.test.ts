@@ -9,7 +9,7 @@ import { FakeRenderContext, FakeStorageAdapter, asStorage } from "@/runtime/runt
  * A frame that reaches for an asset no measuring pass ever declared.
  *
  * The asset timeline is built from what the precomp *saw*, and the tree that
- * draws is not only what the precomp saw: {@link PlaybackController.setNodeOverride}
+ * draws is not only what the precomp saw: {@link LiveEdit}
  * writes straight onto live prop slots. A host previewing an edit can therefore put
  * a picture on a node no pass has named — which is exactly what choosing an
  * image fill in an inspector does, because the rebuild that would declare it is
@@ -62,6 +62,8 @@ describe("a frame that draws an asset nothing declared", () => {
         const controller = makeController(storage, rc);
         const reported: unknown[] = [];
         controller.onRenderError = (errors) => reported.push(...errors);
+        const painted: number[] = [];
+        controller.onFramePainted = (frame) => painted.push(frame);
         // Loading it is what makes it drawable, so the fake says so — otherwise
         // the repaint would find it missing again and this would be a test about
         // an asset that genuinely isn't there.
@@ -78,6 +80,8 @@ describe("a frame that draws an asset nothing declared", () => {
         expect(rescue).toBeDefined();
         expect(rescue!.record).toMatchObject({ type: "image", src: SRC });
         expect(rc.renderCount).toBeGreaterThan(1);
+        // The frame that lacked it was never one to draw over.
+        expect(painted).toHaveLength(rc.renderCount - 1);
 
         expect(reported).toEqual([]);
         expect(controller.buildErrors).toEqual([]);

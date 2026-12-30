@@ -95,7 +95,12 @@ than a plain shape: see [docs-3d-renderer.md](docs-3d-renderer.md#solids).
 - `WgpuSurfaceContext` is the adapter's render context mounted on a canvas,
   with the preview knobs a host sets (`pixelRatio`, `view`, `frame`,
   `clipToFrame`, `frameBackground`). Mounting is asynchronous (WebGPU device
-  creation); frames recorded before it finishes are drawn when it does. The
+  creation); frames recorded before it finishes are drawn when it does. A frame
+  is shown whole or not at all: while a shader compiles or a picture decodes the
+  canvas keeps the frame before, and `shown` is false until it has the new one. A
+  new size (`mount(canvas, { width, height, taken })`) comes with the first frame
+  drawn at it: writing a canvas's size wipes it, so a host leaves that to the
+  surface and moves the canvas's box in `taken`. The
   canvas composites premultiplied, so a transparent frame background shows the
   page behind it. What the adapter can't draw yet is logged once per kind
   (`[wgpu] not drawn yet: …`) and returned by `takeRenderIssues()` as a

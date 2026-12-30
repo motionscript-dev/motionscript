@@ -22,6 +22,7 @@ pub mod renderer;
 pub mod sample;
 pub mod scene;
 mod scratch;
+mod trimmed;
 pub mod folds;
 pub mod within;
 #[cfg(feature = "wasm")]
@@ -29,6 +30,6 @@ mod wasm;
 
 pub use programs::{Program3D, ProgramSource, Programs3D};
 pub use record::PassTime;
-pub use renderer::{Mark3D, Picked, Renderer3D, Shared3D, Stats, TextureKind};
+pub use renderer::{Drawn, Lacking, Mark3D, Outline3D, Picked, Renderer3D, Shared3D, Stats, TextureKind};
 pub use sample::Sample3D;
 pub use scene::{Scene, decode};

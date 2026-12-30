@@ -1,13 +1,14 @@
 // @motionscript/renderer: the wgpu renderer that @motionscript/browser's
 // createBrowserEngine() draws with. Hosts use that entry; this one is for it.
 
-import type { MeasureContext2D, PlatformDeps, Size2D } from "@motionscript/core";
+import type { MeasureContext2D, PlatformDeps, PrepareShadersOptions, ShaderList, Size2D } from "@motionscript/core";
 import { HostRenderContext, type HostSurface, NativeExportContext } from "../native/context";
 import { StreamWriter } from "../native/recorder";
 import { loadRendererWasm, prewarmDevice } from "../backend-wgpu";
 import { type BuildSolid, setModelerUrl } from "../r3d/modeler";
 import { type LocalBytes, type Shaper, WgpuStorageAdapter } from "./storage";
 import type { ImageDecoder } from "./images";
+import { ShadersAhead } from "./shaders-ahead";
 import type { VideoOpener } from "./videos";
 import { type RenderContextOptions, WgpuSurfaceContext } from "./surface";
 import { measureContextFor } from "./text";
@@ -42,6 +43,7 @@ export interface WgpuRenderer {
     createStorageAdapter(deps: PlatformDeps): WgpuStorageAdapter;
     createRenderContext(storage: WgpuStorageAdapter, options?: RenderContextOptions): WgpuSurfaceContext;
     createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D;
+    prepareShaders?(list: ShaderList, options?: PrepareShadersOptions): Promise<void>;
     dispose?(): void;
 }
 
@@ -72,6 +74,7 @@ export async function createWgpuRenderer(options: WgpuRendererOptions): Promise<
     // builds its document, and the first mount waits for what is left.
     prewarmDevice().catch(() => {});
     const { loadBytes, localBytes, videos } = options;
+    const ahead = new ShadersAhead();
     return {
         createStorageAdapter({ catalog, viewport, fps }: PlatformDeps): WgpuStorageAdapter {
             return new WgpuStorageAdapter(catalog, viewport, fps, { loadBytes, localBytes, videos });
@@ -82,6 +85,8 @@ export async function createWgpuRenderer(options: WgpuRendererOptions): Promise<
         createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D {
             return measureContextFor(storage);
         },
+        prepareShaders: (list, options) => ahead.prepare(list, options),
+        dispose: () => ahead.stop(),
     };
 }
 

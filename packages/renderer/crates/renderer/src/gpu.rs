@@ -10,11 +10,13 @@ use wgpu::util::DeviceExt;
 #[path = "gpu_native.rs"]
 mod native;
 
+use crate::checked;
+use crate::effect_programs::{EffectProgram, EffectPrograms};
 use crate::frame::{hardware_blend, DevFilter, Frame, Op};
 use crate::paths::GeomCache;
 use crate::keep::{Canvas, Cut, Keep, Plan, Sources};
 use crate::scene::{GpuPaint, GpuStop, BRUSH_UNION, NONE, USER_FILL};
-use crate::user_shader::{KIND_BRUSH, KIND_EFFECT, KIND_FILL};
+use crate::user_shader::{self, Compiled, Diagnostic, KIND_BRUSH, KIND_EFFECT, KIND_FILL};
 
 /// An effect index at or above this is user program `index - USER_EFFECT`.
 pub const USER_EFFECT: u32 = 0x4000_0000;
@@ -309,27 +311,62 @@ impl Uniforms {
 
 // ── pipelines ────────────────────────────────────────────────────────────────
 
+/// A pipeline made when something is first drawn with it: few documents take them all, and a page stands still while a browser makes one.
+#[derive(Clone)]
+struct Pipe(std::rc::Rc<PipeOf>);
+
+struct PipeOf {
+    device: wgpu::Device,
+    label: &'static str,
+    layout: wgpu::PipelineLayout,
+    module: wgpu::ShaderModule,
+    vs: &'static str,
+    fs: &'static str,
+    target: wgpu::ColorTargetState,
+    made: std::cell::OnceCell<wgpu::RenderPipeline>,
+}
+
+impl std::ops::Deref for Pipe {
+    type Target = wgpu::RenderPipeline;
+
+    fn deref(&self) -> &wgpu::RenderPipeline {
+        let PipeOf { device, label, layout, module, vs, fs, target, made } = &*self.0;
+        made.get_or_init(|| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState { module, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(target.clone())] }),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    }
+}
+
 #[derive(Clone)]
 struct Pipelines {
-    prim: [wgpu::RenderPipeline; 3],
-    clip_mask: wgpu::RenderPipeline,
-    mip: wgpu::RenderPipeline,
-    mip_srgb: wgpu::RenderPipeline,
-    unpremul: wgpu::RenderPipeline,
-    normal: wgpu::RenderPipeline,
-    normal_mip: wgpu::RenderPipeline,
-    comp: [wgpu::RenderPipeline; 3],
-    comp_advanced: wgpu::RenderPipeline,
-    blur: wgpu::RenderPipeline,
-    blit_surface: wgpu::RenderPipeline,
-    blit_rgba8: wgpu::RenderPipeline,
+    prim: [Pipe; 3],
+    clip_mask: Pipe,
+    mip: Pipe,
+    mip_srgb: Pipe,
+    unpremul: Pipe,
+    normal: Pipe,
+    normal_mip: Pipe,
+    comp: [Pipe; 3],
+    comp_advanced: Pipe,
+    blur: Pipe,
+    blit_surface: Pipe,
+    blit_rgba8: Pipe,
     /// A kept picture's texels as they are, by target format.
-    copy: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    copy: Vec<(wgpu::TextureFormat, Pipe)>,
     /// The canvas pass drawn straight into an 8-bit output (surface or
     /// readback), by output format: prim ×3, comp ×3, comp-advanced.
-    direct: Vec<(wgpu::TextureFormat, [wgpu::RenderPipeline; 7])>,
-    /// Per built-in effect: its pass, and its prefilter pass if it has one.
-    effects: Vec<(wgpu::RenderPipeline, Option<wgpu::RenderPipeline>)>,
+    direct: Vec<(wgpu::TextureFormat, [Pipe; 7])>,
+    effects: std::rc::Rc<EffectPrograms>,
 }
 
 fn blend_state(i: usize) -> wgpu::BlendState {
@@ -376,9 +413,30 @@ struct Kept {
     /// By the format a surface draws in.
     cores: std::cell::RefCell<Vec<(wgpu::TextureFormat, Core)>>,
     three: std::cell::RefCell<std::sync::Weak<ms_render3d::Shared3D>>,
+    /// Authors' shaders by kind and source, while a surface has one.
+    shaders: std::cell::RefCell<std::collections::HashMap<(u32, String), std::rc::Weak<Shader>>>,
+}
+
+/// An author's shader. What takes long, looking at it and compiling what 3D draws with it, every surface on its device has from the first.
+pub struct Shader {
+    pub compiled: Compiled,
+    three: std::cell::OnceCell<std::rc::Rc<ms_render3d::Program3D>>,
 }
 
 impl Kept {
+    fn shader(&self, kind: u32, source: &str, known: &[u8]) -> Result<std::rc::Rc<Shader>, Vec<Diagnostic>> {
+        let mut shaders = self.shaders.borrow_mut();
+        let key = (kind, source.to_string());
+        if let Some(known) = shaders.get(&key).and_then(|s| s.upgrade()) {
+            return Ok(known);
+        }
+        shaders.retain(|_, s| s.strong_count() > 0);
+        let compiled = checked::read(known, source).map_or_else(|| user_shader::compile(kind, source), Ok)?;
+        let shader = std::rc::Rc::new(Shader { compiled, three: Default::default() });
+        shaders.insert(key, std::rc::Rc::downgrade(&shader));
+        Ok(shader)
+    }
+
     fn core(&self, device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         let known = self.cores.borrow().iter().find(|e| e.0 == format).map(|e| e.1.clone());
         known.unwrap_or_else(|| {
@@ -658,40 +716,8 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         immediate_size: 0,
     });
 
-    let ms = wgpu::MultisampleState { count: 1, mask: !0, alpha_to_coverage_enabled: false };
-    let ms1 = ms;
-    let prim_state = wgpu::PrimitiveState { cull_mode: None, ..Default::default() };
-
-    let make = |label: &str,
-                layout: &wgpu::PipelineLayout,
-                module: &wgpu::ShaderModule,
-                vs: &str,
-                fs: &str,
-                buffers: &[Option<wgpu::VertexBufferLayout>],
-                target: wgpu::ColorTargetState,
-                ds: Option<wgpu::DepthStencilState>,
-                msaa: wgpu::MultisampleState| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some(vs),
-                compilation_options: Default::default(),
-                buffers,
-            },
-            primitive: prim_state,
-            depth_stencil: ds,
-            multisample: msaa,
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some(fs),
-                compilation_options: Default::default(),
-                targets: &[Some(target)],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
+    let make = |label: &'static str, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, vs: &'static str, fs: &'static str, target: wgpu::ColorTargetState| {
+        Pipe(std::rc::Rc::new(PipeOf { device: device.clone(), label, layout: layout.clone(), module: module.clone(), vs, fs, target, made: Default::default() }))
     };
     let work_target = |b: Option<wgpu::BlendState>| wgpu::ColorTargetState {
         format: WORK_FORMAT,
@@ -700,41 +726,41 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
     };
 
     let prim = [0, 1, 2].map(|i| {
-        make("prim", &prim_layout, &prim_mod, "vs_quad", "fs_prim", &[], work_target(Some(blend_state(i))), None, ms)
+        make("prim", &prim_layout, &prim_mod, "vs_quad", "fs_prim", work_target(Some(blend_state(i))))
     });
     let clip_mask = make(
-        "clip-mask", &prim_layout, &prim_mod, "vs_clipmask", "fs_clipmask", &[],
-        wgpu::ColorTargetState { format: CLIP_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }, None, ms,
+        "clip-mask", &prim_layout, &prim_mod, "vs_clipmask", "fs_clipmask",
+        wgpu::ColorTargetState { format: CLIP_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL },
     );
     let comp = [0, 1, 2].map(|i| {
-        make("comp", &comp_pl, &comp_mod, "vs_comp", "fs_comp", &[], work_target(Some(blend_state(i))), None, ms)
+        make("comp", &comp_pl, &comp_mod, "vs_comp", "fs_comp", work_target(Some(blend_state(i))))
     });
-    let comp_advanced = make("comp-adv", &comp_pl, &comp_mod, "vs_comp", "fs_comp_advanced", &[], work_target(None), None, ms);
-    let blur = make("blur", &comp_pl, &comp_mod, "vs_full", "fs_blur", &[], work_target(None), None, ms1);
+    let comp_advanced = make("comp-adv", &comp_pl, &comp_mod, "vs_comp", "fs_comp_advanced", work_target(None));
+    let blur = make("blur", &comp_pl, &comp_mod, "vs_full", "fs_blur", work_target(None));
     let out_target = |f| wgpu::ColorTargetState { format: f, blend: None, write_mask: wgpu::ColorWrites::ALL };
-    let blit_surface = make("blit", &comp_pl, &comp_mod, "vs_full", "fs_blit", &[], out_target(format), None, ms1);
-    let blit_rgba8 = make("blit-rgba8", &comp_pl, &comp_mod, "vs_full", "fs_blit", &[], out_target(wgpu::TextureFormat::Rgba8Unorm), None, ms1);
+    let blit_surface = make("blit", &comp_pl, &comp_mod, "vs_full", "fs_blit", out_target(format));
+    let blit_rgba8 = make("blit-rgba8", &comp_pl, &comp_mod, "vs_full", "fs_blit", out_target(wgpu::TextureFormat::Rgba8Unorm));
     let mut direct_formats = vec![format];
     if format != wgpu::TextureFormat::Rgba8Unorm {
         direct_formats.push(wgpu::TextureFormat::Rgba8Unorm);
     }
     let copy: Vec<_> = std::iter::once(WORK_FORMAT)
         .chain(direct_formats.iter().copied())
-        .map(|f| (f, make("copy", &comp_pl, &comp_mod, "vs_full", "fs_copy", &[], out_target(f), None, ms1)))
+        .map(|f| (f, make("copy", &comp_pl, &comp_mod, "vs_full", "fs_copy", out_target(f))))
         .collect();
-    let direct: Vec<(wgpu::TextureFormat, [wgpu::RenderPipeline; 7])> = direct_formats
+    let direct: Vec<(wgpu::TextureFormat, [Pipe; 7])> = direct_formats
         .into_iter()
         .filter(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
         .map(|f| {
             let t = |b: Option<wgpu::BlendState>| wgpu::ColorTargetState { format: f, blend: b, write_mask: wgpu::ColorWrites::ALL };
             let set = [
-                make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", &[], t(Some(blend_state(0))), None, ms),
-                make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", &[], t(Some(blend_state(1))), None, ms),
-                make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", &[], t(Some(blend_state(2))), None, ms),
-                make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", &[], t(Some(blend_state(0))), None, ms),
-                make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", &[], t(Some(blend_state(1))), None, ms),
-                make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", &[], t(Some(blend_state(2))), None, ms),
-                make("comp-adv-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp_advanced", &[], t(None), None, ms),
+                make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", t(Some(blend_state(0)))),
+                make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", t(Some(blend_state(1)))),
+                make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", t(Some(blend_state(2)))),
+                make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", t(Some(blend_state(0)))),
+                make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", t(Some(blend_state(1)))),
+                make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", t(Some(blend_state(2)))),
+                make("comp-adv-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp_advanced", t(None)),
             ];
             (f, set)
         })
@@ -772,11 +798,11 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         bind_group_layouts: &[Some(&mip_layout)],
         immediate_size: 0,
     });
-    let mip = make("mip", &mip_pl, &mip_mod, "vs", "fs", &[], out_target(IMAGE_FORMAT), None, ms1);
-    let mip_srgb = make("mip-srgb", &mip_pl, &mip_mod, "vs", "fs", &[], out_target(wgpu::TextureFormat::Rgba8UnormSrgb), None, ms1);
-    let unpremul = make("unpremul", &mip_pl, &mip_mod, "vs", "fs_unpremul", &[], out_target(IMAGE_FORMAT), None, ms1);
-    let normal = make("map3d-normal", &mip_pl, &mip_mod, "vs", "fs_normal", &[], out_target(IMAGE_FORMAT), None, ms1);
-    let normal_mip = make("map3d-normal-mip", &mip_pl, &mip_mod, "vs", "fs_normal_mip", &[], out_target(IMAGE_FORMAT), None, ms1);
+    let mip = make("mip", &mip_pl, &mip_mod, "vs", "fs", out_target(IMAGE_FORMAT));
+    let mip_srgb = make("mip-srgb", &mip_pl, &mip_mod, "vs", "fs", out_target(wgpu::TextureFormat::Rgba8UnormSrgb));
+    let unpremul = make("unpremul", &mip_pl, &mip_mod, "vs", "fs_unpremul", out_target(IMAGE_FORMAT));
+    let normal = make("map3d-normal", &mip_pl, &mip_mod, "vs", "fs_normal", out_target(IMAGE_FORMAT));
+    let normal_mip = make("map3d-normal-mip", &mip_pl, &mip_mod, "vs", "fs_normal_mip", out_target(IMAGE_FORMAT));
     let effect_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("effect"),
         entries: &[
@@ -799,11 +825,6 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
             tex_entry(6),
         ],
     });
-    let effect_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("effect"),
-        bind_group_layouts: &[Some(&effect_layout)],
-        immediate_size: 0,
-    });
     let direct_formats: Vec<wgpu::TextureFormat> = direct.iter().map(|d| d.0).collect();
     let user_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("user-params"),
@@ -824,20 +845,7 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         immediate_size: 0,
     });
 
-    let effects: Vec<_> = crate::effects::EFFECTS
-        .iter()
-        .map(|(name, body)| {
-            let (src, prefilter) = crate::effects::module(body);
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(name),
-                source: wgpu::ShaderSource::Wgsl(src.into()),
-            });
-            let main = make(name, &effect_pl, &module, "vs_effect", "fs_effect", &[], work_target(None), None, ms1);
-            let pre = prefilter
-                .then(|| make(name, &effect_pl, &module, "vs_effect", "fs_prefilter", &[], work_target(None), None, ms1));
-            (main, pre)
-        })
-        .collect();
+    let effects = std::rc::Rc::new(EffectPrograms::new(device, &effect_layout, WORK_FORMAT));
     let sampler_nearest = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("nearest-clamp"),
         ..Default::default()
@@ -871,7 +879,9 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     /// None for an offscreen renderer (native export), which draws into a
     /// view it is handed and only reads `config` for its size and format.
-    pub surface: Option<wgpu::Surface<'static>>,
+    surface: Option<wgpu::Surface<'static>>,
+    /// The canvas is not at `config` yet. Configuring wipes it, so that is left to the frame that draws on it.
+    stale: bool,
     config: wgpu::SurfaceConfiguration,
     globals_layout: wgpu::BindGroupLayout,
     comp_layout: wgpu::BindGroupLayout,
@@ -940,11 +950,15 @@ pub struct Gpu {
     direct_formats: Vec<wgpu::TextureFormat>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fault: Fault,
-    /// 3D user programs by id: added, and built.
-    pending3d: std::collections::HashMap<u32, ms_render3d::ProgramSource>,
+    /// User programs by id, with their kind; those of 3D once they are built.
+    shaders: std::collections::HashMap<u32, (u32, std::rc::Rc<Shader>)>,
     programs3d: ms_render3d::Programs3D,
     /// Held once a scene is known to come, for what is compiled before it does.
     shared3d: Option<std::sync::Arc<ms_render3d::Shared3D>>,
+    /// What the scenes last drawn went without.
+    lacks3d: ms_render3d::Lacking,
+    /// What they have been drawn with, all of them.
+    drawn3d: ms_render3d::Drawn,
     kept: std::rc::Rc<Kept>,
     /// What scenes' user shaders could not do, until the host takes it.
     pub issues3d: Vec<String>,
@@ -1029,10 +1043,6 @@ impl Gpu {
             alpha_mode: wgpu::CompositeAlphaMode::PreMultiplied,
             view_formats: vec![],
         };
-        if let Some(s) = &surface {
-            s.configure(&device, &config);
-        }
-
         let Core { globals_layout, comp_layout, image_layout, effect_layout, mip_layout, user_layout, more_layout, user_fill_pl, user_effect_pl, sampler, sampler_nearest, image_sampler, pipes, direct_formats } = kept.core(&device, format);
         let dummy = device
             .create_texture_with_data(
@@ -1098,6 +1108,7 @@ impl Gpu {
             device,
             queue,
             surface,
+            stale: true,
             config,
             globals_layout,
             comp_layout,
@@ -1149,9 +1160,11 @@ impl Gpu {
             user_group: None,
             direct_formats,
             fault,
-            pending3d: Default::default(),
+            shaders: Default::default(),
             programs3d: Default::default(),
             shared3d: None,
+            lacks3d: Default::default(),
+            drawn3d: Default::default(),
             kept,
             issues3d: Vec::new(),
             _instance: instance,
@@ -1159,20 +1172,33 @@ impl Gpu {
     }
 
     /// Which of a shader's required features this device lacks.
-    pub fn missing_features(&self, requires: &[&'static str]) -> Vec<&'static str> {
+    fn missing_features(&self, requires: &[&'static str]) -> Vec<&'static str> {
         let has = self.device.features();
         let lacks = |f: &&'static str| !has.contains(if *f == "shader-f16" { wgpu::Features::SHADER_F16 } else { wgpu::Features::SUBGROUP });
         requires.iter().copied().filter(lacks).collect()
     }
 
-    /// Adds a 3D user program (user_shader3d.rs); scenes draw with it after `user_build`.
-    pub fn user_add3d(&mut self, id: u32, source: ms_render3d::ProgramSource) {
-        self.pending3d.insert(id, source);
+    /// Adds user program `id`, if its source is valid (user_shader.rs). Its
+    /// draws are skipped until `user_build`.
+    pub fn user_add(&mut self, id: u32, kind: u32, source: &str) -> Result<std::rc::Rc<Shader>, Vec<Diagnostic>> {
+        self.user_add_checked(id, kind, source, &[])
     }
 
-    /// Adds user program `id` (a validated module, see user_shader.rs). Its
-    /// draws are skipped until `user_build`.
-    pub fn user_add(&mut self, id: u32, kind: u32, wgsl: &str) {
+    /// [`user_add`](Self::user_add) of a source whose check is known: `checked` is what `checked::write` made of it in
+    /// this same build. One that can't be read is checked anew.
+    pub fn user_add_checked(&mut self, id: u32, kind: u32, source: &str, checked: &[u8]) -> Result<std::rc::Rc<Shader>, Vec<Diagnostic>> {
+        let shader = self.kept.shader(kind, source, checked)?;
+        if let missing @ [_, ..] = self.missing_features(&shader.compiled.requires).as_slice() {
+            return Err(vec![Diagnostic { line: 0, column: 0, length: 0, message: format!("this GPU has no {}", missing.join(" or ")) }]);
+        }
+        if matches!(kind, KIND_FILL | KIND_EFFECT | KIND_BRUSH) {
+            self.user_add_flat(id, kind, &shader.compiled.wgsl);
+        }
+        self.shaders.insert(id, (kind, shader.clone()));
+        Ok(shader)
+    }
+
+    fn user_add_flat(&mut self, id: u32, kind: u32, wgsl: &str) {
         let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(match kind {
                 KIND_FILL => "user-fill",
@@ -1193,13 +1219,22 @@ impl Gpu {
     /// asynchronously from the same descriptors, so this hits its cache).
     /// Native: an `Err` is the reason they can't be, and the program stays unbuilt.
     pub fn user_build(&mut self, id: u32) -> Result<(), String> {
-        if let Some(source) = self.pending3d.remove(&id) {
-            let program = scoped(&self.device, || {
-                let p = ms_render3d::Program3D::new(&self.device, source);
-                p.build(&self.device);
-                p
-            })?;
-            self.programs3d.insert(id, std::rc::Rc::new(program));
+        if let Some((kind, shader)) = self.shaders.get(&id).filter(|(kind, _)| !matches!(*kind, KIND_FILL | KIND_EFFECT | KIND_BRUSH)) {
+            if self.programs3d.contains_key(&id) {
+                return Ok(());
+            }
+            let program = match shader.three.get() {
+                Some(known) => known.clone(),
+                None => {
+                    let made = scoped(&self.device, || {
+                        let p = ms_render3d::Program3D::new(&self.device, shader.compiled.program(*kind));
+                        p.build(&self.device);
+                        p
+                    })?;
+                    shader.three.get_or_init(|| std::rc::Rc::new(made)).clone()
+                }
+            };
+            self.programs3d.insert(id, program);
             // Their scenes' words haven't changed, so nothing else would draw them again.
             for scene in self.scenes3d.keys() {
                 if !self.dirty3d.contains(scene) {
@@ -1252,8 +1287,10 @@ impl Gpu {
     }
 
     pub fn user_remove(&mut self, id: u32) {
-        self.pending3d.remove(&id);
-        self.programs3d.remove(&id);
+        self.shaders.remove(&id);
+        if let Some(gone) = self.programs3d.remove(&id) {
+            self.drawn3d.forget(&gone);
+        }
         if let Some(p) = self.user.get_mut(id as usize) {
             *p = None;
         }
@@ -1283,11 +1320,27 @@ impl Gpu {
         if index >= USER_EFFECT {
             return self.user_pipe(index - USER_EFFECT, KIND_EFFECT, 0).is_some();
         }
-        (index as usize) < self.pipes.effects.len()
+        self.pipes.effects.has(index)
+    }
+
+    /// Built-in effect `index`'s pipelines.
+    fn effect(&self, index: u32) -> &EffectProgram {
+        self.pipes.effects.get(&self.device, index)
+    }
+
+    /// Asks the device for them, for a host that compiles them itself.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn effect_ask(&self, index: u32) {
+        self.pipes.effects.make(&self.device, index);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn effect_make(&self, index: u32) {
+        self.effect(index);
     }
 
     fn has_prefilter(&self, index: u32) -> bool {
-        index < USER_EFFECT && self.pipes.effects[index as usize].1.is_some()
+        index < USER_EFFECT && self.effect(index).1.is_some()
     }
 
     /// A user fill's textures after the first.
@@ -1357,8 +1410,18 @@ impl Gpu {
     pub fn resize(&mut self, w: u32, h: u32) {
         self.config.width = w.max(1);
         self.config.height = h.max(1);
-        if let Some(s) = &self.surface {
-            s.configure(&self.device, &self.config);
+        self.stale = true;
+    }
+
+    /// What the canvas's next picture is drawn into, at the size asked for last.
+    pub fn next_picture(&mut self) -> Result<wgpu::SurfaceTexture, String> {
+        let surface = self.surface.as_ref().ok_or("no surface")?;
+        if std::mem::take(&mut self.stale) {
+            surface.configure(&self.device, &self.config);
+        }
+        match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
+            other => Err(format!("surface texture unavailable: {other:?}")),
         }
     }
 
@@ -1515,6 +1578,19 @@ impl Gpu {
         self.known3d().map_or(Ok(()), |s| s.prepare(words, &self.programs3d))
     }
 
+    /// What this surface's scenes have been drawn with, in words (`Shared3D::write_drawn`).
+    pub fn drawn3d(&self, shaders: &[u32]) -> Vec<u32> {
+        self.known3d().map_or_else(Vec::new, |s| s.write_drawn(&self.drawn3d, &self.programs3d, shaders))
+    }
+
+    /// Has what `drawn3d` wrote compiled.
+    pub fn prepare_drawn3d(&mut self, words: &[u32], shaders: &[u32]) {
+        self.shared3d();
+        if let Some(s) = self.known3d() {
+            s.prepare_drawn(words, &self.programs3d, shaders);
+        }
+    }
+
     /// How many pipelines there are for 3D: the device's, and those of this canvas's own shaders.
     pub fn compiled3d(&self) -> usize {
         self.known3d().map_or(0, |s| s.compiled()) + self.programs3d.values().map(|p| p.compiled()).sum::<usize>()
@@ -1549,11 +1625,32 @@ impl Gpu {
         }
     }
 
-    /// Asks which material of scene `id` is at a point of its image, across and down from 0 to 1.
-    pub fn scene3d_at(&mut self, id: u32, u: f32, v: f32) -> Option<ms_render3d::Picked> {
+    pub fn scene3d_outline(&mut self, id: u32, outlines: Vec<ms_render3d::Outline3D>) {
+        if let Some(r) = self.scenes3d.get_mut(&id)
+            && r.outlines != outlines
+        {
+            r.outlines = outlines;
+            if !self.dirty3d.contains(&id) {
+                self.dirty3d.push(id);
+            }
+        }
+    }
+
+    /// Asks which material of scene `id` is at a point of its image, across and down from 0 to 1, or nearest to it at most `reach` pixels
+    /// off. `hosted` as for `draw_scenes3d`: there is no answer yet while `lacking3d` isn't 0.
+    pub fn scene3d_at(&mut self, id: u32, u: f32, v: f32, reach: u32, hosted: bool) -> Option<ms_render3d::Picked> {
         self.refresh_maps3d();
         let Some(Some(img)) = self.images.get(id as usize) else { return None };
-        Some(self.scenes3d.get_mut(&id)?.pick(u * img.w as f32, v * img.h as f32, img.w, img.h, &self.programs3d))
+        let (shared, renderer) = (self.shared3d.as_ref()?, self.scenes3d.get_mut(&id)?);
+        shared.leave_to_host(hosted);
+        let picked = renderer.pick(u * img.w as f32, v * img.h as f32, reach, img.w, img.h, &self.programs3d);
+        let lacks = shared.lacked();
+        if lacks.is_empty() {
+            return Some(picked);
+        }
+        picked.buffer.destroy();
+        self.lacks3d.add(lacks);
+        None
     }
 
     /// The format the canvas (or a native target) is configured with.
@@ -1732,20 +1829,22 @@ impl Gpu {
     }
 
     /// Whether a 3D scene has changed since it was drawn.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn waiting3d(&self) -> bool {
         !self.dirty3d.is_empty()
     }
 
-    /// Draws the 3D scenes (and maps) that changed into their images.
-    pub fn prepare3d(&mut self) {
-        self.refresh_maps3d();
-        self.draw_scenes3d();
-    }
-
-    pub fn draw_scenes3d(&mut self) {
+    /// Draws the 3D scenes that changed into their images. `hosted`: one that lacks a pipeline is left for when the host has compiled it
+    /// (`Shared3D::ask`), and the answer is false; else the pipeline is made here.
+    pub fn draw_scenes3d(&mut self, hosted: bool) -> bool {
         if self.dirty3d.is_empty() {
-            return;
+            return true;
         }
+        let Some(shared) = self.shared3d.clone() else { return true };
+        shared.leave_to_host(hosted);
+        self.lacks3d = Default::default();
+        self.drawn3d.next_frame();
+        shared.note_in(&mut self.drawn3d);
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("scenes3d") });
         let drawn = std::mem::take(&mut self.dirty3d);
         for &id in &drawn {
@@ -1760,14 +1859,31 @@ impl Gpu {
                     self.issues3d.push(issue);
                 }
             }
+            let lacks = shared.lacked();
+            if !lacks.is_empty() {
+                self.dirty3d.push(id);
+                self.lacks3d.add(lacks);
+            }
             self.touch_image(id);
         }
+        shared.note_in(&mut self.drawn3d);
         self.queue.submit([enc.finish()]);
         for id in drawn {
             if let Some(renderer) = self.scenes3d.get_mut(&id) {
                 renderer.submitted();
             }
         }
+        self.lacks3d.is_empty()
+    }
+
+    /// What checking shader `id` found, for `user_add_checked`; nothing where there is no such shader.
+    pub fn user_checked(&self, id: u32) -> Vec<u8> {
+        self.shaders.get(&id).map_or_else(Vec::new, |(_, shader)| checked::write(&shader.compiled))
+    }
+
+    /// How many pipelines the scenes last drawn still wait for.
+    pub fn lacking3d(&mut self) -> usize {
+        self.shared3d.as_ref().map_or(0, |s| self.lacks3d.left(s))
     }
 
     /// Image `id`'s pixels changed.
@@ -1996,7 +2112,8 @@ impl Gpu {
         extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>,
         defs: Option<&crate::fxhash::FxHashMap<(u32, u32), u64>>,
     ) {
-        self.prepare3d();
+        self.refresh_maps3d();
+        self.draw_scenes3d(false);
         let (w, h) = self.size();
         self.render_sized(frame, geom, out, w, h, rgba8, clear, extra, defs);
     }
@@ -3091,7 +3208,7 @@ impl Exec<'_> {
                     pass.set_bind_group(1, &ug, &[off]);
                     pass.set_pipeline(self.gpu.user_pipe(eff.index - USER_EFFECT, KIND_EFFECT, 0).unwrap());
                 } else {
-                    let (main, pre) = &self.gpu.pipes.effects[eff.index as usize];
+                    let (main, pre) = self.gpu.effect(eff.index);
                     pass.set_pipeline(if prefilter { pre.as_ref().unwrap() } else { main });
                 }
                 pass.set_viewport(dst.x as f32, dst.y as f32, dst.w as f32, dst.h as f32, 0.0, 1.0);

@@ -94,6 +94,15 @@ describe("AssetDeclaration", () => {
         expect(() => hostile.font("Nowhere")).not.toThrow();
     });
 
+    it("asks for a built-in effect's shader ahead of the frames, by its type alone", async () => {
+        const scope = new AssetDeclaration(catalog);
+        scope.effects([{ type: "blur", amount: 4 } as never, { type: "blur", amount: 9 } as never, { type: "grain" } as never, { type: "shader", source: "" } as never]);
+        expect(keys(scope)).toEqual(["effect:blur", "effect:grain"]);
+        const prepareEffect = vi.fn();
+        for (const it of scope.declarations.values()) if (it.type === "loader") await it.load({ prepareEffect } as never);
+        expect(prepareEffect.mock.calls.sort()).toEqual([["blur"], ["grain"]]);
+    });
+
     it("ignores, without a warning, a loader key an image already holds, and an image whose key a loader holds", () => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
         const load: LoaderFn = async () => { };

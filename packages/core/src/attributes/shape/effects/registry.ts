@@ -44,6 +44,7 @@ import { lutEffect, lutSpec } from "./implementations/lut";
 import { EffectData, EffectSurface, EFFECT_OPTION_KEYS, resolveEffectColor } from "./effect-data";
 import { describeSpec, fillEffectDefaults, type EffectDescriptor, type EffectSpec } from "./spec";
 import type { AssetScope } from "@/assets/scope";
+import type { LoaderFn } from "@/assets/record";
 
 
 /** Every built-in effect: its spec and the `EffectData` derived from it, in registration order. */
@@ -175,8 +176,15 @@ export function effectSurface(effect: NodeEffect): EffectSurface {
 }
 
 export function declareEffect(effect: NodeEffect, assets: AssetScope): void {
+    const load = PREPARES.get(effect.type);
+    if (load) assets.loader(`effect:${effect.type}`, load);
     dataFor(effect.type)?.declare?.(effect, assets);
 }
+
+/** By type: a scope is handed the same function for a key each time. An author's shader is compiled by its source. */
+const PREPARES: ReadonlyMap<string, LoaderFn> = new Map(
+    BUILT_INS.filter(([spec]) => spec !== shaderSpec).map(([{ type }]) => [type, async (storage) => storage?.prepareEffect?.(type)]),
+);
 
 /** `effect` at the values where it draws nothing, or `null` where its type has none. */
 export function neutralEffect(effect: NodeEffect): NodeEffect | null {

@@ -7,7 +7,7 @@ import {
     activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
-    type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter, type Scene3D, type MaterialMarkDraw,
+    type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter, type Scene3D, type MaterialMarkDraw, type OutlineDraw,
 } from "@motionscript/core";
 import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
 import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
@@ -153,6 +153,8 @@ export interface VideoFrames {
     model?(src: string): ModelFile | null;
     /** The meshes of solids that are more than a plain shape. */
     readonly solids?: SolidStore;
+    /** A draw found no image `src`. */
+    lacksImage?(src: string): void;
 }
 
 interface Scope {
@@ -175,6 +177,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     /** Decoded images by asset key (the storage adapter fills it). */
     images = new Map<string, import("./driver").Decoded>();
     private mark: MaterialMarkDraw | null = null;
+    private outlines: readonly OutlineDraw[] = [];
     private frameImages = new Map<string, import("../doc").ImageAsset>();
     private assets = {
         image: (src: string) => this.image(src),
@@ -195,6 +198,11 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             a.scale3d = ratio;
             a.of3d = { nodeId: this.currentNodeStack[this.currentNodeStack.length - 1] ?? "" };
             if (this.mark) a.mark3d = { ...this.mark, color: rgba(this.mark.color) };
+            if (this.outlines.length > 0) {
+                // As wide wherever the viewport stands: by the frame's own scale, not the node's.
+                const texels = (ratio / this.assets.deviceScale()) * this.pixelRatio * this.rootTransform()[0];
+                a.outlines3d = this.outlines.map((o) => ({ ...o, width: o.width * texels, color: rgba(o.color) }));
+            }
             this.softBoxShadows ||= (scene as Scene3D).softBoxCasts();
             const sample = this.sampleShift();
             if (sample) {
@@ -236,7 +244,10 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         let a = this.frameImages.get(src);
         if (a) return a;
         const d = this.images.get(src);
-        if (!d) return null;
+        if (!d) {
+            this.storage?.lacksImage?.(src);
+            return null;
+        }
         a = this.doc.addImage(d.bitmap, d.width, d.height);
         // Ids restart with every frame's doc; a version unique to the bitmap
         // keeps the backend from reusing another image's upload under an id,
@@ -398,6 +409,10 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
 
     override markMaterial(mark: MaterialMarkDraw | null): void {
         this.mark = mark;
+    }
+
+    override outlineNodes(outlines: readonly OutlineDraw[]): void {
+        this.outlines = outlines;
     }
 
     screenshot(): string | undefined {

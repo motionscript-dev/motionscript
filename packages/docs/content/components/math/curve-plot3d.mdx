@@ -15,8 +15,10 @@ in `@motionscript/math`; register the package's `NODES`
 export default {
   kind: 'composition',
   nodes: [
-    { id: 'axes', type: 'axes3d', parentId: null, layerOrder: 0,
-      props: { width: 960, height: 540, xRange: [-3, 3], yRange: [-3, 3], zRange: [-2, 2],
+    { id: 'scene', type: 'canvas3d', parentId: null, layerOrder: 0,
+      props: { width: 960, height: 540, distance: 20 } },
+    { id: 'axes', type: 'axes3d', parentId: 'scene', layerOrder: 0,
+      props: { xRange: [-3, 3], yRange: [-3, 3], zRange: [-2, 2],
         fontFamily: 'Inter' } },
     // A helix, drawn on from nothing.
     { id: 'helix', type: 'curvePlot3d', parentId: 'axes', layerOrder: 0,
@@ -78,4 +80,4 @@ Like any 3D node it also has `moveTo`, `rotateTo` and `scaleTo`.
 - Manim's `ParametricFunction` in 3D; `Create` is `progressTo`.
 - Related: [`surfacePlot3d`](/docs/components/math/surface-plot3d),
   [`functionPlot`](/docs/components/math/function-plot) for a parametric curve
-  in 2D, [`tracedPath`](/docs/components/math/traced-path) for a 2D trail.
+  in 2D.

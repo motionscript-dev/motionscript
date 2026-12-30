@@ -104,6 +104,9 @@ export abstract class StorageAdapter {
     /** Compiles what drawing `look` takes, so the frame that first shows it isn't held up. A backend that compiles as it draws keeps the default. */
     async prepare3D(_look: Look3D): Promise<void> { }
 
+    /** Compiles a built-in effect some frame soon draws with. Never waited for. */
+    prepareEffect(_type: string): void { }
+
     /** Decode resolution follows the draw, so a load names only the source. */
     abstract loadImage(src: string): Promise<void>;
     abstract loadVideo(

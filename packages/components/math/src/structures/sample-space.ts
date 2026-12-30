@@ -83,6 +83,7 @@ export interface SamplePart {
  * A probability's whole as a box cut into columns by `columnShares`, each cut
  * again by its `rowShares` entry (P(B | A) above, the rest below): each part's
  * area is its probability.
+ * @deprecated Draw the parts as rects. Remove in 3.0.0.
  */
 export const SampleSpace = component2d({
     key: "sampleSpace",

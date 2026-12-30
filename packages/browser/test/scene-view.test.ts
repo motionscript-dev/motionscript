@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssetManifest, SceneView } from "@motionscript/core";
 import { createBrowserEngine } from "../src/engine";
 import { comp, node } from "./document.fixtures";
@@ -46,7 +46,12 @@ async function open() {
         const [r, g, b] = ctx.getImageData(SURFACE.width / 2 + x, SURFACE.height / 2 - y, 1, 1).data;
         return [r, g, b];
     };
-    return { session, at };
+    /** Looks round the scene, once that is on the canvas: its floor and its second camera are drawn with shaders of their own. */
+    const look = async (seen: SceneView | null) => {
+        session.controller.setSceneView(seen);
+        await vi.waitFor(() => expect(session.surface.shown).toBe(true), { timeout: 30_000 });
+    };
+    return { session, at, look };
 }
 
 const view = (over: Partial<SceneView> = {}): SceneView => ({
@@ -58,11 +63,11 @@ const near = (a: Rgb, b: Rgb) => a.every((c, i) => Math.abs(c - b[i]) <= 12);
 
 describe("a scene view on the surface", () => {
     it("shows what the viewport shows on its rect, goes on past it, and keeps the frame in the inset", async () => {
-        const { session, at } = await open();
+        const { session, at, look } = await open();
         expect(near(at(BOX.x, UP), [0, 255, 0])).toBe(true);
         expect(near(at(-60, 0), [255, 0, 255])).toBe(true);
 
-        session.controller.setSceneView(view());
+        await look(view());
         expect(near(at(BOX.x, UP), [0, 255, 0])).toBe(true);
         const beside = session.controller.getNodeBox("1.1")!.center;
         expect(beside.x).toBeGreaterThan(BOX.x + BOX.width / 2);
@@ -75,13 +80,23 @@ describe("a scene view on the surface", () => {
     });
 
     it("turns without the frame turning, and leaves as it came", async () => {
-        const { session, at } = await open();
-        session.controller.setSceneView(view({ target: [5, 0, 0] }));
+        const { at, look } = await open();
+        await look(view({ target: [5, 0, 0] }));
         expect(near(at(BOX.x, UP), [255, 255, 0])).toBe(true);
         expect(near(at(-80 + BOX.x * 0.4, -50), [0, 255, 0])).toBe(true);
-        session.controller.setSceneView(null);
+        await look(null);
         expect(near(at(BOX.x, UP), [0, 255, 0])).toBe(true);
         expect(near(at(-60, 0), [255, 0, 255])).toBe(true);
+    });
+
+    it("draws its floor, and leaves it out when told to", async () => {
+        const { at, look } = await open();
+        const bare = () => [-4, -3, -2, -1, 0, 1, 2, 3, 4].every((y) => near(at(-60, y), [0, 0, 51]));
+        await look(view());
+        expect(bare()).toBe(false);
+        await look(view({ grid: false }));
+        expect(bare()).toBe(true);
+        expect(near(at(BOX.x, UP), [0, 255, 0])).toBe(true);
     });
 
     it("is in no screenshot, and still there after one", async () => {

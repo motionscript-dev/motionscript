@@ -89,6 +89,10 @@ export interface LinesOptions {
      * it out to place the segments yourself.
      */
     readonly lift?: Vec3;
+    /** Runs a dash on from a segment to the next where that starts at its end, for a curve in short pieces. Left out, each segment starts the pattern again. */
+    readonly joined?: boolean;
+    /** Multiplies every layer's own, for lines that fade with what they are drawn on. Default 1. */
+    readonly opacity?: number;
     /** A transform for the whole draw, as `Graphics3D.instances` takes one. */
     readonly transform?: Transform3D;
 }
@@ -151,14 +155,18 @@ export function dashes(length: number, pattern: readonly number[], offset = 0): 
 }
 
 /** The bars one stroke layer draws along `segments`. */
-function barsFor(stroke: StrokeResolved, segments: readonly Segment3D[], lift: Vec3 | undefined): Transform3D[] {
+function barsFor(stroke: StrokeResolved, segments: readonly Segment3D[], { lift, joined }: LinesOptions): Transform3D[] {
     const w = stroke.weight * STROKE_UNIT;
     // `round` has no round end to draw on a box, so it ends flush, as `butt` does.
     const extend = stroke.cap === "square" ? w / 2 : 0;
     const pattern = dashPattern(stroke.dash);
     const offset = stroke.dashOffset * STROKE_UNIT;
     const out: Transform3D[] = [];
+    let run = 0;
+    let end: Vec3 | undefined;
     for (const [a, b] of segments) {
+        if (!joined || end?.[0] !== a[0] || end[1] !== a[1] || end[2] !== a[2]) run = 0;
+        end = b;
         const p: Vec3 = lift ? [a[0] + lift[0], a[1] + lift[1], a[2] + lift[2]] : a;
         const q: Vec3 = lift ? [b[0] + lift[0], b[1] + lift[1], b[2] + lift[2]] : b;
         const length = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
@@ -171,22 +179,24 @@ function barsFor(stroke: StrokeResolved, segments: readonly Segment3D[], lift: V
             const t = s / length;
             return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
         };
-        for (const [from, to] of dashes(length, pattern, offset)) out.push(bar(at(from), at(to), w, extend));
+        for (const [from, to] of dashes(length, pattern, offset + run)) out.push(bar(at(from), at(to), w, extend));
+        run += length;
     }
     return out;
 }
 
 /** The unlit material one stroke layer draws with, or `null` when it would draw nothing. */
-function strokeMaterial(stroke: StrokeResolved, through: boolean): Material3D | null {
+function strokeMaterial(stroke: StrokeResolved, through: boolean, fade: number): Material3D | null {
     const solid = stroke.fill.map(solidOf).find((s) => s !== null) ?? null;
-    if (solid === null || solid.alpha <= 0) return null;
+    const alpha = (solid?.alpha ?? 0) * fade;
+    if (solid === null || alpha <= 0) return null;
     const [r, g, b] = solid.color;
-    const blended = solid.alpha < 1 || through;
+    const blended = alpha < 1 || through;
     return {
         type: "lit",
         shading: "unlit",
         fill: [r, g, b, 1],
-        opacity: solid.alpha,
+        opacity: alpha,
         ...(blended ? { transparent: true, depthWrite: false } : {}),
         ...(through ? { depthTest: false } : {}),
     } as Material3D;
@@ -207,9 +217,9 @@ export function lines(g3: Graphics3D, stroke: readonly StrokeResolved[], segment
     const through = options.through ?? false;
     for (const layer of stroke) {
         if (!(layer.weight > 0)) continue;
-        const ink = strokeMaterial(layer, through);
+        const ink = strokeMaterial(layer, through, options.opacity ?? 1);
         if (ink === null) continue;
-        const bars = barsFor(layer, segments, options.lift);
+        const bars = barsFor(layer, segments, options);
         if (bars.length === 0) continue;
         g3.instances(BAR, ink, bars, options.transform ? { transform: options.transform } : undefined);
     }

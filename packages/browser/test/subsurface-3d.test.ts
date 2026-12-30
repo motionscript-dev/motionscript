@@ -37,11 +37,17 @@ const BEHIND: CompositionDocument = comp(
 describe("light inside a body", () => {
     it("comes through as it does on a server, and compiles with shadows", async () => {
         const shaded: Array<Promise<GPURenderPipeline>> = [];
-        const { createRenderPipelineAsync } = GPUDevice.prototype;
+        const { createRenderPipelineAsync, createShaderModule } = GPUDevice.prototype;
+        const sources = new WeakMap<GPUShaderModule, string>();
+        vi.spyOn(GPUDevice.prototype, "createShaderModule").mockImplementation(function (this: GPUDevice, of) {
+            const made = createShaderModule.call(this, of);
+            sources.set(made, of.code);
+            return made;
+        });
         vi.spyOn(GPUDevice.prototype, "createRenderPipelineAsync").mockImplementation(function (this: GPUDevice, of) {
             const made = createRenderPipelineAsync.call(this, of);
-            const { SCATTER, SHADOWS } = of.fragment?.constants ?? {};
-            if (SCATTER && SHADOWS) shaded.push(made);
+            const code = of.fragment && sources.get(of.fragment.module);
+            if (["SCATTER", "SHADOWS"].every((on) => code?.includes(`const ${on}: bool = true`))) shaded.push(made);
             return made;
         });
         const engine = await createBrowserEngine({ viewport: VIEWPORT, fps: 10, manifest: MANIFEST });
@@ -62,6 +68,8 @@ describe("light inside a body", () => {
         expect(issues).toEqual([]);
         const seen = [30, 90].map(around);
         [[97, 31.7, 1.1], [71, 142, 14]].forEach((server, i) => server.forEach((v, c) => expect(Math.abs(seen[i]![c]! - v), JSON.stringify(seen)).toBeLessThan(3)));
+        // A still readies only its own frame; a frame shown also what comes after it.
+        await session.seekFrame(0);
         await vi.waitFor(() => expect(shaded.length).toBeGreaterThan(0), { timeout: 30_000 });
         await Promise.all(shaded);
     }, 90_000);

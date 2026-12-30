@@ -20,7 +20,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Materials | `web/src/r3d/materials.ts`, `web/src/r3d/textures.ts` → `crates/render3d/src/material.rs` → `renderer/materials.rs` | a material into words, and out of them; its pictures, and which the scene has stopped drawing; what a draw binds for it |
 | Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | plain shapes, made by the modeler's own generators (`ms-model` without its `boolean` feature, so that a shape is the same mesh alone and as a step of a solid), placed and with their faces named; `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
-| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `indirect`, `panels` (soft boxes' shadows), `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `covers`, `textures`, `uniforms`, `user` |
+| Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `sight` (which copies each view sees), `indirect`, `panels` (soft boxes' shadows), `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `covers`, `textures`, `uniforms`, `user` |
 | Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur) and the one buffer their uniforms go through |
 | Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `reduce.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `panel` (a soft box's), `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`), in one texture with the soft boxes' |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
@@ -63,6 +63,7 @@ Every scene then goes through the same passes, in linear light until the last.
 | Mirror | a surface mirrors | layer `mirror` and its mips |
 | Distances | `ssr`, `scene_depth`, soft particles, a lens blur | view distance; one sample |
 | Wide view, gather, even twice | `indirect` | the three layers of `wide`, at half size or less, and `r3d-far-sides`: see [Indirect light](#indirect-light) |
+| Depth first | much of what is opaque hides more of it, on a GPU that doesn't draw in tiles | the opaque scene's depth, 4 samples |
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
 | Capture | glass, `ssr`, `scene_color` | layer `capture`, the resolve of the pass before, and its mips |
 | What reads the capture, glass, transparent | always; the same pass as the opaque scene when nothing reads the capture | the same targets |
@@ -85,6 +86,20 @@ Every scene then goes through the same passes, in linear light until the last.
   the whole opaque list is drawn over an empty canvas instead. A new kind of
   draw belongs in that rule. Copies in an instanced draw aren't compared for
   shared sides.
+- **Depth comes before light** (`r3d-depth-first`, `Renderer3D::draw_first`): the vertices of the opaque scene are drawn once more without a
+  fragment stage, before the first scene pass, which then shades only what is in front. The place is `@invariant`, the samples are the
+  scene's and equal depth passes, so the picture is the same to the bit. What may leave out some of what it covers (`Look::firm`: a
+  cutout, dashes, a WGSL surface that says `discard`) keeps its depth for the scene pass, and so does everything after an opaque
+  item that blends and writes depth, since that one shows what it was drawn over. `Prepass` can't take its place: it has one
+  sample, at the pixel's middle. Its pipelines are made ahead with the look's own (`Ahead::programs`), one for all that stand alike
+  whatever they are made of, and never by a frame: without one, an item's depth comes with its light. In a mirror, whose clip
+  plane cuts, there is none. A GPU that draws in tiles (`draws_tiles`) tells by itself what is in front. A valley of 2,400 trees
+  takes 5 ms to shade for 11, and 1.6 to lay down.
+  It is left out where it doesn't pay (`Renderer3D::depth_first` in `renderer/sight.rs`): draws come front to back as it is, so what it
+  saves lies within them. How many pixels are shaded comes from how large the surfaces are and how far off, how many of those end
+  up hidden from the pixels around them all, and what those cost to shade (little without shadows, more with, much more in an
+  author's shader or a layered one) is weighed against the triangles drawn twice. Rows of dense balls side by side would take 60%
+  longer with it.
 - **What stands near darkens indirect light only** (`mesh/indirect.wgsl`): what a
   lamp or the sun sends is the shadow map's business.
 - **Edges are mapped before they are averaged.** Present reads the four
@@ -260,6 +275,10 @@ Every scene then goes through the same passes, in linear light until the last.
   and `BROKEN` (`maps.breakup`). `renderer/materials.rs` sets them
   per draw, so a plain surface pays for neither, and a scene has at most four of its other variants each. A switch has no
   default in WGSL, and `Switches` in `renderer/pipelines.rs` names them all: a pipeline that leaves one out isn't made.
+- **A pipeline's module holds only what it runs** (`trimmed.rs`): the branches its switches close, what follows a taken `return`
+  and the functions its entry points don't reach are cut from the text first. A browser's compiler drops them too, but only after
+  it has read, inlined and optimized them, once per pipeline: a third of what a rich scene's shaders took. A condition is cut
+  only where switches alone decide it, so name a new one there, not in a `let`.
 - A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh/stack.wgsl`; lit surfaces only): after
   the maps and before lighting, each layer bottom first moves the colour, roughness and metalness toward its own
   by `strength` × region × pattern, all of them where it has a colour, else those it states. Regions: `rim` `reach(1 - N·V)`, `facing`
@@ -409,6 +428,10 @@ Every scene then goes through the same passes, in linear light until the last.
   slope the samples have over the light, so no 2x2 steps show. A WGSL surface's own lights
   use `own_light_shadow`, which shares nothing, as derivatives aren't allowed anywhere in
   its code. A frame stays a function of its time.
+- **The filter is called from one place.** `find_shadows` asks for every light's shadow before any of the light is worked out, and
+  the lights, the studio's panels, the ground and a shadow catcher read `seen_by`. A GPU's compiler puts a function in wherever it is
+  called: with six calls a lit material took Chrome 1.2 s to compile on Windows, with one 0.6 s, and without any 0.55 s. So a pass of its
+  own for the shadows would save next to nothing more. A soft box's rays have a second place, in its own loop.
 - **What casts**: opaque and cut-out materials as they look, glass and
   `transparent` ones whole. A WGSL surface that discards casts whole. See-through
   particles cast only with `shadow: 'cast'`. Fog and volumes take one filtered sample.
@@ -779,6 +802,23 @@ folds, `near_folds` in `mesh/folds.wgsl` sums those near a pixel, and `paint_sta
 borders, each moved by its own number of `breakupGrid` steps, and where two meet both are read
 and mixed. Gradients are the unmoved ones', so no seam changes its mip.
 
+## What a view leaves out
+
+`renderer/sight.rs` works out on the CPU, once a frame, which copies of each draw the picture, the wide view, a mirror and each shadow
+map see, by the boxes around them. Passes ask `Draws::seen` for the runs to draw.
+
+- **Of `instances`** each copy has its own box, asked about by itself or, where a copy is a few triangles, in groups of up to 64. A
+  list keeps its order, so `instance_index`, colours, ids and which of two equal depths wins stay as they are. A run goes on over
+  copies nobody sees worth 2,048 triangles or less, as a draw call costs about that. It takes about 80 ns a copy for four views. There are
+  no cells as scattered copies have: the list comes new with every frame, and its boxes are worked out anyway.
+- **A caster is left out** of a map when it is outside it, or when its shadow falls where no view looks (`Map::shades_nothing`):
+  not when it is only outside the picture.
+- **Where a box isn't known nothing is left out**: lines, points and sprites, meshes a program fills or deforms without stated bounds, and
+  a WGSL surface with `fn vertex` that doesn't say its `reach`. Heights and a stated `reach` widen the box, so one stated too small cuts
+  copies off at the picture's edge.
+- **No simpler meshes far off**, as scattered things have. By the same rule (0.6 pixels) they gain nothing on a forest: of a tree of
+  separate needles, half a percent of the triangles can go at 0.07 m, and no view of a valley of them allows so much.
+
 ## Scattered copies
 
 `web/src/r3d/scatter.ts` works out where they stand, `scatter-surface.ts` what they stand on and its edges, `scattered.ts` keeps what was worked out from frame to frame, `encode.ts` writes
@@ -829,7 +869,7 @@ shows blocks, and nine spherical-harmonic colours for diffuse light.
 |---|---|---|
 | Panorama | as it was uploaded | never |
 | Photo studio | `fs_studio`, 1024x512 | its panels, floor or backdrop change |
-| Sky shader | the user's `fn sky`, 512x256 and half the samples | every frame |
+| Sky shader | the user's `fn sky`, 512x256 and half the samples | its program, its parameters, or the time if it reads that; every frame if it reads pictures or buffers |
 | Two that give way to one another | `fs_mix`, level by level, turned and dimmed first | every frame of the change |
 
 `cs_light` reduces the nine colours in one compute pass into a buffer copied into the frame's uniforms. Opposite a strong
@@ -853,8 +893,9 @@ tone-mapped picture. An object is a draw, an instance of one, or a whole model.
 **Which material is where** (`renderer/traced.rs`). `pick` draws the scene's opaque and blended meshes into one pixel,
 through a projection narrowed to the point asked about, and reads back whose draw it is and which layer shows the most
 there; `draw_mark` draws the share one layer has of each pixel, at the picture's samples, and lays the mark's color
-over the finished picture by it. Both run a module of their own (`hooks::traced`): the mesh shaders with a call per layer
-in `paint_stack` and the entries of `shaders/traced.part.txt`. The module that draws has neither, so a scene without a
+over the finished picture by it. For a material with layers or holes both run a module of their own (`hooks::traced`): the
+mesh shaders with a call per layer in `paint_stack` and the entries of `shaders/traced.part.txt`. All others, an author's
+too, share one small fragment (`hooks::told`), whose place is all that matters. The module that draws has neither, so a scene without a
 mark and an export compile what they did before. Pipelines are made at the first pick or mark.
 An op is named by its place in the stream and a mesh of it by its place in the op, which `encodeScene3D` lists as
 `drawn` for the page to turn into a node, a part and a layer.

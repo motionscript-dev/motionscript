@@ -1,4 +1,4 @@
-import type { DotGridFillResolved, DrawnMaterialPlace, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
+import type { DotGridFillResolved, DrawnMaterialPlace, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, OutlineDraw, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
 import type { ModelFile } from "./r3d/gltf";
 import type { SolidStore } from "./r3d/solid-store";
 import type { SkySun } from "./r3d/sun";
@@ -74,6 +74,8 @@ export interface ImageAsset {
     of3d?: { nodeId: string; box?: [number, number] };
     /** What a host marks over a 3D scene. */
     mark3d?: DrawnMaterialPlace & { color: RGBA };
+    /** The lines a host draws round nodes of a 3D scene, their widths in its texels. */
+    outlines3d?: (Omit<OutlineDraw, "color"> & { color: RGBA })[];
     /** A 3D scene whose node a subframe's capture replaced: nothing draws it, so it is not encoded. */
     dropped?: boolean;
     /** What the 3D scene's textures come from: images by their `src`, and

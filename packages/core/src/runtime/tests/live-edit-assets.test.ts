@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { node, openController, project, still, track } from "@/runtime/document.fixtures";
 
-/** What an override names is on no track's asset timeline: the controller loads it, and paints once it is in. */
+/** What a live edit names is on no track's asset timeline: the controller loads it, and paints once it is in. */
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const MAPS = { color: "color.png", normal: "normal.png", orm: "orm.png" };
@@ -32,14 +32,13 @@ function park(storage: Awaited<ReturnType<typeof openMesh>>["storage"]) {
     };
 }
 
-describe("what an override names", () => {
+describe("what a live edit names", () => {
     it("is loaded, every picture of it, before the repaint shows any of it", async () => {
         const { controller, storage, rc, path } = await openMesh();
         const release = park(storage);
         const renders = rc.renderCount;
 
-        controller.setNodeOverride(path, { roughness: 0.2, material: { maps: MAPS } });
-        controller.repaint();
+        controller.beginEdit().set(path, { roughness: 0.2, material: { maps: MAPS } });
         await flush();
         expect(rc.renderCount).toBe(renders);
 
@@ -54,30 +53,32 @@ describe("what an override names", () => {
 
     it("paints at once when it is all loaded, or names nothing", async () => {
         const { controller, rc, path } = await openMesh();
-        controller.setNodeOverride(path, { material: { maps: MAPS } });
-        controller.repaint();
+        const edit = controller.beginEdit();
+        edit.set(path, { material: { maps: MAPS } });
         await flush();
 
         let renders = rc.renderCount;
-        controller.setNodeOverride(path, { material: { maps: { color: MAPS.color } } });
+        edit.set(path, { material: { maps: { ...MAPS } } });
         controller.repaint();
         expect(rc.renderCount).toBe(renders + 1);
 
         renders = rc.renderCount;
-        controller.setNodeOverride(path, { x: 2 });
+        edit.set(path, { x: 2 });
         controller.repaint();
         expect(rc.renderCount).toBe(renders + 1);
         controller.dispose();
     });
 
-    it("holds nothing back once another override, or none, has taken its place", async () => {
+    it("holds nothing back once it is cancelled", async () => {
         const { controller, storage, rc, path } = await openMesh();
         const release = park(storage);
-        controller.setNodeOverride(path, { material: { maps: MAPS } });
-        controller.repaint();
+        const edit = controller.beginEdit();
+        edit.set(path, { material: { maps: MAPS } });
+        await flush();
 
         const renders = rc.renderCount;
-        controller.clearNodeOverrides(path);
+        edit.cancel();
+        await flush();
         expect(rc.renderCount).toBe(renders + 1);
         await release(...Object.values(MAPS));
         controller.dispose();
@@ -87,8 +88,7 @@ describe("what an override names", () => {
         const { controller, storage, rc, path } = await openMesh();
         storage.loadShouldReject = true;
         const renders = rc.renderCount;
-        controller.setNodeOverride(path, { material: { maps: MAPS } });
-        controller.repaint();
+        controller.beginEdit().set(path, { material: { maps: MAPS } });
         await flush();
         expect(rc.renderCount).toBeGreaterThan(renders);
         const asked = storage.loadAssetCalls.length;
