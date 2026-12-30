@@ -8,7 +8,7 @@ import type { RenderPass2D, TileRect } from "@/render/render-context2d";
 import type { Clip } from "@/render/clip";
 import { NullRenderContext } from "@/render/null-render-context";
 import { Graphics2D as GraphicsClass } from "@/render/graphics2d";
-import { frameIn, Node2D as Node2DClass } from "@/components/trees/2d/node2d";
+import { Node2D as Node2DClass } from "@/components/trees/2d/node2d";
 import { Node3D } from "@/components/trees/three/node3d";
 import { Scene3D } from "@/render3d/scene3d";
 import type { BooleanOperation } from "@/attributes/mask/boolean";
@@ -21,7 +21,7 @@ import { applyToPoint, translation, type Matrix2D } from "@/attributes/layout/ma
 import { applyMatrix4, invert4, multiply4, type Matrix4 } from "@/render3d/matrix4";
 import type { Vector3 } from "@/render3d/vector3";
 import { worldAnchors } from "@/components/trees/2d/node-transform";
-import type { MergePaint, RepeatCopy, ChildView, Clock, Component, Element, FontSpec, Max, Measurer, NodeFrame, NodeView, Piece, RenderContext2D, TileAxis } from "@/components/factory/api";
+import type { MergePaint, RepeatCopy, ChildView, Clock, Component, Element, FontSpec, Max, Measurer, NodeView, Piece, RenderContext2D, TileAxis } from "@/components/factory/api";
 import { clipOf } from "@/components/factory/clip-of";
 import type { PropHost } from "@/props/host";
 import type { PropLayout } from "@/props/layout";
@@ -179,7 +179,6 @@ export function nodeOfView(view: ChildView<any>): Node2D {
 
 const nodeViews = new WeakMap<Node, WeakMap<Node, NodeViewImpl>>();
 
-const NO_FRAME: NodeFrame = { x: 0, y: 0, rotation: 0, scale: 1 };
 
 /** Which 3D `render` is running, `0` for none: while one does nothing moves, so how two nodes stand to each other is worked out once in it. */
 let renderNow = 0;
@@ -271,15 +270,6 @@ class NodeViewImpl implements NodeView {
             fromHere: fromHere && multiply4(fromHere, here),
             toHere: toHere && multiply4(toHere, there),
         };
-    }
-
-    get frame(): NodeFrame {
-        const node = this[NODE];
-        // It was always zero there.
-        if (node instanceof Node3D || this.reader instanceof Node3D) {
-            throw new TypeError("A 3D node has no `frame`: write `toHere([0, 0, 0])` for where it stands, and `fromHere` for a point of yours on it.");
-        }
-        return node instanceof Node2DClass && this.reader instanceof Node2DClass ? frameIn(this.reader, node) : NO_FRAME;
     }
 }
 

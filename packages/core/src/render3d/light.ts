@@ -126,7 +126,7 @@ export function fitLight3D<L extends LightData3D>(light: L): L {
     return fitting3D(FITS, light);
 }
 
-/** The lights of engine 1, and what each is called now. */
+/** The lights of other engines, and what each is called here. */
 const MOVED: Readonly<Record<string, LightType3D>> = { directional: "sun", hemisphere: "sky", point: "lamp", area: "softBox" };
 
 /** Fields lights had, and what says it now. */

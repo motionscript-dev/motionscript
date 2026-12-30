@@ -1,3 +1,4 @@
+import { Lighting } from "@/render3d/lighting";
 import type { NormalizedColor } from "@/attributes/shape/fill/color/parser";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import { profileOps } from "@/attributes/shape/stroke/profile";
@@ -83,8 +84,8 @@ function sameShape(a: InkShape, b: InkShape): boolean {
  * Strokes of one sheet lie in one plane, where depth can't order them. So all of them are blended, which writes no depth
  * and keeps the order they are drawn in, and opaque ones leave their depth after the last, for what the scene draws next.
  */
-const FLAT = { type: "lit", shading: "unlit", transparent: true, depthWrite: false } as const;
-const DEPTH: Material3D = { type: "lit", shading: "unlit", transparent: true, depthWrite: true, opacity: 0 };
+const FLAT = { type: "lit", lighting: Lighting.unlit(), transparent: true, depthWrite: false } as const;
+const DEPTH: Material3D = { type: "lit", lighting: Lighting.unlit(), transparent: true, depthWrite: true, opacity: 0 };
 const PLACED = { shadow: false } as const;
 
 /** A freehand drawing on a sheet that stands in a 3D scene: a `sketch`, whose ink is flat colour whatever the light. */

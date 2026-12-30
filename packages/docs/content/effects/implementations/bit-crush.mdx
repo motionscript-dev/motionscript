@@ -11,7 +11,7 @@ Reduces colour depth — either to a number of bits per channel, or by snapping 
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // Default: 3 bits per channel
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.bitCrush() })
@@ -51,7 +51,7 @@ These are the actual historical colours, not evenly-spaced approximations. That 
 `bits` and `amount` interpolate; `palette` snaps at the midpoint — a halfway palette is meaningless. To fade *into* a palette, hold the palette fixed and ramp `amount`:
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

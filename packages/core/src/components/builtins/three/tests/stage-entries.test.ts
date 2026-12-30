@@ -11,7 +11,10 @@ import { parseColor } from '@/attributes/shape/fill/color/parser';
 import { Post } from '@/render3d/builders';
 import { Graphics3D, resolveMaterialShorthand3D } from '@/render3d/graphics3d';
 import type { PostEffect3D } from '@/render3d/scene-settings';
+import { looksOf3D } from '@/render3d/looks';
+import { resolveLitMaterial3D } from '@/render3d/material-lit';
 import { Scene3D } from '@/render3d/scene3d';
+import { forEachTexture3D } from '@/render3d/walk';
 
 type Canvas3D = Canvas3DComponent & { _scene3D(): Scene3D };
 const scene = (props: Record<string, unknown>, children = [new Box3D()]) =>
@@ -21,9 +24,8 @@ const AIR = 'fn medium(in: VolumeIn) -> Medium { return new_medium(in); }';
 const SKY = 'fn sky(dir: vec3f) -> vec3f { return dir; }';
 
 describe('fog', () => {
-    it('is an object of a kind, and names it to what engine 1 took', () => {
+    it('is an object of a kind, and says so to a colour', () => {
         expect(() => scene({ fog: '#ff0000' })).toThrow(/`fog`: it is an object with a `type`/);
-        expect(() => scene({ fogNear: 2 })).toThrow('has no `fogNear`: it is the `near` of a fog');
         expect(scene({}).fogDescriptor()).toBeNull();
     });
 
@@ -51,16 +53,37 @@ describe('fog', () => {
     });
 });
 
+describe('lighting', () => {
+    it('is the scene\'s for what says none of its own, and a value of a kind', () => {
+        const lighting = { type: 'toon', ramp: 'bands.png' };
+        const stage = scene({ lighting }, [new Box3D(), new Box3D({ lighting: { type: 'unlit' } } as never)]);
+        expect(stage.lightingDescriptor()).toEqual(lighting);
+        const drawn = stage.ops().flatMap((op) => (op.kind === 'mesh' ? [resolveLitMaterial3D(op.material as never, stage.lightingDescriptor()).lighting.type] : []));
+        expect(drawn).toEqual(['toon', 'unlit']);
+        expect(scene({}).lightingDescriptor()).toBeNull();
+        expect(() => scene({ lighting: 'toon' })).toThrow(/`lighting`: it is a lighting and its settings, not "toon": write `Lighting.realistic\(\)`/);
+    });
+
+    it('asks for its ramp, and turns the light all around off where nothing is lit', () => {
+        const stage = scene({ lighting: { type: 'toon', ramp: 'bands.png' } }, [new Box3D()]);
+        const textures: unknown[] = [];
+        forEachTexture3D(stage, (texture) => textures.push(texture));
+        expect(textures).toEqual(['bands.png']);
+        expect(stage.indirectSettings()).toBeNull();
+        expect(looksOf3D(stage).find((look) => look.kind === 'mesh')).toMatchObject({ material: { lighting: { type: 'toon' } } });
+    });
+});
+
 describe('indirect light', () => {
     it('is on unless turned off, or where colours are to stay as written', () => {
         expect(scene({}).indirectSettings()).toEqual({});
         expect(scene({ indirect: false }).indirectSettings()).toBeNull();
         expect(scene({ tone: 'none' }).indirectSettings()).toBeNull();
         expect(scene({ tone: 'none', indirect: true }).indirectSettings()).not.toBeNull();
-        for (const shading of ['toon', 'unlit'] as const) {
-            const flat = () => new Box3D({ material: { shading } } as never);
-            expect(scene({}, [flat()]).indirectSettings(), shading).toBeNull();
-            expect(scene({}, [flat(), new Box3D()]).indirectSettings(), shading).not.toBeNull();
+        for (const type of ['toon', 'unlit'] as const) {
+            const flat = () => new Box3D({ material: { lighting: { type } } } as never);
+            expect(scene({}, [flat()]).indirectSettings(), type).toBeNull();
+            expect(scene({}, [flat(), new Box3D()]).indirectSettings(), type).not.toBeNull();
         }
     });
 

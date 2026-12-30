@@ -11,7 +11,7 @@ Inverts a color channel or color space component. `channel` controls which part 
 ## Usage
 
 ```ts
-import { Rect, Effects } from '@motionscript/sdk/v2';
+import { Rect, Effects } from '@motionscript/sdk/v1';
 
 // Full RGB invert
 Rect({ effects: Effects.invert() })
@@ -50,7 +50,7 @@ Rect({ effects: [{ type: 'invert', channel: 'rgba', strength: 1 }] })
 ## Animating
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

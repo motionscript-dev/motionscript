@@ -9,10 +9,6 @@
 "@motionscript/cli": minor
 ---
 
-**Breaking:** 3D starts again at `/v2` of the component imports. A 3D component that calls something engine 2 no longer has stops with an error that says what to write: `Geo.box(…)` and the other shapes name `Solid.box(…)`, `Mat.standard(…)` names `Mat.lit(…)`, and `evaluateRoundedBox`, `segmentsOf` and `Material.single` say what does their work now.
+**Breaking:** a component has one set of imports: `@motionscript/sdk/v1`, `@motionscript/sdk/v1/component` and each kit's `/v1`, which are today's names. The older names `motionscript` and `motion-script` no longer resolve. What 3D had in 1.12 and has no more (`Geo.box(…)`, `Mat.standard(…)`, `Material.single`, `evaluateRoundedBox`, `segmentsOf`) is gone from `/v1` too: build shapes with `Solid.box(…)` and materials with `Mat.lit(…)`.
 
-Custom components import `@motionscript/sdk/v2`, `@motionscript/sdk/v2/component` and each kit's `/v2`, today's component API. `/v1` stays for components written for engine 1: 2D and audio components work as they did.
-
-`motionscript component` writes new components on `/v2`, and `check` takes both.
-
-Migration: a stored document needs nothing, as it holds no component code. A 3D component changes its import from `/v1` to `/v2` and its calls as the error says.
+Migration: a stored document needs nothing, as it holds no component code. A component that imports `motionscript` or `motion-script` imports `@motionscript/sdk/v1`.

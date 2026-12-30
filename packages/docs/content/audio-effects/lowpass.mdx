@@ -9,7 +9,7 @@ Attenuates frequencies above the cutoff, letting the lows through. Use it to muf
 ## Usage
 
 ```ts
-import { AudioEffects, SoundNode } from '@motionscript/sdk/v2';
+import { AudioEffects, SoundNode } from '@motionscript/sdk/v1';
 
 // Via AudioEffects builder — muffle everything above 1000 Hz
 SoundNode({ src: './music.mp3', effects: AudioEffects.lowpass(1000) })
@@ -34,7 +34,7 @@ SoundNode({ src: './music.mp3', effects: [{ type: 'lowpass', frequency: 1000 }] 
 Animate the cutoff to move between muffled and clear — a common technique for scene transitions. Here the audio opens up as the clip begins:
 
 ```ts
-import { AudioEffects, SoundNode, ramp, easeIn } from '@motionscript/sdk/v2';
+import { AudioEffects, SoundNode, ramp, easeIn } from '@motionscript/sdk/v1';
 
 // Start muffled and open up over the first 2 seconds, then hold
 SoundNode({ src: './ambient.mp3', effects: AudioEffects.lowpass(ramp(400, 20000, 2, { ease: easeIn() }).hold()) })

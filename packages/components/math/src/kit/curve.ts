@@ -14,7 +14,7 @@ export interface CurveValues {
 }
 
 /** The node types a point, a tangent or an area can ride: they have a height at each `x`. */
-export const CURVE_KEYS: readonly string[] = ["functionPlot", "tracedPath"];
+export const CURVE_KEYS: readonly string[] = ["functionPlot"];
 
 /**
  * The curve's height at graph `x`, or `NaN` where it has none or is not a

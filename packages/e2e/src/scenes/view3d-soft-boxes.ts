@@ -26,7 +26,7 @@ export default scene((stage) => {
             ball(-1.8, { fill: '#d4a24a', metalness: 1, roughness: 0.15 }),
             ball(-0.6, { fill: '#1d5fd1', roughness: 0.4 }),
             ball(0.6, { fill: '#2a1030', roughness: 0.9, material: { sheen: { color: '#c8a0ff', roughness: 0.4 } } }),
-            ball(1.8, { fill: '#e0793a', material: { shading: 'toon' } }),
+            ball(1.8, { fill: '#e0793a', material: { lighting: { type: 'toon' } } }),
         ],
     }));
 }, [() => variableTo('at', -1.2, 1.4, easeInOut('quad')), holdTail(1.4)]);

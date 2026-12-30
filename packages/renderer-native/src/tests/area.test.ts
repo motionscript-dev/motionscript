@@ -183,7 +183,7 @@ describe.skipIf(!adapter)("a soft box", { timeout: 600_000 }, () => {
 const smoke = "fn medium(in: VolumeIn) -> Medium { return Medium(2.0, vec3f(0.8), vec3f(0.0), 0.0); }";
         const things: Record<string, (g: Graphics3D) => Graphics3D> = {
             glass: (g) => g.sphere({ radius: 1, material: Mat.lit({ roughness: 0.4, glass: { amount: 1, thickness: 0.5 } }) }),
-            toon: (g) => g.sphere({ radius: 1, material: Mat.lit({ shading: "toon", fill: "#c04020" }) }),
+            toon: (g) => g.sphere({ radius: 1, material: Mat.lit({ lighting: { type: "toon" }, fill: "#c04020" }) }),
             shader: (g) => g.sphere({ radius: 1, material: Mat.shader(surface) }),
             volume: (g) => g.volume({ width: 1.6, height: 1.6, depth: 1.6, material: Mat.volume(smoke, {}) }),
         };

@@ -1,3 +1,4 @@
+import { lightingEntry } from "@/components/modules/lighting3d";
 import { cameraOrbit, lerpColor3D, resolveColor3D } from "@/attributes/render3d/orbit";
 import type { Color, NormalizedColor } from "@/attributes/shape/fill/color/parser";
 import { Fills } from "@/attributes/shape/fill/chain";
@@ -94,6 +95,8 @@ export const state = {
     maxPixelRatio: Types.custom(2),
     antialias: Types.custom(true),
     shadows: choice<Shadows3D>("medium", ["off", "low", "medium", "high"], namedShadows),
+    /** How surfaces answer light, unless one says its own: as the real thing while unset. */
+    lighting: lightingEntry(),
     /** What stands near takes from the light all around, and what comes back off it. */
     indirect: indirectEntry(),
     tone: choice<ToneMapping3D | undefined>(undefined, ["neutral", "agx", "aces", "reinhard", "cineon", "linear", "none"]),
@@ -175,10 +178,11 @@ type ViewState = Values<typeof state> & { readonly fill: FillResolved[] };
  * post passes, a lens blur), what its `environment` and `fog` read, and what `extend` draws.
  * Pass the `extend` your render hands {@link draw}.
  */
-export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Partial<Pick<ViewState, "post" | "environment" | "fog" | "shadows" | "indirect" | "tone" | "ground" | "fStop">> = {}): void {
+export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Partial<Pick<ViewState, "post" | "environment" | "fog" | "shadows" | "indirect" | "lighting" | "tone" | "ground" | "fStop">> = {}): void {
     const sky = environmentData(s.environment);
     const air = s.fog && fogData(s.fog, 1);
     const scene = new Scene3D();
+    if (s.lighting) scene.lighting(s.lighting);
     standOn(scene, s);
     // Said to have none, too: a clip may draw the same things with them.
     if (!scene.shadowSettings()) scene.shadows({ enabled: false });
@@ -223,6 +227,7 @@ export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene
 function build(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => void): Scene3D | null {
     const scene = ctx.scene3D();
     const hasChildren = scene.ops().length > 0;
+    if (s.lighting && scene.lightingDescriptor() === null) scene.lighting(s.lighting);
     standOn(scene, s);
     if (s.tone !== undefined || s.exposure !== 0) scene.tone({ mapping: s.tone, exposure: s.exposure });
     if (!scene.ops().some((op) => op.kind === "light")) lightStage(scene, s.lights);

@@ -20,7 +20,7 @@ const signed = (index: unknown, privateKey = signer.privateKey) => {
     return JSON.stringify({ payload, signatures: [{ key: 'test', signature: sign('sha256', Buffer.from(payload), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64') }] });
 };
 
-const component = (key: string, extra = '') => `import { component2d, Graphics2D, Paint, Types } from "@motionscript/sdk/v2";
+const component = (key: string, extra = '') => `import { component2d, Graphics2D, Paint, Types } from "@motionscript/sdk/v1";
 export default component2d({
     key: "${key}",
     state: { ...Paint.state, tint: Types.color("#ff0000"), level: Types.number(1, { min: 0, max: 1 }) },

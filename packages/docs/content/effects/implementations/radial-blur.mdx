@@ -11,7 +11,7 @@ Averages the source along a path that radiates from (`'zoom'`) or circles (`'spi
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // Default: a centred zoom rush
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.radialBlur() })
@@ -44,7 +44,7 @@ Raise `samples` when a large `amount` starts showing individual ghosted copies i
 `amount` and `center` interpolate; `style` and `samples` snap at the midpoint.
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v2';
+import { Effects } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

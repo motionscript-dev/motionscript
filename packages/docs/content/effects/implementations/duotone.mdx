@@ -11,7 +11,7 @@ Remaps the content's luminance onto a two-color ramp: black becomes `shadows`, w
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // Default: a full black→white ramp (i.e. luminance)
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.duotone() })
@@ -43,7 +43,7 @@ The ramp colors' alpha is ignored — they name the two ends of a tone scale, no
 Both the ramp colors and `amount` interpolate, so you can cross-fade between palettes:
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

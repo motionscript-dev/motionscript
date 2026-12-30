@@ -6,7 +6,6 @@ import { LineChart } from "./line-chart";
 import { BarChart } from "./bar-chart";
 import { PieChart } from "./pie-chart";
 import { RadarChart } from "./radar-chart";
-import { RadialChart } from "./radial-chart";
 import { CHART_STYLE_PRESETS } from "./kit/style";
 import { draw } from "./tests/harness";
 
@@ -27,7 +26,6 @@ describe("the charts package's node types", () => {
         expect(registry.node("barChart")?.ctor).toBe(BarChart.node);
         expect(registry.node("pieChart")?.ctor).toBe(PieChart.node);
         expect(registry.node("radarChart")?.ctor).toBe(RadarChart.node);
-        expect(registry.node("radialChart")?.ctor).toBe(RadialChart.node);
     });
 
     it("publishes every command the component declares", () => {
@@ -212,17 +210,16 @@ describe("the charts package's node types", () => {
         expect(bar.data).toMatchObject({ kind: "dataset" });
         expect(bar.series).toMatchObject({ kind: "series" });
         expect(pie.data).toMatchObject({ kind: "dataset" });
-        for (const key of ["radarChart", "radialChart"]) expect(registry.describe(key)!.properties!.data, key).toMatchObject({ kind: "dataset" });
+        for (const key of ["radarChart"]) expect(registry.describe(key)!.properties!.data, key).toMatchObject({ kind: "dataset" });
     });
 
     it("declares the pie chart's centre flag as a property a host can read back", () => {
         const pie = registry.describe("pieChart")!.properties!;
         expect(pie.showCenter).toMatchObject({ animatable: false, kind: "boolean", default: true });
-        expect(registry.describe("radialChart")!.properties!.showCenter).toMatchObject({ animatable: false, kind: "boolean", default: true });
     });
 });
 
-const CHART_KEYS = ["lineChart", "barChart", "pieChart", "radarChart", "radialChart"] as const;
+const CHART_KEYS = ["lineChart", "barChart", "pieChart", "radarChart"] as const;
 
 const SAMPLE = {
     data: [

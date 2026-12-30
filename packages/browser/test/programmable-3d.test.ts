@@ -72,7 +72,7 @@ describe("3D user shaders", () => {
     it("read the scene behind, its depth, a sky and a mirror", async () => {
         const water = await open(probe((g3, ctx) => {
             ctx.environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(0.0, 0.0, 1.0); }"));
-            g3.plane({ width: 8, height: 8, position: [0, 0, -2], material: { shading: "unlit" }, fill: "#00ff00" });
+            g3.plane({ width: 8, height: 8, position: [0, 0, -2], material: { lighting: { type: "unlit" } }, fill: "#00ff00" });
             g3.plane({ width: 8, height: 8, material: Mat.shader("fn shade(in: SurfaceIn) -> vec4f { let d = step(1.5, scene_depth(in.screen) - in.depth); return vec4f(reflection(in.screen).a * 0.0 + d, scene_color(in.screen).g, sky_light(in.normal, 0.0).b, 1.0); }", { mirror: true }) });
         }));
         expect(middle(await water.frame(0))).toEqual([255, 255, 255]);
@@ -80,11 +80,11 @@ describe("3D user shaders", () => {
     });
 
     it("run post passes and bloom in linear light, and volumetric fog", async () => {
-        const post = await open(probe((g3) => g3.plane({ width: 8, height: 8, material: { shading: "unlit" }, fill: "#ffffff" })), { post: [Post.bloom({ threshold: 4 }), Post.shader("fn post(in: PostIn) -> vec4f { return vec4f(in.color.r, 0.0, 0.0, 1.0); }")] });
+        const post = await open(probe((g3) => g3.plane({ width: 8, height: 8, material: { lighting: { type: "unlit" } }, fill: "#ffffff" })), { post: [Post.bloom({ threshold: 4 }), Post.shader("fn post(in: PostIn) -> vec4f { return vec4f(in.color.r, 0.0, 0.0, 1.0); }")] });
         expect(middle(await post.frame(0))).toEqual([255, 0, 0]);
         const fog = await open(probe((g3, ctx) => {
             ctx.fog(Fog.volume("fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = 50.0; m.albedo = vec3f(0.0); m.emission = vec3f(0.0, 0.0, 1.0); return m; }"));
-            g3.plane({ width: 8, height: 8, material: { shading: "unlit" }, fill: "#ffffff" });
+            g3.plane({ width: 8, height: 8, material: { lighting: { type: "unlit" } }, fill: "#ffffff" });
         }));
         const [r, , b] = middle(await fog.frame(0));
         expect(b).toBeGreaterThan(240);
@@ -116,7 +116,7 @@ describe("3D user shaders", () => {
                 buffers: { verts: Gpu.buffer({ type: "V", count: 3 }) },
                 passes: [Gpu.kernel("@compute @workgroup_size(3) fn tri(@builtin(global_invocation_id) id: vec3u) { let p = array<vec3f, 3>(vec3f(-4.0, -4.0, 0.0), vec3f(4.0, -4.0, 0.0), vec3f(0.0, 6.0, 0.0)); verts[id.x] = V(p[id.x], vec3f(0.0, 0.0, 1.0), vec2f(0.0)); }", { over: "verts" })],
             });
-            g3.mesh(Geo.gpu({ vertices: p.buffers.verts }), { material: Mat.lit({ shading: "unlit", fill: "#ff00ff" }) });
+            g3.mesh(Geo.gpu({ vertices: p.buffers.verts }), { material: Mat.lit({ lighting: { type: "unlit" }, fill: "#ff00ff" }) });
         }));
         expect(middle(await mesh.frame(0))).toEqual([255, 0, 255]);
         expect([...c.issues, ...mesh.issues]).toEqual([]);
@@ -124,7 +124,7 @@ describe("3D user shaders", () => {
 
     it("say what a shader got wrong, with its place and node, and draw the rest", async () => {
         const c = await open(probe((g3) => {
-            g3.plane({ width: 8, height: 8, material: { shading: "unlit" }, fill: "#00ff00" });
+            g3.plane({ width: 8, height: 8, material: { lighting: { type: "unlit" } }, fill: "#00ff00" });
             g3.plane({ width: 1, height: 1, position: [0, 0, 1], material: Mat.shader("fn shade(in: SurfaceIn) -> vec4f {\n    return nope;\n}") });
         }));
         expect(middle(await c.frame(0))).toEqual([0, 255, 0]);

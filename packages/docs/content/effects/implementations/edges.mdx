@@ -11,7 +11,7 @@ Replaces the content with the magnitude of its own gradient: flat areas go black
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // Default: a monochrome Sobel at full strength
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.edges() })
@@ -49,7 +49,7 @@ Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.edges({ strength: 2, c
 `strength` interpolates; `kernel` and `colored` snap at the midpoint (an intermediate kernel would be meaningless).
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

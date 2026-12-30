@@ -1,3 +1,4 @@
+import type { LightingData3D } from "./lighting";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import type { Vector3 } from "./vector3";
@@ -28,7 +29,7 @@ export interface MaterialCommon3D {
     wireframe?: boolean;
     /** **Structural.** How the colour combines with the framebuffer. */
     blend?: Blend3D;
-    /** **Structural.** Bring its light onto the screen with the scene's, by its tone mapping and exposure. Default true for what is lit; `shading: "unlit"`, lines, points and sprites take no light, and are the very colour they say. */
+    /** **Structural.** Bring its light onto the screen with the scene's, by its tone mapping and exposure. Default true for what is lit; `Lighting.unlit()`, lines, points and sprites take no light, and are the very colour they say. */
     toneMapped?: boolean;
 
     /** Write to the depth buffer. **Derived unless stated**: a blended surface doesn't write depth and an opaque one does (three defaults `true`, so a translucent mesh would occlude what's drawn after it). Set it for a translucent surface that should occlude. */
@@ -40,9 +41,6 @@ export interface MaterialCommon3D {
     polygonOffsetFactor?: number;
     polygonOffsetUnits?: number;
 }
-
-/** How a surface answers light: `"lit"` as the real thing, `"toon"` in flat bands, `"unlit"` its own colour whatever the light. */
-export type Shading3D = "lit" | "toon" | "unlit";
 
 /** A clear layer on top: lacquer, car paint, varnish, a wet surface. */
 export interface Coat3D {
@@ -203,10 +201,8 @@ export interface MaterialOptions3D extends MaterialCommon3D {
     ior?: number;
     /** Multiplies the light it takes from the environment. Default 1. */
     environment?: number;
-    /** Default `"lit"`. */
-    shading?: Shading3D;
-    /** A toon surface's light, dark to bright from left to right. Unset is two bands. */
-    ramp?: Texture3D;
+    /** How it answers light, in place of the scene's: `Lighting.toon({ ramp })`, `Lighting.unlit()`. Unset is the scene's, which is realistic unless it says. */
+    lighting?: LightingData3D;
     /** **Structural.** One normal a triangle: facets. */
     flat?: boolean;
 }
@@ -233,7 +229,7 @@ export interface LitMaterial3D extends MaterialBasics3D, MaterialOptions3D {
 
 /**
  * What a {@link MaterialLayer3D} is made of: everything of a surface that can differ from one point to the next. A mesh
- * has one shape, one plane it mirrors and one way of being shaded, so `relief.height`, `mirror`, `shading` and the like
+ * has one shape, one plane it mirrors and one lighting, so `relief.height`, `mirror`, `lighting` and the like
  * are the mesh's own.
  */
 export type LayerMaterial3D = Pick<LitMaterial3D,

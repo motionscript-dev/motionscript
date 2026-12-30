@@ -105,12 +105,6 @@ function boundsShape<const K extends string>(key: K, kind: ShapeOutlineKind) {
 
 export const Triangle = boundsShape("triangle", "triangle");
 export const RightTriangle = boundsShape("rightTriangle", "rightTriangle");
-/** @deprecated Use a `polygon` of 5 sides, which is regular rather than stretched to its box. Remove in 3.0.0. */
-export const Pentagon = boundsShape("pentagon", "pentagon");
-/** @deprecated Use a `polygon` of 6 sides, which is regular rather than stretched to its box. Remove in 3.0.0. */
-export const Hexagon = boundsShape("hexagon", "hexagon");
-/** @deprecated Use a `polygon` of 8 sides, which is regular rather than stretched to its box. Remove in 3.0.0. */
-export const Octagon = boundsShape("octagon", "octagon");
 
 export const Star = component2d({
     key: "star",
@@ -135,9 +129,6 @@ export type PathShape = NodeOf<typeof PathShape>;
 export type Path = NodeOf<typeof Path>;
 export type Triangle = NodeOf<typeof Triangle>;
 export type RightTriangle = NodeOf<typeof RightTriangle>;
-export type Pentagon = NodeOf<typeof Pentagon>;
-export type Hexagon = NodeOf<typeof Hexagon>;
-export type Octagon = NodeOf<typeof Octagon>;
 export type Star = NodeOf<typeof Star>;
 
 // What code building a shape names its props as. A call's own type is `CallProps<typeof Rect>`.

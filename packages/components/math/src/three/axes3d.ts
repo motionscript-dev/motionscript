@@ -24,7 +24,7 @@ import {
     type Node3D as _Node3D,
     type Node3DProps as _Node3DProps,
     type NormalizedColor as _NormalizedColor,
-    type Shading3D as _Shading3D,
+    type LightingData3D as _LightingData3D,
     type StageShader3D as _StageShader3D,
     type Stroke as _Stroke,
     type StrokeResolved as _StrokeResolved,

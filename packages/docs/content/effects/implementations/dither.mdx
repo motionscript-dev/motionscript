@@ -16,7 +16,7 @@ Ordered dithering: quantizes to a few tones per channel, but offsets each pixel'
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // Default: 1-bit per channel through a 4×4 matrix
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.dither() })
@@ -53,7 +53,7 @@ Bigger matrices carry more distinct threshold levels, so the pattern is finer an
 `levels` and `scale` interpolate; `matrix`, `monochrome` and `noise` snap at the midpoint (two threshold fields have no meaningful blend).
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

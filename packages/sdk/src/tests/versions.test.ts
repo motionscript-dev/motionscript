@@ -7,18 +7,15 @@ const here = dirname(fileURLToPath(import.meta.url));
 const load = (path: string): Promise<Record<string, unknown>> =>
     import(/* @vite-ignore */ pathToFileURL(resolve(here, path)).href) as Promise<Record<string, unknown>>;
 
-// The latest version of each path is its bare path exactly: the same names, the same values. `/v1` has beside them the
-// names of its own that are gone, which say so. Core's `sdk/tests/versions.test.ts` holds what each promises.
+// Each versioned path is its bare path exactly: the same names, the same values. Core's `sdk/tests/versions.test.ts`
+// holds what each promises.
 describe.each([
-    ["./v1", "../v1.ts", "../index.ts", ["evaluateRoundedBox", "segmentsOf"]],
-    ["./v1/component", "../v1-component.ts", "../component.ts", []],
-    ["./v2", "../v2.ts", "../index.ts", []],
-    ["./v2/component", "../v2-component.ts", "../component.ts", []],
-])("%s", (_subpath, versionedPath, latestPath, gone) => {
-    it("hands out what the bare path does, and what it alone promised", async () => {
+    ["./v1", "../v1.ts", "../index.ts"],
+    ["./v1/component", "../v1-component.ts", "../component.ts"],
+])("%s", (_subpath, versionedPath, latestPath) => {
+    it("hands out what the bare path does", async () => {
         const [versioned, latest] = await Promise.all([load(versionedPath), load(latestPath)]);
-        expect(Object.keys(versioned).sort()).toEqual([...Object.keys(latest), ...gone].sort());
+        expect(Object.keys(versioned).sort()).toEqual(Object.keys(latest).sort());
         for (const name of Object.keys(latest)) expect(versioned[name], name).toBe(latest[name]);
-        for (const name of gone) expect(versioned[name], name).toThrow(/no longer in the engine/);
     }, 60_000);
 });

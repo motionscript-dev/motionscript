@@ -671,10 +671,10 @@ export function encodeScene3D(
         w.u(bound ? 1 : 0);
         if (bound) writePicture(w, t, colorTexels(t), textures);
     }, gpuSampler, report);
-    const glass: NonNullable<MaterialContext["glass"]> = { any: false };
+    const glass: NonNullable<MaterialContext["glass"]> = { any: false }, lighting = scene.lightingDescriptor();
     const root: ShaderScope3D = { node: "", time: scene.elapsed ?? 0 };
     const at: ShaderScope3D[] = [root];
-    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, report, glass, here: (t) => isHere(t, host) });
+    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, lighting, report, glass, here: (t) => isHere(t, host) });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
     let within: NodeScope = { node: "", above: null, names: new Set(), solid: false, unknown: false, depth: 0, drew: [] };

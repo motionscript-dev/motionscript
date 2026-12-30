@@ -1,3 +1,4 @@
+import type { LightingData3D } from "./lighting";
 import type { Graphics3D } from "./graphics3d";
 import type { CameraData3D } from "./camera";
 import type { LightData3D } from "./light";
@@ -62,6 +63,8 @@ export abstract class RenderContext3D {
     abstract shadows(settings?: Shadows3D): void;
     /** Set tone mapping and exposure. */
     abstract tone(settings: ToneSettings3D): void;
+    /** Set how every surface that says no `lighting` of its own answers light (`Lighting.toon()`); `null` for as the real thing. */
+    abstract lighting(lighting: LightingData3D | null): void;
     /** Append post-processing passes, applied in order after the scene renders. */
     abstract post(effects: PostEffect3D | readonly PostEffect3D[]): void;
 }

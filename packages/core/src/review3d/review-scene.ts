@@ -1,3 +1,4 @@
+import { Lighting } from "@/render3d/lighting";
 import { cameraOrbit, orbitOf } from "@/attributes/render3d/orbit";
 import { resolveCameraPlacement, type CameraData3D, type Lens3D } from "@/render3d/camera";
 import { Graphics3D, type Graphics3DOp, type MaterialParts3D } from "@/render3d/graphics3d";
@@ -163,10 +164,10 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
 function lookMaterials(look: Exclude<SceneLook3D, "real">, index: number): ((source: Material3D) => Material3D)[] {
     if (look === "clay") return [(source) => plain3D({ type: "lit", fill: CLAY, roughness: 0.85, metalness: 0, ...shapeOf(source) })];
     if (look === "normals") return [(source) => ({ type: "normal", ...pick(shapeOf(source), ["faces", "flat", "visible", "alphaTest"]), toneMapped: false }) as Material3D];
-    if (look === "parts") return [(source) => plain3D({ type: "lit", shading: "unlit", fill: partColor(index), ...shapeOf(source), toneMapped: false })];
+    if (look === "parts") return [(source) => plain3D({ type: "lit", lighting: Lighting.unlit(), fill: partColor(index), ...shapeOf(source), toneMapped: false })];
     return [
-        (source) => plain3D({ type: "lit", shading: "unlit", fill: WIRE_BODY, ...shapeOf(source), toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
-        (source) => plain3D({ type: "lit", shading: "unlit", fill: WIRE, ...shapeOf(source), toneMapped: false, wireframe: true, opacity: 0.55, depthWrite: false }),
+        (source) => plain3D({ type: "lit", lighting: Lighting.unlit(), fill: WIRE_BODY, ...shapeOf(source), toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+        (source) => plain3D({ type: "lit", lighting: Lighting.unlit(), fill: WIRE, ...shapeOf(source), toneMapped: false, wireframe: true, opacity: 0.55, depthWrite: false }),
     ];
 }
 

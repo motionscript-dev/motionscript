@@ -26,7 +26,6 @@ import { ringFills } from "./kit/polar"
 import { partOf, partsOf, plotOf } from "./kit/tests/parts"
 import { ChartLine, lineChartDomains, type LineChart } from "./line-chart"
 import { PieRing, pieArcs, resolvePieSlices, type PieChart } from "./pie-chart"
-import { RadialRings, type RadialChart } from "./radial-chart"
 import { RadarSeries, type RadarChart } from "./radar-chart"
 import { verticalMarkers } from "./tests/harness"
 
@@ -103,7 +102,6 @@ const SERIES = [
 const LINE = { data: ROWS, xField: "month", series: SERIES }
 const BAR = { data: ROWS, categoryField: "month", series: SERIES }
 const PIE = { data: ROWS, categoryField: "month", valueField: "share" }
-const RADIAL = { data: ROWS, categoryField: "month", valueField: "revenue" }
 const RADAR = { data: ROWS, categoryField: "month", series: SERIES }
 
 /** The first channel of a fill's first layer: enough to tell a colour between two others. */
@@ -579,24 +577,6 @@ describe("a pie chart's ring and legend", () => {
     chart.set({ style: { seriesFills: ["#ff0000", "#00ff00", "#0000ff"] } })
     expect(ringFills(ring.slices)).toEqual(["#ff0000", "#00ff00", "#0000ff"].map((color) => fillOps.resolve(color)))
     expect(ring.slices).toEqual(slices())
-  })
-})
-
-describe("a radial chart's commands, from a document", () => {
-  it("keeps the centre summary clear until revealCenter, and clears it again on a seek back", () => {
-    const seek = play<RadialChart>(
-      clipDoc("radialChart", { ...RADIAL, showCenter: false, centerLabel: "42" }, [{ type: "revealCenter", at: 1, duration: 0.6 }])
-    )
-    const center = (time: number) => partOf(seek(time), RadialRings)!.centerReveal
-    expect(center(0)).toBe(0)
-    expect(center(1.3)).toBeCloseTo(0.5)
-    expect(center(2)).toBe(1)
-    expect(center(0.5)).toBe(0)
-  })
-
-  it("tweens the palette the rings are drawn in through a to command on style", () => {
-    const seek = play<RadialChart>(clipDoc("radialChart", { ...RADIAL, style: { seriesFills: ["#000000"] } }, TO_PALETTE as never))
-    expectTween((time) => red(partOf(seek(time), RadialRings)!.rows[0].fill))
   })
 })
 

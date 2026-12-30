@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
-import { Mesh3D, Box3D, Capsule3D, Circle3D, Cone3D, Cylinder3D, Extrude3D, Lathe3D, Plane3D, Polyhedron3D, Ring3D, Sphere3D, Torus3D, TorusKnot3D, Tube3D } from "@/components/builtins/three/three";
+import { Mesh3D, Box3D, Capsule3D, Circle3D, Cone3D, Cylinder3D, Extrude3D, Lathe3D, Plane3D, Polyhedron3D, Ring3D, Sphere3D, Torus3D, Tube3D } from "@/components/builtins/three/three";
 import { Mat } from '@/render3d/builders';
 import type { LitMaterial3D } from '@/render3d/material';
 import { resolveLitMaterial3D } from '@/render3d/material-lit';
@@ -72,7 +72,7 @@ describe('Mesh3D', () => {
         expect(() => new Mesh3D({}).set({ coat: {} } as never)).toThrow('change it with `materialTo`');
     });
 
-    it('stops at an entry engine 1 had, naming what to write', () => {
+    it('stops at an entry other engines have, naming what to write', () => {
         const old = { geometry: Solid.box(), clearcoat: 1 } as never;
         expect(() => new Mesh3D(old)).toThrow('has no `clearcoat`: it is now `material: { coat: { amount } }`.');
         expect(() => new Mesh3D({}).set({ normalMap: 'n.png' } as never)).toThrow('material: { maps: { normal } }');
@@ -99,7 +99,6 @@ describe('the geometry nodes', () => {
         ['Cylinder3D', () => new Cylinder3D(), Solid.cylinder({ segments: 64 })],
         ['Cone3D', () => new Cone3D(), Solid.cone({ segments: 64 })],
         ['Torus3D', () => new Torus3D(), Solid.torus({ segments: [32, 96] })],
-        ['TorusKnot3D', () => new TorusKnot3D(), Solid.torusKnot()],
         ['Circle3D', () => new Circle3D(), Solid.circle({ segments: 64 })],
         ['Ring3D', () => new Ring3D(), Solid.ring({ segments: 64 })],
         ['Capsule3D', () => new Capsule3D(), Solid.capsule({ segments: [64, 16] })],
@@ -111,8 +110,8 @@ describe('the geometry nodes', () => {
         expect(meshOf(make()).geometry).toEqual(expected);
     });
 
-    it('covers the 11 geometry nodes that draw with no parameter set', () => {
-        expect(cases).toHaveLength(11);
+    it('covers the 10 geometry nodes that draw with no parameter set', () => {
+        expect(cases).toHaveLength(10);
     });
 
     it('draws no extrusion, lathe or tube until it has an outline or points to sweep', () => {
@@ -141,8 +140,6 @@ describe('the geometry nodes', () => {
             Solid.cone({ radius: 2, height: 4, segments: [12, 3], capped: false, startAngle: 0, sweep: 180 })],
         ['Torus3D', () => new Torus3D({ radius: 3, thickness: 0.5, segments: [8, 24], startAngle: 0, sweep: 270 }),
             Solid.torus({ radius: 3, thickness: 0.5, segments: [8, 24], startAngle: 0, sweep: 270 })],
-        ['TorusKnot3D', () => new TorusKnot3D({ radius: 2, thickness: 0.2, segments: [32, 6], windings: [3, 5] }),
-            Solid.torusKnot({ radius: 2, thickness: 0.2, segments: [32, 6], windings: [3, 5] })],
         ['Circle3D', () => new Circle3D({ radius: 2, segments: 12, startAngle: 30, sweep: 120 }),
             Solid.circle({ radius: 2, segments: 12, startAngle: 30, sweep: 120 })],
         ['Ring3D', () => new Ring3D({ radius: 2, innerRadius: 1, segments: [16, 2], startAngle: 0, sweep: 90 }),

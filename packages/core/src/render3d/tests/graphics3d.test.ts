@@ -73,10 +73,10 @@ describe('Graphics3D', () => {
             .toEqual({ type: 'lit', fill: 'blue', roughness: 0.4, coat: {} });
     });
 
-    it('leaves out what engine 1 had, naming what to write', () => {
+    it('leaves out what other engines have, naming what to write', () => {
         expect(new Graphics3D().box({ unlit: true, width: 2, normalMap: 'n.png' } as never).ops()[0]).toMatchObject({
             geometry: Solid.box({ width: 2 }),
-            strays: { unlit: 'A mesh has no `unlit`: write `material: { shading: "unlit" }`.', normalMap: 'A mesh has no `normalMap`: it is now `material: { maps: { normal } }`.' },
+            strays: { unlit: 'A mesh has no `unlit`: how a mesh answers light is its `lighting`: `Lighting.unlit()`, or `Lighting.toon({ ramp })`.', normalMap: 'A mesh has no `normalMap`: it is now `material: { maps: { normal } }`.' },
         });
         expect(() => (Mat as unknown as { physical(): void }).physical()).toThrow('Mat.lit(');
         expect(Object.keys(Mat)).not.toContain('physical');
@@ -518,9 +518,6 @@ describe('evaluateParametric', () => {
         });
     });
 
-    it('says what took the place of a revision', () => {
-        expect(() => Geo.parametric({ segments: 1, vertex: () => [0, 0, 0], revision: 1 } as never)).toThrow('write `changes: [ … ]`');
-    });
 });
 
 describe('3D math', () => {

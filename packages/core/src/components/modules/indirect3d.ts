@@ -2,6 +2,7 @@ import type { Type } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { optionalNumber } from "@/components/modules/three-entries";
 import { fitting3D } from "@/render3d/fits3d";
+import { REALISTIC, type LightingData3D } from "@/render3d/lighting";
 import { isLitMaterial3D } from "@/render3d/material-lit";
 import type { Scene3D } from "@/render3d/scene3d";
 import { resolveIndirect3D, type Indirect3D, type MovingIndirect3D, type ToneMapping3D } from "@/render3d/scene-settings";
@@ -14,14 +15,14 @@ import { INDIRECT_FITS } from "./stage-kinds3d";
  * `scene` is drawn in real light.
  */
 export function indirectOf(asked: Indirect3D | undefined, tone: ToneMapping3D | undefined, scene?: Scene3D): Indirect3D {
-    return asked ?? (tone !== "none" && (scene === undefined || scene.ops().some(inRealLight)));
+    return asked ?? (tone !== "none" && (scene === undefined || scene.ops().some((op) => inRealLight(op, scene.lightingDescriptor()))));
 }
 
-function inRealLight(op: ReturnType<Scene3D["ops"]>[number]): boolean {
+function inRealLight(op: ReturnType<Scene3D["ops"]>[number], lighting: LightingData3D | null): boolean {
     if (op.kind === "model") return true;
     if (op.kind !== "mesh" && op.kind !== "instances") return false;
     const { material } = op;
-    return isLitMaterial3D(material) ? (material.shading ?? "lit") === "lit" : material.type === "surface";
+    return isLitMaterial3D(material) ? (material.lighting ?? lighting ?? REALISTIC).type === "realistic" : material.type === "surface";
 }
 
 /** Its settings as numbers: none of it at 0. */

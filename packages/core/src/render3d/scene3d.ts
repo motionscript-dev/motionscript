@@ -1,3 +1,4 @@
+import { lightingOf, type LightingData3D } from "./lighting";
 import { DRAWABLE_KINDS, Graphics3D, type Graphics3DOp } from "./graphics3d";
 import { RenderContext3D, type Node3DRenderState } from "./render-context3d";
 import type { CameraData3D, OrthographicCameraData3D, PerspectiveCameraData3D } from "./camera";
@@ -54,6 +55,7 @@ export class Scene3D extends RenderContext3D {
     private _ground: number | "auto" | null = null;
     private _indirect: MovingIndirect3D | null = null;
     private _tone: ToneSettings3D | null = null;
+    private _lighting: LightingData3D | null = null;
     private _post: PostEffect3D[] = [];
     /** Open `push` count, so {@link assertBalanced} can report a leak. */
     private _depth = 0;
@@ -77,14 +79,14 @@ export class Scene3D extends RenderContext3D {
     readonly issues: RenderIssue[] = [];
 
     override recorded(id: string, record: () => void, told: (error: unknown) => string): void {
-        const { _camera, _fog, _environment, _shadows, _ground, _tone } = this;
+        const { _camera, _fog, _environment, _shadows, _ground, _tone, _lighting } = this;
         const [ops, post] = [this._ops.length, this._post.length];
         try {
             record();
         } catch (error) {
             // The runtime loads what a picture that isn't here names, and draws again.
             if (error instanceof AssetNotLoadedError) throw error;
-            Object.assign(this, { _camera, _fog, _environment, _shadows, _ground, _tone });
+            Object.assign(this, { _camera, _fog, _environment, _shadows, _ground, _tone, _lighting });
             this._ops.length = ops;
             this._post.length = post;
             this.issues.push({ kind: "data", feature: "3d:component", lacks: "object", message: told(error), nodeId: id });
@@ -167,6 +169,11 @@ export class Scene3D extends RenderContext3D {
         return this;
     }
 
+    override lighting(lighting: LightingData3D | null): this {
+        this._lighting = lightingOf(lighting) ?? null;
+        return this;
+    }
+
     override post(effects: PostEffect3D | readonly PostEffect3D[]): this {
         this._post.push(...(Array.isArray(effects) ? (effects as PostEffect3D[]) : [effects as PostEffect3D]));
         return this;
@@ -207,6 +214,10 @@ export class Scene3D extends RenderContext3D {
     toneSettings(): ToneSettings3D | null {
         return this._tone;
     }
+    /** How what says no `lighting` of its own answers light; `null` for as the real thing. */
+    lightingDescriptor(): LightingData3D | null {
+        return this._lighting;
+    }
     postEffects(): readonly PostEffect3D[] {
         return this._post;
     }
@@ -240,6 +251,7 @@ export class Scene3D extends RenderContext3D {
         seen._ground = this._ground;
         seen._indirect = this._indirect;
         seen._tone = this._tone;
+        seen._lighting = this._lighting;
         return seen.camera(camera);
     }
 

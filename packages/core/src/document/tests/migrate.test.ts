@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ClipInstance } from "@/runtime/clip-instance";
+import { solidOf, Solid } from "@/render3d/solid/solid";
 import { runtimeScope } from "@/runtime/document.fixtures";
 import { resolveProjectDocument } from "@/runtime/session";
 
@@ -25,8 +26,8 @@ const project = (clip: object, over: Record<string, unknown> = {}): ProjectDocum
 
 describe("a document's format version", () => {
     it("started again at 1, so nothing a 0.x engine wrote is read, and has a step for each format since", () => {
-        expect(DOCUMENT_FORMAT_VERSION).toBe(5);
-        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4]);
+        expect(DOCUMENT_FORMAT_VERSION).toBe(6);
+        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4, 5]);
     });
 
     it("is its formatVersion, or the current one when it has none", () => {
@@ -218,6 +219,47 @@ describe("format 3 to 4: the strengths of 3D lights", () => {
     });
 });
 
+describe("format 5 to 6: lighting, and the parts that were presets of others", () => {
+    const row = (type: string, props: object, id = "a") => ({ id, type, parentId: null, layerOrder: 0, props });
+    const migrated = (nodes: object[], commands: object[] = []) =>
+        migrateDocument({ ...still({ formatVersion: 5 }), kind: "composition", nodes, commands } as never) as unknown as { document: { nodes: { type: string; props: unknown }[]; commands: { args: unknown }[] }; changes: unknown[] };
+
+    it("says a material's shading as its lighting, wherever a material is", () => {
+        const bands = { type: "data", data: [0, 255] };
+        const { document, changes } = migrated([
+            row("box3d", { fill: "red", shading: "unlit" }),
+            row("mesh3d", { material: { shading: "toon", ramp: bands }, parts: { lid: { shading: "lit" } } }, "b"),
+            row("geoGlobe", { shading: "flat", finish: { shading: "unlit" } }, "c"),
+        ], [{ id: "c1", type: "materialTo", targetId: "b", at: 0, args: { material: { shading: "unlit" } } }]);
+        expect(document.nodes.map((n) => n.props)).toEqual([
+            { fill: "red", lighting: { type: "unlit" } },
+            { material: { lighting: { type: "toon", ramp: bands } }, parts: { lid: { lighting: { type: "realistic" } } } },
+            { shading: "flat", finish: { lighting: { type: "unlit" } } },
+        ]);
+        expect(document.commands[0].args).toEqual({ material: { lighting: { type: "unlit" } } });
+        expect(changes).toHaveLength(4);
+    });
+
+    it("draws a part that is gone as the one it was made of", () => {
+        const { document } = migrated([
+            row("hexagon", { width: 80 }), row("torus-knot3d", { x: 1, radius: 2, windings: [3, 5] }, "b"),
+            row("numberPlane", { xRange: [0, 4], grid: false }, "c"), row("latexMatrix", { entries: [["1", "0"], ["0", "1"]], brackets: "round", fontSize: 40 }, "d"),
+        ]);
+        expect(document.nodes.map(({ type, props }) => [type, props])).toEqual([
+            ["polygon", { width: 80, sides: 6 }],
+            ["mesh3d", { x: 1, geometry: { type: "solid", v: 1, root: "torusKnot", nodes: { torusKnot: { op: "torusKnot", radius: 2, windings: [3, 5] } } } }],
+            ["axes2d", { squareUnits: true, stroke: { weight: 2, fill: "#9ca3af", align: "center" }, xRange: [0, 4] }],
+            ["latex", { fontSize: 40, latex: String.raw`\begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}` }],
+        ]);
+        const { geometry } = document.nodes[1].props as { geometry: never };
+        expect(solidOf(geometry).bounds).toEqual(Solid.torusKnot({ radius: 2, windings: [3, 5] }).bounds);
+    });
+
+    it("leaves a document with none of it", () => {
+        expect(migrated([row("rect", { fill: "red" })]).changes).toEqual([]);
+    });
+});
+
 describe("format 4 to 5: a 3D graph is an object in a scene", () => {
     const row = (id: string, type: string, parentId: string | null, props: object = {}) => ({ id, type, parentId, layerOrder: 0, props });
     const migrated = (nodes: object[], commands: object[] = []) => {
@@ -231,9 +273,10 @@ describe("format 4 to 5: a 3D graph is an object in a scene", () => {
         const { nodes, changes } = migrated([row("g", "axes3d", null, { x: 40, width: 800, distance: 14, xRange: [0, 5], color: "red" })]);
         expect(nodes).toEqual([
             row("g", "canvas3d", null, { x: 40, width: 800, distance: 14, ground: false, tone: "none", indirect: false }),
-            row("g-graph", "axes3d", "g", { material: { shading: "unlit" }, xRange: [0, 5], fill: "red" }),
+            row("g-graph", "axes3d", "g", { material: { lighting: { type: "unlit" } }, xRange: [0, 5], fill: "red" }),
         ]);
-        expect(changes).toHaveLength(1);
+        // The step, and the next one, which says its lighting.
+        expect(changes).toHaveLength(2);
     });
 
     it("rules it with a stroke where it had a grid", () => {

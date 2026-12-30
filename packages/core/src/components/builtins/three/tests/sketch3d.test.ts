@@ -71,7 +71,7 @@ describe('Sketch3D', () => {
         const drawn = ink(make({ strokes: [LINE, { ...LINE, pen: 'marker' }, LINE] }));
         expect(drawn.map((m) => m.material.opacity)).toEqual([1, 0.4, 1]);
         for (const { material, transform } of drawn) {
-            expect(material).toMatchObject({ shading: 'unlit', transparent: true, depthWrite: false });
+            expect(material).toMatchObject({ lighting: { type: 'unlit' }, transparent: true, depthWrite: false });
             expect(transform).toMatchObject({ shadow: false });
         }
     });

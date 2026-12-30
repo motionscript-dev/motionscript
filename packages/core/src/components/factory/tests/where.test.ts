@@ -142,13 +142,12 @@ describe("a point on another 3D node", () => {
         expect(drawn.ops().filter((op) => op.kind === "camera")).toHaveLength(2);
     });
 
-    it("says what to write for a flat point, and for `frame`", () => {
+    it("says what to write for a flat point", () => {
         const issues = (asked: typeof ask) => {
             ask = asked;
             return scene([new Box3D({ id: "land" } as never), new Asker({ on: "land" } as never)]).issues.map((i) => i.message).join();
         };
         expect(issues((on) => on.toHere({ x: 0, y: 0 }))).toContain("In 3D, toHere takes a point as [x, y, z].");
-        expect(issues((on) => on.frame.x)).toContain("write `toHere([0, 0, 0])`");
     });
 });
 

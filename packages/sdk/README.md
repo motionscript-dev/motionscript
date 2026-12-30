@@ -180,15 +180,12 @@ core but exported as a type here: named, never constructed.
 
 ### Versioned paths
 
-`./v2` and `./v2/component` are the v2 component API, today exactly `.` and
-`./component`. A custom component imports `@motionscript/sdk/v2` (and each kit's
-`@motionscript/<kit>/v2`); a bare `@motionscript/sdk` means the latest API, for
-npm users who follow the newest release. `./v1` is for components written for
-engine 1: the same engine, so a page still runs one core and `instanceof` holds.
-2D and audio are as they were; 3D starts again at `/v2`, and through `/v1` a 3D
-name or value that is gone throws, saying what to write instead. A version only
-grows: a name may join it, but removing or renaming one needs the next, and
-core's `src/sdk/tests/versions.test.ts` fails if one goes.
+`./v1` and `./v1/component` are the component API, today exactly `.` and
+`./component`. A custom component imports `@motionscript/sdk/v1` (and each kit's
+`@motionscript/<kit>/v1`); a bare `@motionscript/sdk` means the latest API, for
+npm users who follow the newest release. A version only grows: a name may join
+it, but removing or renaming one needs the next, and core's
+`src/sdk/tests/versions.test.ts` fails if one goes.
 `src/tests/versions.test.ts` here checks what each path hands out.
 
 The types and values resolve through core's built `dist/`, so nothing imports
@@ -224,7 +221,7 @@ once it is handed to an engine. Calling `Gauge({ value: 0.4 })` builds one in
 code, typed by its entries. No decorators and no JSX are needed: a component
 compiles with plain TypeScript. Built into your own app, it can import the
 bare `@motionscript/sdk` and move with each release; a custom component that a
-host loads as source imports `@motionscript/sdk/v2` instead (see
+host loads as source imports `@motionscript/sdk/v1` instead (see
 [Versioned paths](#versioned-paths)). The guide is the
 [custom node docs](https://motionscript.dev/docs/custom-node/introduction).
 

@@ -12,4 +12,6 @@ Migration: a stored document needs nothing. Format 5 puts each older `axes3d` in
 
 `axes2d` takes what `numberPlane` had: `gridStroke`, `minorStroke`, `minorDivisions`, `matrix`, `warp` and `ghost`, with `transformTo` and `warpTo`. It draws no grid until it has a `gridStroke`.
 
-Deprecated, to be removed in 3.0.0: `numberPlane` (an `axes2d` with a `gridStroke`), `latexMatrix` (a `latex` with a `bmatrix`), `tracedPath` (a `functionPlot` with `domainTo`), `dropLines`, `angleMark`, `networkGraph`, `sampleSpace`, `radialChart`, `torus-knot3d`, `pentagon`, `hexagon` and `octagon` (a `polygon`, which is regular rather than stretched to its box). All of them stay registered and draw as before.
+**Breaking:** twelve parts that another one draws are gone: `numberPlane` (an `axes2d` with a `gridStroke`), `latexMatrix` (a `latex` with a `bmatrix`), `pentagon`, `hexagon` and `octagon` (a `polygon`, which is regular rather than stretched to its box), `torus-knot3d` (a `mesh3d` of `Solid.torusKnot()`), `tracedPath` (a `functionPlot` with `domainTo`), `dropLines`, `angleMark`, `networkGraph`, `sampleSpace` and `radialChart` (shapes of your own). So is `frame` on a node reference: ask it `toHere` and `fromHere`.
+
+Migration: format 6 turns the first six into what draws them now. A stored `tracedPath`, `dropLines`, `angleMark`, `networkGraph`, `sampleSpace` or `radialChart` has to be drawn another way.

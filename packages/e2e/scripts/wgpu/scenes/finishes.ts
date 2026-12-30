@@ -25,7 +25,7 @@ export default scene((stage) => {
         stage.add(el(Ellipse, { x, y: 50, width: 120, height: 110, fill, finish }));
         stage.add(
             el(Canvas3D, {
-                x, y: -130, width: 156, height: 240, orbit: 90, elevation: 20, zoom: 5.5, fov: 40,
+                x, y: -130, width: 156, height: 240, orbit: 90, elevation: 20, distance: 5.5, fov: 40,
                 lights: [{ type: 'sky', intensity: 0.6 }, { type: 'sun', intensity: 2.6, orbit: 130, elevation: 45, shadow: true }],
                 children: [
                     el(Sphere3D, { position: [0, 0.85, 0], radius: 0.8, fill, finish }),

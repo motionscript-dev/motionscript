@@ -65,7 +65,7 @@ export default defineConfig([
     // Barrel files legitimately re-export from other modules — exempt them from
     // the barrel-import restriction (every other rule still applies). `v1.ts` is
     // the same barrel under its versioned path.
-    files: ["**/index.ts", "src/v1.ts", "src/v2.ts"],
+    files: ["**/index.ts", "src/v1.ts"],
     rules: {
       "import-x/no-internal-modules": "off",
     },

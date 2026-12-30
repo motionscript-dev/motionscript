@@ -71,7 +71,7 @@ describe.skipIf(!adapter)("glass", () => {
 
     it("bends light alike however far off an orthographic camera is", { timeout: 60_000 }, async () => {
         const one = lab();
-        const stripes = Mat.lit({ shading: "unlit", maps: { color: picture(64, (x) => (x % 16 < 8 ? [255, 255, 255] : [0, 0, 0])) } });
+        const stripes = Mat.lit({ lighting: { type: "unlit" }, maps: { color: picture(64, (x) => (x % 16 < 8 ? [255, 255, 255] : [0, 0, 0])) } });
         const scene = new Graphics3D().mesh(Solid.plane({ width: 2, height: 2 }), { material: stripes, position: [0, 0, -1] }).mesh(Solid.plane({ width: 2, height: 2 }), { material: Mat.lit({ roughness: 0, glass: { thickness: 0.8 } }) });
         const near = await one.draw(one.front(scene, undefined, 3));
         expect(most(near, await one.draw(one.front(scene, undefined, 30)))).toBeLessThanOrEqual(2);
@@ -95,7 +95,7 @@ describe.skipIf(!adapter)("a brushed surface", () => {
         it(`has no borders between its streaks on a ${name}`, { timeout: 60_000 }, async () => {
             const one = lab();
             const draw = (material: Partial<LitMaterial3D>) => one.draw(one.front(new Graphics3D().mesh(solid, { material: Mat.lit({ metalness: 1, roughness: 0.45, ...material }), rotation: { x: rotation[0], y: rotation[1], z: rotation[2] } }), Env.studio()));
-            const inside = await draw({ shading: "unlit", fill: "#ffffff" }), plain = await draw({}), streaked = await draw({ brushed: { amount: 0.9 } });
+            const inside = await draw({ lighting: { type: "unlit" }, fill: "#ffffff" }), plain = await draw({}), streaked = await draw({ brushed: { amount: 0.9 } });
             expect(most(streaked, plain)).toBeGreaterThan(20);
             expect(step(streaked, inside)).toBeLessThan(step(plain, inside) + 24);
             one.free();
@@ -109,7 +109,7 @@ describe.skipIf(!adapter)("pictures", () => {
 
     it("are tinted by a noise in the fill", { timeout: 60_000 }, async () => {
         const one = lab(), noise = { noise: "fbm", scale: 3, colors: ["#404040", "#ffffff"] } as const;
-        const seen = (material: Partial<LitMaterial3D>) => one.draw(one.front(new Graphics3D().sphere({ radius: 1, segments: 96, material: Mat.lit({ shading: "unlit", ...material }) })));
+        const seen = (material: Partial<LitMaterial3D>) => one.draw(one.front(new Graphics3D().sphere({ radius: 1, segments: 96, material: Mat.lit({ lighting: { type: "unlit" }, ...material }) })));
         const red = picture(8, () => [255, 0, 0]);
         const tinted = await seen({ fill: noise, maps: { color: red } }), alone = await seen({ fill: noise });
         expect(most(alone, await seen({ fill: "#ffffff" }))).toBeGreaterThan(60);

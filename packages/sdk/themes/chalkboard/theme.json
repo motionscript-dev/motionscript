@@ -417,7 +417,7 @@
             "weight": 3,
             "fill": "ink"
           },
-          "shading": "lit",
+          "lighting": { "type": "realistic" },
           "highlightFill": "accent",
           "stroke": {
             "weight": 3,
@@ -586,13 +586,11 @@
     "ellipse": "shape",
     "polygon": "shape",
     "star": "shape",
-    "hexagon": "shape",
     "triangle": "shape",
     "geoRegion": "shape",
     "barChart": "shape",
     "lineChart": "shape",
     "pieChart": "shape",
-    "radialChart": "shape",
     "radarChart": "shape",
     "riemannSum": "shape",
     "curveArea": "shape",

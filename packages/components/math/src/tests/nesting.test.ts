@@ -26,7 +26,6 @@ describe("a mark inside a plot", () => {
         ["curveArea", { domain: [0, 2] }],
         ["riemannSum", { domain: [0, 2], dx: 0.5 }],
         ["tangentLine", { x: 1, length: 200 }],
-        ["dropLines", { x: 2 }],
     ])("reads that plot with nothing said: %s", (type, props) => {
         const { inside, beside } = bothWays(type, props);
         inside.at(0);

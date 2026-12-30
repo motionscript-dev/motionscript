@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Graphics3D, Scene3D, Solid, type Material3D } from "@motionscript/core";
 import { lowestAtRest } from "../ground";
 
-const FLAT: Material3D = { type: "lit", shading: "unlit", fill: "#fff" };
+const FLAT: Material3D = { type: "lit", lighting: { type: "unlit" }, fill: "#fff" };
 const measuring = { geometry: (g: never) => g, model: () => null, scatter: () => null };
 
 const lowest = (draw: (g: Graphics3D) => void) => {

@@ -88,7 +88,7 @@ The lerps are exported, so a custom node gives its own entries one:
 import {
   component3d, lerpVector3, lerpEuler3, slerpQuaternion, Types,
   type Vector3, type Euler3, type Quaternion,
-} from '@motionscript/sdk/v2';
+} from '@motionscript/sdk/v1';
 
 export const Rig = component3d({
   key: 'rig',
@@ -225,7 +225,7 @@ export default {
 For a reusable component, put the knobs in its `state` and animate them with a `to` command, exactly as for any other custom node. A viewport of your own is built the way `Canvas3D` is (see [Canvas3D](./canvas3d#reusable-3d-components)):
 
 ```ts
-import { component2d, Graphics3D, Paint, Shapes, View3D } from '@motionscript/sdk/v2';
+import { component2d, Graphics3D, Paint, Shapes, View3D } from '@motionscript/sdk/v1';
 
 export const Turntable = component2d({
   key: 'turntable',

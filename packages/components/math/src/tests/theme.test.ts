@@ -18,14 +18,12 @@ const strokeFill = (props: Props, key = "stroke") => (props[key] as { fill: unkn
 const CASES: [string, (props: Props) => unknown, string, string][] = [
     ["numberLine", (p) => strokeFill(p), "#010101", "#9ca3af"],
     ["axes2d", (p) => p.labelColor, "#010101", "#9ca3af"],
-    ["numberPlane", (p) => strokeFill(p, "gridStroke"), "#050505", "#3b4658"],
     ["polarPlane", (p) => strokeFill(p, "gridStroke"), "#050505", "#3b4658"],
     ["functionPlot", (p) => strokeFill(p), "#020202", "#58a6ff"],
     ["vectorArrow", (p) => strokeFill(p), "#030303", "#e5e7eb"],
     ["plotPoint", (p) => p.labelColor, "#030303", "#e5e7eb"],
     ["emphasisMark", (p) => strokeFill(p), "#040404", "#facc15"],
     ["tangentLine", (p) => strokeFill(p), "#060606", "#f59e0b"],
-    ["sampleSpace", (p) => strokeFill(p), "#080808", "#0b0d12"],
 ];
 
 const asColor = (value: unknown, color: string) =>

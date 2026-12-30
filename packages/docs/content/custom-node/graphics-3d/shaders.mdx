@@ -7,7 +7,7 @@ sidebar_position: 9
 When no [material](./materials) says what you mean, write the surface yourself. Every builder here takes WGSL source, the language of WebGPU, and the same three kinds of input:
 
 ```ts
-import { Graphics3D, Mat } from '@motionscript/sdk/v2';
+import { Graphics3D, Mat } from '@motionscript/sdk/v1';
 
 Mat.shader(SOURCE, {
   uniforms: { amount: 0.4, tint: [1, 0.3, 0.2, 1], lit: true },
@@ -63,7 +63,7 @@ Start from `new_surface(in)` and `new_vertex(in)` and change what you need.
 `noise`, `fbm`, `noise3` and `fbm3` are also functions of the SDK, and give the answers they give in a shader. So a shader can raise the ground or color it, and code can stand things on it:
 
 ```ts
-import { fbm } from '@motionscript/sdk/v2';
+import { fbm } from '@motionscript/sdk/v1';
 
 const height = (x: number, z: number) => fbm(x * 0.35, z * 0.35) * 5;
 ```

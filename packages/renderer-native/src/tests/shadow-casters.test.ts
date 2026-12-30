@@ -59,7 +59,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         const ground = (px: Uint8Array) => px.subarray(N * Math.round(N * 0.6) * 4);
         for (const light of [lamp, spot]) {
             const bare = Uint8Array.from(ground(await one.draw(scene(null, light))));
-            for (const [name, bulb] of Object.entries({ unlit: Mat.lit({ fill: "#fff6d0", shading: "unlit" }), emissive: Mat.lit({ fill: "#ffffff", emission: "#ffd890" }), glass: Mat.lit({ fill: "#ffffff", glass: { amount: 1 } }), shade: Mat.shader(SHADE) })) {
+            for (const [name, bulb] of Object.entries({ unlit: Mat.lit({ fill: "#fff6d0", lighting: { type: "unlit" } }), emissive: Mat.lit({ fill: "#ffffff", emission: "#ffd890" }), glass: Mat.lit({ fill: "#ffffff", glass: { amount: 1 } }), shade: Mat.shader(SHADE) })) {
                 expect(darker(ground(await one.draw(scene(bulb, light))), bare), `${light.type} in ${name}`).toBeLessThan(30);
                 expect(messages(), name).toEqual([]);
                 expect(ground(await one.draw(scene(bulb, light, true))).reduce((m, v, i) => (i % 4 === 0 ? Math.max(m, v) : m), 0), `${light.type} in ${name} that casts`).toBeLessThan(5);
@@ -68,7 +68,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
             expect(messages().join()).toMatch(/inside a closed mesh/);
         }
         // The bulb of one lamp still blocks another, and one copy of it only its own.
-        const bulb = Mat.lit({ fill: "#fff6d0", shading: "unlit" });
+        const bulb = Mat.lit({ fill: "#fff6d0", lighting: { type: "unlit" } });
         const pair = (both: boolean, shadow?: boolean) => from([0, 6, 7]).shadows().light(put(lamp, [-1.5, 1, 0])).draw(
             new Graphics3D().plane({ width: 20, height: 20, rotation: flat, material: white })
                 .instances(Solid.sphere({ radius: 0.3 }), { instances: [{ position: [-1.5, 1, 0] }, ...(both ? [{ position: [0, 0.6, 0] as V3 }] : [])], material: bulb, shadow }));
@@ -84,8 +84,8 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         const bare = Uint8Array.from(await one.draw(scene()));
         const ground = bare[(Math.round(N * 0.75) * N + 20) * 4]!;
         const domes: Record<string, Material3D> = {
-            "unlit from inside": Mat.lit({ fill: "#88aaff", shading: "unlit", faces: "back" }),
-            "unlit from both sides": Mat.lit({ fill: "#88aaff", shading: "unlit", faces: "both" }),
+            "unlit from inside": Mat.lit({ fill: "#88aaff", lighting: { type: "unlit" }, faces: "back" }),
+            "unlit from both sides": Mat.lit({ fill: "#88aaff", lighting: { type: "unlit" }, faces: "both" }),
             emissive: Mat.lit({ fill: "#000000", emission: "#88aaff", faces: "back" }),
             shade: Mat.shader(SHADE, { faces: "back" }),
         };

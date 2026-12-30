@@ -9,7 +9,7 @@ Remaps pixel values along a smooth tone curve defined by control points. The ren
 ## Usage
 
 ```ts
-import { Rect, Fills, Adjustments } from '@motionscript/sdk/v2';
+import { Rect, Fills, Adjustments } from '@motionscript/sdk/v1';
 
 // S-curve for contrast on RGB composite
 Rect({ width: 600, height: 400, fill: Fills.image('./photo.jpg', {
@@ -80,7 +80,7 @@ Adjustments
 Control points interpolate linearly when tweened, so a `to` on the fill that carries the filter animates the curve. Both curve sets must have the same number of points:
 
 ```tsx
-import { Fills, Adjustments } from '@motionscript/sdk/v2';
+import { Fills, Adjustments } from '@motionscript/sdk/v1';
 
 const graded = (points: [number, number][]) =>
   Fills.image('./photo.jpg', { fit: 'fill', preset: { adjustments: Adjustments.curves({ points, channel: 'rgb' }) } });

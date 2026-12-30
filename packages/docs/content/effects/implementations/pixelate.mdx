@@ -13,7 +13,7 @@ The block values are a **block count** (how many blocks span the node), *not* a 
 ## Usage
 
 ```ts
-import { Rect, Effects } from '@motionscript/sdk/v2';
+import { Rect, Effects } from '@motionscript/sdk/v1';
 
 // Uniform block count on both axes
 Rect({ effects: Effects.pixelate(120) })
@@ -49,7 +49,7 @@ fields of the effect object it produces.
 Start with a low block count (coarse) and animate up to the node's resolution to reveal the image:
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v2';
+import { Effects } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

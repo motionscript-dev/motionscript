@@ -24,7 +24,7 @@ Installing it registers nothing on its own. Add the package's `NODES` to your
 project entry's `nodes` so documents can name it as `code`:
 
 ```ts title="src/project.ts"
-import { NODES as codeNodes } from '@motionscript/code/v2';
+import { NODES as codeNodes } from '@motionscript/code/v1';
 
 export const nodes = [...codeNodes];
 ```
@@ -210,7 +210,7 @@ like any other value. An open end is `Infinity`, which JSON stores as `null`
 and the node reads back the same way:
 
 ```tsx
-import { lines, word } from '@motionscript/code/v2';
+import { lines, word } from '@motionscript/code/v1';
 
 // Select line 2 (1-indexed)
 lines(2)
@@ -225,7 +225,7 @@ word(3, 10, 9)
 ## Full example
 
 ```tsx
-import { lines, word } from '@motionscript/code/v2';
+import { lines, word } from '@motionscript/code/v1';
 
 export default {
   kind: 'composition',

@@ -34,7 +34,7 @@ const room = (floor: Floor) => component3d({
         g3.box({ width: 1.2, height: 1.2, depth: 1.2, position: [1.3, 0.6, 0.4], rotation: [0, 30, 0], fill: "#20c040", roughness: 0.5 });
         g3.torusKnot({ radius: 0.5, thickness: 0.16, position: [0, 1.3, -1.8], fill: "#3050f0", roughness: 0.3 });
         // Under the floor: a reflection must never show it.
-        g3.box({ width: 3, height: 0.5, depth: 3, position: [0, -1, 0], material: { shading: "unlit" }, fill: "#ffff00" });
+        g3.box({ width: 3, height: 0.5, depth: 3, position: [0, -1, 0], material: { lighting: { type: "unlit" } }, fill: "#ffff00" });
         ctx.draw(g3);
     },
 });

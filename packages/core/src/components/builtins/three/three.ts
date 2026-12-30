@@ -1,9 +1,10 @@
+import { Lighting } from "@/render3d/lighting";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Stroke } from "@/attributes/shape/stroke/stroke";
 import { lerpFill3D, type Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Solid } from "@/render3d/solid/solid";
-import type { Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D, RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D } from "@/render3d/solid/steps";
+import type { Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D, RingShape3D, SphereShape3D, TorusShape3D, TubeShape3D } from "@/render3d/solid/steps";
 import { Graphics3D, type LineStroke3D, type MaterialBesideFill3D, type MaterialParts3D, type MaterialShorthand3D, type ModelAnimation3D } from "@/render3d/graphics3d";
 import type { Material3D } from "@/render3d/material";
 import { lerpParts3D } from "@/render3d/material-lit";
@@ -107,13 +108,6 @@ export const Torus3D = shape3d("torus3d", Solid.torus, {
     radius: size(), thickness: optionalNumber({ min: 0, step: 0.05 }), segments: segments(), capped: optionalBoolean(), ...sweep,
 }, ["radius", "thickness", "segments", "capped", ...SWEEP_KEYS], [32, 96]);
 export type Torus3D = NodeOf<typeof Torus3D>;
-
-/** @deprecated Use a `tube3d` along points of the knot. Remove in 3.0.0. */
-export const TorusKnot3D = shape3d("torus-knot3d", Solid.torusKnot, {
-    radius: size(), thickness: optionalNumber({ min: 0, step: 0.05 }), segments: segments(),
-    windings: optionalNumeric<readonly [number, number]>({ min: 1, step: 1 }),
-}, ["radius", "thickness", "segments", "windings"]);
-export type TorusKnot3D = NodeOf<typeof TorusKnot3D>;
 
 export const Circle3D = shape3d("circle3d", Solid.circle, {
     radius: size(), segments: segments(), ...sweep,
@@ -351,7 +345,7 @@ export const ModelView3D = component3d({
         if (!s.src) {
             ctx.draw(new Graphics3D().box({
                 width: 1, height: 1, depth: 1,
-                fill: "#6b7280", opacity: 0.7, material: { shading: "unlit", wireframe: true },
+                fill: "#6b7280", opacity: 0.7, material: { lighting: Lighting.unlit(), wireframe: true },
             }));
             return;
         }
@@ -398,7 +392,6 @@ export interface Cone3DProps extends Mesh3DProps, Partial<ConeShape3D> { }
 
 export interface Torus3DProps extends Mesh3DProps, Partial<TorusShape3D> { }
 
-export interface TorusKnot3DProps extends Mesh3DProps, Partial<TorusKnotShape3D> { }
 
 export interface Circle3DProps extends Mesh3DProps, Partial<CircleShape3D> { }
 

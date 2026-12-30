@@ -76,7 +76,7 @@ describe("node references", () => {
         const root = laidOut(build(Rect, { id: "root", width: 200, height: 200, children: [follower, dot] }), { x: 0, y: 0, width: 200, height: 200 });
         recorded(root);
         expect(seen?.id).toBe("dot");
-        expect(seen?.frame.x).toBeCloseTo(30 - follower.x);
+        expect(seen?.toHere({ x: 0, y: 0 })?.x).toBeCloseTo(30 - follower.x);
         expect((seen?.state as { fill: unknown[] }).fill.length).toBe(1);
     });
 
@@ -89,8 +89,9 @@ describe("node references", () => {
         const relayed = (seenByFollower.state as { target: NodeView | null }).target;
         expect(relayed?.id).toBe("dot");
         // Where the dot stands from the relay, not from the follower.
-        expect(relayed?.frame.x).toBeCloseTo(30);
-        expect(relayed?.frame.y).toBeCloseTo(10);
+        const at = relayed?.toHere({ x: 0, y: 0 });
+        expect(at?.x).toBeCloseTo(30);
+        expect(at?.y).toBeCloseTo(10);
         expect((seenByFollower.state as { width: unknown }).width).toBe(10);
     });
 

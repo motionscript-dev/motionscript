@@ -5,7 +5,6 @@ import { BarChart } from "../bar-chart"
 import { LineChart } from "../line-chart"
 import { PieChart } from "../pie-chart"
 import { RadarChart } from "../radar-chart"
-import { RadialChart } from "../radial-chart"
 import { draw } from "./harness"
 
 const data = [{ m: "a", v: 1, w: 2 }, { m: "b", v: 3, w: 1 }, { m: "c", v: 2, w: 2 }]
@@ -21,7 +20,6 @@ describe("a finish", () => {
     ["every area", (more) => new LineChart({ data, xField: "m", series, style: { area: "solid" }, ...more }), 2],
     ["every slice", (more) => new PieChart({ data, categoryField: "m", valueField: "v", ...more }), 3],
     ["every radar area", (more) => new RadarChart({ data, categoryField: "m", series, ...more }), 2],
-    ["every ring", (more) => new RadialChart({ data, categoryField: "m", valueField: "v", ...more }), 3],
   ])("is laid on %s and on nothing else", (_, chart, marks) => {
     const plain = drawn(chart({}))
     const laid = drawn(chart({ finish }))

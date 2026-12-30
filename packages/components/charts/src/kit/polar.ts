@@ -1,4 +1,4 @@
-/** What the polar charts (pie, radial) share: slices, ring geometry, the hole's summary and the selection fade. */
+/** What the pie chart is built of: slices, ring geometry, the hole's summary and the selection fade. */
 
 import { clamp, fillOps, type Fill, type FillResolved, type TextStyle, type Vector2 } from "@motionscript/sdk"
 

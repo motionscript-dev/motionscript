@@ -22,7 +22,7 @@ Rect({ fill: Fills.image('./photo.jpg'), effects: [crt(0.6), Effects.grain(0.1)]
 Both helpers every recipe uses:
 
 ```ts
-import { Effects, EffectChain, Color } from '@motionscript/sdk/v2';
+import { Effects, EffectChain, Color } from '@motionscript/sdk/v1';
 
 /** Interpolate from a recipe's neutral setting toward its full-strength one. */
 const at = (amount: number, neutral: number, full: number): number =>
@@ -275,7 +275,7 @@ export const anamorphicGlare = (amount = 1, angle = 0): EffectChain => {
 **`0` is a no-op and `1` is the full look**, with a smooth ramp between — so a recipe animates on like any other effect:
 
 ```tsx
-import { Fills } from '@motionscript/sdk/v2';
+import { Fills } from '@motionscript/sdk/v1';
 import { crt } from './recipes';
 
 export default {
