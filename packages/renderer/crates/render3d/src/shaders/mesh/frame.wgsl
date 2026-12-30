@@ -233,6 +233,8 @@ override STACKED: bool;
 override RICH: bool;
 // Those on its edges, in its creases or on top.
 override WORN: bool;
+// One of them lies under many masks, or an author's, or stands out where one that has no step of its own ends.
+override MASKED: bool;
 // Its pictures' repeat is hidden (`pattern.wgsl`).
 override BROKEN: bool;
 // Light inside it (`subsurface.wgsl`).

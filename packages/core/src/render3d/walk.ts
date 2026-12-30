@@ -8,6 +8,7 @@ import type { ScatterMask3D } from "./scatter";
 import type { Scene3D } from "./scene3d";
 import type { Material3D, VolumeMaterial3D } from "./material";
 import { lightingOf, type LightingData3D } from "./lighting";
+import { maskScripts3D } from "./masks";
 import { overSurface3D, texturesOfLit3D } from "./material-lit";
 import type { ShaderInputs3D } from "./shader";
 import type { Texture3D } from "./texture";
@@ -75,6 +76,7 @@ function walk(
         if (value.type === undefined || value.type === "lit") texturesOfLit3D(value).forEach(texture);
         else if (value.type === "surface") texturesOfLit3D(overSurface3D(value)).forEach(texture);
         else if ("map" in value && value.map !== undefined) texture(value.map);
+        if ("layers" in value && Array.isArray(value.layers)) for (const layer of value.layers) maskScripts3D(layer?.mask).forEach(inputs);
         inputs(value as ShaderInputs3D);
     };
     const parts = (value: MaterialParts3D | undefined): void => {

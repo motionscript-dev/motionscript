@@ -117,10 +117,35 @@ Canvas3D({ lights: [{ type: 'sun', shadow: Light.shader(INK, { uniforms: { ink: 
 
 A light's script lights everything a light does: realistic, toon and written surfaces, and the air. A light is worked out before what it lights, so it can't ask for the other lights or the picture behind.
 
+## Masks
+
+A [layer](./materials#layers) lies where its `mask` says. `Mask.shader` says it in WGSL, for a place no other mask has: below a waterline, along a crack, where a wave has been.
+
+```ts
+import { Mask, Sphere3D } from '@motionscript/sdk/v1';
+
+const TIDE = `
+struct Params { level: f32 }
+
+fn mask(in: SurfaceIn) -> f32 {
+  let shore = u.level + 0.05 * fbm(in.world.xz * 3.0);
+  return 1.0 - smoothstep(-0.02, 0.02, in.world.y - shore);
+}`;
+
+Sphere3D({ radius: 1, fill: '#c9b79a', material: { layers: [
+  { mask: Mask.shader(TIDE, { uniforms: { level: 0.2 } }), material: { coat: {}, roughness: 0.2 } },
+  { mask: [Mask.shader(TIDE, { uniforms: { level: 0.3 } }), Mask.noise()], height: 0.004, material: { fill: '#3d5a2a' } },
+] } });
+```
+
+`fn mask(in: SurfaceIn) -> f32` answers `0` where the layer isn't and `1` where all of it is. `in` is the place on the surface, as for [`Mat.shader`](./shaders#surfaces), and what lies on it comes before the light, so a mask can't ask for that. Beside other masks in a list it is one more that has to say so, and with a `height` the layer stands out where the answer changes.
+
+It goes on a lit material and on a surface shader. Two layers with one source and other `uniforms` are one program.
+
 ### Animate it
 
 Put what changes in `uniforms`. They blend from one value to the next in a tween, and nothing is compiled again. Two scripts of different source change at the end of a tween.
 
 ### When it is wrong
 
-A script that does not compile is reported with its line and what to do. The scene is then lit as real light would light it without that lighting, and without that light. While one compiles, the frame waits: no other look is ever shown in its place.
+A script that does not compile is reported with its line and what to do. The scene is then lit as real light would light it without that lighting, without that light, and without the layer of that mask. While one compiles, the frame waits: no other look is ever shown in its place.

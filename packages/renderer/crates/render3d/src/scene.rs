@@ -12,7 +12,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 30;
+pub const VERSION: u32 = 31;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -722,7 +722,7 @@ impl Reader<'_> {
         let (program, resource) = (self.u()?, self.u()?);
         Ok((program != NONE).then_some(ResourceRef { program, resource }))
     }
-    fn list<T>(&mut self, read: impl Fn(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
+    pub(crate) fn list<T>(&mut self, read: impl Fn(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
         let n = self.u()? as usize;
         // Every entry is at least a word, so a count past the stream is a broken one, not an allocation.
         if n > self.w.len() - self.i.min(self.w.len()) {

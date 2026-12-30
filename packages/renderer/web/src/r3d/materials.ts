@@ -4,7 +4,7 @@
 import {
     LAYER_STATES, depthNudge3D, isLitMaterial3D, isNoiseTexture3D, isPlain3D, lightingIssue3D, lightingOf, materialKindIssue3D, overSurface3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
     type Color, type FillPlacement3D, type LightingData3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
-    type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
+    type ResolvedLitMaterial3D, type ResolvedMask3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { UserProgram } from "../user-shaders";
 import { isLitSurface, type ShaderScope3D, type ShaderWriter, type WordWriter } from "./programs";
@@ -40,7 +40,7 @@ const BLEND: Record<string, number> = { normal: 0, additive: 1, subtractive: 2, 
 const PROJECTION: Record<MaterialPlacement3D["projection"], number> = { uv: 0, object: 1, world: 2 };
 const NOISE_KIND: Record<string, number> = { fbm: 0, ridged: 1, turbulence: 2, cells: 3 };
 const WHERE: Record<string, number> = { all: 0, rim: 1, facing: 2, bottom: 3, top: 4, edges: 5, creases: 6 };
-const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2 };
+const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2, shader: 3 };
 
 const bits = (...on: (boolean | undefined)[]) => on.reduce<number>((all, bit, i) => all | (bit ? 1 << i : 0), 0);
 
@@ -260,24 +260,29 @@ function writeOwnPicture(w: MaterialWriter, map: Texture3D | undefined, ctx: Mat
     if (map) writeMaps(w, { color: map }, placeOf(map), "clamp", ctx);
 }
 
+function writeMask(w: MaterialWriter, m: ResolvedMask3D, { textures, report, shaders, at, here = () => true }: MaterialContext): void {
+    w.u(WHERE[m.where] | (PATTERN[m.pattern] << 4));
+    for (const v of [m.spread, m.scale, m.seed]) w.f(v);
+    const picture = isPicture3D(m.picture) && here(m.picture) ? m.picture : undefined;
+    if (picture && !textures) report.unsupported.add("texture:map");
+    w.u(picture && textures ? 1 : 0);
+    if (picture && textures) {
+        writePicture(w, picture, "data", textures, "repeat");
+        placementRows(placeOf(picture)).forEach((v) => w.f(v));
+    }
+    for (const v of [m.width, m.sized, m.softness]) w.f(v);
+    if (m.shader) shaders.shader("mask", m.shader, at);
+}
+
 /** Bottom first: where and pattern, strength, spread, scale, seed, the picture and its place, width, softness, height; then what its material states, and that. */
 function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D[], ctx: MaterialContext): void {
-    const { textures, report, here = () => true } = ctx;
     w.u(layers.length);
     for (const l of layers) {
-        w.u(WHERE[l.where] | (PATTERN[l.pattern] << 4));
         w.f(l.strength);
-        w.f(l.spread);
-        w.f(l.scale);
-        w.f(l.seed);
-        const picture = isPicture3D(l.picture) && here(l.picture) ? l.picture : undefined;
-        if (picture && !textures) report.unsupported.add("texture:map");
-        w.u(picture && textures ? 1 : 0);
-        if (picture && textures) {
-            writePicture(w, picture, "data", textures, "repeat");
-            placementRows(placeOf(picture)).forEach((v) => w.f(v));
-        }
-        for (const v of [l.width, l.sized, l.softness, l.height]) w.f(v);
+        w.f(l.height);
+        writeMask(w, l, ctx);
+        w.u(l.also?.length ?? 0);
+        l.also?.forEach((mask) => writeMask(w, mask, ctx));
         w.u(bits(l.whole, ...LAYER_STATES.map((state) => l.states[state])));
         w.color(l.material.color);
         // A packed picture brings an occlusion that a layer has no use for.

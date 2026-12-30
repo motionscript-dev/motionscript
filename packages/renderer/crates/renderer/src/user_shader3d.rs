@@ -366,7 +366,19 @@ const LIGHT_STEPS: [(&str, u32, &str, &str); 2] = [
 "),
 ];
 
-/// What a light's script can't ask: that is worked out from it, or after it.
+/// Where a layer's script is asked about: here, or a pixel off to a side.
+const MASK_BRIDGE: &str = "fn ms_own_mask(kinds: vec4f, in: ms_VsOut, n: vec3f, front: bool, by: ms_Shift) -> f32 {
+    ms_take(u32(kinds.w));
+    var here = ms_surface_in(in, n, front);
+    here.world += by.world;
+    here.local += by.local / ms_draw.unit.xyz;
+    here.uv += by.uv;
+    here.normal = normalize(here.normal + by.normal);
+    return saturate(mask(here));
+}
+";
+
+/// What a light's script or a mask's can't ask: that is worked out from it, or after it.
 const BEFORE_LIGHT: [&str; 8] = ["main_light", "light_at", "shadow_at", "light_here", "scene_color", "scene_color_level", "scene_depth", "reflection"];
 
 const SURFACE_BRIDGE: &str = "fn ms_user_vertex(raw: ms_VsIn, ii: u32, vi: u32) -> ms_VsIn {
@@ -653,6 +665,22 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             out.push_str(LIGHT_BRIDGE);
             steps.iter().for_each(|s| out.push_str(s.3));
         }
+        KIND_MASK => {
+            need("mask", "(in: SurfaceIn) -> f32", "a mask")?;
+            if let Some(name) = BEFORE_LIGHT.iter().find(|n| mentions(source, n) && !has(n)) {
+                return Err(format!("`{name}` is not known yet where a mask is asked: what is under the light comes first. Write it from `in`, a uniform or a texture"));
+            }
+            flag(true, MASKS);
+            out.push_str(API);
+            out.push_str(&handed(&prefixed(&hooks::hooked(Fragment::Ours), &hooks::HOOK_NAMES), &[(MASKS, "")]));
+            out.push_str(INSTANCES);
+            out.push_str(OWN);
+            out.push_str(&called(&SPACES, source));
+            out.push_str(&given(kind));
+            inputs(3, 2, &mut out)?;
+            out.push_str(&surface_in(source, "ms_time"));
+            out.push_str(MASK_BRIDGE);
+        }
         KIND_POST | KIND_AIR => {
             if kind == KIND_POST {
                 need("post", "(in: PostIn) -> vec4f", "a post pass")?;
@@ -804,6 +832,23 @@ fn surface(in: SurfaceIn) -> Surface {
         let (whole, parts) = ms_render3d::parts::joined(&surface.program(KIND_SURFACE), &[&c.program(KIND_LIGHT), &ok(KIND_LIGHT, ink).program(KIND_LIGHT)]);
         assert_eq!((parts[0].size, whole.uses & (SHINES | SHADES)), (16 * 32, SHINES | SHADES));
         assert!(whole.wgsl.contains("if (which == 1u) { return ms_1_ms_own_light(light, p, ours); }") && whole.wgsl.contains("if (which == 2u) { return ms_2_ms_own_shadow("));
+        checked(&whole.wgsl);
+    }
+
+    #[test]
+    fn a_mask_says_where_a_layer_lies() {
+        let moss = "struct Params { reach: f32 }\nfn mask(in: SurfaceIn) -> f32 { return smoothstep(0.4, 0.6, noise(in.local.xz * u.reach) * in.normal.y); }";
+        let c = ok(KIND_MASK, moss);
+        assert_eq!((c.uses & MASKS, c.size), (MASKS, 4));
+
+        let wrong = |src: &str| compile(KIND_MASK, src).unwrap_err().remove(0);
+        assert!(wrong("fn cover() {}").message.contains("fn mask(in: SurfaceIn) -> f32"));
+        assert!(wrong("fn mask(in: SurfaceIn) -> f32 { return main_light(in).shadow; }").message.contains("not known yet"));
+        assert_eq!(wrong(&moss.replace("u.reach", "u.rich")).line, 2);
+
+        let surface = ok(KIND_SURFACE, "fn mask(p: vec3f) -> f32 { return p.x; }\nfn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color *= mask(in.world); return s; }");
+        let (whole, parts) = ms_render3d::parts::joined(&surface.program(KIND_SURFACE), &[&c.program(KIND_MASK), &ok(KIND_MASK, "fn mask(in: SurfaceIn) -> f32 { return in.uv.x; }").program(KIND_MASK)]);
+        assert_eq!((parts[0].size, whole.uses & MASKS), (8 * 32, MASKS));
         checked(&whole.wgsl);
     }
 

@@ -459,6 +459,7 @@ impl Renderer3D {
         let studio = lights::studio(&scene);
         let lights = scene.lights.clone();
         lights::keep_written(&mut scene.lights, programs);
+        scene.draws.iter_mut().flat_map(|d| &mut d.materials).for_each(|m| m.gather_masks(programs, true));
         self.too_deep(&scene, &placed);
         self.let_out(&mut scene, programs, &mut placed, studio.len());
         let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);

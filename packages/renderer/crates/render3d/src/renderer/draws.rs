@@ -30,8 +30,8 @@ pub(super) struct Item {
     /// A user shader, by place in the frame's list; `own`: it is what it is made of, and not only how that takes light.
     pub(super) user: Option<usize>,
     pub(super) own: bool,
-    /// A light it takes is an author's, so what it sends back of it in the wide view is by that too.
-    pub(super) shone: bool,
+    /// A light it takes, or where something lies on it, is an author's to say, so what it sends back in the wide view is by that too.
+    pub(super) told: bool,
     /// The scattered copies it is drawn for, by place in the frame's list.
     pub(super) field: Option<usize>,
     /// The kept list its copies are in.
@@ -111,7 +111,7 @@ impl ShadowCaster {
 impl Item {
     /// The user shader it is drawn with in a pass.
     pub(super) fn shader(&self, into: Into) -> Option<usize> {
-        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked) || self.shone && into == Into::WideLit)
+        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked) || self.told && into == Into::WideLit)
     }
 
     /// Depth alone keeps it in front of what it was drawn over, and what covers it in front of it.
@@ -273,7 +273,7 @@ impl Renderer3D {
     /// Whether layers only lie where this mesh doesn't fold.
     fn lies_nowhere(&self, materials: &[MaterialDesc], folds: &FoldsKey) -> bool {
         let has = self.folded[folds].has;
-        materials.iter().flat_map(|m| &m.layers).all(|l| stack::channel(l).is_some_and(|c| !has[c]))
+        materials.iter().flat_map(|m| &m.layers).all(|l| l.masks().any(|k| stack::channel(k).is_some_and(|c| !has[c])))
     }
 
     /// Every draw's geometry, built if it is new, and how far all of it reaches.
@@ -398,7 +398,7 @@ impl Renderer3D {
                 made: (u32::MAX, 0),
                 user: None,
                 own: false,
-                shone: false,
+                told: false,
                 field: None,
                 list: None,
                 mesh: None,
@@ -662,7 +662,7 @@ impl Renderer3D {
                         made: (d.made.0, d.made.1 + mi as u32),
                         user,
                         own,
-                        shone: item_uses & user_programs::SHINES != 0,
+                        told: item_uses & (user_programs::SHINES | user_programs::MASKS) != 0,
                         field,
                         list,
                         mesh,

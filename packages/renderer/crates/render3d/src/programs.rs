@@ -27,6 +27,8 @@ pub const SHINES: u32 = 1024;
 pub const SHADES: u32 = 2048;
 /// It asks about the scene's lights itself.
 pub const READS_LIGHTS: u32 = 4096;
+/// Where a layer of a material lies.
+pub const MASKS: u32 = 8192;
 
 pub const KIND_SURFACE: u32 = 2;
 pub const KIND_SKY: u32 = 3;
@@ -40,6 +42,7 @@ pub const KIND_AIR: u32 = 10;
 // 11 is a brush.
 pub const KIND_LIGHTING: u32 = 12;
 pub const KIND_LIGHT: u32 = 13;
+pub const KIND_MASK: u32 = 14;
 
 pub const FORMATS: [&str; 4] = ["rgba16float", "r32float", "rgba32float", "rgba8unorm"];
 
@@ -133,6 +136,7 @@ pub fn uses_at_once(kind: u32) -> u32 {
     match kind {
         KIND_LIGHTING => 1,
         KIND_LIGHT => 16,
+        KIND_MASK => 8,
         _ => 0,
     }
 }
@@ -236,7 +240,7 @@ impl Program3D {
             )),
             KIND_ELEMENT => entries.push(storage(2, false)),
             // Instances in sorted order (`g3.particles`).
-            KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT => entries.push(storage(30, true)),
+            KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT | KIND_MASK => entries.push(storage(30, true)),
             _ => {}
         }
         for part in &parts {
@@ -345,6 +349,7 @@ impl Program3D {
             KIND_AIR => "air",
             KIND_LIGHTING => "lighting",
             KIND_LIGHT => "light",
+            KIND_MASK => "mask",
             _ => "surface",
         };
         let why = why.split_whitespace().collect::<Vec<_>>().join(" ");

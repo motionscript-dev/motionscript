@@ -1,4 +1,5 @@
 import { didYouMean } from "@/util/nearest-word";
+import { SCRIPT_FIELDS, script3D, shaderSource3D, type ShaderOptions3D, type ShaderSource3D, type StageShader3D } from "./shader";
 import type { Texture3D } from "./texture";
 
 /** Noise that moves a mask's border, instead of leaving holes in it. */
@@ -60,8 +61,16 @@ export interface PictureMask3D {
     scale?: number;
 }
 
+/** As its author wrote it, in WGSL: how much of the layer there is at a place, 0 to 1. */
+export interface ShaderMask3D extends ShaderSource3D {
+    type: "shader";
+}
+
+/** A {@link ShaderMask3D} as a document may hold it. */
+export type StageShaderMask3D = StageShader3D & { type: "shader" };
+
 /** Where on a surface something is, which {@link Mask} builds. */
-export type Mask3D = RegionMask3D | TopMask3D | FoldMask3D | NoiseMask3D | PictureMask3D;
+export type Mask3D = RegionMask3D | TopMask3D | FoldMask3D | NoiseMask3D | PictureMask3D | ShaderMask3D;
 export type MaskType3D = Mask3D["type"];
 
 type Options<T extends Mask3D> = Omit<T, "type" | "sized">;
@@ -84,6 +93,12 @@ export const Mask = {
     noise: (o?: Options<NoiseMask3D>): NoiseMask3D => ({ type: "noise", ...o }),
     /** A picture's light and dark. */
     picture: (picture: Texture3D, o?: Omit<Options<PictureMask3D>, "picture">): PictureMask3D => ({ type: "picture", picture, ...o }),
+    /**
+     * Written in WGSL: `fn mask(in: SurfaceIn) -> f32`, 0 where the layer isn't and 1 where all of it is.
+     *
+     *   Mask.shader(RUST, { uniforms: { spread: s.spread } })
+     */
+    shader: (source: string, o?: ShaderOptions3D): ShaderMask3D => ({ type: "shader", ...shaderSource3D("Mask.shader", source, o) }),
 } as const;
 
 /** What each kind takes besides its `type`. */
@@ -93,15 +108,16 @@ export const MASK_FIELDS: { readonly [K in MaskType3D]: readonly string[] } = {
     edges: ["width", "spread", "softness", "noise"], creases: ["width", "spread", "softness", "noise"],
     noise: ["scale", "seed"],
     picture: ["picture", "scale"],
+    shader: SCRIPT_FIELDS,
 };
 /** The kinds of mask, in the order a host offers them. */
 export const MASK_TYPES = Object.keys(MASK_FIELDS) as readonly MaskType3D[];
 
 /** Where on the surface a layer lands, and how it breaks up there, as the renderer takes them. */
 export type LayerRegion3D = "all" | "rim" | "facing" | "bottom" | "top" | "edges" | "creases";
-export type LayerPattern3D = "even" | "noise" | "picture";
+export type LayerPattern3D = "even" | "noise" | "picture" | "shader";
 
-/** A layer's masks as one, which is what the renderer has for each: a region, and a pattern in it. */
+/** A mask as the renderer takes it: a region, and a pattern in it. */
 export interface FlatMask3D {
     where: LayerRegion3D;
     /** Unset, as its region has it. */
@@ -113,11 +129,12 @@ export interface FlatMask3D {
     scale?: number;
     seed?: number;
     picture?: Texture3D;
+    shader?: ShaderSource3D;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export const bends = (where: unknown): where is "edges" | "creases" => where === "edges" || where === "creases";
-const isRegion = (type: MaskType3D): type is Exclude<MaskType3D, "noise" | "picture"> => type !== "noise" && type !== "picture";
+const isRegion = (type: MaskType3D): type is Exclude<MaskType3D, "noise" | "picture" | "shader"> => type !== "noise" && type !== "picture" && type !== "shader";
 const isKind = (type: unknown): type is MaskType3D => typeof type === "string" && Object.hasOwn(MASK_FIELDS, type);
 
 /** The masks of a layer's `mask`: none, one or a list of them. */
@@ -126,10 +143,16 @@ export const masksOf = (mask: unknown): readonly unknown[] => (mask === undefine
 /** Whether a layer's `mask` as it is written lies on edges or in creases. */
 export const masksFolds = (mask: unknown): boolean => masksOf(mask).some((each) => isObject(each) && bends(each.type));
 
-/** A `mask` as one, or `null` where it is none the renderer can draw; `tell` hears why, and what is left out. */
-export function flatMask(mask: unknown, tell: (message: string) => void = () => {}): FlatMask3D | null {
-    const out: FlatMask3D = { where: "all" };
-    let patterned = false;
+/** The WGSL of a layer's `mask`, as its shaders are drawn; one that is wrong is left out. */
+export const maskScripts3D = (mask: unknown): ShaderSource3D[] =>
+    masksOf(mask).filter((each) => isObject(each) && each.type === "shader").map((each) => script3D("Mask.shader", each as StageShaderMask3D)).filter((made) => typeof made !== "string");
+
+/**
+ * A `mask` as those the renderer draws, or `null` where one can't be; `tell` hears why, and what is left out. The first region
+ * and the first pattern are one, as a pattern moves its region's border. There is one at least.
+ */
+export function flatMasks(mask: unknown, tell: (message: string) => void = () => {}): FlatMask3D[] | null {
+    const regions: FlatMask3D[] = [], patterns: FlatMask3D[] = [], scripts: FlatMask3D[] = [];
     for (const each of masksOf(mask)) {
         const type = isObject(each) ? each.type : undefined;
         if (!isObject(each) || !isKind(type)) {
@@ -141,30 +164,27 @@ export function flatMask(mask: unknown, tell: (message: string) => void = () => 
             if (key === "type" || key === "sized" || each[key] === undefined || fields.includes(key)) continue;
             tell(`has a mask of type "${type}" with \`${key}\`: ${didYouMean(key, fields, `it takes ${fields.map((field) => `\`${field}\``).join(", ")}.`)}`);
         }
-        const { noise, picture, scale, seed, ...rest } = each as Record<string, never>;
-        if (isRegion(type)) {
-            if (out.where !== "all") {
-                tell(`has two masks of a region, "${out.where}" and "${type}", and is drawn with the first: give each a layer of its own.`);
-                continue;
+        if (type === "shader") {
+            const shader = script3D("Mask.shader", each as unknown as StageShaderMask3D);
+            if (typeof shader === "string") {
+                tell(`has a wrong mask: ${shader.replace(/\.$/, "")}`);
+                return null;
             }
-            const { type: _type, ...of } = rest as Record<string, unknown>;
-            Object.assign(out, Object.fromEntries(Object.entries(of).filter(([key]) => key === "sized" || fields.includes(key))), { where: type });
-            if (fields.includes("noise") && noise !== undefined && !patterned) {
-                if (noise === null) out.pattern = "even";
-                else Object.assign(out, { pattern: "noise" }, pick(noise, ["scale", "seed"]));
-            }
+            scripts.push({ where: "all", pattern: "shader", shader });
+        } else if (isRegion(type)) {
+            const { noise } = each as { noise?: MaskNoise3D | null };
+            const own = !fields.includes("noise") || noise === undefined ? {} : noise === null ? { pattern: "even" as const } : { pattern: "noise" as const, ...pick(noise, ["scale", "seed"]) };
+            regions.push({ where: type, ...pick(each, [...fields.filter((field) => field !== "noise"), "sized"]), ...own });
         } else {
-            if (patterned) {
-                tell(`has two masks of a pattern, and is drawn with the first: give each a layer of its own.`);
-                continue;
-            }
-            patterned = true;
-            delete out.scale;
-            delete out.seed;
-            Object.assign(out, { pattern: type }, pick(type === "noise" ? { scale, seed } : { scale, picture }, ["scale", "seed", "picture"]));
+            patterns.push({ where: "all", pattern: type, ...pick(each, fields) });
         }
     }
-    return out;
+    if (regions.length > 0 && patterns.length > 0) {
+        const { pattern: _pattern, scale: _scale, seed: _seed, ...region } = regions[0];
+        regions[0] = { ...region, ...patterns.shift(), where: region.where };
+    }
+    const all = [...regions, ...patterns, ...scripts];
+    return all.length > 0 ? all : [{ where: "all" }];
 }
 
 const fieldsOf = (where: LayerRegion3D): readonly string[] => (where === "all" ? [] : MASK_FIELDS[where]);
@@ -173,8 +193,13 @@ function pick(from: object, keys: readonly string[]): object {
     return Object.fromEntries(Object.entries(from).filter(([key, value]) => keys.includes(key) && value !== undefined));
 }
 
-/** `flat` as it is written: what {@link flatMask} makes the same of. */
-export function writtenMask({ where, pattern, spread, width, sized, softness, scale, seed, picture }: FlatMask3D): Mask3D | readonly Mask3D[] | undefined {
+/** `flats` as they are written: what {@link flatMasks} makes the same of. */
+export function writtenMask(flats: readonly FlatMask3D[]): Mask3D | readonly Mask3D[] | undefined {
+    const out = flats.flatMap(written);
+    return out.length > 1 ? out : out[0];
+}
+
+function written({ where, pattern, spread, width, sized, softness, scale, seed, picture, shader }: FlatMask3D): Mask3D[] {
     const noise = pick({ scale, seed }, ["scale", "seed"]);
     const out: Mask3D[] = [];
     if (where !== "all") {
@@ -186,5 +211,6 @@ export function writtenMask({ where, pattern, spread, width, sized, softness, sc
     }
     if (pattern === "noise" && !fieldsOf(where).includes("noise")) out.push({ type: "noise", ...noise });
     if (pattern === "picture" && picture !== undefined) out.push({ type: "picture", picture, ...pick({ scale }, ["scale"]) } as PictureMask3D);
-    return out.length > 1 ? out : out[0];
+    if (shader) out.push({ type: "shader", ...shader });
+    return out;
 }

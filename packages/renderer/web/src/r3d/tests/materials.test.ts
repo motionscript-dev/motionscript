@@ -102,7 +102,17 @@ describe("a lit material", () => {
 
     it("writes a layer on edges with its width in metres", () => {
         const { out } = written({ layers: [{ mask: { type: "edges", width: 0.05, softness: 0.25, noise: { seed: 2 } }, height: -0.5, material: { roughness: 0.5, metalness: 0 } }] });
-        expect(out.slice(GROUPS)).toEqual([1 << 8, 1, 5 | (1 << 4), 1, 0.4, -1, 2, 0, 0.05, 0, 0.25, -0.5, 2 | 4, null, ...plain(0.5, 0)]);
+        expect(out.slice(GROUPS)).toEqual([1 << 8, 1, 1, -0.5, 5 | (1 << 4), 0.4, -1, 2, 0, 0.05, 0, 0.25, 0, 2 | 4, null, ...plain(0.5, 0)]);
+    });
+
+    it("writes all masks of a layer, and the script of one", () => {
+        const { out } = written({ layers: [{ mask: [Mask.rim(), Mask.facing(), Mask.shader("fn mask")], height: 0.01, material: { roughness: 0.5, metalness: 0 } }] });
+        expect(out.slice(GROUPS)).toEqual([
+            1 << 8, 1, 1, 0.01,
+            1, 0.5, 4, 0, 0, 0, 0, 0,
+            2, 2, 0.5, 4, 0, 0, 0, 0, 0, 3 << 4, 0.5, 4, 0, 0, 0, 0, 0, "shader", "mask",
+            2 | 4, null, ...plain(0.5, 0),
+        ]);
     });
 
     it("writes its layers bottom first", () => {
@@ -111,8 +121,8 @@ describe("a lit material", () => {
         const { out, textures } = written({ layers: [wear, dirt] });
         expect(out.slice(GROUPS)).toEqual([
             1 << 8, 2,
-            3 | (1 << 4), 0.8, 0.5, 3, 0, 0, 0, 0, 0, 0, 2047, "#ff0000", ...plain(0.6, 0),
-            1 | (2 << 4), 1, 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, 0, 0, 0, 0, 4 | 32, null, ...plain(1, 1),
+            0.8, 0, 3 | (1 << 4), 0.5, 3, 0, 0, 0, 0, 0, 0, 2047, "#ff0000", ...plain(0.6, 0),
+            1, 0, 1 | (2 << 4), 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, 0, 0, 0, 0, 4 | 32, null, ...plain(1, 1),
         ]);
         expect(textures.pending.map((r) => r.kind)).toEqual([TEXELS.data]);
         const unlit = written({ lighting: { type: "unlit" }, layers: [dirt] });

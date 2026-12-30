@@ -7,8 +7,8 @@ import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import { isGpuTextureRef3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D, SurfaceMaterial3D } from "./material";
 import { isBasicLit, isLitMaterial3D, onFolds3D, overSurface3D, partMaterial3D, resolveLitMaterial3D, type ResolvedLitMaterial3D } from "./material-lit";
-import { Mask } from "./masks";
-import type { MaterialLayer3D } from "./material-layers";
+import { Mask, type Mask3D } from "./masks";
+import { masksOfLayer, type MaterialLayer3D } from "./material-layers";
 import type { Scene3D } from "./scene3d";
 import type { ShaderSource3D } from "./shader";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
@@ -137,24 +137,21 @@ function bareInputs({ language, contract, source, textures, buffers }: ShaderSou
     };
 }
 
-/** The scripts of a scene's lights without their values, each once however many lights have it: as the renderer counts them. */
-function bareLights(g3: Graphics3D | Scene3D): ShaderSource3D[] {
-    const out: ShaderSource3D[] = [];
+/** `scripts` without their values, each once however many have it: as the renderer counts them. */
+function bareScripts(scripts: Iterable<ShaderSource3D>): ShaderSource3D[] {
     const seen: ShaderSource3D[] = [];
     const same = (a: object | undefined, b: object | undefined) => {
         const [x, y] = [Object.values(a ?? {}), Object.values(b ?? {})];
         return x.length === y.length && x.every((v, i) => v === y[i] || isGpuTextureRef3D(v) && JSON.stringify(v) === JSON.stringify(y[i]));
     };
-    for (const op of g3.ops()) {
-        if (op.kind !== "light" || typeof op.light !== "object" || op.light === null) continue;
-        for (const script of Object.values(lightScripts3D(op.light))) {
-            if (seen.some((s) => s.source === script.source && same(s.textures, script.textures) && same(s.buffers, script.buffers))) continue;
-            seen.push(script);
-            out.push(bareInputs(script));
-        }
+    for (const script of scripts) {
+        if (!seen.some((s) => s.source === script.source && same(s.textures, script.textures) && same(s.buffers, script.buffers))) seen.push(script);
     }
-    return out;
+    return seen.map(bareInputs);
 }
+
+const bareLights = (g3: Graphics3D | Scene3D): ShaderSource3D[] =>
+    bareScripts(g3.ops().flatMap((op) => (op.kind === "light" && typeof op.light === "object" && op.light !== null ? Object.values(lightScripts3D(op.light)) : [])));
 
 /** A lighting without its values; nothing for real light, which is what there is without one. */
 function bareLighting(lighting: LightingData3D | null | undefined): { lighting?: LightingData3D } {
@@ -245,8 +242,7 @@ function bareLayers(material: LitMaterial3D, layers: ResolvedLitMaterial3D["laye
     // Pictures that lie by metres ask the mesh how its uvs do.
     if (Object.keys(maps).length > 0 && any((m) => m.placement.projection === "uv" && m.placement.size !== null)) maps.size = 1;
     return {
-        // What lands on edges and on top is painted by another program than the rest.
-        ...(onFolds3D(material) ? { mask: Mask.edges() } : layers.some((l) => l.where === "top") ? { mask: Mask.top() } : {}),
+        ...bareMasks(material, layers),
         material: {
             ...(layers.some((l) => l.whole) && { fill: "#ffffff" }),
             roughness: 1,
@@ -261,6 +257,16 @@ function bareLayers(material: LitMaterial3D, layers: ResolvedLitMaterial3D["laye
             ...(any((m) => m.film.amount > 0) && { film: {} }),
         },
     };
+}
+
+/** What lands on edges and on top is painted by another program than the rest, and what is under many masks or stands out where another ends. */
+function bareMasks(material: LitMaterial3D, layers: ResolvedLitMaterial3D["layers"]): Pick<MaterialLayer3D, "mask"> {
+    const masks = layers.flatMap(masksOfLayer);
+    const scripts = bareScripts(masks.flatMap(({ shader }) => shader ?? [])).map((shader): Mask3D => ({ type: "shader", ...shader }));
+    const place = onFolds3D(material) ? [Mask.edges()] : masks.some((mask) => mask.where === "top") ? [Mask.top()] : [];
+    const many = scripts.length === 0 && layers.some((l) => l.also || l.height !== 0 && !["top", "edges", "creases"].includes(l.where));
+    const mask = [...place, ...scripts, ...(many ? [Mask.rim(), Mask.facing()] : [])];
+    return mask.length > 0 ? { mask } : {};
 }
 
 /** A part states a change to a material of the file's, which only the renderer has read. */

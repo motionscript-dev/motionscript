@@ -3,7 +3,7 @@
 // same compile path and draw as a session's, so what an author sees here is
 // what the canvas and an export show.
 
-import { Env, Fog, Graphics3D, Light, Lighting, Mat, Post, resolveStroke, Scene3D } from "@motionscript/core";
+import { Env, Fog, Graphics3D, Light, Lighting, Mask, Mat, Post, resolveStroke, Scene3D } from "@motionscript/core";
 import { drawRibbon } from "../adapter/brush/ribbon";
 import { spines } from "../adapter/brush/spine";
 import { loadRendererWasm, WgpuBackend } from "../backend-wgpu";
@@ -148,6 +148,12 @@ fn new_light(in: LightIn) -> Light      // that spot's
 fn light(in: LightIn) -> Light          // what gets to a point
 fn shadow(in: ShadowIn) -> vec3f        // what is left of it there
 `,
+    mask: `// Provided to every mask, all that a surface is asked with but the light:
+fn noise(p) -> f32                      // and all others of a surface's
+
+// You write:
+fn mask(in: SurfaceIn) -> f32           // how much of the layer there is, 0 to 1
+`,
     volume: `// Provided to every volume:
 struct VolumeIn { world: vec3f, local: vec3f, uvw: vec3f, time: f32 }
 struct Medium { density: f32, albedo: vec3f, emission: vec3f, anisotropy: f32 }
@@ -206,7 +212,7 @@ fn main(@builtin(global_invocation_id) id: vec3u)
 };
 
 /** The scopes a preview draws: 2D's, and 3D's over a small scene of its own. */
-export type ShaderPreviewScope = "fill" | "effect" | "brush" | "surface" | "lighting" | "light" | "sky" | "air" | "post";
+export type ShaderPreviewScope = "fill" | "effect" | "brush" | "surface" | "lighting" | "light" | "mask" | "sky" | "air" | "post";
 
 export interface ShaderPreviewInput {
     scope: ShaderPreviewScope;
@@ -399,7 +405,7 @@ export class ShaderPreview {
         });
     }
 
-    /** A 3D shader's scene: a surface on a ball, a sky behind a mirror ball, a lighting, a light, fog and a post pass over a still life. */
+    /** A 3D shader's scene: a surface on a ball, a mask with its layer on one, a sky behind a mirror ball, a lighting, a light, fog and a post pass over a still life. */
     private scene(doc: Doc, parent: Node, input: ShaderPreviewInput, w: number, h: number, applied: boolean): void {
         const scene = new Scene3D();
         scene.elapsed = input.time;
@@ -411,6 +417,11 @@ export class ShaderPreview {
             scene.perspective({ orbit: 60, elevation: 12, distance: 3.3, fov: 40 });
             scene.environment(Env.studio({ intensity: 0.6 }));
             if (source !== null) g3.sphere({ radius: 1, segments: [96, 64], material: Mat.shader(source, options) });
+        } else if (input.scope === "mask") {
+            scene.perspective({ orbit: 60, elevation: 12, distance: 3.3, fov: 40 });
+            scene.environment(Env.studio({ intensity: 0.6 }));
+            const layers = source === null ? [] : [{ mask: Mask.shader(source, options), material: { fill: "#d9694f", roughness: 0.6 } }];
+            g3.sphere({ radius: 1, segments: [96, 64], material: Mat.lit({ fill: "#e8e6e1", roughness: 0.5, layers }) });
         } else if (input.scope === "sky") {
             scene.perspective({ orbit: 80, elevation: -6, distance: 4, fov: 62 });
             if (source !== null) scene.environment(Env.shader(source, { ...options, background: true }));

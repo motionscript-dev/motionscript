@@ -449,6 +449,8 @@ export type {
     FoldMask3D,
     NoiseMask3D,
     PictureMask3D,
+    ShaderMask3D,
+    StageShaderMask3D,
     CheckedMaterialLayers3D,
     ResolvedMaterialLayer3D,
     SurfaceMaterial3D,

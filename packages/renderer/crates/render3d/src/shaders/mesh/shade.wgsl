@@ -88,11 +88,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         made.emission = base_emission;
         made.occlusion = occlusion;
         made.unseen = unseen;
-        let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness, n), in, true);
+        let painted = paint_stack(Painted(diffuse.rgb, base_roughness, base_metalness, n), in, true, front);
         diffuse = vec4<f32>(painted.color, diffuse.a);
         base_roughness = painted.roughness;
         base_metalness = painted.metalness;
-        if (WORN || RICH) {
+        if (WORN || MASKED || RICH) {
             n = painted.normal;
         }
         if (RICH) {

@@ -1,6 +1,7 @@
 //! What a drawable is made of: the one lit material, unlit and toon as ways of shading it, lines, points, sprites,
 //! shadows, two debug views and user shaders, decoded from the block `web/src/r3d/materials.ts` writes.
 
+use crate::programs::{Programs3D, Uses};
 use crate::scene::{Reader, ShaderUse, SurfaceDesc, linear_rgb, or, read_shader};
 use glam::{Vec3, Vec4};
 
@@ -277,6 +278,8 @@ pub struct MaterialDesc {
     pub mirror: Reflect,
     /// Materials laid over this one, bottom first.
     pub layers: Vec<StackLayer>,
+    /// The scripts of where they lie, each with the values of all that have it (`gather_masks`).
+    pub masks: Vec<ShaderUse>,
     /// Toon: its light from dark to bright, in red.
     pub ramp: Option<MapDesc>,
 }
@@ -324,6 +327,7 @@ impl Default for MaterialDesc {
             film: Film::default(),
             mirror: Reflect::default(),
             layers: Vec::new(),
+            masks: Vec::new(),
             ramp: None,
         }
     }
@@ -412,12 +416,35 @@ impl MaterialDesc {
 
     /// Whether something lies on its edges, in its creases or on top.
     pub fn worn(&self, lines: bool) -> bool {
-        self.stacked(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Top | LayerWhere::Edges | LayerWhere::Creases))
+        self.stacked(lines) && self.layers.iter().flat_map(StackLayer::masks).any(|k| k.place.steps())
+    }
+
+    /// Whether a layer lies under many masks, or an author's, or stands out where one that has no step of its own ends.
+    pub fn masked(&self, lines: bool) -> bool {
+        self.stacked(lines) && self.layers.iter().any(|l| !l.also.is_empty() || l.masks().any(|k| k.pattern == LayerPattern::Written || l.height != 0.0 && !k.place.steps()))
+    }
+
+    /// Finds which scripts say where its layers lie, and hands each the values of all that have it; `once`: those of one source are
+    /// one. A layer whose script isn't there lies nowhere.
+    pub(crate) fn gather_masks(&mut self, programs: &Programs3D, once: bool) {
+        let mut uses = Uses::default();
+        for k in self.layers.iter_mut().flat_map(|l| std::iter::once(&mut l.mask).chain(&mut l.also)) {
+            k.written = (0, 0);
+            let Some((shader, program)) = k.script.as_ref().and_then(|s| Some((s, programs.get(&s.program)?))) else { continue };
+            let (i, at) = if once {
+                uses.add(shader, program)
+            } else {
+                uses.0.push((shader.clone(), program.clone()));
+                (uses.0.len() - 1, 0)
+            };
+            k.written = (i + 1, at);
+        }
+        self.masks = uses.0.into_iter().map(|(shader, _)| shader).collect();
     }
 
     /// Whether that takes the mesh's own folds.
     pub fn folds(&self, lines: bool) -> bool {
-        self.stacked(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases))
+        self.stacked(lines) && self.layers.iter().flat_map(StackLayer::masks).any(|k| matches!(k.place, LayerWhere::Edges | LayerWhere::Creases))
     }
 
     /// Whether its pictures hide that they repeat.
@@ -473,6 +500,13 @@ pub enum LayerWhere {
     Creases,
 }
 
+impl LayerWhere {
+    /// Whether a layer that ends there may stand out by itself, on what the mesh is before it moves.
+    fn steps(self) -> bool {
+        matches!(self, LayerWhere::Top | LayerWhere::Edges | LayerWhere::Creases)
+    }
+}
+
 /// How a stack layer breaks up inside its region.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LayerPattern {
@@ -481,14 +515,18 @@ pub enum LayerPattern {
     Noise,
     /// The picture's luminance times its alpha.
     Picture,
+    /// As an author's script says.
+    Written,
 }
 
-/// A material over another: at each point there is `strength` × region × pattern of it.
+/// Where a layer is: a region, and a pattern in it.
 #[derive(Clone, Debug, Default)]
-pub struct StackLayer {
+pub struct LayerMask {
     pub place: LayerWhere,
     pub pattern: LayerPattern,
-    pub strength: f32,
+    /// A written one's script, and which of the material's that is, from 1 on, with where its values are.
+    pub script: Option<ShaderUse>,
+    pub written: (usize, usize),
     /// 0–1: how far the region reaches.
     pub spread: f32,
     /// Noise: features per unit of the mesh's own space; picture: tiles across the UVs.
@@ -500,14 +538,30 @@ pub struct StackLayer {
     /// Edges and creases: how far from them it reaches, in metres, and how much of what suits the thing's size it does besides.
     pub width: f32,
     pub sized: f32,
-    /// How wide its border is, as a share of what it covers, and how far it stands above the surface, in metres.
+    /// How wide its border is, as a share of what it covers.
     pub softness: f32,
+}
+
+/// A material over another: at each point there is `strength` × all of its masks of it.
+#[derive(Clone, Debug, Default)]
+pub struct StackLayer {
+    pub strength: f32,
+    /// How far it stands above the surface, in metres.
     pub height: f32,
+    pub mask: LayerMask,
+    /// More of them.
+    pub also: Vec<LayerMask>,
     /// It has a colour, and with it all that `material` is; else what `states` says of it, and its bumps.
     pub whole: bool,
     /// `STATES_*`.
     pub states: u32,
     pub material: Box<MaterialDesc>,
+}
+
+impl StackLayer {
+    pub fn masks(&self) -> impl Iterator<Item = &LayerMask> {
+        std::iter::once(&self.mask).chain(&self.also)
+    }
 }
 
 pub const STATES_ROUGHNESS: u32 = 1;
@@ -540,7 +594,7 @@ fn read_rows(r: &mut Reader) -> Result<[f32; 6], String> {
     Ok([r.f()?, r.f()?, r.f()?, r.f()?, r.f()?, r.f()?])
 }
 
-fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
+fn read_mask(r: &mut Reader) -> Result<LayerMask, String> {
     let kinds = r.u()?;
     let place = match kinds & 15 {
         0 => LayerWhere::All,
@@ -556,11 +610,20 @@ fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
         0 => LayerPattern::Even,
         1 => LayerPattern::Noise,
         2 => LayerPattern::Picture,
+        3 => LayerPattern::Written,
         k => return Err(format!("material layer pattern {k}")),
     };
-    let (strength, spread, scale, seed) = (r.f()?, r.f()?, r.f()?, r.f()?);
+    let (spread, scale, seed) = (r.f()?, r.f()?, r.f()?);
     let picture = if r.u()? != 0 { Some((read_picture(r)?, read_rows(r)?)) } else { None };
-    let (width, sized, softness, height) = (r.f()?, r.f()?, r.f()?, r.f()?);
+    let (width, sized, softness) = (r.f()?, r.f()?, r.f()?);
+    let script = if pattern == LayerPattern::Written { Some(read_shader(r)?.timed()) } else { None };
+    Ok(LayerMask { place, pattern, script, written: (0, 0), spread, scale, seed, picture, width, sized, softness })
+}
+
+fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
+    let (strength, height) = (r.f()?, r.f()?);
+    let mask = read_mask(r)?;
+    let also = r.list(read_mask)?;
     let states = r.u()?;
     let mut material = MaterialDesc::default();
     if let Some(color) = r.color()? {
@@ -568,7 +631,7 @@ fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
         material.opacity = color.w;
     }
     read_lit(r, &mut material)?;
-    Ok(StackLayer { place, pattern, strength, spread, scale, seed, picture, width, sized, softness, height, whole: states & 1 != 0, states: states >> 1, material: Box::new(material) })
+    Ok(StackLayer { strength, height, mask, also, whole: states & 1 != 0, states: states >> 1, material: Box::new(material) })
 }
 
 /// What a lit material has beyond its first values, each behind its bit.

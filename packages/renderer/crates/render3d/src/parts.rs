@@ -1,7 +1,7 @@
 //! Programs made of several scripts. Each script compiles alone, as one whole program; where a material draws with more than one, the
 //! first's module takes in what is each other's own, renamed so that none meets another's names, with its bindings after theirs.
 
-use crate::programs::{BOUNCES, Binding, ProgramSource, RELIGHTS, RESPONDS, SHADES, SHINES};
+use crate::programs::{BOUNCES, Binding, MASKS, ProgramSource, RELIGHTS, RESPONDS, SHADES, SHINES};
 use crate::trimmed::{Token, Tokens};
 
 /// Where a script's module goes over from what is the same in every one of its kind to what is its own.
@@ -19,7 +19,7 @@ struct Step {
     which: Option<(&'static str, &'static str)>,
 }
 
-const STEPS: [Step; 6] = [
+const STEPS: [Step; 7] = [
     Step {
         of: RESPONDS | BOUNCES | RELIGHTS,
         name: "here",
@@ -32,9 +32,10 @@ const STEPS: [Step; 6] = [
     Step { of: RELIGHTS, name: "lighting", given: "(around: vec3f) -> vec3f", on: "(around)", which: None },
     Step { of: SHINES, name: "light", given: "(light: ms_LightU, p: vec3f, ours: ms_Incident) -> ms_Incident", on: "(light, p, ours)", which: Some(("light.info.z", "ours")) },
     Step { of: SHADES, name: "shadow", given: "(light: ms_LightU, p: vec3f, frag: vec2f, seen: f32) -> vec3f", on: "(light, p, frag, seen)", which: Some(("light.info.w", "vec3f(seen)")) },
+    Step { of: MASKS, name: "mask", given: "(kinds: vec4f, in: ms_VsOut, n: vec3f, front: bool, by: ms_Shift) -> f32", on: "(kinds, in, n, front, by)", which: Some(("kinds.z", "0.0")) },
 ];
 /// Those of one kind that are counted together.
-const COUNTED: [u32; 1] = [SHINES | SHADES];
+const COUNTED: [u32; 2] = [SHINES | SHADES, MASKS];
 
 /// The mesh module's switches for what scripts of these `uses` answer for.
 pub(crate) fn told(uses: u32) -> [(&'static str, bool); 5] {

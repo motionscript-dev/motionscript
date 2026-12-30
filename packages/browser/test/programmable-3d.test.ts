@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
-    Buf, Env, Fog, Geo, Gpu, Graphics3D, Lighting, Mat, Post, Tex,
+    Buf, Env, Fog, Geo, Gpu, Graphics3D, Lighting, Mask, Mat, Post, Tex,
     type AssetManifest, type CompositionDocument, type NodeConstructor, type RenderIssue,
 } from "@motionscript/core";
 import { component3d, Types } from "@motionscript/core/sdk";
@@ -90,6 +90,21 @@ describe("3D user shaders", () => {
         const wrong = await lit({ type: "shader", source: source.replace("u.tint", "u.tnt"), position: [0, 0, 4] });
         const dark = middle(await wrong.frame(0));
         expect(Math.max(...dark)).toBeLessThan(40);
+        expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
+    });
+
+    it("say where a layer lies, and where one is wrong", async () => {
+        const half = "struct Params { cut: f32 }\nfn mask(in: SurfaceIn) -> f32 { return step(u.cut, in.local.x); }";
+        const worn = (source: string) => open(probe((g3) => g3.plane({
+            width: 8, height: 8, fill: "#ff0000", roughness: 1,
+            layers: [{ material: { fill: "#0000ff", roughness: 1 }, mask: Mask.shader(source, { uniforms: { cut: 0 } }) }],
+        })), { environment: null, lights: [{ type: "ambient", intensity: 1 }] });
+        const sides = (px: Uint8ClampedArray) => [20, 76].map((x) => { const [r, , b] = at(px, x, 32); return r! > b! ? "red" : "blue"; });
+        const right = await worn(half);
+        expect(sides(await right.frame(0))).toEqual(["red", "blue"]);
+        expect(right.issues).toEqual([]);
+        const wrong = await worn(half.replace("u.cut", "u.cot"));
+        expect(sides(await wrong.frame(0))).toEqual(["red", "red"]);
         expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
     });
 

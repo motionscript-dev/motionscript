@@ -113,6 +113,7 @@ fn read_key(w: &mut Words) -> Option<PipeKey> {
         broken: has(23),
         scatter: has(24),
         cuts: has(25),
+        masked: has(26),
         cull: w.u()? as u8,
         blend: w.u()? as u8,
         into: w.of(&PASSES)?,

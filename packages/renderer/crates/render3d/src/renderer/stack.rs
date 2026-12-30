@@ -13,8 +13,10 @@ const COLUMNS: u32 = 4;
 const ATLAS_LEVELS: u32 = 6;
 /// Atlas ids, above any the host hands out.
 const ATLAS_IDS: u32 = 0xF000_0000;
-/// Vec4s of one layer in the stack buffer, after the stack's own two, and with all of its material (`RICH`).
+/// Vec4s of one layer in the stack buffer, after the stack's own two, and with all of its material (`RICH`); of a mask alone, which are
+/// after all layers.
 const LAYER_VEC4S: usize = 8;
+const MASK_VEC4S: usize = 6;
 const RICH_VEC4S: usize = 26;
 const OWN_VEC4S: usize = 2;
 
@@ -24,9 +26,9 @@ const MOST: [f32; 2] = [0.05, 0.5];
 /// How far beyond its width a layer looks for folds, or they would come and go at its border.
 const REACH: f32 = 1.25;
 
-/// Which of edges and creases a layer lies on.
-pub(super) fn channel(l: &StackLayer) -> Option<usize> {
-    match l.place {
+/// Which of edges and creases a layer with this mask lies on.
+pub(super) fn channel(k: &LayerMask) -> Option<usize> {
+    match k.place {
         LayerWhere::Edges => Some(0),
         LayerWhere::Creases => Some(1),
         _ => None,
@@ -41,21 +43,31 @@ fn middle(bounds: Option<(Vec3, Vec3)>, unit: Vec3) -> f32 {
 }
 
 /// How wide a layer is, in metres.
-fn width(l: &StackLayer, middle: f32) -> f32 {
-    channel(l).map_or(0.0, |c| (l.width + l.sized * WIDTH * middle).min(MOST[c] * middle))
+fn width(k: &LayerMask, middle: f32) -> f32 {
+    channel(k).map_or(0.0, |c| (k.width + k.sized * WIDTH * middle).min(MOST[c] * middle))
+}
+
+/// How much of the width it asks for there is: a thing too small for its layer has as much smaller chips.
+fn share(k: &LayerMask, middle: f32) -> f32 {
+    if channel(k).is_some() { width(k, middle) / (k.width + k.sized * WIDTH * middle).max(1e-9) } else { 1.0 }
 }
 
 /// What is wrong with how large a layer is, on a thing of these bounds.
 pub(super) fn unfit(l: &StackLayer, bounds: Option<(Vec3, Vec3)>, unit: Vec3) -> Option<String> {
-    let (middle, c) = (middle(bounds, unit), channel(l)?);
+    let middle = middle(bounds, unit);
+    l.masks().find_map(|k| unfit_mask(k, l.height, middle))
+}
+
+fn unfit_mask(l: &LayerMask, height: f32, middle: f32) -> Option<String> {
+    let c = channel(l)?;
     let place = ["edges", "creases"][c];
     if l.width > 0.5 * middle && middle > 0.0 {
         let most = MOST[c] * middle;
         return Some(format!("a layer on `{place}` has `width` {}, in metres, and its mesh is {} wide: it is drawn as {}", short(l.width), short(middle), short(most)));
     }
     let width = width(l, middle);
-    (l.height.abs() > width && width > 0.0)
-        .then(|| format!("a layer on `{place}` has `height` {}, in metres, and is {} wide: more than it is wide is no chip, and a tenth of that is much", short(l.height), short(width)))
+    (height.abs() > width && width > 0.0)
+        .then(|| format!("a layer on `{place}` has `height` {}, in metres, and is {} wide: more than it is wide is no chip, and a tenth of that is much", short(height), short(width)))
 }
 
 fn short(v: f32) -> String {
@@ -66,9 +78,9 @@ fn short(v: f32) -> String {
 
 /// How far around edges and creases these layers look.
 fn reach<'a>(layers: impl Iterator<Item = &'a StackLayer>, middle: f32) -> [f32; 2] {
-    layers.fold([0.0; 2], |mut most, l| {
-        if let Some(c) = channel(l) {
-            most[c] = f32::max(most[c], REACH * width(l, middle));
+    layers.flat_map(StackLayer::masks).fold([0.0; 2], |mut most, k| {
+        if let Some(c) = channel(k) {
+            most[c] = f32::max(most[c], REACH * width(k, middle));
         }
         most
     })
@@ -175,8 +187,9 @@ pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, 
 fn atlas_key(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> AtlasKey {
     m.layers
         .iter()
-        .filter(|l| l.pattern == LayerPattern::Picture)
-        .filter_map(|l| l.picture.map(|p| p.0))
+        .flat_map(StackLayer::masks)
+        .filter(|k| k.pattern == LayerPattern::Picture)
+        .filter_map(|k| k.picture.map(|p| p.0))
         .filter(|p| textures.contains_key(&p.texture))
         .map(|p| (p.texture, p.wrap_s | (p.wrap_t << 2)))
         .collect()
@@ -273,21 +286,17 @@ pub(super) fn stack_block(stacks: &mut Stacks, covers: &covers::Covers, textures
         let (lo, hi) = bounds.map_or((Vec3::splat(-0.5), Vec3::splat(0.5)), |(lo, hi)| (lo * unit, hi * unit));
         let middle = middle(bounds, unit);
         let one = crate::folds::even(unit).max(1e-12);
-        let bends = m.layers.iter().all(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases));
+        let bends = m.layers.iter().all(|l| l.masks().any(|k| channel(k).is_some()));
         let [edges, creases] = if folds { reaches(m, bounds, unit) } else { [0.0; 2] };
         staged.push([lo.y, hi.y, bends as u32 as f32, 1.0 / one]);
         staged.push([edges, creases, m.strength, 0.0]);
         let mut tile = 0;
-        for (i, l) in m.layers.iter().enumerate() {
-            let of = &l.material;
-            let states = |bit: u32| (l.states & bit != 0) as u32 as f32;
-            let mut strength = if l.whole { l.strength * of.opacity } else { l.strength };
-            if l.whole && of.maps.color.is_some_and(|p| !textures.contains_key(&p.texture)) {
-                strength = 0.0;
-            }
+        // A layer's rows for one of its masks, and whether that can be drawn.
+        let mut rows = |k: &LayerMask, height: f32| {
+            let mut there = true;
             let mut picture = [[0.0f32; 4]; 3];
-            if l.pattern == LayerPattern::Picture {
-                match (&l.picture, atlas) {
+            if k.pattern == LayerPattern::Picture {
+                match (&k.picture, atlas) {
                     (Some((p, t)), Some(a)) if textures.contains_key(&p.texture) => {
                         picture[0] = [t[0], t[1], t[2], p.flip_y as u32 as f32];
                         picture[1] = [t[3], t[4], t[5], (p.wrap_s | (p.wrap_t << 2)) as f32];
@@ -297,10 +306,10 @@ pub(super) fn stack_block(stacks: &mut Stacks, covers: &covers::Covers, textures
                         tile += 1;
                     }
                     // A picture not loaded yet changes nothing.
-                    _ => strength = 0.0,
+                    _ => there = false,
                 }
             }
-            let place = match l.place {
+            let place = match k.place {
                 LayerWhere::All => 0.0,
                 LayerWhere::Rim => 1.0,
                 LayerWhere::Facing => 2.0,
@@ -309,31 +318,59 @@ pub(super) fn stack_block(stacks: &mut Stacks, covers: &covers::Covers, textures
                 LayerWhere::Edges => 5.0,
                 LayerWhere::Creases => 6.0,
             };
-            let width = width(l, middle);
-            // A thing too small for its layer has as much smaller chips.
-            let share = if channel(l).is_some() { width / (l.width + l.sized * WIDTH * middle).max(1e-9) } else { 1.0 };
-            if channel(l).is_some() && (width <= 0.0 || !folds) {
+            let width = width(k, middle);
+            if channel(k).is_some() && (width <= 0.0 || !folds) {
+                there = false;
+            }
+            let scale = if k.scale < 0.0 { 1.0 / width.max(1e-6) } else if k.pattern == LayerPattern::Picture { k.scale } else { k.scale / share(k, middle).max(1e-6) };
+            let kinds = match k.pattern {
+                LayerPattern::Even => [place, 0.0, scale, k.seed],
+                LayerPattern::Noise => [place, 1.0, scale, k.seed],
+                LayerPattern::Picture => [place, 2.0, scale, k.seed],
+                LayerPattern::Written => [place, 3.0, k.written.0 as f32, k.written.1 as f32],
+            };
+            if k.pattern == LayerPattern::Written && k.written.0 == 0 {
+                there = false;
+            }
+            ([kinds, picture[0], picture[1], picture[2], [one / width.max(1e-9), k.softness, height, 0.0]], there)
+        };
+        let mut also: Vec<[f32; 4]> = Vec::new();
+        let first_also = m.layers.len() * if rich { RICH_VEC4S } else { LAYER_VEC4S };
+        for (i, l) in m.layers.iter().enumerate() {
+            let of = &l.material;
+            let states = |bit: u32| (l.states & bit != 0) as u32 as f32;
+            let mut strength = if l.whole { l.strength * of.opacity } else { l.strength };
+            if l.whole && of.maps.color.is_some_and(|p| !textures.contains_key(&p.texture)) {
                 strength = 0.0;
             }
-            let pattern = match l.pattern {
-                LayerPattern::Even => 0.0,
-                LayerPattern::Noise => 1.0,
-                LayerPattern::Picture => 2.0,
-            };
+            let height = l.masks().fold(l.height, |h, k| h * share(k, middle));
+            let (mut own, there) = rows(&l.mask, height);
+            if !there {
+                strength = 0.0;
+            }
+            // Where its other masks are, counted from the stack's start: as if a layer began a row before each.
+            own[4][3] = (OWN_VEC4S + first_also + also.len()) as f32 - 1.0;
+            for k in &l.also {
+                let (more, there) = rows(k, height);
+                if !there {
+                    strength = 0.0;
+                }
+                also.push([0.0, 0.0, 1.0, k.spread]);
+                also.extend(more);
+            }
             staged.push(v4(of.color, l.whole as u32 as f32));
-            staged.push([states(STATES_ROUGHNESS), states(STATES_METALNESS), strength, l.spread]);
-            let scale = if l.scale < 0.0 { 1.0 / width.max(1e-6) } else if l.pattern == LayerPattern::Picture { l.scale } else { l.scale / share.max(1e-6) };
-            staged.push([place, pattern, scale, l.seed]);
-            staged.extend(picture);
-            staged.push([one / width.max(1e-9), l.softness, l.height * share, 0.0]);
+            staged.push([states(STATES_ROUGHNESS), states(STATES_METALNESS), strength, l.mask.spread]);
+            staged.extend(own);
             // Metal that waits for its picture isn't there yet.
             let metalness = if of.maps.metalness.is_some_and(|p| !textures.contains_key(&p.texture)) { 0.0 } else { of.metalness };
-            staged.push([of.roughness, metalness, 0.0, 0.0]);
+            staged.push([of.roughness, metalness, l.also.len() as f32, 0.0]);
             if rich {
                 covers::cover_block(staged, l, covers.as_ref().map(|c| c.layers[i]).unwrap_or_default(), (lo, hi));
             }
         }
-        debug_assert_eq!(staged.len() as u32 - at, OWN_VEC4S as u32 + (m.layers.len() * if rich { RICH_VEC4S } else { LAYER_VEC4S }) as u32);
+        debug_assert_eq!(staged.len() - at as usize, OWN_VEC4S + first_also);
+        debug_assert_eq!(also.len(), MASK_VEC4S * m.layers.iter().map(|l| l.also.len()).sum::<usize>());
+        staged.extend(also);
         (at, m.layers.len() as u32)
 }
 

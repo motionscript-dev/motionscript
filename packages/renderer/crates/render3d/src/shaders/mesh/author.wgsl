@@ -12,6 +12,14 @@ override RELIT: bool;
 override SHINES: bool;
 override SHADES: bool;
 
+// Where something else is asked of the same fragment: so far off, in the world, on the mesh, in its uvs and in how it faces.
+struct Shift {
+    world: vec3<f32>,
+    local: vec3<f32>,
+    uv: vec2<f32>,
+    normal: vec3<f32>,
+};
+
 // Keeps what the others are asked about: the place, and what the surface is there.
 fn author_here(in: VsOut, face: vec3<f32>, n: vec3<f32>, diffuse: vec4<f32>, roughness: f32, metalness: f32, emission: vec3<f32>, front: bool) {}
 
@@ -38,4 +46,9 @@ fn author_light(light: LightU, p: vec3<f32>, ours: Incident) -> Incident {
 // What is left of it there, `seen` of which nothing is in the way of.
 fn author_shadow(light: LightU, p: vec3<f32>, frag: vec2<f32>, seen: f32) -> vec3<f32> {
     return vec3<f32>(seen);
+}
+
+// How much of a layer its author's mask leaves, 0 to 1, `by` from a fragment that faces `n`; `kinds.zw` say which mask that is.
+fn author_mask(kinds: vec4<f32>, in: VsOut, n: vec3<f32>, front: bool, by: Shift) -> f32 {
+    return 0.0;
 }

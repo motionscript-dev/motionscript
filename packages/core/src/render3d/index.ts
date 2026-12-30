@@ -111,13 +111,13 @@ export type { FillPlacement3D, MaterialIssue3D, MaterialPlacement3D, ResolvedLit
 /** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
 export { LAYER_STATES, MAX_MATERIAL_LAYERS } from "./material-layers";
 export { Mask, MASK_FIELDS, MASK_TYPES } from "./masks";
-/** @internal */ export { flatMask, writtenMask, type FlatMask3D, type LayerPattern3D, type LayerRegion3D } from "./masks";
-export type { FoldMask3D, Mask3D, MaskNoise3D, MaskType3D, NoiseMask3D, PictureMask3D, RegionMask3D, TopMask3D } from "./masks";
+/** @internal */ export { flatMasks, maskScripts3D, writtenMask, type FlatMask3D, type LayerPattern3D, type LayerRegion3D } from "./masks";
+export type { FoldMask3D, Mask3D, MaskNoise3D, MaskType3D, NoiseMask3D, PictureMask3D, RegionMask3D, ShaderMask3D, StageShaderMask3D, TopMask3D } from "./masks";
 export { checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-lit";
 /** @internal */ export { onFolds3D, overSurface3D } from "./material-lit";
 export type {
     MaterialLayer3D,
-    ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
+    ResolvedMask3D, ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
 } from "./material-layers";
 export type {
     Material3D, MaterialCommon3D, MaterialBasics3D, MaterialOptions3D, LitMaterial3D, LayerMaterial3D, Uniform3D, FillSpan3D,

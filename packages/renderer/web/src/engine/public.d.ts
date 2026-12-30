@@ -94,8 +94,8 @@ export declare function createWgpuRenderer(options: WgpuRendererOptions): Promis
 
 // ── User shaders (WGSL) ─────────────────────────────────────────────────────
 
-/** 2D's scopes, and 3D's: a surface, a lighting, a light, a sky, volumetric fog, a post pass. */
-export type ShaderScope = "fill" | "effect" | "brush" | "surface" | "lighting" | "light" | "sky" | "air" | "post";
+/** 2D's scopes, and 3D's: a surface, a lighting, a light, a layer's mask, a sky, volumetric fog, a post pass. */
+export type ShaderScope = "fill" | "effect" | "brush" | "surface" | "lighting" | "light" | "mask" | "sky" | "air" | "post";
 
 /** One problem in an author's source. `line`/`column` are 1-based; 0 = not in the source. */
 export interface ShaderDiagnostic {

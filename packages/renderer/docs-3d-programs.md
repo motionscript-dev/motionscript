@@ -56,7 +56,7 @@ materials that differ in values share a program, and a value that moves never ma
 | `MOVED` | heights that move its vertices |
 | `MAPPED`, `NOISY`, `PROJECTED`, `BROKEN` | pictures beside its colour's, a noise, pictures from three sides, a hidden repeat |
 | `COATED`, `GLASSY`, `SHEENED`, `BRUSHED`, `FILMED`, `SCATTER` | each part of its light by itself |
-| `STACKED`, `RICH`, `WORN` | layers on it |
+| `STACKED`, `RICH`, `WORN`, `MASKED` | layers on it: any, with more than a colour, on edges or on top, and under many masks or an author's |
 | `SHADOWS`, `AREA`, `REFLECTIONS`, `CUTS`, `COPIES` | what the frame and the draw do |
 
 - **Blended and glass** surfaces are the same program with another blend state, or with `GLASSY`: they read the scene behind them as before.
@@ -118,7 +118,7 @@ with a coat between two soft boxes, 640x360, the whole command (`motionscript st
 ## Where an author's light goes
 
 `shaders/mesh/author.wgsl` has a function for each step a script may take over, called from one place in the module, and a switch that turns
-it on (`RESPONDS`, `BOUNCES`, `RELIT`, `SHINES`, `SHADES`). In the renderer's own programs all are off and gone.
+it on (`RESPONDS`, `BOUNCES`, `RELIT`, `SHINES`, `SHADES`; a mask's is `MASKED`). In the renderer's own programs all are off and gone.
 
 - **A script is compiled alone first**, as a whole program: the module with the script's own part after it (`user_shader3d.rs`,
   `KIND_LIGHTING`). That is where its mistakes are found, once, whatever wears it.
@@ -127,14 +127,17 @@ it on (`RESPONDS`, `BOUNCES`, `RELIT`, `SHINES`, `SHADES`). In the renderer's ow
 - **The scene's lights** go into every program that is lit, after its own: two of one source are one script (`Uses`), and `LightU.info` says which
   script a light has, `color.w` and `ground.w` where its values are. A light is then a number in a uniform, so lights that move, or trade
   places, compile nothing.
+- **A material's masks** come before those, the same way (`MaterialDesc::gather_masks`): a mask's row in the stack says which script it is and
+  where its values are.
 - **What each is given** is a uniform of its own, staged once a frame for all that share it: its clock and its `Params`, for a light's 16 times
-  over. A number that moves compiles nothing.
+  over and for a mask's 8. A number that moves compiles nothing.
 - **Passes that ask nothing of light** (depth, shadows, what is under the pointer) draw with the renderer's own programs (`Item::shader`).
 - **Pictures** a material has take places of the 16 a stage is sure of: a program binds those its material reads and no more
   (`PipeKey::slots`), and one that would need more is refused with a word on it.
 
 | Hook | Place |
 |---|---|
+| `fn mask` | `author_mask`, in `plain_mask` (`stack.wgsl`): once a mask, and twice more a pixel off to each side where its layer has a height |
 | `fn light` | `author_light`, in `incident_light` (`light.wgsl`): which way a light comes from, and its colour there |
 | `fn shadow` | `author_shadow`, in `shaded`: once a light, after `find_shadows` has its shadow. What is left goes to `seen_by`, its colour to `shade_hue` |
 | `fn respond` | `author_respond`, in the loop over lights of `shade_fragment`: soft boxes and a studio's panels are in it too then |

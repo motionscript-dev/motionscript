@@ -16,3 +16,5 @@ a number that moves compiles nothing, and a scene without a script draws and cos
   beside its `coat` and `glass`, as a lit material does. Two of one source blend in a tween, their uniforms too.
 - `Light.shader(SOURCE, { position, intensity, … })` in a stage's `lights`: `fn light` is what gets to a point, `fn shadow` what is left of it in
   the shadow. A light's `shadow` takes a script of the second kind too.
+- `Mask.shader(SOURCE, { uniforms })`, wherever a layer's `mask` takes a value: `fn mask` is how much of the layer there is. A list of masks
+  holds as many regions, patterns and scripts as you like, and a layer's `height` goes with any of them.

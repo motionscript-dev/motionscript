@@ -52,6 +52,9 @@ impl<'a> Scripts<'a> {
         {
             found.push((shader, program.clone()));
         }
+        if lit {
+            found.extend(m.masks.iter().filter_map(|shader| Some((shader, programs.get(&shader.program)?.clone()))));
+        }
         if asks {
             found.extend(lights.0.iter().map(|(shader, program)| (shader, program.clone())));
         }
@@ -204,7 +207,7 @@ impl Renderer3D {
             wgpu::BindGroupEntry { binding: 1, resource: uniform(engine_size) },
         ];
         entries.extend(program.parts.iter().zip(&uses[1..]).map(|(part, (_, at))| wgpu::BindGroupEntry { binding: part.params, resource: uniform_at(*at as u64, part.size) }));
-        if matches!(program.source.kind, KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT) {
+        if matches!(program.source.kind, KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT | KIND_MASK) {
             entries.push(wgpu::BindGroupEntry { binding: 30, resource: order.as_entire_binding() });
         }
         for (binding, slot) in &slots {

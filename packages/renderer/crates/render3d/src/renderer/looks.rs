@@ -96,6 +96,7 @@ impl Look {
                 stacked: m.stacked(lines),
                 rich: m.rich(lines),
                 worn: m.worn(lines),
+                masked: m.masked(lines),
                 broken: m.broken(),
                 scatter: m.scatters(lines),
                 cuts: m.cuts(),
@@ -144,6 +145,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     stacked: false,
     rich: false,
     worn: false,
+    masked: false,
     broken: false,
     scatter: false,
     cuts: false,
@@ -294,8 +296,8 @@ impl Ahead {
                 }
                 if look.prepass && on(does::INDIRECT) {
                     let lit = on(does::BOUNCE);
-                    let shone = lit && uses(program, user_programs::SHINES);
-                    out.extend(with(pipe).map(|pipe| if shone { draw(pipe.wide(lit)) } else { plain(pipe.wide(lit)) }));
+                    let told = lit && uses(program, user_programs::SHINES | user_programs::MASKS);
+                    out.extend(with(pipe).map(|pipe| if told { draw(pipe.wide(lit)) } else { plain(pipe.wide(lit)) }));
                     if matches!(kind, DrawKind::Mesh) && !look.pipe.lines && *side != Side::Back {
                         out.push(plain(pipe.far_sides()));
                     }
@@ -319,7 +321,8 @@ impl Shared3D {
     pub fn prepare(&self, words: &[u32], programs: &Programs3D) -> Result<(), String> {
         let mut ahead = self.ahead.borrow_mut();
         ahead.user_looks.retain(|u| u.program.strong_count() > 0);
-        let does = read_looks(words, &mut |given, words, kind, m| {
+        let does = read_looks(words, &mut |given, words, kind, mut m| {
+            m.gather_masks(programs, false);
             let lights = Uses(given.iter().filter_map(|l| Some((l.clone(), programs.get(&l.program)?.clone()))).collect());
             // Without its program it isn't drawn either.
             let Ok(scripts) = Scripts::of(&self.device, &m, m.wireframe || matches!(kind, DrawKind::Line(_)), programs, &lights) else { return };

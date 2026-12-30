@@ -26,7 +26,7 @@ fn trace(in: VsOut, front: bool) {
             n = mapped_normal(n, in.world_pos).xyz;
         }
         made = made_itself();
-        _ = paint_stack(Painted(c.rgb, draw.pbr.x, draw.pbr.y, n), in, true);
+        _ = paint_stack(Painted(c.rgb, draw.pbr.x, draw.pbr.y, n), in, true, front);
     }
 }
 
