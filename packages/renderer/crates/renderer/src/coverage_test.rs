@@ -109,11 +109,10 @@ fn banded_union_stroke_is_empty_inside() {
     let st = Stroke { paint: 0, width: 3.0, join: 1, cap: 0, miter: 4.0, dash: NONE };
     let key = GeomKey { source: GeomSource::Compound { node: 1, hash: 1 }, style: GeomStyle::Fill { even_odd: false }, zoom: 0 };
     let o = cache
-        .get_or_build(key, false, 0, |tol| {
+        .get_or_build(key, false, 0, |tol, add| {
             let union = compound_outline(&tile1(), &store, tol);
-            let mut add = Vec::new();
-            push_stroke(&union, &kurbo_stroke(&st, None), tol, &mut add);
-            Some(Segments { add, sub: Vec::new(), even_odd: false })
+            push_stroke(&union, &kurbo_stroke(&st, None), tol, add);
+            Some(Segments { sub: 0, even_odd: false })
         })
         .unwrap();
     let mut worst = (0.0f32, [0.0f32; 2]);
@@ -168,11 +167,10 @@ fn path_key(id: u32, zoom: i8) -> GeomKey {
     GeomKey { source: GeomSource::Path { id, version: 1 }, style: GeomStyle::Fill { even_odd: false }, zoom }
 }
 
-fn fill_of(path: &kurbo::BezPath) -> impl Fn(f64) -> Option<Segments> + '_ {
-    move |tol| {
-        let mut add = Vec::new();
-        push_segments(path, tol, false, &mut add);
-        Some(Segments { add, sub: Vec::new(), even_odd: false })
+fn fill_of(path: &kurbo::BezPath) -> impl Fn(f64, &mut Vec<[f32; 4]>) -> Option<Segments> + '_ {
+    move |tol, add| {
+        push_segments(path, tol, false, add);
+        Some(Segments { sub: 0, even_odd: false })
     }
 }
 
@@ -341,15 +339,18 @@ fn a_sweep_evicts_stale_outlines_and_compaction_keeps_the_rest() {
     let cut = circle(100.0, 100.0, 30.0);
     let mut cache = GeomCache::with_limits(2500, 1_000_000);
     let cut_key = GeomKey { source: GeomSource::Compound { node: 9, hash: 9 }, style: GeomStyle::Fill { even_odd: false }, zoom: 0 };
-    let build_cut = |tol: f64| {
-        let (mut add, mut sub) = (Vec::new(), Vec::new());
-        push_segments(&paths[0], tol, false, &mut add);
-        push_segments(&cut, tol, false, &mut sub);
-        Some(Segments { add, sub, even_odd: false })
+    let build_cut = |tol: f64, segs: &mut Vec<[f32; 4]>| {
+        push_segments(&paths[0], tol, false, segs);
+        let from = segs.len();
+        push_segments(&cut, tol, false, segs);
+        Some(Segments { sub: segs.len() - from, even_odd: false })
     };
     for (i, p) in paths.iter().enumerate() {
         cache.begin_frame(i as u64, true);
-        cache.get_or_build(path_key(i as u32, 0), true, i as u64, fill_of(p)).unwrap();
+        // Again in the next build: what one alone used goes at any sweep.
+        for frame in [i as u64, i as u64 + 1] {
+            cache.get_or_build(path_key(i as u32, 0), true, frame, fill_of(p)).unwrap();
+        }
     }
     cache.get_or_build(cut_key, false, 5, build_cut).unwrap();
     let probe = |cache: &mut GeomCache, frame: u64| {
@@ -376,4 +377,53 @@ fn a_sweep_evicts_stale_outlines_and_compaction_keeps_the_rest() {
     cache.begin_frame(22, false);
     cache.begin_frame(23, false);
     assert_eq!(cache.epoch, quiet, "surface builds never sweep");
+}
+
+#[test]
+fn a_sweep_drops_every_outline_only_one_build_used() {
+    let mut cache = GeomCache::with_limits(500, 1_000_000);
+    let draw = |cache: &mut GeomCache, id: u32, x: f32, frame: u64| {
+        let path = build_path(&[VERB_MOVE, VERB_LINE, VERB_LINE, VERB_CLOSE], &[[x, 0.0], [x + 9.0, 5.0], [x, 9.0]]);
+        let o = cache.get_or_build(path_key(id, 0), true, frame, fill_of(&path)).unwrap();
+        assert_eq!(banded(cache, &o, [x + 4.0, 4.0], [1.0, 1.0]), 1.0);
+    };
+    for frame in 0..400 {
+        cache.begin_frame(frame, true);
+        draw(&mut cache, 0, 0.0, frame);
+        draw(&mut cache, 1 + frame as u32, frame as f32, frame);
+        assert!(cache.segs.len() <= 506);
+    }
+    assert!((1..=3).contains(&cache.epoch), "a sweep takes every outline that is over: {} of them", cache.epoch);
+}
+
+#[test]
+fn a_fills_lines_stay_within_the_tolerance_of_its_curves() {
+    use kurbo::{ParamCurve, PathSeg, Point};
+    // A round, a bowl like a letter's, a hook, a cusp and a loop, big and small.
+    let shapes = [
+        vec![[0.0, 0.0], [0.0, 5.52], [4.48, 10.0], [10.0, 10.0]],
+        vec![[0.0, 0.0], [7.0, -1.0], [9.0, 4.0], [3.0, 9.0]],
+        vec![[0.0, 0.0], [12.0, 1.0], [12.0, 2.0], [0.0, 4.0]],
+        vec![[0.0, 0.0], [10.0, 10.0], [0.0, 10.0], [10.0, 0.0]],
+        vec![[0.0, 0.0], [14.0, 9.0], [-4.0, 9.0], [10.0, 0.0]],
+        vec![[0.0, 0.0], [6.0, 9.0], [12.0, 1.0]],
+    ];
+    for shape in &shapes {
+        for scale in [0.4f32, 1.0, 7.0, 60.0] {
+            let pts: Vec<_> = shape.iter().map(|p| [p[0] * scale, p[1] * scale]).collect();
+            let path = build_path(&[VERB_MOVE, if pts.len() == 4 { VERB_CUBIC } else { VERB_QUAD }], &pts);
+            let (tol, mut segs) = (0.2, Vec::new());
+            push_segments(&path, tol, false, &mut segs);
+            let curve: PathSeg = path.segments().next().unwrap();
+            for i in 0..=300 {
+                let q = curve.eval(i as f64 / 300.0);
+                let off = segs.iter().map(|s| {
+                    let (a, b) = (Point::new(s[0] as f64, s[1] as f64), Point::new(s[2] as f64, s[3] as f64));
+                    a.lerp(b, ((q - a).dot(b - a) / (b - a).hypot2()).clamp(0.0, 1.0)).distance(q)
+                });
+                let off = off.fold(f64::MAX, f64::min);
+                assert!(off <= tol * 1.01, "{shape:?} at {scale}: off by {off}");
+            }
+        }
+    }
 }

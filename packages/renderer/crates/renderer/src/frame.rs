@@ -1296,10 +1296,9 @@ impl FrameBuilder {
                     style: GeomStyle::Fill { even_odd: clip.even_odd },
                     zoom: zoom_bucket(scale_range(&m, clip.rect)[0]),
                 };
-                geom.get_or_build(key, !pd.has_curves, self.frame_no, |tol| {
-                    let mut add = Vec::new();
-                    push_segments(&pd.path, tol, false, &mut add);
-                    Some(Segments { add, sub: Vec::new(), even_odd: clip.even_odd })
+                geom.get_or_build(key, !pd.has_curves, self.frame_no, |tol, add| {
+                    push_segments(&pd.path, tol, false, add);
+                    Some(Segments { sub: 0, even_odd: clip.even_odd })
                 })
             })
         } else {
@@ -1419,10 +1418,9 @@ impl FrameBuilder {
                         let dims = [w.to_bits(), h.to_bits(), radii[0].to_bits(), radii[1].to_bits(), radii[2].to_bits(), radii[3].to_bits()];
                         let key = GeomKey { source: GeomSource::Shape { ellipse, dims }, style: stroke_style(&st), zoom };
                         let exact = !ellipse && radii.iter().all(|&r| r <= 0.0) && stroke_exact(&st);
-                        let built = geom.get_or_build(key, exact, self.frame_no, |tol| {
-                            let mut add = Vec::new();
-                            push_stroke(&shape_path(ellipse, w, h, radii), &kurbo_stroke(&st, Some(d)), tol, &mut add);
-                            Some(Segments { add, sub: Vec::new(), even_odd: false })
+                        let built = geom.get_or_build(key, exact, self.frame_no, |tol, add| {
+                            push_stroke(&shape_path(ellipse, w, h, radii), &kurbo_stroke(&st, Some(d)), tol, add);
+                            Some(Segments { sub: 0, even_odd: false })
                         });
                         if let Some(o) = built {
                             Self::push_outline(out, m, alpha, st.paint, o, aa);
@@ -1453,11 +1451,10 @@ impl FrameBuilder {
                 let exact = members_exact(members, &s.paths);
                 if fill != NONE {
                     let key = GeomKey { source, style: GeomStyle::Fill { even_odd: false }, zoom };
-                    let built = geom.get_or_build(key, exact, self.frame_no, |tol| {
+                    let built = geom.get_or_build(key, exact, self.frame_no, |tol, add| {
                         let outline = compound_outline(members, &s.paths, tol);
-                        let mut add = Vec::new();
-                        push_segments(&outline, tol, false, &mut add);
-                        Some(Segments { add, sub: Vec::new(), even_odd: false })
+                        push_segments(&outline, tol, false, add);
+                        Some(Segments { sub: 0, even_odd: false })
                     });
                     if let Some(o) = built {
                         Self::push_outline(out, m, alpha, fill, o, aa);
@@ -1466,11 +1463,10 @@ impl FrameBuilder {
                 if st.paint != NONE && st.width > 0.0 {
                     let dash = s.dashes.get(st.dash as usize).and_then(|d| d.as_ref());
                     let key = GeomKey { source, style: stroke_style(&st), zoom };
-                    let built = geom.get_or_build(key, exact && stroke_exact(&st), self.frame_no, |tol| {
+                    let built = geom.get_or_build(key, exact && stroke_exact(&st), self.frame_no, |tol, add| {
                         let union = compound_outline(members, &s.paths, tol);
-                        let mut add = Vec::new();
-                        push_stroke(&union, &kurbo_stroke(&st, dash), tol, &mut add);
-                        Some(Segments { add, sub: Vec::new(), even_odd: false })
+                        push_stroke(&union, &kurbo_stroke(&st, dash), tol, add);
+                        Some(Segments { sub: 0, even_odd: false })
                     });
                     if let Some(o) = built {
                         Self::push_outline(out, m, alpha, st.paint, o, aa);
@@ -1484,10 +1480,9 @@ impl FrameBuilder {
                 if fill != NONE {
                     let even_odd = s.fill_rule[i] == 1;
                     let key = GeomKey { source, style: GeomStyle::Fill { even_odd }, zoom };
-                    let built = geom.get_or_build(key, !pd.has_curves, self.frame_no, |tol| {
-                        let mut add = Vec::new();
-                        push_segments(&pd.path, tol, false, &mut add);
-                        Some(Segments { add, sub: Vec::new(), even_odd })
+                    let built = geom.get_or_build(key, !pd.has_curves, self.frame_no, |tol, add| {
+                        push_segments(&pd.path, tol, false, add);
+                        Some(Segments { sub: 0, even_odd })
                     });
                     if let Some(o) = built {
                         Self::push_outline(out, m, alpha, fill, o, aa);
@@ -1496,10 +1491,9 @@ impl FrameBuilder {
                 if st.paint != NONE && st.width > 0.0 {
                     let dash = s.dashes.get(st.dash as usize).and_then(|d| d.as_ref());
                     let key = GeomKey { source, style: stroke_style(&st), zoom };
-                    let built = geom.get_or_build(key, !pd.has_curves && stroke_exact(&st), self.frame_no, |tol| {
-                        let mut add = Vec::new();
-                        push_stroke(&pd.path, &kurbo_stroke(&st, dash), tol, &mut add);
-                        Some(Segments { add, sub: Vec::new(), even_odd: false })
+                    let built = geom.get_or_build(key, !pd.has_curves && stroke_exact(&st), self.frame_no, |tol, add| {
+                        push_stroke(&pd.path, &kurbo_stroke(&st, dash), tol, add);
+                        Some(Segments { sub: 0, even_odd: false })
                     });
                     if let Some(o) = built {
                         Self::push_outline(out, m, alpha, st.paint, o, aa);
@@ -1570,14 +1564,13 @@ impl FrameBuilder {
                 };
                 let even_odd = s.kind[i] == Kind::Path && s.fill_rule[i] == 1;
                 let key = GeomKey { source, style: GeomStyle::Fill { even_odd }, zoom };
-                let o = geom.get_or_build(key, leaf_exact(s, i), frame_no, |tol| {
+                let o = geom.get_or_build(key, leaf_exact(s, i), frame_no, |tol, add| {
                     let outline = match s.kind[i] {
                         Kind::Compound => compound_outline(&s.members[i], &s.paths, tol),
                         _ => s.paths.get(s.path[i])?.path.clone(),
                     };
-                    let mut add = Vec::new();
-                    push_segments(&outline, tol, false, &mut add);
-                    Some(Segments { add, sub: Vec::new(), even_odd })
+                    push_segments(&outline, tol, false, add);
+                    Some(Segments { sub: 0, even_odd })
                 })?;
                 path_prim(&mut p, &o);
                 let sil = match s.kind[i] {
@@ -1598,10 +1591,9 @@ impl FrameBuilder {
                         style: GeomStyle::Fill { even_odd: clip.even_odd },
                         zoom,
                     };
-                    let o = geom.get_or_build(key, !pd.has_curves, frame_no, |tol| {
-                        let mut add = Vec::new();
-                        push_segments(&pd.path, tol, false, &mut add);
-                        Some(Segments { add, sub: Vec::new(), even_odd: clip.even_odd })
+                    let o = geom.get_or_build(key, !pd.has_curves, frame_no, |tol, add| {
+                        push_segments(&pd.path, tol, false, add);
+                        Some(Segments { sub: 0, even_odd: clip.even_odd })
                     })?;
                     path_prim(&mut p, &o);
                     Some((p, clip.rect, SilOutline::Path { id: clip.path, even_odd: clip.even_odd }))
@@ -1776,10 +1768,9 @@ impl FrameBuilder {
                 };
                 let fill_key = GeomKey { source, style: GeomStyle::Fill { even_odd }, zoom };
                 let exact = leaf_exact(s, i);
-                if let Some(o) = geom.get_or_build(fill_key, exact, self.frame_no, |tol| {
-                    let mut add = Vec::new();
-                    push_segments(&silhouette(tol)?, tol, false, &mut add);
-                    Some(Segments { add, sub: Vec::new(), even_odd })
+                if let Some(o) = geom.get_or_build(fill_key, exact, self.frame_no, |tol, add| {
+                    push_segments(&silhouette(tol)?, tol, false, add);
+                    Some(Segments { sub: 0, even_odd })
                 }) {
                     Self::push_outline(out, m, 1.0, NONE, o, aa);
                     out.prims.last_mut().unwrap().color = [0.0, 0.0, 0.0, 1.0];
@@ -1787,10 +1778,9 @@ impl FrameBuilder {
                 if spread > 0.0 {
                     let st = Stroke { paint: NONE, width: 2.0 * spread, join: 1, cap: 1, miter: 4.0, dash: NONE };
                     let key = GeomKey { source, style: stroke_style(&st), zoom };
-                    if let Some(o) = geom.get_or_build(key, exact && stroke_exact(&st), self.frame_no, |tol| {
-                        let mut add = Vec::new();
-                        push_stroke(&silhouette(tol)?, &kurbo_stroke(&st, None), tol, &mut add);
-                        Some(Segments { add, sub: Vec::new(), even_odd: false })
+                    if let Some(o) = geom.get_or_build(key, exact && stroke_exact(&st), self.frame_no, |tol, add| {
+                        push_stroke(&silhouette(tol)?, &kurbo_stroke(&st, None), tol, add);
+                        Some(Segments { sub: 0, even_odd: false })
                     }) {
                         Self::push_outline(out, m, 1.0, NONE, o, aa);
                         out.prims.last_mut().unwrap().color = [0.0, 0.0, 0.0, 1.0];
@@ -1881,18 +1871,17 @@ impl FrameBuilder {
                 None => GeomStyle::Fill { even_odd: false },
             };
             let engine = &mut self.engine;
-            let built = geom.get_or_build(GeomKey { source, style, zoom }, false, frame_no, |tol| {
+            let built = geom.get_or_build(GeomKey { source, style, zoom }, false, frame_no, |tol, add| {
                 let gp = engine.fonts.glyph_path(run.font, glyph, run.size, weight)?;
                 if gp.is_empty() {
                     return None;
                 }
                 let path = build_path(&gp.verbs, &gp.points);
-                let mut add = Vec::new();
                 match &stroke {
-                    Some(st) => push_stroke(&path, &kurbo_stroke(st, None), tol, &mut add),
-                    None => push_segments(&path, tol, false, &mut add),
+                    Some(st) => push_stroke(&path, &kurbo_stroke(st, None), tol, add),
+                    None => push_segments(&path, tol, false, add),
                 }
-                Some(Segments { add, sub: Vec::new(), even_odd: false })
+                Some(Segments { sub: 0, even_odd: false })
             });
             let Some(o) = built else { continue };
             // Glyphs sit exactly where layout puts them: no pixel snapping,

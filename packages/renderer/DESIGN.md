@@ -194,8 +194,9 @@ world transform changes) nothing is reused.
     keyed by zoom bucket, since their margin is one device pixel, so reaching
     a new power of two builds bands over cached segments instead of flattening
     and stroking again. Past 4M segments or 16M band words, a main build
-    evicts the least recently used outlines (sparing the last 8 builds') down
-    to half and compacts both arenas, which moves every outline (`epoch`).
+    drops the outlines only one build used, which is what curves that change
+    leave behind every frame, then the least recently used (sparing the last 8
+    builds') down to half, and compacts both arenas in place, which moves every outline (`epoch`).
     Surface builds never sweep, since the main frame may still draw from the
     arenas as they are. Measured with the thin-stroke rule and parse cache of
     §8.0, on a synthetic 120k-point map (three paths, fill plus a 2 px stroke)

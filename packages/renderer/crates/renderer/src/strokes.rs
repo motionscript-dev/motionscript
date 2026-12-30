@@ -6,8 +6,8 @@ use kurbo::{BezPath, CubicBez, ParamCurve, PathEl, Point, Stroke as KStroke, Vec
 use kurbo::{Cap, Join};
 
 /// The most a piece of curve may turn (radians, roughly) and be stepped evenly.
-const MOST_TURN: f64 = 0.8;
-const MOST_HALVINGS: u32 = 8;
+pub const MOST_TURN: f64 = 0.8;
+pub const MOST_HALVINGS: u32 = 8;
 
 /// Appends the outline of `path` stroked with `style` (dashes included) to `out`, within `tolerance`, as
 /// [`push_segments`](crate::paths::push_segments) would.
@@ -72,6 +72,28 @@ fn turn(a: Vec2, b: Vec2) -> f64 {
         0.0
     } else {
         f64::INFINITY
+    }
+}
+
+/// About how far a curve turns, start to end.
+pub fn turned(c: &CubicBez) -> f64 {
+    let (a, b, d) = (c.p1 - c.p0, c.p2 - c.p1, c.p3 - c.p2);
+    turn(a, b) + turn(b, d)
+}
+
+/// How far a curve that turns by `turned` bends sideways between its handles: even steps leave it by up to 0.75 of this
+/// over their square.
+pub fn bow(c: &CubicBez, turned: f64) -> f64 {
+    let (a, b, d) = (c.p1 - c.p0, c.p2 - c.p1, c.p3 - c.p2);
+    let (e, f) = (b - a, d - b);
+    match unit(c.p3 - c.p0) {
+        // Sideways to the curve, which may head half its turn away from the chord.
+        Some(along) => {
+            let lean = 0.5 * turned.min(MOST_TURN);
+            let side = |v: Vec2| along.cross(v).abs() + lean * along.dot(v).abs();
+            side(e).max(side(f))
+        }
+        None => e.hypot().max(f.hypot()),
     }
 }
 
@@ -154,19 +176,15 @@ impl Stroker<'_> {
     /// Steps evenly along a piece that turns little, else along its halves.
     fn piece(&mut self, c: CubicBez, halved: u32) {
         let (a, b, d) = (c.p1 - c.p0, c.p2 - c.p1, c.p3 - c.p2);
-        let turned = turn(a, b) + turn(b, d);
+        let turned = turned(&c);
         if turned > MOST_TURN && halved < MOST_HALVINGS {
             let (l, r) = c.subdivide();
             self.piece(l, halved + 1);
             self.piece(r, halved + 1);
             return;
         }
-        let (e, f) = (b - a, d - b);
         // How far the chords leave the curve sideways, then what the turn adds at the band's edge.
-        let off = match unit(c.p3 - c.p0) {
-            Some(along) => along.cross(e).abs().max(along.cross(f).abs()),
-            None => e.hypot().max(f.hypot()),
-        };
+        let off = bow(&c, turned);
         let t = turned.min(MOST_TURN);
         let steps = ((0.75 * off + 0.125 * self.half * t * t) / self.tolerance).sqrt().ceil().max(1.0);
         let dt = 1.0 / steps;
