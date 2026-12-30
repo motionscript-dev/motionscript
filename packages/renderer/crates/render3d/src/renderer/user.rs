@@ -50,9 +50,11 @@ pub(super) struct VertexShape {
     pub within: bool,
     /// Its copies are a set's (`copies.rs`), not the frame's.
     pub copies: bool,
+    /// Its vertices come by its clusters (`clusters.rs`), from no vertex buffer.
+    pub clustered: bool,
 }
 
-pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false, within: false, copies: false };
+pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false, within: false, copies: false, clustered: false };
 
 /// What a program keeps a pipeline under.
 pub(super) fn key_of(key: impl Hash) -> u64 {
@@ -358,7 +360,7 @@ impl Renderer3D {
         };
         let n = ibuf.as_ref().map_or(count, |(_, n, _)| *n);
         let mesh = GpuMesh { vertices: vbuf, indices: ibuf.map(|b| b.0), indirect: indirect.and_then(|i| self.gpu.buffer(i)).map(|b| b.0), colored: false };
-        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)), laid: false, within: false, copies: false }, n))
+        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)), laid: false, within: false, copies: false, clustered: false }, n))
     }
 }
 

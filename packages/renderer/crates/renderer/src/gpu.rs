@@ -450,7 +450,9 @@ impl Kept {
     fn three(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> std::sync::Arc<ms_render3d::Shared3D> {
         let live = self.three.borrow().upgrade();
         live.unwrap_or_else(|| {
-            let three = std::sync::Arc::new(ms_render3d::Shared3D::new(device, queue, IMAGE_FORMAT));
+            let mut three = ms_render3d::Shared3D::new(device, queue, IMAGE_FORMAT);
+            three.cluster_pixels = cluster_pixels();
+            let three = std::sync::Arc::new(three);
             *self.three.borrow_mut() = std::sync::Arc::downgrade(&three);
             three
         })
@@ -528,6 +530,16 @@ fn wanted_features() -> wgpu::Features {
         return shaders | wgpu::Features::TIMESTAMP_QUERY;
     }
     shaders
+}
+
+/// How large an error of a mesh's clusters may be in pixels, from `MS_CLUSTERS`: natively in the environment, in a page of its globals.
+/// Without it no mesh is drawn by its clusters.
+fn cluster_pixels() -> Option<f32> {
+    #[cfg(target_arch = "wasm32")]
+    let said = js_sys::Reflect::get(&js_sys::global(), &"MS_CLUSTERS".into()).ok()?.as_f64()? as f32;
+    #[cfg(not(target_arch = "wasm32"))]
+    let said = std::env::var("MS_CLUSTERS").ok()?.parse::<f32>().ok()?;
+    (said > 0.0).then_some(said)
 }
 
 async fn shared_device() -> Result<SharedDevice, String> {

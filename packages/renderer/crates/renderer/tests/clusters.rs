@@ -1,0 +1,163 @@
+//! A mesh drawn by its clusters is the mesh: on the machine's own GPU, where it has one.
+#![cfg(feature = "native")]
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use glam::{Mat4, Quat, Vec3};
+use ms_render3d::scene::*;
+use ms_render3d::{Program3D, Programs3D, Renderer3D, Shared3D};
+
+const W: u32 = 640;
+const H: u32 = 360;
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+struct Gpu {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+}
+
+fn gpu() -> Option<Gpu> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })).map_err(|e| eprintln!("skipped, no adapter: {e}")).ok()?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: wgpu::Limits::default(), ..Default::default() })).unwrap();
+    Some(Gpu { device, queue })
+}
+
+impl Gpu {
+    fn renderer(&self, pixels: Option<f32>) -> Renderer3D {
+        let mut shared = Shared3D::new(&self.device, &self.queue, FORMAT);
+        shared.cluster_pixels = pixels;
+        #[allow(clippy::arc_with_non_send_sync)]
+        Renderer3D::with_shared(&Arc::new(shared), FORMAT)
+    }
+
+    fn picture(&self, r: &mut Renderer3D, scene: Scene, programs: &Programs3D) -> Vec<u8> {
+        let size = wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor { label: None, size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });
+        let row = W * 4;
+        assert_eq!(row % 256, 0);
+        let read = self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * H) as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        r.set_scene(scene);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        r.render(&mut encoder, &texture.create_view(&Default::default()), W, H, programs);
+        encoder.copy_texture_to_buffer(texture.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &read, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(H) } }, size);
+        self.queue.submit([encoder.finish()]);
+        r.submitted();
+        read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        self.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        read.slice(..).get_mapped_range().unwrap().to_vec()
+    }
+}
+
+/// A closed bumpy ball of 80,000 triangles, its seam shared.
+fn ball() -> BufferDesc {
+    let (across, down) = (200u32, 201u32);
+    let at = |i: u32, j: u32| {
+        let (u, v) = (i as f32 / across as f32 * std::f32::consts::TAU, j as f32 / down as f32 * std::f32::consts::PI);
+        let r = 1.0 + 0.05 * (u * 9.0).sin() * (v * 7.0).sin() * v.sin();
+        Vec3::new(v.sin() * u.cos(), v.cos(), -v.sin() * u.sin()) * r
+    };
+    let mut places = vec![at(0, 0)];
+    places.extend((1..down).flat_map(|j| (0..across).map(move |i| (i, j))).map(|(i, j)| at(i, j)));
+    places.push(at(0, down));
+    let (last, name) = (places.len() as u32 - 1, |i: u32, j: u32| 1 + (j - 1) * across + i % across);
+    let mut indices = Vec::new();
+    for i in 0..across {
+        indices.extend([0, name(i, 1), name(i + 1, 1), last, name(i + 1, down - 1), name(i, down - 1)]);
+        for j in 1..down - 1 {
+            indices.extend([name(i, j), name(i, j + 1), name(i + 1, j + 1), name(i, j), name(i + 1, j + 1), name(i + 1, j)]);
+        }
+    }
+    BufferDesc { positions: places.iter().flat_map(|p| p.to_array()).collect(), indices: Some(indices), compute_normals: true, ..Default::default() }
+}
+
+/// From close by to far off, turned, stretched and mirrored.
+fn copies() -> Vec<Mat4> {
+    (0..24)
+        .map(|i| {
+            let far = (i as f32 * 0.42).exp2();
+            let aside = ((i * 7 % 5) as f32 - 2.0) * 0.3 * (far + 2.0);
+            let scale = Vec3::new(1.0, 1.0 + (i % 3) as f32 * 0.4, if i % 6 == 5 { -1.0 } else { 1.0 });
+            Mat4::from_scale_rotation_translation(scale, Quat::from_rotation_y(i as f32) * Quat::from_rotation_x(i as f32 * 0.7), Vec3::new(aside, (i % 4) as f32 - 1.5, -far))
+        })
+        .collect()
+}
+
+fn scene(material: MaterialDesc, orbit: f32, kind: CameraKind) -> Scene {
+    let from = Vec3::new(orbit.sin() * 4.0, 0.8, orbit.cos() * 4.0);
+    let light = Light { kind: LightKind::Directional, color: Vec3::splat(3.0), measured: 1.0, ground: Vec3::ZERO, position: Vec3::new(2.0, 4.0, 3.0), target: Vec3::ZERO, distance: 0.0, angle: 0.0, penumbra: 0.0, shadow: Casts::Asked, size: 1.0, half_width: Vec3::ZERO, half_height: Vec3::ZERO };
+    let draw = Draw {
+        kind: DrawKind::Mesh, geometry: GeometryDesc::Ref(7), materials: vec![material], parts: Vec::new(), world: Mat4::IDENTITY, unit: Vec3::ONE, instances: copies(), instance_colors: Vec::new(), list: None, members: Vec::new(),
+        cast_shadow: Casts::Default, receive_shadow: true, render_order: 0.0, order: 0, made: (0, 0), particles: None, size: Vec3::ONE, indirect: None, deform: None, model: None, copies: None,
+    };
+    Scene {
+        draws: vec![draw],
+        lights: vec![light],
+        camera: Some(CameraDesc { kind, world: Mat4::from_rotation_translation(look_rotation(from, Vec3::ZERO, Vec3::Y), from), near: f32::NAN, far: f32::NAN, fov: 50.0, lens: 50.0, sensor: 36.0, f_stop: 0.0, focus: Focus::At(4.0), frustum_height: 6.0, distance: 4.0 }),
+        settings: Settings { shadows: true, ..Default::default() },
+        geometry_defs: vec![(7, GeometryDesc::Buffer(ball()))],
+        geometry_refs: vec![7],
+        ..Default::default()
+    }
+}
+
+fn lit() -> MaterialDesc {
+    MaterialDesc { color: Vec3::new(0.8, 0.5, 0.3), roughness: 0.6, ..Default::default() }
+}
+
+/// How far apart two pictures are, in decibels, and how many pixels inside the first's shapes the second has less of.
+fn compared(whole: &[u8], cut: &[u8]) -> (f32, usize) {
+    let off: f64 = whole.iter().zip(cut).map(|(a, b)| (*a as f64 - *b as f64).powi(2)).sum::<f64>() / whole.len() as f64;
+    let full = |x: usize, y: usize| whole[(y * W as usize + x) * 4 + 3] == 255;
+    let mut holes = 0;
+    for y in 1..H as usize - 1 {
+        for x in 1..W as usize - 1 {
+            let inside = (y - 1..=y + 1).all(|y| (x - 1..=x + 1).all(|x| full(x, y)));
+            holes += (inside && cut[(y * W as usize + x) * 4 + 3] != 255) as usize;
+        }
+    }
+    (10.0 * (255.0f64 * 255.0 / off.max(1e-9)).log10() as f32, holes)
+}
+
+#[test]
+fn a_mesh_drawn_by_its_clusters_looks_the_same() {
+    let Some(gpu) = gpu() else { return };
+    let source = "fn surface(in: SurfaceIn) -> Surface {\n    var s = new_surface(in);\n    s.color = 0.5 + 0.5 * sin(in.local * 6.0 + f32(in.instance));\n    s.roughness = 0.7;\n    return s;\n}";
+    let program = ms_renderer::user_shader::compile(ms_render3d::programs::KIND_SURFACE, source).unwrap().program(ms_render3d::programs::KIND_SURFACE);
+    let programs = Programs3D::from([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
+    let surface = SurfaceDesc { shader: ShaderUse { program: 3, time: 0.0, params: Vec::new(), textures: Vec::new(), buffers: Vec::new() }, mirror: false, reach: 0.0, steps: 0, volume: false };
+    let authors = MaterialDesc { surface: Some(surface), ..lit() };
+    let both = MaterialDesc { side: Side::Both, kind: MaterialKind::Lit, ..lit() };
+    for (name, material) in [("lit", lit()), ("both sides", both), ("an author's", authors)] {
+        for kind in [CameraKind::Perspective, CameraKind::Orthographic] {
+            let of = |pixels, orbit| {
+                let mut r = gpu.renderer(pixels);
+                gpu.picture(&mut r, scene(material.clone(), orbit, kind), &programs)
+            };
+            for orbit in [0.0, 2.6] {
+                let whole = of(None, orbit);
+                assert!(whole.chunks(4).filter(|p| p[3] == 255).count() > 20_000);
+                let (near, holes) = compared(&whole, &of(Some(0.25), orbit));
+                eprintln!("{name} {kind:?} {orbit}: {near:.1} dB, {holes} holes");
+                assert!(holes == 0 && near > 38.0, "{name} {kind:?} {orbit}: {near} dB, {holes} holes");
+                // An error large enough to see is one that was asked for: the clusters are what is drawn.
+                assert!(compared(&whole, &of(Some(8.0), orbit)).0 < near - 3.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_frame_hangs_on_its_view_alone() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = gpu.renderer(Some(0.5));
+    let mut at = |orbit: f32| gpu.picture(&mut r, scene(lit(), orbit, CameraKind::Perspective), &Programs3D::new());
+    let first = at(0.3);
+    let other = at(2.0);
+    assert!(first != other);
+    assert!(at(0.3) == first);
+    let mut fresh = gpu.renderer(Some(0.5));
+    assert!(gpu.picture(&mut fresh, scene(lit(), 0.3, CameraKind::Perspective), &Programs3D::new()) == first);
+}

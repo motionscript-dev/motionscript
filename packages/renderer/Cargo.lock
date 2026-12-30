@@ -486,6 +486,7 @@ dependencies = [
  "console_error_panic_hook",
  "glam",
  "js-sys",
+ "ms-clusters",
  "ms-model",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -499,6 +500,7 @@ version = "0.0.1"
 dependencies = [
  "bytemuck",
  "console_error_panic_hook",
+ "glam",
  "i_overlay",
  "js-sys",
  "kurbo",

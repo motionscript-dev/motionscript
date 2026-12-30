@@ -103,7 +103,7 @@ impl Renderer3D {
         let Some(l) = self.lists.get_mut(&id) else { return };
         let (None, Some(s)) = (&l.buf, &l.stands) else { return };
         let all: Vec<InstanceU> = s.copies.iter().enumerate().map(|(k, m)| instance(k, m, l.desc.colors.get(k).copied().unwrap_or(Vec3::ONE))).collect();
-        l.buf = Some(init_buffer(&self.device, &self.queue, "r3d-list", bytemuck::cast_slice(&all), wgpu::BufferUsages::VERTEX));
+        l.buf = Some(init_buffer(&self.device, &self.queue, "r3d-list", bytemuck::cast_slice(&all), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE));
     }
 
     /// The buffer the copies of a draw are in: a list's own, or the frame's.

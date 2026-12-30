@@ -66,6 +66,9 @@ pub struct Shared3D {
     pub(super) samplers: Mutex<HashMap<u8, wgpu::Sampler>>,
     /// Whether it is worth telling the GPU what is in front before it shades any of it.
     pub(super) depth_first: bool,
+    /// The largest error in pixels a mesh of many triangles is drawn with, by its clusters; none are where there is none.
+    pub cluster_pixels: Option<f32>,
+    pub(super) clusters: std::cell::OnceCell<clusters::Passes>,
 }
 
 /// Whether the GPU draws a tile at a time, as Apple's and phones' do. Such a one finds out by itself what is in front before it shades.
@@ -295,6 +298,8 @@ impl Shared3D {
         });
         Shared3D {
             depth_first: !draws_tiles(device),
+            cluster_pixels: None,
+            clusters: Default::default(),
             device: device.clone(),
             queue: queue.clone(),
             modules: Default::default(),

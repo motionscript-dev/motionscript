@@ -67,6 +67,44 @@ fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {
     return seen_vertex(v);
 }
 
+// The clusters a view draws (`clusters.wgsl`): of which copy each is, and where its vertices are named.
+@group(1) @binding(4) var<storage, read> cluster_slots: array<vec2<u32>>;
+@group(1) @binding(5) var<storage, read> cluster_corners: array<u32>;
+// what the vertex buffers hold: positions, normals and uvs; colours; and eight a copy
+@group(1) @binding(6) var<storage, read> cluster_vertices: array<f32>;
+@group(1) @binding(7) var<storage, read> cluster_colors: array<vec4<f32>>;
+@group(1) @binding(8) var<storage, read> cluster_copies: array<vec4<f32>>;
+
+var<private> copy_here: u32;
+
+// The same mesh from its clusters: `at` is a slot, and in its last eight bits which of the vertices there.
+@vertex
+fn vs_clusters(@builtin(vertex_index) at: u32) -> VsOut {
+    return seen_vertex(cluster_vertex(at));
+}
+
+fn cluster_vertex(at: u32) -> VsIn {
+    let slot = cluster_slots[at >> 8u];
+    vertex_here = cluster_corners[slot.y + (at & 0xffu)];
+    copy_here = slot.x;
+    let p = vertex_here * 8u;
+    let c = copy_here * 8u;
+    var v: VsIn;
+    v.position = vec3<f32>(cluster_vertices[p], cluster_vertices[p + 1u], cluster_vertices[p + 2u]);
+    v.normal = vec3<f32>(cluster_vertices[p + 3u], cluster_vertices[p + 4u], cluster_vertices[p + 5u]);
+    v.uv = vec2<f32>(cluster_vertices[p + 6u], cluster_vertices[p + 7u]);
+    v.color = cluster_colors[vertex_here];
+    v.m0 = cluster_copies[c];
+    v.m1 = cluster_copies[c + 1u];
+    v.m2 = cluster_copies[c + 2u];
+    v.m3 = cluster_copies[c + 3u];
+    v.n0 = cluster_copies[c + 4u];
+    v.n1 = cluster_copies[c + 5u];
+    v.n2 = cluster_copies[c + 6u];
+    v.icolor = cluster_copies[c + 7u];
+    return v;
+}
+
 fn seen_vertex(raw: VsIn) -> VsOut {
     let v = stood(raw);
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);

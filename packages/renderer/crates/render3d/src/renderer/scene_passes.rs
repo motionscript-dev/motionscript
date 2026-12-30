@@ -9,6 +9,8 @@ use super::*;
 pub(super) struct Frame<'a> {
     pub(super) draws: &'a Draws<'a>,
     pub(super) users: &'a [Option<UserDraw>],
+    /// What of the picture's items is drawn by its clusters.
+    pub(super) cuts: clusters::Cuts,
     /// The frame's uniforms with nothing a pass could be drawing into.
     pub(super) standins: wgpu::BindGroup,
     pub(super) shadows: bool,
@@ -264,7 +266,7 @@ impl Renderer3D {
             return false;
         }
         let seen = f.draws.firm().filter(|it| !f.draws.seen(it.field, it.placed, View::Picture).is_some_and(<[Run]>::is_empty));
-        let ready: Vec<(&Item, wgpu::RenderPipeline)> = seen.filter_map(|it| Some((it, self.first_pipeline(f, it, f.key(it, how, reflects(it)))?))).collect();
+        let ready: Vec<(&Item, wgpu::RenderPipeline)> = seen.filter_map(|it| Some((it, self.first_pipeline(f, it, f.key(it, how, reflects(it)).clustered(f.cuts.of(it, View::Picture).is_some()))?))).collect();
         if ready.is_empty() {
             return false;
         }
@@ -281,14 +283,17 @@ impl Renderer3D {
                 Some(d) if !d.program.uses(user_programs::HAS_VERTEX) => pass.set_bind_group(2, &self.map_groups[&NO_MAPS], &[]),
                 _ => self.bind_look(&mut pass, f, it),
             }
-            self.draw_mesh(&mut pass, f, it, View::Picture);
+            match f.cuts.of(it, View::Picture) {
+                Some(cut) => cut.draw(&mut pass, it),
+                None => self.draw_mesh(&mut pass, f, it, View::Picture),
+            }
         }
         true
     }
 
     /// What lays down the depth of what `key` shades, if it is compiled.
     fn first_pipeline(&self, f: &Frame, it: &Item, key: PipeKey) -> Option<wgpu::RenderPipeline> {
-        let first = it.pipe.first();
+        let first = it.pipe.first().clustered(key.shape.clustered);
         let Some(u) = it.user else { return self.shared.spare(Program::first(None, first)) };
         let program = &f.users[u].as_ref()?.program;
         // A shader the GPU refuses to shade with would leave a hole.
@@ -336,7 +341,8 @@ impl Renderer3D {
         if f.draws.seen(it.field, it.placed, view).is_some_and(<[Run]>::is_empty) {
             return;
         }
-        let key = f.key(it, how, reflections);
+        let cut = f.cuts.of(it, view);
+        let key = f.key(it, how, reflections).clustered(cut.is_some());
         let pipeline = match it.user {
             Some(u) => f.users[u].as_ref().and_then(|d| self.user_pipe(&d.program, Stage::Draw(key))),
             None => self.pipe(Program::Draw(key)),
@@ -344,7 +350,10 @@ impl Renderer3D {
         let Some(pipeline) = pipeline else { return };
         pass.set_pipeline(&pipeline);
         self.bind_look(pass, f, it);
-        self.draw_mesh(pass, f, it, view);
+        match cut {
+            Some(cut) => cut.draw(pass, it),
+            None => self.draw_mesh(pass, f, it, view),
+        }
     }
 
     /// Draws `it` with the pipeline that is set, as `view` sees it.

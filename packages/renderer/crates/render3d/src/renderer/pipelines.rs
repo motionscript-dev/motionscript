@@ -220,6 +220,11 @@ impl PipeKey {
         Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, copies: shape.copies }
     }
 
+    /// Of its clusters, where `is` so.
+    pub(super) fn clustered(self, is: bool) -> PipeKey {
+        PipeKey { shape: VertexShape { clustered: is, ..self.shape }, ..self }
+    }
+
     /// Without what only the scene's own light asks.
     pub(super) fn unlit(self) -> PipeKey {
         PipeKey { lit: false, toon: false, ground: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, ..self }
@@ -261,7 +266,8 @@ impl Shared3D {
     pub(super) fn make_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> wgpu::RenderPipeline {
         let prefix = if program.is_some() { "ms_" } else { "" };
         let layouts = user::vertex_layouts(key.shape);
-        let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background { &[] } else { &layouts };
+        let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background || key.shape.clustered { &[] } else { &layouts };
+        let clustered = key.shape.clustered.then(|| self.clustered_layout(program));
         let target = |format, blend| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
         let color = target(HDR_FORMAT, blend_state(key.blend));
         let (entry, targets) = match key.into {
@@ -275,13 +281,13 @@ impl Shared3D {
         };
         let told = key.switches().told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let vertex = format!("{prefix}{}", if key.background { "vs_background" } else { "vs_main" });
+        let vertex = format!("{prefix}{}", if key.background { "vs_background" } else if key.shape.clustered { "vs_clusters" } else { "vs_main" });
         let entry = format!("{prefix}{entry}");
         let entries = [&vertex[..], &entry];
         let module = self.stage(program, &told, &entries[..if key.into == Into::First { 1 } else { 2 }]);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
-            layout: Some(layout),
+            layout: Some(clustered.as_ref().unwrap_or(layout)),
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some(&vertex),

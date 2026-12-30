@@ -95,6 +95,11 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
         "    var out = seen_vertex(v);\n    out.user_local = raw.position;\n    \
          out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
     );
+    edit(
+        "    return seen_vertex(cluster_vertex(at));",
+        "    let raw = cluster_vertex(at);\n    let v = user_vertex(stood(raw), copy_here, vertex_here);\n    var out = seen_vertex(v);\n    out.user_local = raw.position;\n    \
+         out.user_instance = user_instance_of(copy_here);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
+    );
     // They stand already.
     edit("    let v = stood(raw);\n", "    let v = raw;\n");
     let view_n = "    let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;";

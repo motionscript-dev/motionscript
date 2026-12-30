@@ -306,6 +306,9 @@ impl Renderer3D {
             let m = build();
             let g = self.new_geometry(def.unwrap_or(desc), &m, mode, bulges);
             self.geoms.insert(key, g);
+            if mode == Mode::Tri {
+                self.cluster(key, &m);
+            }
             built = Some(m);
         }
         let g = &self.geoms[&key];
@@ -411,7 +414,7 @@ impl Renderer3D {
                 let dev = &self.device;
                 (
                     init_buffer(dev, &self.queue, "r3d-vertices", vdata, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
-                    init_buffer(dev, &self.queue, "r3d-colors", cdata, wgpu::BufferUsages::VERTEX),
+                    init_buffer(dev, &self.queue, "r3d-colors", cdata, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
                     init_buffer(dev, &self.queue, "r3d-indices", idata, wgpu::BufferUsages::INDEX),
                 )
             }

@@ -271,7 +271,7 @@ impl Renderer3D {
         let back = picture.inverse();
         self.cull(&mut draws, &placed, &Views { eye: &eye, picture, wide: None, mirror: None, maps: &[], size: 1, lowest: 0.0, height });
         let frame = FrameU { proj: mat(proj), ..FrameU::new(&scene.settings, &eye, &lighting, None, side, side) };
-        let f = Frame { draws: &draws, users: &users, standins: self.traced_group(&frame), shadows: false, areas: false, first: false };
+        let f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins: self.traced_group(&frame), shadows: false, areas: false, first: false };
         let told = target(&self.device, (side, side), 1, Told::Material.format(), wgpu::TextureUsages::COPY_SRC);
         let deep = target(&self.device, (side, side), 1, DEPTH_FORMAT, wgpu::TextureUsages::COPY_SRC);
         {

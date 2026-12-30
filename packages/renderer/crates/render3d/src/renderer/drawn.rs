@@ -65,8 +65,8 @@ pub(super) fn flags(all: &[bool]) -> u32 {
 }
 
 fn write_shape(s: &VertexShape, out: &mut Vec<u32>) {
-    let VertexShape { shared_instance, gpu, laid, within, copies } = *s;
-    out.push(flags(&[shared_instance, laid, within, copies, gpu.is_some()]));
+    let VertexShape { shared_instance, gpu, laid, within, copies, clustered } = *s;
+    out.push(flags(&[shared_instance, laid, within, copies, gpu.is_some(), clustered]));
     out.extend(gpu.into_iter().flat_map(|(stride, position, normal, uv)| [stride, position, normal, uv]));
 }
 
@@ -74,7 +74,7 @@ fn read_shape(w: &mut Words) -> Option<VertexShape> {
     let on = w.u()?;
     let has = |i: u32| on >> i & 1 != 0;
     let gpu = if has(4) { Some((w.u()?, w.u()?, w.u()?, w.u()?)) } else { None };
-    Some(VertexShape { shared_instance: has(0), laid: has(1), within: has(2), copies: has(3), gpu })
+    Some(VertexShape { shared_instance: has(0), laid: has(1), within: has(2), copies: has(3), clustered: has(5), gpu })
 }
 
 fn write_key(k: &PipeKey, out: &mut Vec<u32>) {
@@ -243,6 +243,7 @@ mod tests {
         let mut all = vec![
             Program::Draw(key()),
             Program::Draw(BACKGROUND),
+            Program::Draw(PipeKey { shape: VertexShape { clustered: true, ..MESH_SHAPE }, ..key() }),
             Program::Shadow(MESH_SHAPE),
             Program::DressedShadow(true, key().shape),
             Program::Told(Told::Shown, key()),
