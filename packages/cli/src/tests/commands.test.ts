@@ -194,7 +194,7 @@ describe('motionscript', () => {
         expect(checked.code).toBe(0);
         const said = (checked.json as { issues: Array<{ severity: string; path: string; message: string }> }).issues.filter((i) => i.path === 'tracks[0].clip.nodes[1]');
         expect(said.map((i) => i.severity)).toEqual(said.map(() => 'warning'));
-        for (const about of [/`environment`: its `type` is one of studio, image, shader, none, not "hdri"/, /`post\[0\]\.intensity`/, /`post\[1\]/]) {
+        for (const about of [/`environment`: its `type` is one of studio, image, shader, not "hdri"/, /`post\[0\]\.intensity`/, /`post\[1\]/]) {
             expect(said.map((i) => i.message)).toContainEqual(expect.stringMatching(about));
         }
     });
