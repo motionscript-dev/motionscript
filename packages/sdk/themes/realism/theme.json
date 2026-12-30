@@ -793,9 +793,34 @@
     {
       "id": "brass",
       "name": "Brass",
-      "usage": "Brass, bronze and old gold: a warmer `fill` for gold, a browner one for bronze.",
+      "usage": "Brass and bronze: a browner `fill` for bronze.",
       "props": {
         "fill": "#C7A057",
+        "metalness": 1,
+        "roughness": 0.24,
+        "material": {
+          "layers": [
+            {
+              "pattern": "noise",
+              "scale": 6,
+              "strength": 0.7,
+              "changes": [
+                {
+                  "slot": "roughness",
+                  "to": 0.42,
+                  "amount": 0.8
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },    {
+      "id": "gold",
+      "name": "Gold",
+      "usage": "Gold, and what is gilt with it.",
+      "props": {
+        "fill": "#E2B04C",
         "metalness": 1,
         "roughness": 0.24,
         "material": {
