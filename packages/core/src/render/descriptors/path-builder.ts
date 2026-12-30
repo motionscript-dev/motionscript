@@ -23,30 +23,30 @@ export class PathBuilder {
     private _open = false;
 
     moveTo(x: number, y: number): this {
-        this._cmds.push({ type: "M", x, y });
+        this._add({ type: "M", x, y });
         this._startX = x;
         this._startY = y;
         return this._at(x, y);
     }
 
     lineTo(x: number, y: number): this {
-        this._cmds.push({ type: "L", x, y });
+        this._add({ type: "L", x, y });
         return this._at(x, y);
     }
 
     bezierCurveTo(x1: number, y1: number, x2: number, y2: number, x: number, y: number): this {
-        this._cmds.push({ type: "C", x1, y1, x2, y2, x, y });
+        this._add({ type: "C", x1, y1, x2, y2, x, y });
         return this._at(x, y);
     }
 
     quadraticCurveTo(x1: number, y1: number, x: number, y: number): this {
-        this._cmds.push({ type: "Q", x1, y1, x, y });
+        this._add({ type: "Q", x1, y1, x, y });
         return this._at(x, y);
     }
 
     /** The raw SVG arc command: an elliptical arc to (`x`, `y`), picked out of the four candidates by `largeArc`/`sweep`. */
     arcTo(rx: number, ry: number, rotation: number, largeArc: 0 | 1, sweep: 0 | 1, x: number, y: number): this {
-        this._cmds.push({ type: "A", rx, ry, rotation, largeArc, sweep, x, y });
+        this._add({ type: "A", rx, ry, rotation, largeArc, sweep, x, y });
         return this._at(x, y);
     }
 
@@ -69,7 +69,7 @@ export class PathBuilder {
     }
 
     close(): this {
-        this._cmds.push({ type: "Z" });
+        this._add({ type: "Z" });
         return this._at(this._startX, this._startY);
     }
 
@@ -77,8 +77,14 @@ export class PathBuilder {
         return [...this._cmds];
     }
 
+    /** The path to draw. Its commands are frozen, so a renderer that has drawn them knows them again; the builder may go on. */
     toPathState(partial: Omit<Partial<PathState>, "data"> = {}): Partial<PathState> {
-        return { ...partial, data: this._cmds };
+        return { ...partial, data: Object.freeze(this._cmds) as PathCommand[] };
+    }
+
+    private _add(command: PathCommand): void {
+        if (Object.isFrozen(this._cmds)) this._cmds = [...this._cmds];
+        this._cmds.push(command);
     }
 
     /** Record where the pen ended up, so {@link arc} knows whether it has to join up to its start. */

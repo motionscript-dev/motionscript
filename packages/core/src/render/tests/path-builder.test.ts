@@ -79,3 +79,14 @@ describe('PathBuilder arcs', () => {
         expect(cmds.map(c => c.type)).toEqual(['M', 'L', 'Z']);
     });
 });
+
+describe("PathBuilder.toPathState", () => {
+    it("gives commands that stay as they are while the builder goes on", () => {
+        const builder = new PathBuilder().moveTo(0, 0).lineTo(10, 10);
+        const { data } = builder.toPathState();
+        expect(Object.isFrozen(data)).toBe(true);
+        builder.close();
+        expect(data).toHaveLength(2);
+        expect(builder.toPathState().data).toHaveLength(3);
+    });
+});

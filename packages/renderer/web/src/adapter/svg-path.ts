@@ -1,5 +1,7 @@
 // SVG path data (the strings ./geometry emits) into the doc's PathData. Arcs become cubics.
 
+import type { PathCommand } from "@motionscript/core";
+
 import { type PathData, PathBuilder } from "../doc";
 
 /** Endpoint-parameterised arc → cubic segments (SVG implementation notes F.6). */
@@ -45,73 +47,127 @@ export function arcTo(b: PathBuilder, x1: number, y1: number, rx: number, ry: nu
     }
 }
 
+/** How many numbers each command takes. */
+const TAKES: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+
+/** Draws SVG's commands into a {@link PathBuilder}: relative ones from where the last left off, smooth ones from its handle. */
+class Pen {
+    readonly to = new PathBuilder();
+    private x = 0;
+    private y = 0;
+    private sx = 0;
+    private sy = 0;
+    /** The last cubic's second handle, and the last quadratic's only one. */
+    private lcx = 0;
+    private lcy = 0;
+    private lqx = 0;
+    private lqy = 0;
+    private prev = "";
+
+    /** One command and its numbers in the order SVG writes them, those it doesn't take left out. */
+    draw(cmd: string, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0): void {
+        const C = cmd.toUpperCase(), rel = cmd !== C, { to, x, y, prev } = this;
+        const ox = rel ? x : 0, oy = rel ? y : 0;
+        switch (C) {
+            case "M":
+                to.moveTo((this.x = this.sx = ox + a), (this.y = this.sy = oy + b));
+                break;
+            case "L": to.lineTo((this.x = ox + a), (this.y = oy + b)); break;
+            case "H": to.lineTo((this.x = ox + a), y); break;
+            case "V": to.lineTo(x, (this.y = oy + a)); break;
+            case "C":
+                this.cubic(ox + a, oy + b, ox + c, oy + d, ox + e, oy + f);
+                break;
+            case "S": {
+                const r = prev === "C" || prev === "S";
+                this.cubic(r ? 2 * x - this.lcx : x, r ? 2 * y - this.lcy : y, ox + a, oy + b, ox + c, oy + d);
+                break;
+            }
+            case "Q": this.quad(ox + a, oy + b, ox + c, oy + d); break;
+            case "T": {
+                const r = prev === "Q" || prev === "T";
+                this.quad(r ? 2 * x - this.lqx : x, r ? 2 * y - this.lqy : y, ox + a, oy + b);
+                break;
+            }
+            case "A":
+                arcTo(to, x, y, a, b, (c * Math.PI) / 180, d !== 0, e !== 0, (this.x = ox + f), (this.y = oy + g));
+                break;
+            case "Z": to.close(); this.x = this.sx; this.y = this.sy; break;
+        }
+        this.prev = C;
+    }
+
+    private cubic(x1: number, y1: number, x2: number, y2: number, x: number, y: number): void {
+        this.to.cubicTo(x1, y1, (this.lcx = x2), (this.lcy = y2), (this.x = x), (this.y = y));
+    }
+
+    private quad(x1: number, y1: number, x: number, y: number): void {
+        this.to.quadTo((this.lqx = x1), (this.lqy = y1), (this.x = x), (this.y = y));
+    }
+}
+
 export function parseSvgPath(d: string): PathData {
-    const b = new PathBuilder();
+    const pen = new Pen();
     const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? [];
     let i = 0;
     let cmd = "";
-    let x = 0, y = 0, sx = 0, sy = 0;
-    let lcx = 0, lcy = 0, lqx = 0, lqy = 0;
-    let prev = "";
     const num = () => Number(tokens[i++]);
-    const more = () => i < tokens.length && !/[a-zA-Z]/.test(tokens[i]);
+    const letter = () => /[a-zA-Z]/.test(tokens[i]);
     while (i < tokens.length) {
-        if (/[a-zA-Z]/.test(tokens[i])) cmd = tokens[i++];
-        const rel = cmd === cmd.toLowerCase();
-        const C = cmd.toUpperCase();
-        const ox = rel ? x : 0, oy = rel ? y : 0;
-        switch (C) {
-            case "M": {
-                x = ox + num(); y = oy + num();
-                b.moveTo(x, y);
-                sx = x; sy = y;
-                cmd = rel ? "l" : "L";
-                break;
-            }
-            case "L": x = ox + num(); y = oy + num(); b.lineTo(x, y); break;
-            case "H": x = (rel ? x : 0) + num(); b.lineTo(x, y); break;
-            case "V": y = (rel ? y : 0) + num(); b.lineTo(x, y); break;
-            case "C": {
-                const x1 = ox + num(), y1 = oy + num(), x2 = ox + num(), y2 = oy + num();
-                x = ox + num(); y = oy + num();
-                b.cubicTo(x1, y1, x2, y2, x, y);
-                lcx = x2; lcy = y2;
-                break;
-            }
-            case "S": {
-                const r = prev === "C" || prev === "S";
-                const x1 = r ? 2 * x - lcx : x, y1 = r ? 2 * y - lcy : y;
-                const x2 = ox + num(), y2 = oy + num();
-                x = ox + num(); y = oy + num();
-                b.cubicTo(x1, y1, x2, y2, x, y);
-                lcx = x2; lcy = y2;
-                break;
-            }
-            case "Q": {
-                lqx = ox + num(); lqy = oy + num();
-                x = ox + num(); y = oy + num();
-                b.quadTo(lqx, lqy, x, y);
-                break;
-            }
-            case "T": {
-                const r = prev === "Q" || prev === "T";
-                lqx = r ? 2 * x - lqx : x; lqy = r ? 2 * y - lqy : y;
-                x = ox + num(); y = oy + num();
-                b.quadTo(lqx, lqy, x, y);
-                break;
-            }
-            case "A": {
-                const rx = num(), ry = num(), phi = (num() * Math.PI) / 180, large = num() !== 0, sweep = num() !== 0;
-                const nx = ox + num(), ny = oy + num();
-                arcTo(b, x, y, rx, ry, phi, large, sweep, nx, ny);
-                x = nx; y = ny;
-                break;
-            }
-            case "Z": b.close(); x = sx; y = sy; break;
-            default: i++;
-        }
-        prev = C;
-        if (C === "Z" && more()) cmd = "L";
+        if (letter()) cmd = tokens[i++];
+        const takes = TAKES[cmd.toUpperCase()];
+        if (takes === undefined) { i++; pen.draw(cmd); continue; }
+        const a = Array.from({ length: takes }, num);
+        pen.draw(cmd, ...(a as [number]));
+        // Numbers that go on after a move, or after the end, are lines.
+        if (cmd === "M") cmd = "L";
+        else if (cmd === "m") cmd = "l";
+        else if (takes === 0 && i < tokens.length && !letter()) cmd = "L";
     }
-    return b.build();
+    return pen.to.build();
 }
+
+/**
+ * A list of commands as `parseSvgPath(toPathString(…))` reads it, without the string, turned y down. Null where a number in it is
+ * none: a string says something else then.
+ */
+export function pathOfCommands(data: readonly PathCommand[]): PathData | null {
+    const pen = new Pen();
+    for (const c of data) {
+        switch (c.type) {
+            case "M": case "m": case "L": case "l": case "T": case "t":
+                if (!finite(c.x + c.y)) return null;
+                pen.draw(c.type, c.x, -c.y);
+                break;
+            case "H": case "h":
+                if (!finite(c.x)) return null;
+                pen.draw(c.type, c.x);
+                break;
+            case "V": case "v":
+                if (!finite(c.y)) return null;
+                pen.draw(c.type, -c.y);
+                break;
+            case "C": case "c":
+                if (!finite(c.x1 + c.y1 + c.x2 + c.y2 + c.x + c.y)) return null;
+                pen.draw(c.type, c.x1, -c.y1, c.x2, -c.y2, c.x, -c.y);
+                break;
+            case "S": case "s":
+                if (!finite(c.x2 + c.y2 + c.x + c.y)) return null;
+                pen.draw(c.type, c.x2, -c.y2, c.x, -c.y);
+                break;
+            case "Q": case "q":
+                if (!finite(c.x1 + c.y1 + c.x + c.y)) return null;
+                pen.draw(c.type, c.x1, -c.y1, c.x, -c.y);
+                break;
+            case "A": case "a":
+                if (!finite(c.rx + c.ry + c.rotation + c.largeArc + c.x + c.y)) return null;
+                pen.draw(c.type, c.rx, c.ry, c.rotation, c.largeArc, c.sweep === 1 ? 0 : 1, c.x, -c.y);
+                break;
+            case "Z": case "z": pen.draw(c.type); break;
+        }
+    }
+    return pen.to.build();
+}
+
+/** `Number.isFinite`, which a sum with text in it is not either. */
+const finite = (sum: unknown): boolean => Number.isFinite(sum);

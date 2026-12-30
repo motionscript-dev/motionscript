@@ -6,7 +6,7 @@
 // rotation/scale then turns its outline about its (x, y) plus pivot.
 
 import { resolvePivotPosition, resolveShapeAlignment, resolveShapePivot, stripShapeAlignmentKeys, toPathString, withTextDescriptor } from "@motionscript/core";
-import type { PosedLetter } from "@motionscript/core";
+import type { PathCommand, PosedLetter } from "@motionscript/core";
 import type { ShapeGeometry } from "./geometry/base";
 import { EllipseGeometry } from "./geometry/ellipse";
 import { LineGeometry } from "./geometry/line";
@@ -15,7 +15,7 @@ import { PolygonGeometry, PolygramGeometry } from "./geometry/polygon";
 import { RectGeometry } from "./geometry/rect";
 import { type Mat, type Member, type PathData, pathBounds, type TextSpec } from "../doc";
 import { trimPath } from "./path-measure";
-import { parseSvgPath } from "./svg-path";
+import { parseSvgPath, pathOfCommands } from "./svg-path";
 
 type Any = Record<string, any>;
 
@@ -232,85 +232,113 @@ function nativeOf(shape: ShapeGeometry<any, any>, full: Any, geo: Any): NativeSh
 
 /** A path: data centred on its control-point bounds (or centerBounds), turned about the origin. */
 function pathShape(authored: Any): ShapeOut {
-    const held = Array.isArray(authored.data) && Object.isFrozen(authored.data) ? heldVariants(authored.data) : null;
-    const state = held ? { ...authored, ...flippedPlace(authored) } : negPathY(authored);
-    const shape = new PathGeometry(state as never);
+    const listed = Array.isArray(authored.data);
+    const kept = outlineOf(authored.data ?? "");
+    const shape = new PathGeometry((listed ? { ...authored, ...flippedPlace(authored) } : { ...authored, y: negY(authored.y) }) as never);
     const full = shape.fullState as Any;
-    const svgOf = () => shape.buildSVGPath({ data: held ? negPathY(authored).data : full.data });
     const range = shape.needsTrim() ? shape.getTrimRange() : null;
     const place = `${full.centerBounds ?? ""}|${full.rotation}|${full.scale}|${full.pivot.x},${full.pivot.y}|${full.width},${full.height}`;
-    const svg = held ? null : svgOf();
-    const variants = held ?? parsedVariants(svg!);
-    const keep = held ? keepVariant : keepParsed;
+    const variants = kept.placed;
     let base = variants.get(place);
     if (!base) {
-        const raw = parseSvgPath(svg ?? svgOf());
-        const [x0, y0, x1, y1] = full.centerBounds ?? pathBounds(raw);
+        const [x0, y0, x1, y1] = full.centerBounds ?? pathBounds(kept.path);
         const ox = -(x0 + (x1 - x0) / 2), oy = -(y0 + (y1 - y0) / 2);
-        base = shapeTransform({ ...full, x: 0, y: 0 }, transformPath(raw, [1, 0, 0, 1, ox, oy]));
-        keep(variants, place, base, place);
+        base = shapeTransform({ ...full, x: 0, y: 0 }, transformPath(kept.path, [1, 0, 0, 1, ox, oy]));
+        keep(kept, place, base, place);
     }
     let fill = base;
     if (range) {
         const trim = `${place}|${range.start},${range.end}`;
-        fill = variants.get(trim) ?? keep(variants, trim, trimPath(base, range.start, range.end), place);
+        fill = variants.get(trim) ?? keep(kept, trim, trimPath(base, range.start, range.end), place);
     }
     return { fill, stroke: fill, interior: range ? base : fill, bounds: null, trimmed: !!range, ...(range && { whole: { path: base, start: range.start, end: range.end } }) };
 }
 
-// Parsed paths by SVG string, then by placement (centring, turn, trim), so a path drawn again unchanged is the same
-// `PathData`: nothing downstream parses, measures or hashes it again. Least recently drawn strings go first.
-const parsed = new Map<string, Map<string, PathData>>();
-let parsedFloats = 0;
-const PARSED_STRINGS = 1024;
-const PARSED_FLOATS = 4_000_000;
-/** Placements kept per string: an animated trim makes a new one every frame. */
+/** An outline as it was given, y down, and as it was drawn lately (centring, turn, trim). */
+interface Outline { path: PathData; placed: Map<string, PathData> }
+
+// A path drawn again unchanged is the same `PathData`: nothing downstream measures or hashes it again. By its SVG string or a hash
+// of its numbers; least recently drawn go first.
+const outlines = new Map<string | number, Outline>();
+let outlineFloats = 0;
+const OUTLINES = 16_384;
+const OUTLINE_FLOATS = 4_000_000;
+/** Placements kept per outline: an animated trim makes a new one every frame. */
 const PLACEMENTS = 4;
 
-function parsedVariants(svg: string): Map<string, PathData> {
-    let variants = parsed.get(svg);
-    if (variants) parsed.delete(svg);
-    else variants = new Map();
-    parsed.set(svg, variants);
-    return variants;
+/** By the list of commands itself, where it is frozen: nothing can have changed in it. */
+const heldOutlines = new WeakMap<object, Outline>();
+
+function outlineOf(data: string | readonly PathCommand[]): Outline {
+    if (typeof data === "string") return outlineAt(data) ?? newOutline(data, parseSvgPath(data));
+    const held = heldOutlines.get(data);
+    if (held) return held;
+    const path = pathOfCommands(data) ?? parseSvgPath(toPathString(flippedCommands(data)));
+    if (Object.isFrozen(data)) {
+        const outline: Outline = { path, placed: new Map() };
+        heldOutlines.set(data, outline);
+        return outline;
+    }
+    const hash = hashOf(path);
+    const known = outlineAt(hash);
+    if (known && samePath(known.path, path)) return known;
+    if (known) forget(hash, known);
+    return newOutline(hash, path);
 }
 
-/** The same by the list of commands itself, where it is frozen: nothing can have changed in it, so it needs no string to tell. */
-const heldPaths = new WeakMap<object, Map<string, PathData>>();
-
-function heldVariants(data: object): Map<string, PathData> {
-    let variants = heldPaths.get(data);
-    if (!variants) heldPaths.set(data, (variants = new Map()));
-    return variants;
+function outlineAt(key: string | number): Outline | undefined {
+    const known = outlines.get(key);
+    if (known) {
+        outlines.delete(key);
+        outlines.set(key, known);
+    }
+    return known;
 }
 
-/** Keeps `path` among a few placements; returns the one that went for it. */
-function keepPlacement(variants: Map<string, PathData>, key: string, path: PathData, base: string): PathData | undefined {
-    let gone: PathData | undefined;
-    if (variants.size >= PLACEMENTS) {
-        for (const [k, p] of variants) {
+function newOutline(key: string | number, path: PathData): Outline {
+    const outline: Outline = { path, placed: new Map() };
+    outlines.set(key, outline);
+    outlineFloats += path.points.length;
+    for (const [k, old] of outlines) {
+        if (old === outline || (outlines.size <= OUTLINES && outlineFloats <= OUTLINE_FLOATS)) break;
+        forget(k, old);
+    }
+    return outline;
+}
+
+function forget(key: string | number, outline: Outline): void {
+    outlines.delete(key);
+    outlineFloats -= outline.path.points.length;
+}
+
+function hashOf(p: PathData): number {
+    const bits = new Uint32Array(p.points.buffer, p.points.byteOffset, p.points.length);
+    let h = 0x811c9dc5, k = p.verbs.length;
+    for (let i = 0; i < bits.length; i++) {
+        h = Math.imul(h ^ bits[i], 0x01000193);
+        k = Math.imul(k ^ (h >>> 15), 0x85ebca6b);
+    }
+    return (h >>> 0) * 0x100000 + ((k >>> 0) & 0xfffff);
+}
+
+function samePath(a: PathData, b: PathData): boolean {
+    if (a.verbs.length !== b.verbs.length || a.points.length !== b.points.length) return false;
+    for (let i = 0; i < a.verbs.length; i++) if (a.verbs[i] !== b.verbs[i]) return false;
+    for (let i = 0; i < a.points.length; i++) if (a.points[i] !== b.points[i]) return false;
+    return true;
+}
+
+/** Keeps `path` among a few placements, `base` before all. */
+function keep(outline: Outline, key: string, path: PathData, base: string): PathData {
+    const { placed } = outline;
+    if (placed.size >= PLACEMENTS) {
+        for (const k of placed.keys()) {
             if (k === base) continue;
-            variants.delete(k);
-            gone = p;
+            placed.delete(k);
             break;
         }
     }
-    variants.set(key, path);
-    return gone;
-}
-
-function keepVariant(variants: Map<string, PathData>, key: string, path: PathData, base: string): PathData {
-    keepPlacement(variants, key, path, base);
-    return path;
-}
-
-function keepParsed(variants: Map<string, PathData>, key: string, path: PathData, base: string): PathData {
-    parsedFloats += path.points.length - (keepPlacement(variants, key, path, base)?.points.length ?? 0);
-    for (const [svg, old] of parsed) {
-        if (parsed.size <= 1 || (parsed.size <= PARSED_STRINGS && parsedFloats <= PARSED_FLOATS)) break;
-        parsed.delete(svg);
-        for (const p of old.values()) parsedFloats -= p.points.length;
-    }
+    placed.set(key, path);
     return path;
 }
 
@@ -324,23 +352,16 @@ const flippedPlace = (state: Any): Any => {
     return out;
 };
 
-const negPathY = (state: Any): Any => {
-    const out: Any = { ...state, y: negY(state.y) };
-    if (Array.isArray(state.data)) {
-        out.data = state.data.map((c: Any) => {
-            switch (c.type) {
-                case "M": case "m": case "L": case "l": case "T": case "t": case "V": case "v": return { ...c, y: -c.y };
-                case "C": case "c": return { ...c, y1: -c.y1, y2: -c.y2, y: -c.y };
-                case "S": case "s": return { ...c, y2: -c.y2, y: -c.y };
-                case "Q": case "q": return { ...c, y1: -c.y1, y: -c.y };
-                case "A": case "a": return { ...c, y: -c.y, sweep: c.sweep === 1 ? 0 : 1 };
-                default: return c;
-            }
-        });
-        Object.assign(out, flippedPlace(state));
+const flippedCommands = (data: readonly PathCommand[]): PathCommand[] => data.map((c: Any) => {
+    switch (c.type) {
+        case "M": case "m": case "L": case "l": case "T": case "t": case "V": case "v": return { ...c, y: -c.y };
+        case "C": case "c": return { ...c, y1: -c.y1, y2: -c.y2, y: -c.y };
+        case "S": case "s": return { ...c, y2: -c.y2, y: -c.y };
+        case "Q": case "q": return { ...c, y1: -c.y1, y: -c.y };
+        case "A": case "a": return { ...c, y: -c.y, sweep: c.sweep === 1 ? 0 : 1 };
+        default: return c;
     }
-    return out;
-};
+}) as PathCommand[];
 
 /** The op's paths in the node's y-down space, or null when unsupported. */
 export function shapeOf(op: { kind: string; state: Any }): ShapeOut | null {

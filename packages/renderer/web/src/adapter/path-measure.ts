@@ -155,12 +155,21 @@ export function reversePath(path: PathData): PathData {
 /** Every contour closed (the shape has an interior to align a stroke against). */
 export function isClosed(path: PathData): boolean {
     let known = closedOf.get(path);
-    if (known === undefined) {
-        const cs = contours(path);
-        known = cs.length > 0 && cs.every((c) => c.closed);
-        closedOf.set(path, known);
-    }
+    if (known === undefined) closedOf.set(path, (known = allClosed(path.verbs)));
     return known;
+}
+
+/** Of the contours that go anywhere, as `contours` has them. */
+function allClosed(verbs: Uint8Array): boolean {
+    let some = false, drawn = false, closed = false;
+    for (const v of verbs) {
+        if (v === VERB.move) {
+            if (drawn && !closed) return false;
+            drawn = closed = false;
+        } else if (v === VERB.close) closed = true;
+        else some = drawn = true;
+    }
+    return some && (closed || !drawn);
 }
 
 const closedOf = new WeakMap<PathData, boolean>();

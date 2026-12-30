@@ -19,7 +19,21 @@ function stops(colors: readonly (readonly number[])[], at: readonly number[]): S
     return colors.map((c, i) => ({ offset: at[i] ?? i / Math.max(1, colors.length - 1), color: [c[0], c[1], c[2], c[3]] }));
 }
 
-/** A fill layer as a doc paint, or null when this adapter doesn't map it yet. */
+// A colour drawn again is the same paint, which the backend knows by identity.
+const solids = new Map<number, Extract<Paint, { kind: "solid" }>>();
+const SOLIDS = 4096;
+
+function solidPaint([r, g, b, a]: readonly number[]): Paint {
+    // Colours that share a key take turns.
+    const key = (Math.round(r * 255) & 0xff) * 0x1000000 + ((Math.round(g * 255) & 0xff) << 16) + ((Math.round(b * 255) & 0xff) << 8) + (Math.round(a * 255) & 0xff);
+    const known = solids.get(key), c = known?.color;
+    if (c && c[0] === r && c[1] === g && c[2] === b && c[3] === a) return known;
+    if (!known && solids.size >= SOLIDS) solids.clear();
+    const paint = { kind: "solid" as const, color: Object.freeze([r, g, b, a]) as unknown as [number, number, number, number] };
+    solids.set(key, paint);
+    return paint;
+}
+
 /** What a fill may need from the frame's doc. */
 export interface PaintAssets {
     image(src: string): ImageAsset | null;
@@ -39,6 +53,7 @@ export interface PaintAssets {
     sampleShift?(): [number, number] | null;
 }
 
+/** A fill layer as a doc paint, or null when this adapter doesn't map it yet. */
 export function fillPaint(f: FillResolved, bounds: Bounds, missing: Set<string>, assets?: PaintAssets): Paint | null {
     const any = f as any;
     const image = assets ? (src: string) => assets.image(src) : undefined;
@@ -83,7 +98,7 @@ export function fillPaint(f: FillResolved, bounds: Bounds, missing: Set<string>,
             return { kind: "image", image: asset, box: [bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]], matrix: m, tile };
         }
         case "solid":
-            return { kind: "solid", color: [any.color[0], any.color[1], any.color[2], any.color[3]] };
+            return solidPaint(any.color);
         case "linear-gradient":
             return { kind: "linear", from: norm(any.start.x, any.start.y, bounds), to: norm(any.end.x, any.end.y, bounds), stops: stops(any.colors, any.stops) };
         case "conic-gradient": {
