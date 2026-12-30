@@ -302,23 +302,20 @@ export type Uniform3D =
     | readonly number[]
     | Texture3D;
 
+/** What an author's `fn surface` takes over and into it, as a lit material does; `fn shade`, a final colour, takes none of it. Glass is tinted by the colour `fn surface` returns. */
+export type SurfaceOver3D = "coat" | "sheen" | "subsurface" | "glass" | "brushed" | "film" | "layers" | "strength" | "ior" | "environment";
+
 /**
  * A surface written in WGSL. The entry functions decide what it is: `fn surface(in: SurfaceIn) -> Surface` a lit one,
  * `fn shade(in: SurfaceIn) -> vec4f` its final linear HDR colour, and beside either, or alone, `fn vertex(in: VertexIn)
  * -> Vertex` a displacement that shadows follow.
  */
-export interface SurfaceMaterial3D extends MaterialCommon3D, ShaderSource3D {
+export interface SurfaceMaterial3D extends MaterialCommon3D, ShaderSource3D, Pick<MaterialOptions3D, SurfaceOver3D> {
     type: "surface";
-    /** Draw the scene mirrored in this mesh's own plane, for the shader to read as `reflection(uv)`. One plane per scene. */
-    mirror?: boolean;
+    /** As a lit material's, the scene mirrored in this mesh's own plane; `true` only draws that, for the shader to read as `reflection(uv)`. One plane per scene. */
+    mirror?: boolean | Mirror3D;
     /** How far `vertex` may move a point, in the mesh's own units: grows its bounds, so a displaced point is never culled. */
     reach?: number;
-    /** A clear layer over the surface, as a lit material's. For `fn surface`: `fn shade` draws none. */
-    coat?: Coat3D;
-    /** Light passes through the surface, as a lit material's, tinted by the colour `fn surface` returns. For `fn surface`: `fn shade` draws none. */
-    glass?: Glass3D;
-    /** How much it reflects and how far it bends light, as a lit material's. Default 1.5. */
-    ior?: number;
     /** What it does with light, in place of the scene's. For `fn surface`, which takes a `Lighting.shader(SOURCE)` or real light. */
     lighting?: LightingData3D;
     /** Drawn instead when the source does not compile; without it nothing is. */

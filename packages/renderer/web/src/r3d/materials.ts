@@ -2,7 +2,7 @@
 // material has, then what its kind has, and of a lit one's groups only those that are there.
 
 import {
-    LAYER_STATES, depthNudge3D, isLitMaterial3D, isNoiseTexture3D, isPlain3D, lightingIssue3D, lightingOf, materialKindIssue3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
+    LAYER_STATES, depthNudge3D, isLitMaterial3D, isNoiseTexture3D, isPlain3D, lightingIssue3D, lightingOf, materialKindIssue3D, overSurface3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
     type Color, type FillPlacement3D, type LightingData3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
@@ -65,11 +65,7 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
         for (const { at, message } of lit.issues) issue(at, message);
         writeCommon(w, LIGHTING[lit.lighting.type], material as LitMaterial3D, lit.color, lit.opacity, { flat: lit.flat, lighting: lit.lighting });
         writeLit(w, lit, ctx);
-        for (const m of ctx.glass && inRealLight(lit.lighting) ? [lit, ...lit.layers.map((l) => l.material)] : []) {
-            if (!ctx.glass || m.glass.amount <= 0) continue;
-            ctx.glass.any = true;
-            if (m.glass.tint !== undefined || m.maps.color || !isWhite(m.color)) ctx.glass.tinted ??= ctx.at.node;
-        }
+        if (inRealLight(lit.lighting)) noteGlass(lit, ctx, (m) => m.glass.tint !== undefined || m.maps.color !== undefined || !isWhite(m.color));
         return;
     }
     for (const { at, message } of unknownInMaterial3D(material as Material3D)) issue(at, message);
@@ -89,7 +85,16 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
         w.u(s.type === "surface" && s.mirror ? 1 : 0);
         w.f(s.type === "surface" ? s.reach : undefined);
         w.u(s.type === "volume" ? s.steps ?? 64 : 0);
-        if (s.type === "surface") writeClear(w, s, ctx, issue, program);
+        if (s.type === "surface") writeOver(w, s, ctx, issue, program);
+    }
+}
+
+function noteGlass(lit: ResolvedLitMaterial3D, { glass, at }: MaterialContext, tints: (m: ResolvedLitMaterial3D) => boolean): void {
+    if (!glass) return;
+    for (const m of [lit, ...lit.layers.map((l) => l.material)]) {
+        if (m.glass.amount <= 0) continue;
+        glass.any = true;
+        if (tints(m)) glass.tinted ??= at.node;
     }
 }
 
@@ -100,25 +105,25 @@ function writeLighting(w: MaterialWriter, own: LightingData3D & { type: "shader"
     ctx.shaders.shader("lighting", own, own === ctx.lighting ? ctx.root ?? ctx.at : ctx.at);
 }
 
-/** What a surface shader shares with a lit material: a coat over it, light passing through, and what else is done with it. */
-function writeClear(w: MaterialWriter, { coat, glass, ior, lighting }: SurfaceMaterial3D, ctx: MaterialContext, issue: (at: string, message: string) => void, program: UserProgram | null): void {
-    const lit = resolveLitMaterial3D({ ...(coat && { coat }), ...(glass && { glass }), ...(ior !== undefined && { ior }) });
-    for (const { at, message } of lit.issues) issue(at, message);
-    w.f(lit.ior);
-    w.f(lit.coat.amount); w.f(lit.coat.roughness);
-    w.f(lit.glass.amount); w.f(lit.glass.thickness); w.color(lit.glass.tint); w.f(lit.glass.tint === undefined ? 0 : lit.glass.tintDepth);
-    if (ctx.glass && lit.glass.amount > 0) {
-        ctx.glass.any = true;
-        // Its colour is the shader's to say, so it is taken to have one.
-        ctx.glass.tinted ??= ctx.at.node;
+/** What lies over a surface shader and gets into it, as on a lit material, and what is done with light there. */
+function writeOver(w: MaterialWriter, material: SurfaceMaterial3D, ctx: MaterialContext, issue: (at: string, message: string) => void, program: UserProgram | null): void {
+    const { lighting } = material, shades = program !== null && !isLitSurface(program);
+    let over = overSurface3D(material);
+    if (shades && Object.keys(over).length > 0) {
+        const names = Object.keys(over).map((name) => `\`${name}\``).join(", ");
+        issue("shade", `${names}: a \`fn shade\` is a surface's final colour, with nothing over it and no light inside. Write \`fn surface\` for a lit one, or leave ${names.includes(",") ? "them" : "it"} out.`);
+        over = {};
     }
+    const lit = resolveLitMaterial3D(over);
+    for (const { at, message } of lit.issues) issue(at, message);
+    // The shader says its colour, so it is taken to have one.
+    noteGlass(lit, ctx, (m) => m === lit || m.glass.tint !== undefined || m.maps.color !== undefined || !isWhite(m.color));
     const wrong = lightingIssue3D(lighting), said = lightingOf(lighting);
     if (wrong) issue("lighting", `\`lighting\`: ${wrong}`);
     else if (said && !inRealLight(said)) issue("lighting", `A surface shader takes real light or a \`Lighting.shader(SOURCE)\`, not \`Lighting.${said.type}()\`: for a colour of its own write \`fn shade\`.`);
-    else if (said && program && !isLitSurface(program)) issue("lighting", "`fn shade` is a surface's final colour, so no `lighting` is asked about it: write `fn surface` for a lit one, or leave `lighting` out.");
+    else if (said && shades) issue("lighting", "`fn shade` is a surface's final colour, so no `lighting` is asked about it: write `fn surface` for a lit one, or leave `lighting` out.");
     const own = said ?? ctx.lighting;
-    w.u(own?.type === "shader" ? 1 : 0);
-    if (own?.type === "shader") writeLighting(w, own, ctx);
+    writeLit(w, own?.type === "shader" ? { ...lit, lighting: own } : lit, ctx);
 }
 
 /** Says what is wrong with a node's material, once: a mesh's parts are made of what it is, mistakes and all. */
@@ -185,8 +190,8 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
 
 /** Where the pictures of `material` lie on uvs: whether it needs any, and whether it measures them. */
 export function uvsOf(material: AnyMaterial): { readonly read: boolean; readonly measured: boolean } {
-    if (!isLitMaterial3D(material as Material3D)) return { read: false, measured: false };
-    const lit = resolveLitMaterial3D(material as LitMaterial3D);
+    if (material.type !== "surface" && !isLitMaterial3D(material as Material3D)) return { read: false, measured: false };
+    const lit = resolveLitMaterial3D(material.type === "surface" ? overSurface3D(material) : material as LitMaterial3D);
     const all = [lit, ...lit.layers.map((l) => l.material)].map(({ maps, brushed, film, placement, fillPlace }) => {
         const placed = Object.entries(maps).flatMap(([key, map]) => (fillPlace && key === "color" ? [] : [map]));
         const read = placement.projection === "uv" && [...placed, brushed.map, film.map].some(isPicture3D);

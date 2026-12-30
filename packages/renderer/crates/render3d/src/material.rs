@@ -330,14 +330,19 @@ impl Default for MaterialDesc {
 }
 
 impl MaterialDesc {
+    /// Whether it is lit as the real thing: by what it says itself or by an author's `fn surface`.
+    pub fn lit(&self, lines: bool) -> bool {
+        !lines && (self.kind == MaterialKind::Lit || self.surface.as_ref().is_some_and(|s| !s.volume))
+    }
+
     /// Whether its pictures lie by metres on the mesh's own uvs.
     pub fn in_metres(&self) -> bool {
-        self.surface.is_none() && self.place.metres && self.place.projection == Projection::Uv && self.maps.any()
+        self.place.metres && self.place.projection == Projection::Uv && self.maps.any()
     }
 
     /// Whether it asks how the mesh's uvs lie on it (`charts`).
     pub fn reads_lay(&self) -> bool {
-        self.in_metres() || (self.surface.is_none() && self.kind == MaterialKind::Lit && self.brushed.amount != 0.0) || self.layers.iter().any(|l| l.material.reads_lay())
+        self.in_metres() || (self.lit(false) && self.brushed.amount != 0.0) || self.layers.iter().any(|l| l.material.reads_lay())
     }
 
     fn shades(&self, lines: bool) -> bool {
@@ -352,24 +357,23 @@ impl MaterialDesc {
     /// Whether a picture is read beside its colour's.
     pub fn mapped(&self, lines: bool) -> bool {
         let m = &self.maps;
-        self.surface.is_none()
-            && (m.opacity.is_some() || (self.shades(lines) && [&m.normal, &m.emission, &m.occlusion, &m.roughness, &m.metalness].iter().any(|m| m.is_some())))
+        m.opacity.is_some() || (self.shades(lines) && [&m.normal, &m.emission, &m.occlusion, &m.roughness, &m.metalness].iter().any(|m| m.is_some()))
     }
 
     /// Whether a noise is read, of its heights too.
     pub fn noisy(&self, lines: bool) -> bool {
         let [color, roughness, normal, height] = self.noise.of.each_ref().map(|n| n.is_some());
-        self.surface.is_none() && (color || (self.shades(lines) && (roughness || normal)) || (height && self.moves(lines)))
+        color || (self.shades(lines) && (roughness || normal)) || (height && self.moves(lines))
     }
 
     /// Whether its pictures are projected from three sides.
     pub fn projected(&self) -> bool {
-        self.surface.is_none() && self.place.projection != Projection::Uv
+        self.place.projection != Projection::Uv
     }
 
     /// Whether a part of its light, beside its own sheen, is there, on it or on a material laid over it.
     pub fn has(&self, lines: bool, part: impl Fn(&MaterialDesc) -> bool) -> bool {
-        matches!(self.kind, MaterialKind::Lit | MaterialKind::User) && !lines && self.any(part)
+        self.lit(lines) && self.any(part)
     }
 
     fn layered(&self) -> bool {
@@ -403,7 +407,7 @@ impl MaterialDesc {
 
     /// Whether anything is painted over it.
     pub fn stacked(&self, lines: bool) -> bool {
-        self.kind == MaterialKind::Lit && !lines && !self.layers.is_empty()
+        self.lit(lines) && !self.layers.is_empty()
     }
 
     /// Whether something lies on its edges, in its creases or on top.
@@ -418,12 +422,12 @@ impl MaterialDesc {
 
     /// Whether its pictures hide that they repeat.
     pub fn broken(&self) -> bool {
-        self.surface.is_none() && self.any(|m| m.place.breakup.is_some())
+        self.any(|m| m.place.breakup.is_some())
     }
 
     /// Whether light gets into it.
     pub fn scatters(&self, lines: bool) -> bool {
-        self.kind == MaterialKind::Lit && !lines && self.any(|m| m.subsurface.amount > 0.0 && m.subsurface.radius > 0.0)
+        self.lit(lines) && self.any(|m| m.subsurface.amount > 0.0 && m.subsurface.radius > 0.0)
     }
 
     /// Whether a picture, noise or layer makes it smoother in places than its own roughness says.
@@ -433,7 +437,7 @@ impl MaterialDesc {
 
     /// Whether its heights move a mesh's vertices.
     pub fn moves(&self, lines: bool) -> bool {
-        !lines && self.surface.is_none() && self.relief.height != 0.0 && (self.maps.height.is_some() || self.noise.of[3].is_some())
+        !lines && self.relief.height != 0.0 && (self.maps.height.is_some() || self.noise.of[3].is_some())
     }
 
     /// Whether what it has cut away is missing from its shadow too.
@@ -739,12 +743,8 @@ pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         }
         MaterialKind::User => {
             m.surface = Some(SurfaceDesc { shader: read_shader(r)?, mirror: r.u()? != 0, reach: or(r.f()?, 0.0), steps: r.u()?, volume });
-            // A surface may be coated or of glass, as a lit material is.
             if !volume {
-                m.ior = r.f()?;
-                m.coat = Coat { amount: r.f()?, roughness: r.f()? };
-                m.glass = Glass { amount: r.f()?, thickness: r.f()?, tint: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE), depth: r.f()? };
-                m.lighting = if r.u()? != 0 { Some(read_shader(r)?) } else { None };
+                read_lit(r, &mut m)?;
             }
         }
         _ => {}
@@ -762,7 +762,7 @@ pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
     m.transparent = blends || m.kind == MaterialKind::Shadow;
     m.depth_write_set = has(7);
     // Where something solid lies on it, what is behind that is hidden.
-    let covers = m.blend == Blend::Normal && m.kind == MaterialKind::Lit && m.any(|m| m.glass.amount == 0.0) && (m.strength < 1.0 || m.glassy()) && !m.layers.is_empty();
+    let covers = m.blend == Blend::Normal && m.lit(false) && m.any(|m| m.glass.amount == 0.0) && (m.strength < 1.0 || m.glassy()) && !m.layers.is_empty();
     m.depth_write = if has(7) { has(8) } else { !blends || covers };
     Ok(m)
 }

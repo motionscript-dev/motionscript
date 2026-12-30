@@ -12,3 +12,5 @@ a number that moves compiles nothing, and a scene without a script draws and cos
 
 - `Lighting.shader(SOURCE, { uniforms })`, a stage's `lighting` or a material's: `fn respond` is what a surface sends back of one light,
   `fn bounce` of the light from all around, and `fn lighting` of all of it.
+- `Mat.shader` with a `fn surface` takes `layers`, `sheen`, `brushed`, `film`, `subsurface`, `strength`, `environment` and a `mirror` with an `amount`
+  beside its `coat` and `glass`, as a lit material does. Two of one source blend in a tween, their uniforms too.

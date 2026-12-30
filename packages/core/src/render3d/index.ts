@@ -114,7 +114,7 @@ export { Mask, MASK_FIELDS, MASK_TYPES } from "./masks";
 /** @internal */ export { flatMask, writtenMask, type FlatMask3D, type LayerPattern3D, type LayerRegion3D } from "./masks";
 export type { FoldMask3D, Mask3D, MaskNoise3D, MaskType3D, NoiseMask3D, PictureMask3D, RegionMask3D, TopMask3D } from "./masks";
 export { checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-lit";
-/** @internal */ export { onFolds3D } from "./material-lit";
+/** @internal */ export { onFolds3D, overSurface3D } from "./material-lit";
 export type {
     MaterialLayer3D,
     ResolvedMaterialLayer3D, CheckedMaterialLayers3D,

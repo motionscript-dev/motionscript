@@ -5,7 +5,7 @@ import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import { isGpuTextureRef3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D, SurfaceMaterial3D } from "./material";
-import { isBasicLit, isLitMaterial3D, onFolds3D, partMaterial3D, resolveLitMaterial3D, type ResolvedLitMaterial3D } from "./material-lit";
+import { isBasicLit, isLitMaterial3D, onFolds3D, overSurface3D, partMaterial3D, resolveLitMaterial3D, type ResolvedLitMaterial3D } from "./material-lit";
 import { Mask } from "./masks";
 import type { MaterialLayer3D } from "./material-layers";
 import type { Scene3D } from "./scene3d";
@@ -136,13 +136,12 @@ function bareLighting(lighting: LightingData3D | null | undefined): { lighting?:
 }
 
 function bareSurface(material: SurfaceMaterial3D, scene: LightingData3D | null): SurfaceMaterial3D {
-    const { mirror, coat, glass } = material, { source, ...inputs } = bareInputs(material);
+    const { mirror } = material, { source, ...inputs } = bareInputs(material);
     const rest = {
         ...common(material), ...(below1(material.opacity) && { opacity: 0.5 }), ...(mirror === true && { mirror }),
-        ...(coat && (coat.amount ?? 1) > 0 && { coat: {} }), ...(glass && (glass.amount ?? 1) > 0 && { glass: {} }),
-        ...inputs, ...bareLighting(lightingOf(material.lighting) ?? scene),
+        ...bareLit(overSurface3D(material), null), ...inputs, ...bareLighting(lightingOf(material.lighting) ?? scene),
     };
-    return kept(source, rest, () => ({ type: "surface", source, ...rest }));
+    return kept(source, rest, () => ({ ...rest, type: "surface", source }));
 }
 
 /** A program's resource as a shader's source names it: by its type, and the structs that is made of. */

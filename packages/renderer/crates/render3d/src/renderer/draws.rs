@@ -514,9 +514,6 @@ impl Renderer3D {
                     let soft = d.particles.as_ref().filter(|_| surface.is_some()).map_or(0.0, |p| p.soft);
                     item_uses = program.source.uses | if soft > 0.0 { user_programs::USES_DEPTH } else { 0 };
                     uses |= item_uses;
-                    if surface.is_some_and(|s| !s.volume) && program.source.uses & user_programs::IS_LIT == 0 && (m.coat.amount > 0.0 || m.glass.amount > 0.0) {
-                        self.issues.push("`coat` and `glass` are for a surface shader's `fn surface`: `fn shade` draws neither".into());
-                    }
                     if surface.is_some_and(|s| s.mirror) {
                         let normal = d.world.transform_vector3(Vec3::Z).normalize_or_zero();
                         mirror = Some([normal.x, normal.y, normal.z, normal.dot(d.world.w_axis.truncate())]);
@@ -548,7 +545,7 @@ impl Renderer3D {
                 }
                 // A lit surface that mirrors the scene, in the plane its flat mesh lies in.
                 let mut mirror_strength = 0.0;
-                if m.surface.is_none() && m.mirror.amount > 0.0 && kind == 1 && !lines && d.kind == DrawKind::Mesh && r.instances.len() == 1 && d.copies.is_none() {
+                if m.mirror.amount > 0.0 && m.lit(lines) && d.kind == DrawKind::Mesh && r.instances.len() == 1 && d.copies.is_none() {
                     match flat_plane(r.instances[0], g.bounds, eye.position()) {
                         Some(plane) => {
                             mirror = Some(plane);
@@ -624,7 +621,7 @@ impl Renderer3D {
                     dressed.uniform.fill0 = materials::over_box(dressed.uniform.fill0, lo, hi);
                     dressed.uniform.fill1 = materials::over_box(dressed.uniform.fill1, lo, hi);
                 }
-                if kind == 1 && !own && !lines {
+                if m.lit(lines) {
                     let (at, count) = stack::stack_block(&mut self.stacks, &self.covers, &self.textures, m, g.bounds, d.unit, r.folds.is_some(), &mut dressed.keys);
                     dressed.uniform.feat[2] = at;
                     dressed.uniform.feat[3] = count;

@@ -39,7 +39,7 @@ impl<'a> Scripts<'a> {
     /// nothing is drawn. What else isn't there the renderer does by itself.
     pub fn of(device: &wgpu::Device, m: &'a MaterialDesc, lines: bool, programs: &Programs3D) -> Result<Option<Scripts<'a>>, ()> {
         let mut found: Vec<(&'a ShaderUse, Rc<Program3D>)> = Vec::new();
-        let mut lit = m.kind == MaterialKind::Lit && !lines;
+        let mut lit = m.lit(lines);
         if let Some(surface) = &m.surface {
             let program = programs.get(&surface.shader.program).ok_or(())?;
             lit = program.uses(IS_LIT);
@@ -96,7 +96,7 @@ impl Shared3D {
     pub(super) fn make_user_shadow(&self, program: &Program3D, shape: VertexShape) -> wgpu::RenderPipeline {
         let layout = self.user_pipe_layout(program, OWN_SLOTS);
         let layouts = vertex_layouts(shape);
-        let told = Switches::colour(shape).told("ms_");
+        let told = Switches::place(shape).told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let module = program.module(&self.device, &told, &["ms_vs_shadow"]);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

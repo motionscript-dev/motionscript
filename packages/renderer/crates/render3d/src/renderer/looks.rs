@@ -231,11 +231,11 @@ impl Ahead {
         if on(does::PLAIN) || !marks {
             passes.push(Into::Scene);
         }
-        let mirrored = |kind: DrawKind, m: &MaterialDesc| kind == DrawKind::Mesh && m.kind == MaterialKind::Lit && m.mirror.amount > 0.0;
+        let mirrored = |kind: DrawKind, m: &MaterialDesc| kind == DrawKind::Mesh && m.lit(false) && m.mirror.amount > 0.0;
         let uses = |program: &Option<Of>, what: u32| program.as_ref().is_some_and(|p| p.0.uses(what));
-        let mirror = looks.iter().find_map(|(kind, m, _, program)| match &m.surface {
-            Some(s) => (s.mirror && uses(program, user_programs::USES_MIRROR)).then_some(false),
-            None => mirrored(*kind, m).then_some(m.mirror.fade > 0.0),
+        let mirror = looks.iter().find_map(|(kind, m, _, program)| {
+            let read = m.surface.as_ref().is_some_and(|s| s.mirror) && uses(program, user_programs::USES_MIRROR);
+            mirrored(*kind, m).then_some(m.mirror.fade > 0.0).or(read.then_some(false))
         });
         let mut out = Vec::new();
         if on(does::INDIRECT) {

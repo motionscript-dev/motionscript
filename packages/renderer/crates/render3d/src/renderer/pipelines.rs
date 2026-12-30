@@ -85,6 +85,11 @@ impl Switches {
         Switches { reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: true, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, broken: true, scatter: false, cuts: true, copies: shape.copies }
     }
 
+    /// The same for what an author draws, who says its colour.
+    pub fn place(shape: VertexShape) -> Switches {
+        Switches { moved: false, mapped: false, noisy: false, projected: false, broken: false, ..Switches::colour(shape) }
+    }
+
     /// For an author's pass over the picture, which may light what it likes.
     pub fn all() -> Switches {
         Switches { reflections: true, shadows: true, areas: true, lit: true, toon: true, ground: true, moved: true, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, broken: true, scatter: true, cuts: true, copies: false }
@@ -226,7 +231,7 @@ impl PipeKey {
     /// The pictures it binds in an author's shader (bits by slot), which has its own beside them: a stage reads sixteen at most.
     pub(super) fn slots(&self) -> u16 {
         let of = |on: bool, slots: &[usize]| if on { slots.iter().map(|s| 1 << s).sum() } else { 0 };
-        OWN_SLOTS | of(self.mapped, &[S_NORMAL, S_ORM, S_EMISSION, S_FINISH]) | of(self.moved, &[S_HEIGHT]) | of(self.rich, &[S_COVER_COLOR, S_COVER_DATA])
+        OWN_SLOTS | of(self.mapped, &[S_NORMAL, S_ORM, S_EMISSION]) | of(self.brushed || self.filmed, &[S_FINISH]) | of(self.moved, &[S_HEIGHT]) | of(self.rich, &[S_COVER_COLOR, S_COVER_DATA])
     }
 
     /// Without what only the scene's own light asks.
@@ -354,7 +359,7 @@ impl Shared3D {
             Told::Share => "fs_share",
             Told::Shown => "fs_shown",
         };
-        let colour = Switches::colour(key.shape);
+        let colour = if program.is_some() { Switches::place(key.shape) } else { Switches::colour(key.shape) };
         let told = if asked.plain() { colour } else { Switches { stacked: key.stacked, rich: key.rich, worn: key.worn, ..colour } }.told(prefix);
         // One where the thing asked about is, 0 where another is in front of it.
         let counted = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Constant, dst_factor: wgpu::BlendFactor::Zero, operation: wgpu::BlendOperation::Add };

@@ -688,7 +688,7 @@ fn surface(in: SurfaceIn) -> Surface {
         assert_eq!((parts[0].params, parts[0].bindings.iter().map(|b| b.binding).collect::<Vec<_>>()), (4, vec![5, 6]));
         assert_eq!(whole.uses & (IS_LIT | BOUNCES), IS_LIT | BOUNCES);
         let module = naga::front::wgsl::parse_str(&whole.wgsl).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&whole.wgsl)));
-        let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default());
+        let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
         validator.validate(&module).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&whole.wgsl)));
     }
 

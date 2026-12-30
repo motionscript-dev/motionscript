@@ -8,9 +8,9 @@ import type {
     RingShape3D, SphereShape3D, TorusKnotShape3D, TorusShape3D, TubeShape3D,
 } from "./solid/steps";
 import type { GpuBufferRef3D } from "./gpu";
-import type { LitMaterial3D, Material3D, MaterialBasics3D, MaterialOptions3D, VolumeMaterial3D } from "./material";
+import type { LitMaterial3D, Material3D, MaterialBasics3D, MaterialOptions3D, SurfaceOver3D, VolumeMaterial3D } from "./material";
 import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
-import { BESIDE_FILL, isBesideFill, MOVED_FROM_MESH } from "./material-table";
+import { BESIDE_FILL, isBesideFill, MOVED_FROM_MESH, SURFACE_OVER } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
 import type { ScatteredThing3D, ScatterOp3D, ScatterOptions3D, ScatterStance3D, ScatterThing3D } from "./scatter";
@@ -162,7 +162,7 @@ export const BASIC_KEYS = ["fill", "roughness", "metalness", "opacity", "emissio
 const MESH_KEYS: ReadonlySet<string> = new Set([...TRANSFORM_KEYS, ...BASIC_KEYS, "material", "parts", "surface"]);
 
 /** What a WGSL surface keeps of the shorthand: everything else is the program's. */
-const SURFACE_KEYS = ["wireframe", "faces", "blend"] as const;
+const SURFACE_KEYS = ["wireframe", "faces", "blend", "mirror", "lighting", ...Object.keys(SURFACE_OVER) as SurfaceOver3D[]] as const;
 
 const NOTHING: ReadonlySet<string> = new Set();
 
@@ -243,7 +243,10 @@ export function resolveMaterialShorthand3D(source: MaterialShorthand3D): Materia
     if (surface !== undefined && surface !== null && surface.source?.trim()) {
         const own: Record<string, unknown> = {};
         if (source.opacity !== undefined) own.opacity = source.opacity;
-        for (const key of SURFACE_KEYS) if (material?.[key] !== undefined) own[key] = material[key];
+        for (const key of SURFACE_KEYS) {
+            const value = (material as MaterialOptions3D | undefined)?.[key] ?? source[key];
+            if (value !== undefined && isBesideFill(key, value)) own[key] = value;
+        }
         const textures = Array.isArray(surface.textures)
             ? Object.fromEntries(surface.textures.filter((t) => t.name && t.src).map((t) => [t.name, t.src]))
             : (surface.textures as ShaderOptions3D["textures"]);

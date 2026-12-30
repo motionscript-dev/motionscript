@@ -45,7 +45,7 @@ fn lf(src: &str) -> String {
 /// How a user material's fragment stage runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fragment {
-    /// `fn surface`: the standard lit material with the author's surface.
+    /// `fn surface`: the standard lit material with the author's surface, and all that may lie over it.
     Surface,
     /// `fn shade` (or a volume's march): the final colour.
     Shade,
@@ -80,7 +80,7 @@ pub fn hooked(fragment: Fragment) -> String {
 
 fn hooked_in(mesh: &str, fragment: Fragment) -> String {
     let ours = fragment == Fragment::Ours;
-    let mut s = if ours { lf(mesh) } else { without_maps_in(mesh) };
+    let mut s = if fragment == Fragment::Shade { without_maps_in(mesh) } else { lf(mesh) };
     let mut edit = |from: &str, to: &str| {
         assert_eq!(s.matches(from).count(), 1, "the mesh shaders changed under a hook: {from}");
         s = s.replace(from, to);
@@ -102,7 +102,11 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
         &format!(
             "    var out = seen_vertex({});\n    out.user_local = raw.position;\n    \
              out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
-            if ours { "raw" } else { "v" }
+            match fragment {
+                Fragment::Ours => "raw",
+                Fragment::Shade => "v",
+                Fragment::Surface => "v, raw",
+            }
         ),
     );
     if ours {
@@ -113,7 +117,15 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
         s = s.replace(from, to);
     };
     // They stand already.
-    edit("fn seen_vertex(raw: VsIn) -> VsOut {\n    let v = stood(raw);\n", "fn seen_vertex(v: VsIn) -> VsOut {\n");
+    let stood = "fn seen_vertex(raw: VsIn) -> VsOut {\n    let v = stood(raw);\n";
+    if fragment == Fragment::Shade {
+        edit(stood, "fn seen_vertex(v: VsIn) -> VsOut {\n");
+    } else {
+        edit(stood, "fn seen_vertex(v: VsIn, raw: VsIn) -> VsOut {\n");
+        edit("    var out = seen_vertex(v);\n    out.clip", "    var out = seen_vertex(stood(v), v);\n    out.clip");
+        // It has no picture of its own: its author reads those.
+        edit("    if (has(F_MAP)) {", "    if (MAPPED && has(F_MAP)) {");
+    }
     let view_n = "    let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;";
     // The depth and normal pass sees the surface the author made, with what it cuts away.
     let facing = "    var facing = geometry_normal(in, front);\n";
@@ -208,7 +220,8 @@ mod tests {
         assert!(ours.contains("out.user_instance = user_instance_of(ii);") && ours.contains("normal_tex") && !ours.contains("user_vertex"));
         let lit = hooked(Fragment::Surface);
         assert!(lit.contains("base_emission = us.emission"));
-        assert!(!lit.contains("normal_tex") && !lit.contains("@maps"));
+        assert!(lit.contains("paint_stack(") && lit.contains("seen_vertex(v, raw)"));
+        assert!(!hooked(Fragment::Shade).contains("normal_tex") && !hooked(Fragment::Shade).contains("@maps"));
     }
 
     /// Each call is a copy of the whole filter to compile, a tenth of a second and more.

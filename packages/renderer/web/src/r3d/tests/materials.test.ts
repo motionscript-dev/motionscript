@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Lighting, Mat, Scene3D, type Color, type LightingData3D, type Material3D, type RenderIssue, type Texture3D } from "@motionscript/core";
+import { Graphics3D, Lighting, Mask, Mat, Scene3D, type Color, type LightingData3D, type Material3D, type RenderIssue, type Texture3D } from "@motionscript/core";
 
 import { encodeScene3D } from "../encode";
 import { writeMaterial } from "../materials";
+import type { UserProgram } from "../../user-shaders";
 import type { ShaderWriter } from "../programs";
 import { TEXELS, TextureTable } from "../textures";
 
 /** What a material writes, as the values themselves: a colour as itself, a missing number as `null`. */
-function written(material: Material3D) {
+function written(material: Material3D, program: UserProgram | null = null) {
     const out: unknown[] = [];
     const textures = new TextureTable();
     const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
@@ -17,7 +18,7 @@ function written(material: Material3D) {
         words: (a: ArrayLike<number>) => void out.push(...Array.from(a)),
         color: (c: Color | undefined) => void out.push(c ?? null),
     };
-    writeMaterial(w, material, { shaders: { shader: (scope: string) => void out.push("shader", scope) } as unknown as ShaderWriter, at: { node: "", time: 0 }, textures, report });
+    writeMaterial(w, material, { shaders: { shader: (scope: string) => (out.push("shader", scope), program) } as unknown as ShaderWriter, at: { node: "", time: 0 }, textures, report });
     return { out, textures, report };
 }
 
@@ -249,30 +250,35 @@ describe("the textures of a scene", () => {
 });
 
 describe("a surface shader's material", () => {
-    const clear = (more: object) => {
-        const out: unknown[] = [];
-        const glass = { any: false, tinted: undefined as string | undefined };
-        const w = {
-            u: (v: number) => void out.push(v),
-            f: (v: number | undefined) => void out.push(v ?? null),
-            words: (a: ArrayLike<number>) => void out.push(...Array.from(a)),
-            color: (c: Color | undefined) => void out.push(c ?? null),
-        };
-        const material = Mat.shader("fn surface(in: SurfaceIn) -> Surface { return new_surface(in); }", more);
-        writeMaterial(w, material, { shaders: { shader: () => {}, compiles: () => true } as unknown as ShaderWriter, at: { node: "n", time: 0 }, textures: undefined, report: { unsupported: new Set(), issues: [] }, glass });
-        // ior, coat (amount, roughness), glass (amount, thickness, tint, tint depth), whether a lighting shader comes
-        return { values: out.slice(-8), glass };
-    };
+    const SOURCE = "fn surface(in: SurfaceIn) -> Surface { return new_surface(in); }";
+    /** After its shader: whether it reads a mirror, its reach, a volume's steps. */
+    const OVER = COMMON + 2 + 3;
 
-    it("is neither coated nor of glass unless it says so", () => {
-        const { values, glass } = clear({});
-        expect(values).toEqual([1.5, 0, 0, 0, 0, null, 0, 0]);
-        expect(glass.any).toBe(false);
+    it("writes what lies over it as a lit material does", () => {
+        const over = {
+            coat: { roughness: 0.2 }, glass: { amount: 0.8, thickness: 0.3 }, ior: 1.3, strength: 0.5, environment: 0.4, sheen: {}, film: {}, subsurface: {},
+            brushed: { map: "brush.png" }, layers: [{ mask: Mask.top(), material: { fill: "#fff", maps: { color: "snow.png" } } }], lighting: Lighting.shader("fn respond"),
+        } as const;
+        for (const options of [{}, { coat: {} }, over]) {
+            expect(written(Mat.shader(SOURCE, options)).out.slice(OVER)).toEqual(written(Mat.lit(options)).out.slice(COMMON));
+        }
+        expect(written(Mat.shader(SOURCE, { mirror: true })).out[OVER - 3]).toBe(1);
+        expect(written(Mat.shader(SOURCE, { mirror: { amount: 0.5 } })).out.slice(OVER)).toEqual(written(Mat.lit({ mirror: { amount: 0.5 } })).out.slice(COMMON));
     });
 
-    it("writes its coat and glass as a lit material's, and marks the scene as holding glass", () => {
-        const { values, glass } = clear({ coat: { roughness: 0.2 }, glass: { amount: 0.8, thickness: 0.3 }, ior: 1.3 });
-        expect(values).toEqual([1.3, 1, 0.2, 0.8, 0.3, null, 0, 0]);
+    it("has nothing over a final colour, and says so", () => {
+        const shade = { report: { uses: 0 } } as unknown as UserProgram;
+        const { out, report } = written(Mat.shader("fn shade", { coat: {}, layers: [] }), shade);
+        expect(out.slice(OVER)).toEqual(written(Mat.lit({})).out.slice(COMMON));
+        expect(report.issues.map((i) => i.message)).toEqual([expect.stringMatching(/^`coat`, `layers`: a `fn shade`.*Write `fn surface`/)]);
+    });
+
+    it("marks the scene as holding glass, in a colour only its shader knows", () => {
+        const glass = { any: false, tinted: undefined as string | undefined }, w = { u() {}, f() {}, words() {}, color() {} };
+        const write = (material: Material3D) => writeMaterial(w, material, { shaders: { shader: () => null } as unknown as ShaderWriter, at: { node: "n", time: 0 }, textures: undefined, report: { unsupported: new Set(), issues: [] }, glass });
+        write(Mat.shader(SOURCE));
+        expect(glass.any).toBe(false);
+        write(Mat.shader(SOURCE, { glass: {} }));
         expect(glass).toEqual({ any: true, tinted: "n" });
     });
 });
