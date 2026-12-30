@@ -70,7 +70,7 @@ A stroke only goes native round a rect (a square corner needs a miter join) or a
   - nothing visible at 5–8× zoom;
   - the lane passes within its thresholds, so its baselines were not re-recorded.
 - Small shapes move most: on 2–5 px dots nearly every pixel is an edge, and about 7.5% of such a frame changes by ~13 levels on average.
-- Turned shapes, images and gradients joined on 2026-12-30, compared with the same shapes drawn eight times larger and averaged down. 500 turned boxes are off by 0.5 levels (root mean square) where the path route was off by 3.1, nearly all of it at rounded corners, whose flattened outline cuts them short. 10,000 of them take about a seventh of the time.
+- Turned shapes, images and gradients joined on 2026-12-30, compared with the same shapes drawn eight times larger and averaged down. 500 turned boxes are off by 0.5 levels (root mean square) where the path route was off by 3.1, nearly all of it at rounded corners, whose flattened outline cuts them short. 10,000 of them take about a sixth of the time.
 - An image or gradient is measured from the box's own corner, so a wall of equal tiles showing the same photo shares one paint.
 - Widening the native route further (shadows have the renderer's closed-form rrect shadow) changes more edges, and needs the same comparison: exact per-pixel, against the path route, not the e2e lane's tolerance.
 
