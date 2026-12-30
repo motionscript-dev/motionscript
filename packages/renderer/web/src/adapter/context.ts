@@ -61,6 +61,9 @@ const SHAPE_OPS = new Set(["rect", "ellipse", "path", "line", "polygon", "polygr
 type LeafProps = Parameters<Doc["pathNode"]>[1];
 
 const isSolid = (f: unknown) => (f as { type?: string }).type === "solid";
+/** Placed by the shape's bounds alone, so it can be measured from the shape's own corner. */
+const isPlaced = (f: unknown) => PLACED.has((f as { type?: string }).type!);
+const PLACED = new Set(["image", "linear-gradient", "radial-gradient", "conic-gradient"]);
 
 /** `box` grown by `d` (shrunk when negative), each rounded corner with it; null where that is no longer the offset outline. */
 function offsetBox(box: NativeShape, d: number): NativeShape | null {
@@ -805,16 +808,17 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     }
 
     /**
-     * One rect or ellipse painted solid, with no shadow to cast, drawn as the
-     * renderer's own shape. Gradients and images stay paths: their paint space
-     * is the path's.
+     * One rect or ellipse with no shadow to cast, drawn as the renderer's own
+     * shape. An image or gradient is measured from the shape's corner, so equal
+     * boxes share one paint wherever they are; on a turned shape, which it does
+     * not turn with, it stays a path's.
      */
     private fillNative(layers: ReturnType<typeof fillOps.resolve>): boolean {
         const shape = this.shapes.length === 1 ? this.shapes[0] : null;
         const box = shape?.native;
-        if (!shape || !box || this.inVectorMask || this.shadows.length || !layers.every(isSolid)) return false;
+        if (!shape || !box || this.inVectorMask || this.shadows.length || !layers.every((f) => isSolid(f) || (isPlaced(f) && !box.turn))) return false;
         for (const f of layers) {
-            const paint = fillPaint(f, shape.bounds!, this.missing, this.assets);
+            const paint = fillPaint(f, [0, 0, Math.fround(box.w), Math.fround(box.h)], this.missing, this.assets);
             if (paint) this.native(this.cur, box, { fill: paint, opacity: this.worldAlpha * ((f as any).opacity ?? 1), blend: this.blendOf(f) });
         }
         return true;

@@ -164,10 +164,13 @@ world transform changes) nothing is reused.
   Kinds: rect/rrect (per-corner radii), ellipse, their strokes (outer minus
   inner coverage, so a 0-radius rect keeps miter corners), and rrect gaussian
   shadows (closed-form, after Evan Wallace, with spread). Coverage is analytic
-  (`fwidth` of the local position), so these are AA without help from MSAA.
+  (`fwidth` of the local position), so these are AA without help from MSAA. A
+  turned one takes the exact share of the pixel inside its nearest edge
+  (`edge_area`), and both sides of a thin one.
 - **Paths have analytic coverage.** Every path draw becomes a *filled
-  outline*: fills, strokes and dashes alike. Strokes and dashes turn into
-  outlines through kurbo (joins, caps, miter limit, dash phase). The outline is
+  outline*: fills, strokes and dashes alike. A stroke (`strokes.rs`) walks each
+  curve once and steps both edges of the band along its normals straight into
+  segments; kurbo only cuts the dashes. The outline is
   flattened in local space into line segments, grouped into horizontal bands
   that overlap by just over one device pixel. A path draws as one quad over its
   bounds. The fragment shader takes the segments of the pixel's band and
@@ -179,7 +182,7 @@ world transform changes) nothing is reused.
     Segments are keyed by source (path id + version, compound hash, glyph) and
     style. An outline of lines only (the fill of a curve-free path, compound or
     square-cornered rect, and its stroke when no join or cap is round) is built
-    once, at the finest tolerance, and serves every scale: kurbo leaves out a
+    once, at the finest tolerance, and serves every scale: a stroke leaves out a
     join that turns less than 2·tolerance/width, so a stroke built coarser
     would show the gaps at a larger scale. That costs a polyline map's stroke
     ~20% more segments than one built for a 0.5 scale (~15% more GPU time on
@@ -620,7 +623,7 @@ retained scene:
   `wght`) goes through the analytic-coverage pipeline and is cached per
   (font, glyph, size, weight, zoom bucket). Each glyph is one instance placed
   by a translation, so a whole paragraph is one instanced draw alongside
-  other shapes. Stroked text strokes each glyph outline with kurbo. Shadows
+  other shapes. Stroked text strokes each glyph outline. Shadows
   use the shadow-layer path, with silhouette = glyph fills plus a 2×spread
   stroke.
 - **Paint space.** Paths carry an offset (`radii.xy`) added before paint
@@ -1006,7 +1009,8 @@ Pieces, all under `web/src/adapter/`:
   ellipse may never need one: `ShapeOut.native` describes it as the renderer's
   own rect or ellipse node, the SDF primitives of §4.2. `context.ts` draws one
   natively when:
-  - the fill is solid and casts no shadow;
+  - the fill casts no shadow and is solid, or an image or gradient on an
+    unturned shape (measured from its corner, so equal boxes share a paint);
   - or the stroke is solid and undashed, round a rect (a square corner only
     with a miter join) or a circle;
   - and it is the only shape in its paint.
@@ -1194,7 +1198,8 @@ crates/renderer/src/
   user_shader.rs  user WGSL: assembly, name prefixing, naga validation, Params reflection (§6.3)
   protocol.rs   delta opcodes and decoder
   scene.rs      typed columns, paint table
-  paths.rs      path store, outline cache (kurbo strokes/dashes, i_overlay booleans, bands)
+  paths.rs      path store, outline cache (i_overlay booleans, bands)
+  strokes.rs    strokes and dashes as segments
   coverage_test.rs  CPU port of the shader's path coverage (native tests)
   frame.rs      measure/emit: instances, per-target op lists, layers
   field.rs      inside distance field of a node outline, for glass (§6.2)

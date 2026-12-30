@@ -41,7 +41,7 @@ The page keeps running the frame loop, the adapter and the backend. Only the WAS
 
 ## Plain rects and ellipses draw as the renderer's own shapes
 
-Status: accepted (2026-11-10)
+Status: accepted (2026-11-10), widened 2026-12-30
 
 ### Context
 
@@ -52,9 +52,10 @@ On 10,000 ellipses a frame (1080p, a desktop GPU) that was about 87 ms of CPU, a
 ### Decision
 
 A rect or ellipse the primitive draws exactly is sent as a rect or ellipse node (`ShapeOut.native`, `fillNative` and `strokeNative` in `web/src/adapter/context.ts`). That means:
-- an unturned, unscaled, untrimmed rect, with rounded or square corners within half its shorter side;
+- an unscaled, untrimmed rect, with rounded or square corners within half its shorter side;
 - or a whole ellipse;
-- its only paint solid;
+- filled with solids, images and gradients, or outlined with a solid;
+- turned or not, though an image or gradient does not turn with its shape, so a turned one keeps those as a path;
 - no shadow on a fill, and no dash on a stroke.
 
 A stroke only goes native round a rect (a square corner needs a miter join) or a circle. An ellipse's offset outline is not an ellipse. Everything else stays a path, as before.
@@ -69,7 +70,9 @@ A stroke only goes native round a rect (a square corner needs a miter join) or a
   - nothing visible at 5–8× zoom;
   - the lane passes within its thresholds, so its baselines were not re-recorded.
 - Small shapes move most: on 2–5 px dots nearly every pixel is an edge, and about 7.5% of such a frame changes by ~13 levels on average.
-- Widening the native route (gradients and images need their paint moved into the node's box; shadows have the renderer's closed-form rrect shadow) changes more edges, and needs the same comparison: exact per-pixel, against the path route, not the e2e lane's tolerance.
+- Turned shapes, images and gradients joined on 2026-12-30, compared with the same shapes drawn eight times larger and averaged down. 500 turned boxes are off by 0.5 levels (root mean square) where the path route was off by 3.1, nearly all of it at rounded corners, whose flattened outline cuts them short. 10,000 of them take about a seventh of the time.
+- An image or gradient is measured from the box's own corner, so a wall of equal tiles showing the same photo shares one paint.
+- Widening the native route further (shadows have the renderer's closed-form rrect shadow) changes more edges, and needs the same comparison: exact per-pixel, against the path route, not the e2e lane's tolerance.
 
 ## Stay on CanvasKit (Ganesh, WebGL) and SkSL
 
@@ -238,7 +241,7 @@ Status: accepted (2026-12-02)
 
 ### Context
 
-A stroke can vary in width (`profile`), be drawn with an oval tip (`nib`), wobble (`rough`) or be vector artwork laid along its path. The renderer's stroker (kurbo) draws one width, so each needed either a stroker of its own in Rust, stamps of the tip, or an outline made before the renderer.
+A stroke can vary in width (`profile`), be drawn with an oval tip (`nib`), wobble (`rough`) or be vector artwork laid along its path. The renderer's stroker draws one width, so each needed either a stroker of its own in Rust, stamps of the tip, or an outline made before the renderer.
 
 ### Decision
 
