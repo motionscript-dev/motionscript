@@ -459,6 +459,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ms-clusters"
+version = "0.0.1"
+dependencies = [
+ "ms-model",
+]
+
+[[package]]
 name = "ms-model"
 version = "0.0.1"
 dependencies = [
