@@ -122,7 +122,7 @@ Each is asked for from one place, for a hook to take over:
 | Hook | Place |
 |---|---|
 | `fn light` | `incident_light` (`light.wgsl`): which way a light comes from, and its colour there |
-| `fn shadow` | `light_shadow`, which `find_shadows` calls for every light before any of them is worked out; the material reads `seen_by` |
+| `fn shadow` | `light_shadow`, which `find_shadows` calls for every light before any of them is worked out; the material reads `seen_by`. On a lit surface a soft box's is `panel_shadow`, called where its light is |
 | `fn respond` | the bodies of the two loops over lights in `shade_fragment`, soft boxes and the rest: what one light does to the surface |
 | `fn bounce` | `indirect_light` (`indirect.wgsl`) |
 | `fn lighting` | all of `shade_fragment` under `LIT || TOON` |
