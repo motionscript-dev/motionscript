@@ -1,6 +1,7 @@
 import { NO_PASS } from "./leftovers3d";
 import { grassGeometry3D, type GrassOptions3D } from "./scatter";
-import { studioData3D, type StudioOptions3D } from "./studio";
+import type { EnvironmentLook3D, ImageEnvironment3D, ShaderEnvironment3D, StudioEnvironment3D } from "./environment";
+import type { StudioOptions3D } from "./studio";
 import type {
     BufferGeometry3D, EdgesGeometry3D, Geometry3D, GpuGeometry3D, ModelGeometry3D, ParametricGeometry3D, WireframeGeometry3D,
 } from "./geometry";
@@ -12,7 +13,7 @@ import type {
 } from "./material";
 import { materialKindIssue3D } from "./material-lit";
 import { MOVED_KINDS } from "./material-table";
-import type { EnvironmentData3D, FogData3D, PostEffect3D } from "./scene-settings";
+import type { DistanceFog3D, PostEffect3D, ThickFog3D, VolumeFog3D } from "./scene-settings";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import type { DataTexture3D, ImageTexture3D, SurfaceSource3D, SurfaceTexture3D, TextureOptions3D } from "./texture";
 import { wrapped3D } from "./wrapped";
@@ -102,37 +103,34 @@ export const Mat = {
 for (const kind in MOVED_KINDS) Object.defineProperty(Mat, kind, { value: gone(kind) });
 
 /** How any environment is seen. */
-type EnvLook3D = Pick<EnvironmentData3D, "intensity" | "rotation" | "background" | "blur">;
-
-/** What lights a scene from all around, for `ctx.environment`. */
+/** What lights a scene from all around, for `ctx.environment` and a stage's `environment`; `null` is nothing at all. */
 export const Env = {
     /** A sky written in WGSL, `fn sky(dir: vec3f) -> vec3f` in linear HDR. Lit materials reflect it; `background: true` draws it behind the scene too. */
-    shader: (source: string, o?: ShaderOptions3D & Pick<EnvironmentData3D, "intensity" | "background">): EnvironmentData3D =>
-        ({ ...withoutInputs(o), shader: shaderSource3D("Env.shader", source, o) }),
+    shader: (source: string, o?: ShaderOptions3D & EnvironmentLook3D): ShaderEnvironment3D =>
+        ({ type: "shader", ...withoutInputs(o), ...shaderSource3D("Env.shader", source, o) }),
     /** A 360° panorama: `.hdr` or `.exr` for real light, or a plain image. `sun: true` makes an outdoor sky's sun a light that casts shadows. */
-    image: (src: string, o?: EnvLook3D & Pick<EnvironmentData3D, "sun">): EnvironmentData3D => ({ src, ...o }),
+    image: (src: string, o?: EnvironmentLook3D & Pick<ImageEnvironment3D, "sun">): ImageEnvironment3D => ({ type: "image", src, ...o }),
     /** Six cube faces, in three's order: +X, −X, +Y, −Y, +Z, −Z. */
-    cube: (faces: readonly string[], o?: EnvLook3D & Pick<EnvironmentData3D, "sun">): EnvironmentData3D => ({ faces, ...o }),
+    cube: (faces: readonly string[], o?: EnvironmentLook3D & Pick<ImageEnvironment3D, "sun">): ImageEnvironment3D => ({ type: "image", faces, ...o }),
     /**
      * A photo studio, painted from panels of light: a `layout` (`"product"`, `"portrait"`, `"rim"` or `"bright"`), or
      * `panels`, `floor` and `backdrop` of your own.
      *
-     *   Env.studio({ layout: "rim", rotation: [0, 30, 0] })
+     *   Env.studio({ layout: "rim", rotation: 30 })
      *   Env.studio({ panels: [{ position: [s.x, 3, 2], width: 2, height: 1, intensity: 12 }] })
      */
-    studio: ({ layout, panels, floor, backdrop, ...look }: StudioOptions3D & EnvLook3D = {}): EnvironmentData3D =>
-        ({ studio: studioData3D({ layout, panels, floor, backdrop }), ...look }),
+    studio: (o?: StudioOptions3D & EnvironmentLook3D): StudioEnvironment3D => ({ type: "studio", ...o }),
 } as const;
 
-/** The air, for `ctx.fog`. */
+/** The air, for `ctx.fog` and a stage's `fog`; `null` is clear. */
 export const Fog = {
-    /** Thickening from `near` to `far` away from the camera. */
-    linear: (o?: Pick<FogData3D, "color" | "near" | "far">): FogData3D => ({ ...o }),
+    /** Thickening from `near` to `far` metres away from the camera. */
+    distance: (o?: ParamsOf<DistanceFog3D>): DistanceFog3D => ({ type: "distance", ...o }),
     /** Thickening with the square of the distance. */
-    exp: (o: Pick<FogData3D, "color"> & { density: number }): FogData3D => ({ ...o }),
+    thick: (o?: ParamsOf<ThickFog3D>): ThickFog3D => ({ type: "thick", ...o }),
     /** The whole scene's air written in WGSL, `fn medium(in: VolumeIn) -> Medium`, lit and shadowed. */
-    volume: (source: string, o?: ShaderOptions3D & Pick<FogData3D, "steps" | "reach">): FogData3D =>
-        ({ ...withoutInputs(o), shader: shaderSource3D("Fog.volume", source, o) }),
+    volume: (source: string, o?: ShaderOptions3D & Pick<VolumeFog3D, "steps" | "reach">): VolumeFog3D =>
+        ({ type: "volume", ...withoutInputs(o), ...shaderSource3D("Fog.volume", source, o) }),
 } as const;
 
 /** Passes over the finished frame in linear HDR, for a viewport's `post`. */

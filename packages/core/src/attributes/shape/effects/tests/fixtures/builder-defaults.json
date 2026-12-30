@@ -868,26 +868,26 @@
     {
       "type": "bitCrush",
       "bits": 3,
-      "palette": "none",
+      "palette": null,
       "amount": 1
     },
     {
       "type": "bitCrush",
       "bits": 3,
-      "palette": "none",
+      "palette": null,
       "amount": 1
     },
     {
       "type": "bitCrush",
       "bits": 3,
-      "palette": "none",
+      "palette": null,
       "amount": 1,
       "mode": "backdrop"
     },
     {
       "type": "bitCrush",
       "bits": 3,
-      "palette": "none",
+      "palette": null,
       "amount": 1,
       "mode": "foreground",
       "clip": true
@@ -999,7 +999,7 @@
       "axis": "both",
       "original": "behind",
       "blend": "screen",
-      "tint": "none",
+      "tint": null,
       "color": "white",
       "colors": [
         "white",
@@ -1023,7 +1023,7 @@
       "axis": "both",
       "original": "behind",
       "blend": "screen",
-      "tint": "none",
+      "tint": null,
       "color": "white",
       "colors": [
         "white",
@@ -1047,7 +1047,7 @@
       "axis": "both",
       "original": "behind",
       "blend": "screen",
-      "tint": "none",
+      "tint": null,
       "color": "white",
       "colors": [
         "white",
@@ -1072,7 +1072,7 @@
       "axis": "both",
       "original": "behind",
       "blend": "screen",
-      "tint": "none",
+      "tint": null,
       "color": "white",
       "colors": [
         "white",

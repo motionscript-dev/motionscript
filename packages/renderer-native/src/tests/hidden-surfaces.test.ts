@@ -8,7 +8,7 @@ const N = 192;
 type V3 = [number, number, number];
 const matt = (fill: string, more: object = {}) => Mat.lit({ fill, roughness: 1, ...more });
 const sun: LightData3D = { type: "sun", intensity: 0.7, orbit: 200, elevation: 30, shadow: true };
-const seen = (g: Graphics3D, position: V3 = [0, 2, 6], target: V3 = [0, 0.5, 0]) => new Scene3D().perspective({ position, target, fov: 40 }).tone({ mapping: "none" }).ground(false)
+const seen = (g: Graphics3D, position: V3 = [0, 2, 6], target: V3 = [0, 0.5, 0]) => new Scene3D().perspective({ position, target, fov: 40 }).tone({ mapping: null }).ground(false)
     .light({ type: "sky", intensity: 0.4 }).light(sun).shadows().draw(g);
 const pixel = (px: Uint8Array, x: number, y: number) => [...px.subarray((y * N + x) * 4, (y * N + x) * 4 + 4)] as number[];
 const middle = (px: Uint8Array) => pixel(px, N / 2, N / 2);
@@ -137,7 +137,7 @@ describe.skipIf(!adapter)("copies out of a view", { timeout: 120_000 }, () => {
         // The sun is behind the eye, and so is what stands in its way.
         const low: LightData3D = { type: "sun", intensity: 0.7, orbit: 90, elevation: 25, shadow: true };
         const wall = Solid.box({ width: 1.5, height: 5, depth: 0.3 });
-        const picture = async (at: V3[], shadow = true) => Uint8Array.from(await one.draw(new Scene3D().perspective({ position: [0, 3, 4], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).ground(false)
+        const picture = async (at: V3[], shadow = true) => Uint8Array.from(await one.draw(new Scene3D().perspective({ position: [0, 3, 4], target: [0, 0, 0], fov: 40 }).tone({ mapping: null }).ground(false)
             .light({ type: "sky", intensity: 0.4 }).light(low).shadows()
             .draw(new Graphics3D().mesh(floor, { material: matt("#ffffff"), position: [0, -0.1, 0] }).instances(wall, { instances: at.map((position) => ({ position })), material: matt("#ff0000"), shadow }))));
         const behind: V3 = [0, 2.5, 7], ahead: V3 = [0, 2.5, -40];
@@ -159,7 +159,7 @@ describe.skipIf(!adapter)("copies out of a view", { timeout: 120_000 }, () => {
 
     it("don't change which one is found at a point", async () => {
         const one = lab(N);
-        const scene = new Scene3D().orthographic({ position: [0, 0, 6], target: [0, 0, 0], frustumHeight: 3 }).tone({ mapping: "none" }).light({ type: "ambient", intensity: 1 });
+        const scene = new Scene3D().orthographic({ position: [0, 0, 6], target: [0, 0, 0], frustumHeight: 3 }).tone({ mapping: null }).light({ type: "ambient", intensity: 1 });
         const add = (id: string, at: V3[]) => { scene.begin({ id } as never); scene.draw(new Graphics3D().instances(Solid.box({ width: 0.5, height: 0.5, depth: 0.5 }), { instances: at.map((position) => ({ position })), material: matt("#808080") })); scene.end(); };
         add("left", [[-50, 0, 0], [-1, 0, 0], [50, 0, 0]]);
         add("right", [[80, 0, 0], [90, 0, 0], [1, 0, 0]]);

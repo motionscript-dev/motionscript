@@ -26,7 +26,7 @@ describe("finishes", () => {
         });
         expect(warn).toHaveBeenCalledTimes(1);
         warn.mockRestore();
-        expect(finishOps.resolve("none")).toBeNull();
+        expect(finishOps.resolve(null)).toBeNull();
     });
 
     it("paints the flat layers of a fill and leaves the rest", () => {

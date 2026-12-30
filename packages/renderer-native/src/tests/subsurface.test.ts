@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { Env, Geo, Graphics3D, Scene3D, type LitMaterial3D, type Material3D } from "@motionscript/core";
+import { Env, Geo, Graphics3D, Scene3D, type LitMaterial3D, type Material3D, type Shadow3D } from "@motionscript/core";
 import { NORMALS, SIZE, adapter, flat, grey, lab, linear, most, sunAt, type Rgb } from "./lab.js";
 
 describe.runIf(adapter)("light inside a body", () => {
@@ -13,7 +13,7 @@ describe.runIf(adapter)("light inside a body", () => {
     type Sun = { shadows?: boolean; from?: Rgb; size?: number; mesh?: object };
 
     const ball = (material: Material3D, { shadows = false, from = [1, 0, 0], size = 1, mesh = {} }: Sun = {}) => {
-        const scene = new Scene3D().orthographic({ position: [0, 0, 10 * size], target: [0, 0, 0], frustumHeight: 2 * size, near: size, far: 20 * size }).tone({ mapping: "none" });
+        const scene = new Scene3D().orthographic({ position: [0, 0, 10 * size], target: [0, 0, 0], frustumHeight: 2 * size, near: size, far: 20 * size }).tone({ mapping: null });
         scene.light({ type: "sun", ...sunAt(from), intensity: 1.5 });
         if (shadows) scene.shadows();
         return scene.draw(new Graphics3D().sphere({ radius: size, segments: 128, material, ...mesh }));
@@ -74,7 +74,7 @@ describe.runIf(adapter)("light inside a body", () => {
             expect(glow, `${shadows}`).toBeGreaterThan(0.05);
             expect(at(await draw(ball(solid, { shadows, from: [0, 0, -1] })), 0)).toBeLessThan(0.002);
             // Not in a map, it goes by how thick it is.
-            expect(at(await draw(ball(thin, { shadows, from: [0, 0, -1], mesh: { shadow: "receive" } })), 0)).toBeCloseTo(glow, 1);
+            expect(at(await draw(ball(thin, { shadows, from: [0, 0, -1], mesh: { shadow: { cast: false } } })), 0)).toBeCloseTo(glow, 1);
         }
     });
 
@@ -88,7 +88,7 @@ describe.runIf(adapter)("light inside a body", () => {
                 const g = new Graphics3D();
                 if (copies) g.scatter({ along: [[0, 0, 0], [0.001, 0, 0]], count: 1, turn: 0, things: { geometry, material: leaf } });
                 else g.mesh(geometry, { material: leaf });
-                const scene = new Scene3D().orthographic({ position: [0, 0.5, 5], target: [0, 0.5, 0], frustumHeight: 1.4, near: 0.1, far: 20 }).tone({ mapping: "none" }).indirect(null).light({ type: "sun", ...sunAt([0, 0.3, z]), intensity: 2 });
+                const scene = new Scene3D().orthographic({ position: [0, 0.5, 5], target: [0, 0.5, 0], frustumHeight: 1.4, near: 0.1, far: 20 }).tone({ mapping: null }).indirect(null).light({ type: "sun", ...sunAt([0, 0.3, z]), intensity: 2 });
                 if (shadows) scene.shadows();
                 const px = await draw(scene.draw(g));
                 return [0, 2].map((c) => { let sum = 0; for (let i = c; i < px.length; i += 4) sum += linear(px[i]!); return sum / (SIZE * SIZE); }) as [number, number];
@@ -126,7 +126,7 @@ describe.runIf(adapter)("light inside a body", () => {
 
     it("lets a flame in it, or just over it, light what stands around", async () => {
         const table = async (subsurface: object | undefined, y: number) => {
-            const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 4 }).tone({ mapping: "none" }).shadows();
+            const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 4 }).tone({ mapping: null }).shadows();
             scene.light({ type: "lamp", position: [0, y, 0], intensity: 2 });
             scene.draw(new Graphics3D().box({ width: 0.8, height: 1, depth: 0.8, material: { ...(plain as LitMaterial3D), subsurface } as Material3D }).plane({ width: 4, height: 4, position: [0, 0, -1], material: plain }));
             return at(await draw(scene), 0, -0.45);
@@ -179,7 +179,7 @@ describe.runIf(adapter)("light inside a body", () => {
     const skin = { fill: "#e0b196", color: "#ff7a55", radius: 0.008 } as const;
     const body = ({ fill, color, radius }: { fill: string; color: string; radius: number }): Material3D => ({ type: "lit", fill, roughness: 1, ior: 1, subsurface: { color, radius } });
     const post = (g: Graphics3D, material: Material3D = plain) => g.box({ width: 0.006, height: 0.2, depth: 0.3, position: [0.055, 0.1, 0], material });
-    const near = (g: Graphics3D, light: object, high = 0.13) => new Scene3D().orthographic({ position: [0, 0, 2], target: [0, 0, 0], frustumHeight: high, near: 0.1, far: 10 }).tone({ mapping: "none" }).shadows({ quality: "high" }).light(light as never).draw(g);
+    const near = (g: Graphics3D, light: object, high = 0.13) => new Scene3D().orthographic({ position: [0, 0, 2], target: [0, 0, 0], frustumHeight: high, near: 0.1, far: 10 }).tone({ mapping: null }).shadows({ quality: "high" }).light(light as never).draw(g);
     const side = { type: "sun", ...sunAt([1, 0, 0]), intensity: 1 };
     const three = (px: Uint8Array, x: number, y = 0): Rgb => [0, 1, 2].map((c) => linear(px[(Math.floor((0.5 - y / 2) * SIZE) * SIZE + Math.floor((0.5 + x / 2) * SIZE)) * 4 + c]!)) as Rgb;
 
@@ -239,7 +239,7 @@ describe.runIf(adapter)("light inside a body", () => {
     it("lets a lamp out by how near it is to the body itself, and by the amount, without a jump", async () => {
         const mean = (px: Uint8Array) => { let sum = 0; for (let i = 1; i < px.length; i += 4) sum += linear(px[i]!); return sum / (SIZE * SIZE); };
         const candle = async (off: number, amount: number) => {
-            const scene = new Scene3D().perspective({ position: [0, 0.18, 0.5], target: [0, 0.05, 0], fov: 28 }).tone({ mapping: "none" }).shadows();
+            const scene = new Scene3D().perspective({ position: [0, 0.18, 0.5], target: [0, 0.05, 0], fov: 28 }).tone({ mapping: null }).shadows();
             scene.light({ type: "lamp", position: [0, 0.1 + off, 0], intensity: 0.02, size: 0.01 });
             const px = await draw(scene.draw(new Graphics3D().plane({ width: 3, height: 3, rotation: [-90, 0, 0], material: plain }).cylinder({ radius: 0.035, height: 0.1, position: [0, 0.05, 0], material: { ...(plain as LitMaterial3D), subsurface: { amount, radius: 0.03 } } as Material3D })));
             return mean(px);
@@ -256,7 +256,7 @@ describe.runIf(adapter)("light inside a body", () => {
 
     it("keeps the shadow from a lamp that is in the box around the body and not near it", async () => {
         const wall = async (subsurface?: object) => {
-            const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 4 }).tone({ mapping: "none" }).shadows().light({ type: "lamp", position: [0, 0, 0], intensity: 2 });
+            const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 4 }).tone({ mapping: null }).shadows().light({ type: "lamp", position: [0, 0, 0], intensity: 2 });
             // In the middle of a ring that stands between it and the wall's edge.
             scene.draw(new Graphics3D().torus({ radius: 0.9, thickness: 0.2, material: { ...(plain as LitMaterial3D), subsurface } as Material3D }).plane({ width: 4, height: 4, position: [0, 0, -0.3], material: plain }));
             return at(await draw(scene), 0, 0.8);
@@ -266,8 +266,8 @@ describe.runIf(adapter)("light inside a body", () => {
     });
 
     it("knows how thick a thin box is, however it was scaled", async () => {
-        const through = async (depth: number, scale: number, shadow?: "receive") => at(await draw(near(new Graphics3D().box({ width: 0.2 / scale, height: 0.2 / scale, depth: depth / scale, scale, material: body({ fill: "#ffffff", color: "#ffffff", radius: 0.01 }), shadow }), { type: "sun", ...sunAt([0, 0, -1]), intensity: 1 })), 0);
-        for (const depth of [0.0005, 0.003, 0.005, 0.02]) for (const shadow of [undefined, "receive"] as const) {
+        const through = async (depth: number, scale: number, shadow?: Shadow3D) => at(await draw(near(new Graphics3D().box({ width: 0.2 / scale, height: 0.2 / scale, depth: depth / scale, scale, material: body({ fill: "#ffffff", color: "#ffffff", radius: 0.01 }), shadow }), { type: "sun", ...sunAt([0, 0, -1]), intensity: 1 })), 0);
+        for (const depth of [0.0005, 0.003, 0.005, 0.02]) for (const shadow of [undefined, { cast: false }]) {
             const sent = await through(depth, 1, shadow);
             // By a plate walked through: half of it, less by its depth.
             expect(Math.abs(sent - 0.5 * Math.exp(-depth / 0.01)), `${depth} ${shadow}`).toBeLessThan(0.05);

@@ -27,6 +27,8 @@ export interface PropertyEditor {
     /** What the number means, for a host that labels it — `"°"`, `"s"`, `"×"`. */
     unit?: string;
     options?: readonly string[];
+    /** Beside its `options` it takes `null`, none of them. */
+    nullable?: boolean;
     /** Whether a document may tween it. Defaults to true. */
     animatable?: boolean;
     /** The controls *inside* an object-valued prop (an axis config, a theme), drawn as a group and kept attached to their parent prop. */

@@ -29,7 +29,6 @@ import type { ShadowResolved } from "@/attributes/shape/shadow/shadow";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import type { EasingFunction } from "@/tween/ease/type";
 import type { TypeDef } from "@/components/factory/type-def";
-import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { ChildSpace3D, Node3D } from "@/components/trees/three/node3d";
 import type { CameraData3D } from "@/render3d/camera";
 import type { Graphics3D, MaterialBesideFill3D } from "@/render3d/graphics3d";
@@ -37,7 +36,8 @@ import type { LitMaterial3D } from "@/render3d/material";
 import type { Scene3D } from "@/render3d/scene3d";
 import type { LightData3D } from "@/render3d/light";
 import type { Removed } from "@/document/prop-evolution";
-import type { EnvironmentData3D, FogData3D } from "@/render3d/scene-settings";
+import type { Environment3D } from "@/render3d/environment";
+import type { FogData3D } from "@/render3d/scene-settings";
 import type { Shadow3D } from "@/render3d/transform";
 import type { Euler3, EulerOrder, Quaternion, Vector3, Vector3Input } from "@/render3d/vector3";
 
@@ -552,8 +552,8 @@ export interface RenderContext3D {
     light(light: LightData3D): void;
     /** The scene's camera, placed by this node's transform. A node that stands one is no group: its children stay in its parent's space. */
     camera(camera: CameraData3D): void;
-    fog(fog: FogData3D | Color | null): void;
-    environment(environment: EnvironmentData3D | null): void;
+    fog(fog: FogData3D | null): void;
+    environment(environment: Environment3D | null): void;
 }
 
 export interface Spec3D<K extends string, All, S, C, A, B> {

@@ -66,7 +66,7 @@ export interface EffectParamDef<T = unknown, In = T> extends EffectParamHints {
     readonly step?: number;
     readonly unit?: EffectParamUnit;
     /** An enum's values, in the order a renderer indexes them. */
-    readonly options?: readonly (string | number)[];
+    readonly options?: readonly (string | number | null)[];
     readonly normalize?: (input: In) => T;
     /** `"step"` switches at the midpoint; omitted uses the kind's interpolation. */
     readonly lerp?: "step" | EffectParamLerp<T>;
@@ -155,7 +155,7 @@ export const param = {
                 : (v: number | Vector2) => (typeof v === "number" ? { x: 0, y: v } : v);
         return { kind: "vec2", ...(normalize ? { normalize } : {}), ...o } as never;
     },
-    choice<const V extends string | number, const O extends Options<V>>(
+    choice<const V extends string | number | null, const O extends Options<V>>(
         options: readonly V[],
         o: O & Behaviour<V>,
     ): EffectParamDef<V> & NoInfer<O> & { kind: "enum"; options: readonly V[] } {
@@ -294,6 +294,8 @@ export interface EffectParamDescriptor {
     step?: number;
     unit?: EffectParamUnit;
     options?: (string | number)[];
+    /** Beside its `options` it takes `null`, none of them. */
+    nullable?: boolean;
     /** Tweens continuously (false: switches at the midpoint). */
     animatable: boolean;
     /** i18n leaf for the label; the name unless the spec says otherwise. */
@@ -345,7 +347,8 @@ export function describeSpec(spec: EffectSpec): EffectDescriptor {
             max: def.max,
             step: def.step,
             unit: def.unit,
-            options: def.options ? [...def.options] : undefined,
+            options: def.options?.filter((option) => option !== null),
+            nullable: def.options?.includes(null) || undefined,
             control: def.control,
             inline: def.inline,
             zero: def.zero,

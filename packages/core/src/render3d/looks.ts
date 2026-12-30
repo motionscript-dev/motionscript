@@ -6,6 +6,7 @@ import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import { isGpuTextureRef3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D, SurfaceMaterial3D } from "./material";
 import { isBasicLit, isLitMaterial3D, onFolds3D, partMaterial3D, resolveLitMaterial3D, type ResolvedLitMaterial3D } from "./material-lit";
+import { Mask } from "./masks";
 import type { MaterialLayer3D } from "./material-layers";
 import type { Scene3D } from "./scene3d";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
@@ -76,7 +77,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             ...(post.has("bloom") && { bloom: true }),
             ...(lensBlurs(g3) && { lensBlur: true }),
             // Said to have none, too: a clip may draw the same things with them.
-            ...(g3.shadowSettings() && { shadows: g3.shadowSettings()!.enabled === true }),
+            ...(g3.shadowSettings() !== null && { shadows: g3.shadowSettings() !== false }),
             ...(lights.length > 0 && { softBoxes: lights.includes("softBox") }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
@@ -197,7 +198,7 @@ function bareLayers(material: LitMaterial3D, layers: ResolvedLitMaterial3D["laye
     if (Object.keys(maps).length > 0 && any((m) => m.placement.projection === "uv" && m.placement.size !== null)) maps.size = 1;
     return {
         // What lands on edges and on top is painted by another program than the rest.
-        ...(onFolds3D(material) ? { where: "edges" } : layers.some((l) => l.where === "top") ? { where: "top" } : {}),
+        ...(onFolds3D(material) ? { mask: Mask.edges() } : layers.some((l) => l.where === "top") ? { mask: Mask.top() } : {}),
         material: {
             ...(layers.some((l) => l.whole) && { fill: "#ffffff" }),
             roughness: 1,

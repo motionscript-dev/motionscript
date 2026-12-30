@@ -3,10 +3,10 @@ import type { Graphics3D } from "./graphics3d";
 import type { CameraData3D } from "./camera";
 import type { LightData3D } from "./light";
 import type {
-    EnvironmentData3D, FogData3D, PostEffect3D, Shadows3D, ToneSettings3D,
+    FogData3D, PostEffect3D, Shadows3D, ToneSettings3D,
 } from "./scene-settings";
+import type { Environment3D } from "./environment";
 import type { Transform3D } from "./transform";
-import type { Color } from "@/attributes/shape/fill/color/parser";
 
 /** Per-node state for a `Node3D`'s draw scope, the 3D counterpart of `NodeRenderState`. No layout rect or motion: a 3D node's whole placement is its `transform`. */
 export interface Node3DRenderState {
@@ -55,12 +55,12 @@ export abstract class RenderContext3D {
 
     // Scene-wide settings have no position, so they are not hierarchical: a scene has one fog and one environment, and the last node to set one wins.
 
-    /** Set the scene fog, `Fog.volume` included. A bare colour is sugar for `{ color }`; `null` clears it. */
-    abstract fog(fog: FogData3D | Color | null): void;
-    /** Set the image-based lighting environment and sky (`Env.shader` writes one in WGSL), or `null` for none. */
-    abstract environment(environment: EnvironmentData3D | null): void;
-    /** Enable/configure shadow casting for the whole scene. */
-    abstract shadows(settings?: Shadows3D): void;
+    /** Set the scene's air (`Fog.distance`, `Fog.volume`), or `null` for clear. */
+    abstract fog(fog: FogData3D | null): void;
+    /** Set what is all around and lights the scene (`Env.image`, or `Env.shader` for one in WGSL), or `null` for nothing. */
+    abstract environment(environment: Environment3D | null): void;
+    /** Turn shadows on, off (`false`) or to a `quality`, for the whole scene. */
+    abstract shadows(settings?: Shadows3D | null): void;
     /** Set tone mapping and exposure. */
     abstract tone(settings: ToneSettings3D): void;
     /** Set how every surface that says no `lighting` of its own answers light (`Lighting.toon()`); `null` for as the real thing. */

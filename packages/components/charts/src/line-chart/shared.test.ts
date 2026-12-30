@@ -252,11 +252,11 @@ describe("stackSeries", () => {
   ]
   const SERIES = [{ field: "a", label: "A" }, { field: "b", label: "B" }]
   const x = resolveXScale(DATA, "m")
-  const ys = (stack: "none" | "stacked" | "percent", weights?: number[]) =>
+  const ys = (stack: null | "stacked" | "percent", weights?: number[]) =>
     stackSeries(DATA, x, SERIES, stack, weights).map((s) => ({ top: s.points.map(([, y]) => y), base: s.base?.map(([, y]) => y) ?? null }))
 
   it("leaves every series at its own values apart, with no base", () => {
-    expect(ys("none")).toEqual([{ top: [1, 2], base: null }, { top: [3, 2], base: null }])
+    expect(ys(null)).toEqual([{ top: [1, 2], base: null }, { top: [3, 2], base: null }])
   })
 
   it("sits each series on the running sum of those before it", () => {
@@ -273,7 +273,7 @@ describe("stackSeries", () => {
 
   it("orders the points along x, whatever order the rows are in", () => {
     const data = [{ n: 2, a: 5 }, { n: 0, a: 1 }]
-    const [series] = stackSeries(data, resolveXScale(data, "n"), [SERIES[0]], "none")
+    const [series] = stackSeries(data, resolveXScale(data, "n"), [SERIES[0]], null)
     expect(series.points).toEqual([[0, 1], [2, 5]])
   })
 

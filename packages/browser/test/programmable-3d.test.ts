@@ -22,7 +22,7 @@ async function open(component: unknown, stage: Record<string, unknown> = {}, sec
     const document_: CompositionDocument = comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
-            node("view", "canvas3d", { shadows: "off", width: "fill", height: "fill", fill: [], orbit: 90, elevation: 10, distance: 4, fov: 45, tone: "none", ...stage }, null, 1),
+            node("view", "canvas3d", { shadows: false, width: "fill", height: "fill", fill: [], orbit: 90, elevation: 10, distance: 4, fov: 45, tone: null, ...stage }, null, 1),
             node("it", "probe", {}, "view"),
         ] as never,
         [],

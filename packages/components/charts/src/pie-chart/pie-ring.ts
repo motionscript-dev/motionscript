@@ -200,7 +200,7 @@ export class RingGeometry {
 
   /** Leader labels are the only thing that costs a gutter. */
   get hasLeaderLabels(): boolean {
-    return this.s.labelPlacement === "outside" && this.s.labelMode !== "none" && this.arcs.length > 0
+    return this.s.labelPlacement === "outside" && this.s.labelMode !== null && this.arcs.length > 0
   }
 
   /**
@@ -501,7 +501,7 @@ function ringLabels(s: RingState & { readonly labelReveal: number; readonly cent
     })
   }
 
-  if (s.labelPlacement !== "none" && s.labelMode !== "none") {
+  if (s.labelPlacement !== null && s.labelMode !== null) {
     for (const arc of pieArcs(s.slices, s.ring.startAngle)) blocks.push(label(arc))
   }
 

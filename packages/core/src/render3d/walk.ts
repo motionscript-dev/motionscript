@@ -137,8 +137,8 @@ function walk(
     scope = root;
     const lighting = scene.lightingDescriptor();
     if (lighting?.type === "toon" && lighting.ramp !== undefined) texture(lighting.ramp);
-    const air = scene.fogDescriptor()?.shader;
-    if (air) inputs(air);
+    const air = scene.fogDescriptor();
+    if (air?.type === "volume") inputs(air);
     const sky = scene.environmentDescriptor()?.shader;
     if (sky) inputs(sky);
     for (const effect of scene.postEffects()) {

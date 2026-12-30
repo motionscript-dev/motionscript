@@ -68,7 +68,7 @@ fields of the effect object it produces.
 | `axis` | `'both' \| 'x' \| 'y'` | `'both'` | Which way it spreads. A single axis gives an anamorphic streak |
 | `original` | `'behind' \| 'front' \| 'hidden'` | `'behind'` | Where the layer sits relative to its glow. `'hidden'` isolates the glow |
 | `blend` | `BlendMode` | `'screen'` | How the glow merges with the layer |
-| `tint` | `'none' \| 'solid' \| 'ramp'` | `'none'` | `'none'` keeps the layer's own colours |
+| `tint` | `'solid' \| 'ramp' \| null` | `null` | `null` keeps the layer's own colours |
 | `color` | `Color` | `'white'` | The glow's colour when `tint` is `'solid'` |
 | `colors` | `Color[]` | `['white', '#ffa640']` | Ramp colours when `tint` is `'ramp'`, parallel to `stops` |
 | `stops` | `number[]` | `[0, 1]` | Each ramp colour's position, `0`–`1` ascending |

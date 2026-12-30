@@ -278,8 +278,8 @@ export interface SolidAlongOptions extends SolidJoinOptions {
     count: number;
     smooth?: boolean;
     closed?: boolean;
-    /** `"upright"` turns z along the path and keeps y up, `"path"` follows it all the way. Default `"upright"`. */
-    align?: "upright" | "path" | "none";
+    /** `"upright"` turns z along the path and keeps y up, `"path"` follows it all the way, `null` leaves the copies as they are. Default `"upright"`. */
+    align?: "upright" | "path" | null;
 }
 
 type OnParts = string | readonly string[];

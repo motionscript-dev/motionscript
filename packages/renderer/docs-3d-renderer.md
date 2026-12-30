@@ -434,7 +434,7 @@ Every scene then goes through the same passes, in linear light until the last.
   own for the shadows would save next to nothing more. A soft box's rays have a second place, in its own loop.
 - **What casts**: opaque and cut-out materials as they look, glass and
   `transparent` ones whole. A WGSL surface that discards casts whole. See-through
-  particles cast only with `shadow: 'cast'`. Fog and volumes take one filtered sample.
+  particles cast only with `shadow: { cast: true }`. Fog and volumes take one filtered sample.
 - **What light comes from** (`renderer/casters.rs`), where a mesh doesn't say
   `shadow: true` or `'cast'`: what glows (its own colour, or `emission` above 0) and
   what is see-through casts nothing for a lamp or spot in its box, each copy by itself.

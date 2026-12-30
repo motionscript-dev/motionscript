@@ -26,7 +26,7 @@ fs.writeFileSync(path.join(here, `swiss-fib-bars${SUFFIX}.json`), JSON.stringify
         series: [{ field: 'value', label: 'F(n)' }],
         valueAxis: { range: [0, 60], ticks: [], format: '0' },
         style: {
-            seriesFills: [[solid(RED)]], legend: 'none', values: 'end',
+            seriesFills: [[solid(RED)]], legend: null, values: 'end',
             valueText: text('Oswald', 34, 700, INK),
             xLabelText: text('Inter', 14, 500, INK), yLabelText: text('Inter', 14, 500, INK),
             axisStroke: [], horizontalGrid: [], verticalGrid: [], showXAxis: false, showYAxis: false,
@@ -44,11 +44,11 @@ fs.writeFileSync(path.join(here, `swiss-fib-line${SUFFIX}.json`), JSON.stringify
         series: [{ field: 'phi', label: '1.618' }, { field: 'ratio', label: 'F(n+1) / F(n)' }],
         yAxis: { range: [0.8, 2.2], ticks: [1, 1.5, 2] },
         style: {
-            seriesFills: [RED, INK], legend: 'none',
+            seriesFills: [RED, INK], legend: null,
             xLabelText: text('Inter', 11, 500, INK), yLabelText: text('Inter', 11, 500, INK),
             axisStroke: { weight: 1.5, fill: INK },
             horizontalGrid: { weight: 1, fill: DARK ? '#EEECE52E' : '#11111833', dash: [3, 4] },
-            strokeWidth: 2.5, curve: 'linear', dots: true, dotSize: 7, area: 'none',
+            strokeWidth: 2.5, curve: 'linear', dots: true, dotSize: 7, area: null,
         },
     },
 })));

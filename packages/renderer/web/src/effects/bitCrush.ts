@@ -30,8 +30,8 @@ export default definePort<BitCrushEffect, { palette: readonly string[] }>({
     },
     prepare(e) {
         if (!(e.amount > 0)) return null;
-        if (e.palette === "none" && e.bits >= 8) return null;
-        return { palette: e.palette === "none" ? [] : PALETTES[e.palette] };
+        if (e.palette === null && e.bits >= 8) return null;
+        return { palette: e.palette === null ? [] : PALETTES[e.palette] };
     },
     cases: () => [
         Effects.bitCrush().list[0],

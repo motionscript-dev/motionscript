@@ -9,7 +9,7 @@ export default scene((stage) => {
     stage.variable('orbit', 87);
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: '=[orbit]', elevation: 11, distance: 7.4, fov: 52, target: [0, 1.15, -0.9],
-        shadows: 'high', fill: '#b9d3ee',
+        shadows: { quality: 'high' }, fill: '#b9d3ee',
         indirect: true,
         lights: [
             { type: 'ambient', intensity: 0.095 },

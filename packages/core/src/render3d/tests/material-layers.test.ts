@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { Mask } from "@/render3d/masks";
 import { MAX_MATERIAL_LAYERS, type MaterialLayer3D } from "@/render3d/material-layers";
 import { checkMaterialLayers3D, lerpMaterialLayers3D, onFolds3D, resolveLitMaterial3D } from "@/render3d/material-lit";
 import { Graphics3D, resolveMaterialShorthand3D } from "@/render3d/graphics3d";
 import { forEachTexture3D } from "@/render3d/walk";
 
-const dirt: MaterialLayer3D = { name: "Dirt", where: "bottom", pattern: "noise", strength: 0.8, material: { fill: "#3b2a1a", roughness: 0.6 } };
-const wear: MaterialLayer3D = { name: "Wear", where: "rim", pattern: "picture", picture: "/scratches.png", material: { fill: "#c0c0c8", metalness: 1 } };
+const dirt: MaterialLayer3D = { name: "Dirt", mask: [Mask.bottom(), Mask.noise()], strength: 0.8, material: { fill: "#3b2a1a", roughness: 0.6 } };
+const wear: MaterialLayer3D = { name: "Wear", mask: [Mask.rim(), Mask.picture("/scratches.png")], material: { fill: "#c0c0c8", metalness: 1 } };
 const matt = { roughness: 1 };
+const NOT_A_MASK = 'not one of `Mask.rim`, `Mask.facing`, `Mask.bottom`, `Mask.top`, `Mask.edges`, `Mask.creases`, `Mask.noise`, `Mask.picture`, in a document `{ type: "edges" }`';
 
 describe("checkMaterialLayers3D", () => {
     it("resolves defaults and returns the layers bottom first", () => {
@@ -41,22 +43,22 @@ describe("checkMaterialLayers3D", () => {
 
     it("leaves out a layer it can't draw and says why", () => {
         const { layers, issues } = checkMaterialLayers3D([
-            { where: "crevices", material: matt },
-            { where: "constructor", material: matt },
-            { pattern: "stripes", material: matt },
-            { pattern: "picture", material: matt },
-            { pattern: "picture", picture: { noise: "fbm" }, material: matt },
+            { mask: { type: "crevices" }, material: matt },
+            { mask: { type: "constructor" }, material: matt },
+            { mask: "edges", material: matt },
+            { mask: { type: "picture" }, material: matt },
+            { mask: Mask.picture({ noise: "fbm" }), material: matt },
             { material: {} },
             { name: "Empty" },
-            { hidden: true, where: "nowhere" },
+            { hidden: true, mask: "nowhere" },
         ] as never);
         expect(layers).toEqual([]);
         expect(issues).toEqual([
-            'Layer 1 has where "crevices", not one of all, rim, facing, bottom, top, edges, creases; it is not drawn.',
-            'Layer 2 has where "constructor", not one of all, rim, facing, bottom, top, edges, creases; it is not drawn.',
-            'Layer 3 has pattern "stripes", not one of even, noise, picture; it is not drawn.',
-            'Layer 4 has pattern "picture" and no picture; it is not drawn.',
-            'Layer 5 has a noise as its picture: use pattern "noise" instead; it is not drawn.',
+            `Layer 1 has the mask {"type":"crevices"}, ${NOT_A_MASK}; it is not drawn.`,
+            `Layer 2 has the mask {"type":"constructor"}, ${NOT_A_MASK}; it is not drawn.`,
+            `Layer 3 has the mask "edges", ${NOT_A_MASK}; it is not drawn.`,
+            "Layer 4 has a picture mask and no picture; it is not drawn.",
+            "Layer 5 has a noise as its mask's picture: use `Mask.noise` instead; it is not drawn.",
             "Layer 6 has a `material` that states nothing: give it a `fill`, or what it changes of the material under it; it is not drawn.",
             'Layer 7 ("Empty") has no `material`, what it is made of, as `material: { fill: "#3b2a1a" }`; it is not drawn.',
         ]);
@@ -74,18 +76,19 @@ describe("checkMaterialLayers3D", () => {
     });
 
     it("knows every word of a worn layer, and the nearest right one of a wrong one", () => {
-        expect(checkMaterialLayers3D([{ where: "edges", width: 0.01, softness: 0.1, height: -0.001, material: matt }]).issues).toEqual([]);
-        expect(checkMaterialLayers3D([{ where: "edges", widht: 0.01, material: matt }] as never).issues).toEqual(["Layer 1 has no `widht`: did you mean `width`?"]);
+        expect(checkMaterialLayers3D([{ mask: Mask.edges({ width: 0.01, softness: 0.1 }), height: -0.001, material: matt }]).issues).toEqual([]);
+        expect(checkMaterialLayers3D([{ mask: { type: "edges", widht: 0.01 }, material: matt }] as never).issues).toEqual(['Layer 1 has a mask of type "edges" with `widht`: did you mean `width`?']);
+        expect(checkMaterialLayers3D([{ where: "edges", material: matt }] as never).issues).toEqual([expect.stringMatching(/^Layer 1 has no `where`: it says where the layer is: write it in `mask`/)]);
     });
 
     it("clamps numbers to their range, leaves out what is no number, and says so", () => {
-        const { layers: [l], issues } = checkMaterialLayers3D([{ strength: 3, spread: -1, material: matt }]);
+        const { layers: [l], issues } = checkMaterialLayers3D([{ strength: 3, mask: Mask.rim({ spread: -1 }), material: matt }]);
         expect([l.strength, l.spread]).toEqual([1, 0]);
         expect(issues).toEqual([
             "Layer 1 has strength 3, which goes from 0 to 1; it is drawn as 1.",
             "Layer 1 has spread -1, which goes from 0 to 1; it is drawn as 0.",
         ]);
-        const odd = checkMaterialLayers3D([{ where: "edges", width: "2cm", softness: NaN, material: matt }] as never);
+        const odd = checkMaterialLayers3D([{ mask: { type: "edges", width: "2cm", softness: NaN }, material: matt }] as never);
         expect(odd.layers[0]).toMatchObject({ width: 0, sized: 1, softness: 0.05 });
         expect(odd.issues).toEqual([
             'Layer 1 has width "2cm", not a number of metres, as 0.02 for 2 cm; it is drawn as if it were left out.',
@@ -95,38 +98,40 @@ describe("checkMaterialLayers3D", () => {
 });
 
 describe("edges, creases and top", () => {
-    const on = (where: MaterialLayer3D["where"], more: Partial<MaterialLayer3D> = {}): MaterialLayer3D => ({ where, material: { metalness: 1 }, ...more });
+    const on = (mask: MaterialLayer3D["mask"], more: Partial<MaterialLayer3D> = {}): MaterialLayer3D => ({ mask, material: { metalness: 1 }, ...more });
     const one = (l: MaterialLayer3D) => checkMaterialLayers3D([l]).layers[0];
 
     it("break up by themselves, in pieces as large as the width, which suits the thing unless given", () => {
-        expect(one(on("edges"))).toMatchObject({ width: 0, sized: 1, spread: 0.4, softness: 0.05, height: 0, pattern: "noise", scale: -1 });
-        expect(one(on("creases", { width: 0.1 }))).toMatchObject({ width: 0.1, sized: 0, spread: 0.6, softness: 0.6, pattern: "noise", scale: -1 });
-        expect(one(on("top"))).toMatchObject({ width: 0, softness: 0.3, pattern: "noise", scale: 4 });
-        expect(one(on("edges", { pattern: "even", scale: 3, height: -0.001 }))).toMatchObject({ pattern: "even", scale: 3, height: -0.001 });
+        expect(one(on(Mask.edges()))).toMatchObject({ width: 0, sized: 1, spread: 0.4, softness: 0.05, height: 0, pattern: "noise", scale: -1 });
+        expect(one(on(Mask.creases({ width: 0.1 })))).toMatchObject({ width: 0.1, sized: 0, spread: 0.6, softness: 0.6, pattern: "noise", scale: -1 });
+        expect(one(on(Mask.top()))).toMatchObject({ width: 0, softness: 0.3, pattern: "noise", scale: 4 });
+        expect(one(on(Mask.edges({ noise: null }), { height: -0.001 }))).toMatchObject({ pattern: "even", height: -0.001 });
+        expect(one(on(Mask.edges({ noise: { scale: 3, seed: 2 } })))).toMatchObject({ pattern: "noise", scale: 3, seed: 2 });
+        expect(one(on([Mask.top(), Mask.picture("moss.png", { scale: 2 })]))).toMatchObject({ where: "top", pattern: "picture", picture: "moss.png", scale: 2, softness: 0.3 });
     });
 
     it("say what they don't take, and draw nothing on an edge without a width", () => {
-        expect(checkMaterialLayers3D([on("rim", { width: 0.1, height: 1 }), on("top", { width: 0.1 })]).issues).toEqual([
-            'Layer 1 has `width`, which only "edges" and "creases" take; it is ignored.',
-            'Layer 1 has `height`, which only "top", "edges" and "creases" take; it is ignored.',
-            'Layer 2 has `width`, which only "edges" and "creases" take; it is ignored.',
+        expect(checkMaterialLayers3D([on(Mask.rim(), { height: 1 }), on([Mask.top(), Mask.rim()]), on([Mask.noise(), Mask.picture("a.png")])]).issues).toEqual([
+            "Layer 1 has `height`, which only goes with a mask of the edges, the creases or the top; it is ignored.",
+            'Layer 2 has two masks of a region, "top" and "rim", and is drawn with the first: give each a layer of its own.',
+            "Layer 3 has two masks of a pattern, and is drawn with the first: give each a layer of its own.",
         ]);
-        expect(checkMaterialLayers3D([on("edges", { width: 0 })])).toEqual({ layers: [], places: [], issues: [] });
+        expect(checkMaterialLayers3D([on(Mask.edges({ width: 0 }))])).toEqual({ layers: [], places: [], issues: [] });
     });
 
     it("are looked for where a layer that is drawn lies on them", () => {
-        expect(onFolds3D({ layers: [on("top"), on("creases")] })).toBe(true);
-        for (const none of [undefined, "#fff", {}, { layers: "edges" }, { layers: [null] }, { layers: [on("top"), on("rim")] }, { layers: [on("edges", { hidden: true })] }, { layers: [on("edges", { width: 0 })] }]) {
+        expect(onFolds3D({ layers: [on(Mask.top()), on(Mask.creases())] })).toBe(true);
+        for (const none of [undefined, "#fff", {}, { layers: "edges" }, { layers: [null] }, { layers: [on(Mask.top()), on(Mask.rim())] }, { layers: [on(Mask.edges(), { hidden: true })] }, { layers: [on(Mask.edges({ width: 0 }))] }]) {
             expect(onFolds3D(none)).toBe(false);
         }
     });
 
     it("tween, and the size of the pieces follows the width unless given", () => {
-        const mid = lerpMaterialLayers3D([on("edges", { width: 0.01 })], [on("edges", { width: 0.03, height: -0.002 })], 0.5)!;
-        expect(mid[0]).toMatchObject({ width: expect.closeTo(0.02), height: -0.001, softness: 0.05 });
+        const mid = lerpMaterialLayers3D([on(Mask.edges({ width: 0.01 }))], [on(Mask.edges({ width: 0.03 }), { height: -0.002 })], 0.5)!;
+        expect(mid[0]).toMatchObject({ mask: { width: expect.closeTo(0.02), softness: 0.05 }, height: -0.001 });
         expect(one(mid[0]).scale).toBe(-1);
-        expect(one(lerpMaterialLayers3D([on("edges")], [on("edges", { width: 0.04 })], 0.25)![0])).toMatchObject({ width: 0.01, sized: 0.75 });
-        expect(one(lerpMaterialLayers3D([on("edges", { scale: 100 })], [on("edges", { width: 0.02 })], 0.5)![0]).scale).toBeCloseTo(75);
+        expect(one(lerpMaterialLayers3D([on(Mask.edges())], [on(Mask.edges({ width: 0.04 }))], 0.25)![0])).toMatchObject({ width: 0.01, sized: 0.75 });
+        expect(one(lerpMaterialLayers3D([on(Mask.edges({ noise: { scale: 100 } }))], [on(Mask.edges({ width: 0.02 }))], 0.5)![0]).scale).toBeCloseTo(75);
     });
 });
 
@@ -168,7 +173,7 @@ describe("the material shorthand", () => {
 describe("asset discovery", () => {
     it("loads a layer's picture, hidden or not", () => {
         const seen: unknown[] = [];
-        const g3 = new Graphics3D().sphere({ radius: 1, material: { layers: [wear, { ...wear, hidden: true, picture: "/smudges.png" }, dirt] } });
+        const g3 = new Graphics3D().sphere({ radius: 1, material: { layers: [wear, { ...wear, hidden: true, mask: Mask.picture("/smudges.png") }, dirt] } });
         forEachTexture3D(g3, (t) => seen.push(t));
         expect(seen).toEqual(["/scratches.png", "/smudges.png"]);
     });

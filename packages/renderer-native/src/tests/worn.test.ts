@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Geo, Graphics3D, Scene3D, Solid, type BufferGeometry3D, type MaterialLayer3D } from "@motionscript/core";
+import { Geo, Graphics3D, Scene3D, Solid, type BufferGeometry3D, type FoldMask3D, type MaterialLayer3D } from "@motionscript/core";
 import { buildSolid } from "../index.js";
 import { adapter, lab, model, most } from "./lab.js";
 
@@ -7,8 +7,8 @@ import { adapter, lab, model, most } from "./lab.js";
 
 const { box } = Solid;
 type Body = ReturnType<typeof box>;
-const black = (where: MaterialLayer3D["where"], more: Partial<MaterialLayer3D> = {}): MaterialLayer3D => ({ where, material: { fill: "#000000" }, ...more });
-const seen = (from: [number, number, number], g: Graphics3D, high = 1.6) => new Scene3D().orthographic({ position: from, target: [0, 0, 0], frustumHeight: high }).tone({ mapping: "none" }).light({ type: "ambient", intensity: 1 }).draw(g);
+const black = (type: "edges" | "creases", mask: Omit<FoldMask3D, "type"> = {}, more: Partial<MaterialLayer3D> = {}): MaterialLayer3D => ({ mask: { type, ...mask }, material: { fill: "#000000" }, ...more });
+const seen = (from: [number, number, number], g: Graphics3D, high = 1.6) => new Scene3D().orthographic({ position: from, target: [0, 0, 0], frustumHeight: high }).tone({ mapping: null }).light({ type: "ambient", intensity: 1 }).draw(g);
 const worn = (layers: readonly MaterialLayer3D[]) => ({ type: "lit", fill: "#ffffff", roughness: 1, layers }) as const;
 /** How far two pictures are apart, 0-255 a pixel. */
 const apart = (a: Uint8Array, b: Uint8Array) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
@@ -76,7 +76,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
     });
 
     it("wear a bevel as an edge", { timeout: 60_000 }, async () => {
-        const one = lab(256), even = [black("edges", { pattern: "even", spread: 1 })];
+        const one = lab(256), even = [black("edges", { noise: null, spread: 1 })];
         const share = async (body: Body) => {
             const draw = async (on: MaterialLayer3D[]) => (await one.draw(seen([3, 2.5, 5], new Graphics3D().mesh(body, { material: worn(on) }), 2))).slice();
             return apart(await draw(even), await draw([]));
@@ -91,7 +91,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
             const one = lab(192), steps: number[] = [];
             let last: Uint8Array | undefined;
             for (let i = 0; i <= 48; i++) {
-                const now = (await one.draw(seen([3, 2.5, 5], new Graphics3D().mesh(room, { material: worn([black(where, { width: 0.02 + (0.06 * i) / 48, spread: 0.7, scale: 20 })]) })))).slice();
+                const now = (await one.draw(seen([3, 2.5, 5], new Graphics3D().mesh(room, { material: worn([black(where, { width: 0.02 + (0.06 * i) / 48, spread: 0.7, noise: { scale: 20 } })]) })))).slice();
                 if (last) steps.push(apart(now, last));
                 last = now;
             }
@@ -106,7 +106,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
         const body = box({ width: 1, height: 0.7, depth: 0.6 }).bevel(0.02);
         const relief = { maps: { height: { noise: "fbm", scale: 5 } }, relief: { height: 0.04 } } as const;
         const draw = async (more: object, at: [number, number, number]) => (await one.draw(seen(at, new Graphics3D().mesh(body, { material: { fill: "#ffffff", ...more } as never })))).slice();
-        expect(most(await draw({ ...relief, layers: [black("edges", { width: 0.03, strength: 0 })] }, [3, 2, 4]), await draw(relief, [3, 2, 4]))).toBe(0);
+        expect(most(await draw({ ...relief, layers: [black("edges", { width: 0.03 }, { strength: 0 })] }, [3, 2, 4]), await draw(relief, [3, 2, 4]))).toBe(0);
         // The front, but for its edges.
         const front = await draw({ layers: [black("edges", { width: 0.03 }), black("creases")] }, [0, 0, 5]);
         const inner: number[] = [];
@@ -168,7 +168,7 @@ describe.runIf(adapter)("layers on edges and in creases", () => {
         };
         expect(await said(black("edges"))).toBe("");
         expect(await said(black("edges", { width: 20 }))).toContain("has `width` 20, in metres, and its mesh is 0.5 wide");
-        expect(await said(black("edges", { width: 0.01, height: -20 }))).toContain("has `height` -20, in metres");
+        expect(await said(black("edges", { width: 0.01 }, { height: -20 }))).toContain("has `height` -20, in metres");
         expect(await said(black("creases"))).toContain("of a mesh that has none");
         one.free();
     });

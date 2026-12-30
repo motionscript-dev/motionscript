@@ -6,10 +6,12 @@ import { fitLight3D, LIGHT_DEFAULTS, type LightData3D } from "./light";
 import {
     resolveIndirect3D,
     resolveShadows3D,
-    type EnvironmentData3D, type FogData3D, type Indirect3D, type MovingIndirect3D, type PostEffect3D,
+    isFog3D, isShadows3D, type EnvironmentData3D, type FogData3D, type Indirect3D, type MovingIndirect3D, type PostEffect3D,
     type ShadowSettings3D, type Shadows3D, type ToneSettings3D,
 } from "./scene-settings";
 import { recordedSims3D, type Sim3D, type SimPast3D } from "./sims";
+import { toneIssue3D } from "./tone";
+import { environmentData3D, type Environment3D } from "./environment";
 import type { Shadow3D, Transform3D } from "./transform";
 import { AssetNotLoadedError } from "@/assets/errors";
 import type { RenderIssue } from "@/render/render-issue";
@@ -51,7 +53,7 @@ export class Scene3D extends RenderContext3D {
     private _camera: CameraData3D | null = null;
     private _fog: FogData3D | null = null;
     private _environment: EnvironmentData3D | null = null;
-    private _shadows: ShadowSettings3D | null = null;
+    private _shadows: ShadowSettings3D | false | null = null;
     private _ground: number | "auto" | null = null;
     private _indirect: MovingIndirect3D | null = null;
     private _tone: ToneSettings3D | null = null;
@@ -131,24 +133,21 @@ export class Scene3D extends RenderContext3D {
 
     // Fields, not ops: a scene has one fog and one environment, and recording them positionally would imply an ordering that doesn't exist. Last writer wins.
 
-    override fog(fog: FogData3D | Color | null): this {
-        if (fog === null) {
-            this._fog = null;
-        } else if (typeof fog === "object" && !Array.isArray(fog)) {
-            this._fog = fog as FogData3D;
-        } else {
-            this._fog = { color: fog as Color };
-        }
+    override fog(fog: FogData3D | null): this {
+        if (fog !== null && !isFog3D(fog)) throw new TypeError(`ctx.fog takes \`Fog.distance({ color })\`, \`Fog.thick({ density })\`, \`Fog.volume(source)\` or null, not ${JSON.stringify(fog)}.`);
+        this._fog = fog;
         return this;
     }
 
-    override environment(environment: EnvironmentData3D | null): this {
-        this._environment = environment;
+    /** `Env`'s, or what a stage already made of its own. */
+    override environment(environment: Environment3D | EnvironmentData3D | null): this {
+        this._environment = environmentData3D(environment);
         return this;
     }
 
-    override shadows(settings?: Shadows3D): this {
-        this._shadows = resolveShadows3D(settings ?? true);
+    override shadows(settings: Shadows3D | null = true): this {
+        if (!isShadows3D(settings)) throw new TypeError(`ctx.shadows takes true, false or \`{ quality: "high" }\`, not ${JSON.stringify(settings)}.`);
+        this._shadows = settings === false ? false : resolveShadows3D(settings);
         return this;
     }
 
@@ -165,6 +164,8 @@ export class Scene3D extends RenderContext3D {
     }
 
     override tone(settings: ToneSettings3D): this {
+        const wrong = toneIssue3D(settings.mapping);
+        if (wrong) throw new TypeError(`ctx.tone, \`mapping\`: ${wrong}`);
         this._tone = settings;
         return this;
     }
@@ -194,7 +195,8 @@ export class Scene3D extends RenderContext3D {
     environmentDescriptor(): EnvironmentData3D | null {
         return this._environment;
     }
-    shadowSettings(): ShadowSettings3D | null {
+    /** `false` where it was said to have none, `null` where nothing was. */
+    shadowSettings(): ShadowSettings3D | false | null {
         return this._shadows;
     }
     groundLevel(): number | "auto" | null {
@@ -202,7 +204,7 @@ export class Scene3D extends RenderContext3D {
     }
     /** Whether a soft box among its lights casts a shadow. */
     softBoxCasts(): boolean {
-        return this._shadows?.enabled === true && this._ops.some((op) => {
+        return !!this._shadows && this._ops.some((op) => {
             if (op.kind !== "light" || op.light?.type !== "softBox") return false;
             const { intensity, shadow } = { ...LIGHT_DEFAULTS.softBox, ...fitLight3D(op.light) };
             return shadow && intensity > 0;

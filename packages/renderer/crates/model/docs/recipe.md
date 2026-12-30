@@ -113,7 +113,7 @@ Let a cutter reach past the surface it cuts, as the windows above do. Flush work
 | `mirror` | `of`, `axis`, `offset`: it and its reflection in the plane there |
 | `array` | `of`, `count`, `step` `[x, y, z]` |
 | `radial` | `of`, `count`, `axis` (`"y"`), `startAngle`, `sweep` (360), `ends`, `rise` per copy. Copies are `sweep / count` apart; with `"ends": true` the last one stands at the end of the sweep. Move `of` away from the axis with `position` first |
-| `along` | `of`, `points`, `count`, `smooth`, `closed`, `align`: `"upright"` (z follows the path, y stays up), `"path"` or `"none"` |
+| `along` | `of`, `points`, `count`, `smooth`, `closed`, `align`: `"upright"` (z follows the path, y stays up), `"path"` or `null` for no turn |
 
 All but `copy` join copies that touch into one solid. `"join": false` leaves them side by side, which is quicker. Only one solid can be joined with the next: copies of a `group` stay side by side, and a note says so where they touch.
 

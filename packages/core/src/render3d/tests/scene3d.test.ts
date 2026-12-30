@@ -17,7 +17,7 @@ describe('Scene3D', () => {
 
     it('gives a drawable that states no shadow the shadow of the scope it is drawn in', () => {
         const scene = new Scene3D();
-        scene.begin({ id: 'a', transform: { shadow: 'receive' } });
+        scene.begin({ id: 'a', transform: { shadow: { cast: false } } });
         scene.draw(new Graphics3D().box().sphere({ shadow: false }).box({ position: [1, 0, 0] }));
         scene.begin({ id: 'b' });
         scene.draw(new Graphics3D().box());
@@ -28,7 +28,7 @@ describe('Scene3D', () => {
         const shadows = scene.ops().flatMap((o) => (o.kind === 'mesh' ? [o.transform?.shadow] : []));
         // The scope's value; the op's own wins; position is kept; a scope that
         // states none and a draw outside any scope leave the op alone.
-        expect(shadows).toEqual(['receive', false, 'receive', undefined, undefined]);
+        expect(shadows).toEqual([{ cast: false }, false, { cast: false }, undefined, undefined]);
         expect(scene.ops().find((o) => o.kind === 'mesh' && o.transform?.position)).toBeDefined();
     });
 
@@ -55,7 +55,7 @@ describe('Scene3D', () => {
         const source = 'fn sky(dir: vec3f) -> vec3f { return dir; }';
         const scene = new Scene3D().environment(Env.shader(source)).fog(Fog.volume(source)).post([Post.bloom(), Post.shader(source)]);
         expect(scene.environmentDescriptor()?.shader?.source).toBe(source);
-        expect(scene.fogDescriptor()?.shader?.source).toBe(source);
+        expect(scene.fogDescriptor()).toMatchObject({ type: 'volume', source });
         expect(scene.postEffects().map((effect) => effect.type)).toEqual(['bloom', 'shader']);
     });
 
@@ -125,22 +125,18 @@ describe('Scene3D', () => {
         expect(scene.environmentDescriptor()).toEqual({ src: '/dusk.hdr' });
     });
 
-    it('fog() coerces a bare Color, and its kind comes from which fields are set', () => {
-        expect(new Scene3D().fog('#0b0d12').fogDescriptor()).toEqual({ color: '#0b0d12' });
-        expect(new Scene3D().fog({ color: 'red', density: 0.1 }).fogDescriptor())
-            .toEqual({ color: 'red', density: 0.1 });
-        expect(new Scene3D().fog('red').fog(null).fogDescriptor()).toBeNull();
+    it('fog() takes what Fog builds, and says so to anything else', () => {
+        expect(new Scene3D().fog(Fog.thick({ color: 'red', density: 0.1 })).fogDescriptor()).toEqual({ type: 'thick', color: 'red', density: 0.1 });
+        expect(new Scene3D().fog(Fog.distance()).fog(null).fogDescriptor()).toBeNull();
+        expect(() => new Scene3D().fog('red' as never)).toThrow(TypeError);
     });
 
-    // `false` resolves to *null* rather than `{ enabled: false }`: there is one
-    // question — are shadows on — and the renderer reads the absence, so an
-    // "enabled: false" settings object would be a second way to say off.
     it('shadows() coerces booleans and settings alike', () => {
-        expect(new Scene3D().shadows().shadowSettings()).toEqual({ enabled: true });
-        expect(new Scene3D().shadows(true).shadowSettings()).toEqual({ enabled: true });
-        expect(new Scene3D().shadows(false).shadowSettings()).toBeNull();
+        expect(new Scene3D().shadows().shadowSettings()).toEqual({});
+        expect(new Scene3D().shadows(true).shadowSettings()).toEqual({});
+        expect(new Scene3D().shadows(false).shadowSettings()).toBe(false);
         expect(new Scene3D().shadows({ quality: 'high' }).shadowSettings())
-            .toEqual({ enabled: true, quality: 'high' });
+            .toEqual({ quality: 'high' });
     });
 
     it('post() appends passes in order', () => {

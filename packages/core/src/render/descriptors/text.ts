@@ -100,7 +100,7 @@ export function withTextDescriptor(descriptor: Partial<TextState> & ShapeAlignme
         lineHeight: descriptor.lineHeight ?? 0,
         textAlign: descriptor.textAlign ?? 'center',
         verticalAlign: descriptor.verticalAlign ?? 'center',
-        textDecoration: descriptor.textDecoration ?? 'none',
+        textDecoration: descriptor.textDecoration ?? null,
         wrap: descriptor.wrap ?? false,
         minFontSize: descriptor.minFontSize ?? 12,
         width: descriptor.width ?? 0,

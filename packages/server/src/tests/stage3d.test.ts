@@ -257,8 +257,8 @@ describe('withStage3D', () => {
         }
         // Clear glass changes nothing, and the exposure is the scene's.
         expect((await at({}, { fill: '#d9d6d0' })).colour).toEqual([217, 214, 208, 255]);
-        const plain = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: 'linear' })).colour;
-        const exposed = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: 'linear', exposure: 1 })).colour;
+        const plain = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: { type: 'linear' } })).colour;
+        const exposed = (await at({ tint: '#e0a050' }, { fill: '#d9d6d0', tone: { type: 'linear' }, exposure: 1 })).colour;
         expect(Math.max(...plain.map((v, i) => Math.abs(v - exposed[i]!)))).toBeLessThan(3);
 
         const gradient = { type: 'linear-gradient', colors: ['#d9d6d0', '#808080'] };
@@ -269,7 +269,7 @@ describe('withStage3D', () => {
 
     it('opens a project engine 1 lit, whatever of it is gone, and draws its solids', async () => {
         const gone = {
-            zoom: 5, fogNear: 1, fogFar: 9, fog: '#abcdef', environment: { preset: 'studio' }, tone: 'aces', exposure: -3, shadows: true,
+            zoom: 5, fogNear: 1, fogFar: 9, fog: '#abcdef', environment: { preset: 'studio' }, tone: { type: 'aces' }, exposure: -3, shadows: true,
             post: [{ type: 'dof', focus: 4 }, { type: 'bloom', params: {} }],
             lights: [{ type: 'directional', intensity: 2.4, shadow: { softness: 2 } }, { type: 'hemisphere' }, { type: 'point', decay: 2 }, { type: 'area' }, { type: 'spot', params: {} }, { type: 'sun', shadow: { bias: 1 } }, null],
         };

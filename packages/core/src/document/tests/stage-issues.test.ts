@@ -41,14 +41,14 @@ describe("a 3D stage as other engines have it", () => {
         ["a pass's params", { post: { type: "bloom", params: {} } }, /^`post\.params`/],
         ["a picture as a fill", { environment: [{ type: "image", src: "sky.hdr" }] }, /^`environment`: it is an object with a `type`/],
         ["a colour as air", { fog: "#abc" }, /^`fog`: it is an object with a `type`.*what a colour did/],
-        ["linear fog", { fog: { type: "linear", near: 1 } }, /^`fog`: its `type` is one of distance, thick, volume, none, not "linear"/],
+        ["linear fog", { fog: { type: "linear", near: 1 } }, /^`fog`: its `type` is one of distance, thick, volume, not "linear"/],
         ["a spot's softness", { lights: [{ type: "spot", softness: 0.4 }] }, /no `softness`.*penumbra/],
         ["a spot's decay", { lights: [{ type: "spot", decay: 2 }] }, /no `decay`/],
         ["fog without a type", { fog: { color: "#ffffff", near: 1, far: 9 } }, /^`fog`: it is an object with a `type`/],
         ["surroundings without a type", { environment: { src: "sky.hdr" } }, /^`environment`: it is an object with a `type`/],
         ["surroundings by name", { environment: "studio" }, /^`environment`: it is an object with a `type`/],
-        ["shadows by type", { shadows: { type: "pcfsoft", mapSize: 1024 } }, /^`shadows`: it is true, false or one of/],
-        ["tone as settings", { tone: { mapping: "aces", exposure: 1.2 } }, /^`tone`: it is one of/],
+        ["shadows by type", { shadows: { type: "pcfsoft", mapSize: 1024 } }, /^`shadows`: it is true, false or `\{ quality: "low" \}`/],
+        ["tone as settings", { tone: { mapping: "aces", exposure: 1.2 } }, /^`tone`: it is a tone mapping, not .*write `Tone\.agx\(\)`/],
         ["two lenses", { lens: 85, fov: 40 }, /`fov` wins/],
         ["a name it never had", { exposre: 1 }, /^`exposre`: did you mean `exposure`/],
     ];
@@ -64,7 +64,7 @@ describe("a 3D stage as other engines have it", () => {
         const { stage, said } = opened(all);
         expect(said.length).toBeGreaterThan(10);
         expect(stage.environment).toBeUndefined();
-        expect(stage.fog).toEqual({ type: "none" });
+        expect(stage.fog).toBeNull();
     });
 
     it("stops code that builds the pass that is gone", () => {
@@ -153,7 +153,7 @@ describe("a value a 3D stage can't use", () => {
             { environment: { type: "studio", intensity: 1.2 }, post: [{ type: "bloom", strength: 0.8 }, { type: "ssr", reach: 4 }], indirect: { reach: 0.5 }, fog: { type: "thick", density: 0.1 }, lights: [{ type: "sun", temperature: 5600 }], lens: 85, fStop: 2 },
             { environment: { type: "studio", layout: "rim", panels: [good, { ...panel, color: undefined }], floor: "red", background: true } },
             { environment: { type: "shader", ...shader }, post: [{ type: "shader", ...shader }] },
-            { shadows: false, ground: -2, tone: "agx", target: [0, 1, 0], focus: [0, 1, 0], projection: "orthographic", fov: null, exposure: -1 },
+            { shadows: false, ground: -2, tone: { type: "agx" }, target: [0, 1, 0], focus: [0, 1, 0], projection: "orthographic", fov: null, exposure: -1 },
             { shadows: { quality: "high" }, target: { x: 0, y: 1, z: 0 }, post: { type: "outline", color: "#000" } },
             { target: [0, "=1+2", 1], lens: "=50", environment: { type: "studio", intensity: "=2", background: "=1", panels: [{ position: [0, "=1+2", 1], width: "=2", height: 1, softness: "=0.5" }] } },
         ]) expect(opened(props).said, JSON.stringify(props)).toEqual([]);

@@ -131,11 +131,13 @@ export const Types = {
     boolean<const O extends EntryOptions = {}>(initial = false, options?: EntryOptions & O): Type<boolean, boolean, PrivateOf<O>> {
         return make({ default: initial, editor: meaning("boolean", options), private: options?.private === true, inherit: options?.inherit });
     },
-    oneOf<const V extends readonly string[], const O extends EntryOptions = {}>(
+    /** One of a few words, the first unless `default` says; `null` among them is none of the others. */
+    oneOf<const V extends readonly (string | null)[], const O extends EntryOptions = {}>(
         values: V, options?: EntryOptions & O & { readonly default?: V[number] },
     ): Type<V[number], V[number], PrivateOf<O>> {
         const { default: initial, ...rest } = options ?? ({} as O & { default?: V[number] });
-        return make({ default: initial ?? values[0], editor: meaning("enum", rest, { options: values }), private: options?.private === true, inherit: options?.inherit });
+        const words = values.filter((value) => value !== null), extra = { options: words, ...(words.length < values.length && { nullable: true }) };
+        return make({ default: initial === undefined ? values[0] : initial, editor: meaning("enum", rest, extra), private: options?.private === true, inherit: options?.inherit });
     },
 
     /** A fill; `types`, `blend: false` and `opacity: false` say what the node can draw (`Types.fill("#5DB9D4", { types: ["solid"] })`). */

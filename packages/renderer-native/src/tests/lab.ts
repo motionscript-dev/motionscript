@@ -116,7 +116,7 @@ export function lab(size = SIZE, page?: string) {
     const ahead = async (scene: Scene3D) => { for (const look of looksOf3D(scene)) await backend.prepare3d(readLook3D(look)); };
     /** `g` filling the canvas, seen straight on without perspective, in plain colours. */
     const front = (g: Graphics3D, environment?: EnvironmentData3D, distance = 10): Scene3D => {
-        const scene = new Scene3D().orthographic({ position: [0, 0, distance], target: [0, 0, 0], frustumHeight: 2 }).tone({ mapping: "none" });
+        const scene = new Scene3D().orthographic({ position: [0, 0, distance], target: [0, 0, 0], frustumHeight: 2 }).tone({ mapping: null });
         return (environment ? scene.environment(environment) : scene).draw(g);
     };
     /** The linear colour of a sphere of `material` where it faces each of `normals`. */

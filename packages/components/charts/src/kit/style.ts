@@ -91,12 +91,12 @@ export const CARTESIAN_AXES = {
   yTitleText: Types.typography({ fontSize: 31, fontWeight: 600, fill: CHART_MUTED }),
 }
 
-export type LegendPosition = "bottom" | "top" | "right" | "none"
+export type LegendPosition = "bottom" | "top" | "right" | null
 export type LegendSwatch = "square" | "circle" | "line"
 
 export const CHART_LEGEND = {
-  /** Read as the chart is built: where the legend sits, or `none`. */
-  legend: Types.oneOf(["bottom", "top", "right", "none"] as const, { animatable: false }),
+  /** Read as the chart is built: where the legend sits, or `null`. */
+  legend: Types.oneOf(["bottom", "top", "right", null] as const, { animatable: false }),
   swatch: Types.oneOf(["square", "circle", "line"] as const),
   /** The legend's captions. */
   legendText: Types.typography({ fontSize: 28, fontWeight: 500, fill: CHART_FOREGROUND }),

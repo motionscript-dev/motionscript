@@ -73,7 +73,7 @@ const chart = {
                 valueAxis: { range: [0, 18], ticks: [0, 5, 10, 15], format: '0.0' },
                 style: {
                     seriesFills: [[solid('#FF3D9A'), { type: 'dotGrid', radius: 1.6, spacing: 6, color: '#F3ECDD', opacity: 0.55 }]],
-                    legend: 'none', values: 'end',
+                    legend: null, values: 'end',
                     valueText: text('Space Mono', 22, 700, '#FF3D9A'),
                     xLabelText: text('Space Mono', 15, 400, '#1F5FD0'),
                     yLabelText: text('Space Mono', 20, 700, '#1F5FD0'),

@@ -20,7 +20,7 @@ Canvas3D({ fill: '#e9ebee', children: [Sphere3D({ y: 1, fill: '#c8452d' })] })
 
 **One unit is one metre.** The lens, the softness of shadows and the reach of a lamp are true to life at that size: a bottle is `0.3` high and a room `2.5`. A scene in units of its own still works, since the clip planes, shadows, fog and occlusion follow its size. What stays in metres is `fStop` (at ten metres a face blurs as a ten metre face would), a lamp's `intensity`, and the `size` of a lamp or a spot: in a scene a few centimetres wide, make it smaller too, or the light is dimmer than it says.
 
-The parts are independent. Lights of your own take over from the studio by as much as they bring, down to a soft fill, so a shadow stays readable and metal still has something to reflect; an `environment` of your own takes the studio's place; `environment: { type: 'none' }` leaves only your lights.
+The parts are independent. Lights of your own take over from the studio by as much as they bring, down to a soft fill, so a shadow stays readable and metal still has something to reflect; an `environment` of your own takes the studio's place; `environment: null` leaves only your lights.
 
 ## Camera
 
@@ -136,7 +136,7 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 * **A soft box shows in what it lights** as a rectangle: crisp in polished metal, glass and lacquer, wide and soft as the surface gets rougher, a long strip down a bottle. Place it where you want to see it mirrored: what stands upright, seen a little from above, mirrors what is low, so for a bottle or a tin let the box reach down to the table (`position: [-0.75, 0.25, 0.35]`, `width: 0.5`, `height: 0.9` beside things 20 cm high). Nothing behind it is lit, and what of it is inside a wall or under the floor sends nothing: where that is much of it, the scene reports an issue. The camera doesn't see the panel itself: draw a plane with `emission` in its place where it should.
 * **`size`** is how wide a light is, and softens [its shadow](#shadows). A soft box's is its `width` and `height`. `distance` ends a lamp's or a spot's light; `0` is never.
 
-**Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio gives way: it dims by as much as they light the subject, and is a fill of about a third beside lights that add up to `1` or more. So one key light is already enough, and a light that comes up from `0` brings no step. State an `intensity` on the environment to have it at that strength beside them, or `{ type: 'none' }` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
+**Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio gives way: it dims by as much as they light the subject, and is a fill of about a third beside lights that add up to `1` or more. So one key light is already enough, and a light that comes up from `0` brings no step. State an `intensity` on the environment to have it at that strength beside them, or `null` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
 
 | Scene | A place to start |
 |---|---|
@@ -144,13 +144,13 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 | Chrome, polished metal | `environment: { type: 'studio', intensity: 1 }`, and a tall `softBox` of `0.9` to one side and of `0.3` to the other. Metal shows only what is around it: two soft boxes alone, however large, leave it black |
 | Glass | Something bright behind it: a light wall or `fill`, or a plane with `emission` as wide as the picture. Glass is as dark as what is seen through it, and a soft box isn't seen, only the floor it lights. A tall `softBox` on each side then draws the edges |
 | A face | Nothing. For a face with a dark side, `environment: { type: 'studio', layout: 'portrait' }` and `exposure: 0.5` |
-| Outdoors | `lights: [{ type: 'sun', intensity: 0.9, temperature: 5000 }, { type: 'sky', sky: '#bcd6f5', ground: '#8a8072', intensity: 0.35 }]`, and `environment: { type: 'none' }` or a picture of a sky |
-| Dusk | `lights: [{ type: 'sky', sky: '#7f98cf', ground: '#5a4a44', intensity: 0.35 }, { type: 'sun', intensity: 0.25, elevation: 6, temperature: 2500 }]`, `environment: { type: 'none' }`, `exposure: 1`, `fill: '#3b4a70'`, a lamp at `2700` where one burns, and `post: [{ type: 'bloom', strength: 0.4 }]` |
+| Outdoors | `lights: [{ type: 'sun', intensity: 0.9, temperature: 5000 }, { type: 'sky', sky: '#bcd6f5', ground: '#8a8072', intensity: 0.35 }]`, and `environment: null` or a picture of a sky |
+| Dusk | `lights: [{ type: 'sky', sky: '#7f98cf', ground: '#5a4a44', intensity: 0.35 }, { type: 'sun', intensity: 0.25, elevation: 6, temperature: 2500 }]`, `environment: null`, `exposure: 1`, `fill: '#3b4a70'`, a lamp at `2700` where one burns, and `post: [{ type: 'bloom', strength: 0.4 }]` |
 | Night | Dusk with the sky at `0.06`, the sun a moon (`intensity: 0.1`, `elevation: 40`, `temperature: 9000`) and `fill: '#0e1526'` |
 | A room by day | A `sun` of `2` through the window, and in the window a `softBox` of its size at `0.5` and `7500`, which is the light of the sky. Put it a few centimetres inside the wall, not in it, with its `target` straight across the room at the height of its `position`, so that it stands upright. A lamp that is on is `3000`, by its distance. `indirect: { reach: 1.5 }`, so that the walls light each other |
 | A room at night | A lamp at `3000`, by its distance, `environment: { type: 'studio', intensity: 0.15 }`, `exposure: 0.5`, `indirect: { reach: 1.5 }` and the bloom of dusk |
 | A statue in a niche, a carved wall | One `sun` from the side at `0.8`, and `indirect: { reach: 1 }`, or as far as the niche is deep |
-| A chart, a map, a diagram | `tone: 'none'`, which keeps colours as written and leaves indirect light out |
+| A chart, a map, a diagram | `tone: null`, which keeps colours as written and leaves indirect light out |
 
 Light comes back off things only as far as [`indirect`](#indirect-light) reaches, so a room still needs the fill that the studio or a soft box gives. A bulb takes both: a lamp in it for the light, which a closed lit mesh would keep in, and `emission` on it, which lets the lamp out and makes it glow.
 
@@ -171,7 +171,7 @@ The stage's `environment` is the product studio until you say otherwise, and one
 Canvas3D({ environment: { type: 'studio', layout: 'portrait' } })
 Canvas3D({ environment: { type: 'image', src: '/sky.hdr', rotation: 40, background: true, sun: true } })
 Canvas3D({ environment: { type: 'shader', source: SKY, uniforms: { haze: [0.8, 0.8, 0.78] }, background: true } })
-Canvas3D({ environment: { type: 'none' } })
+Canvas3D({ environment: null })
 ```
 
 | `type` | What it is |
@@ -255,7 +255,7 @@ The environment is also the one thing that does not belong in a 2D `fill`. The v
 
 ## Fog
 
-Fades distant geometry toward a colour. The stage's `fog` is one of these kinds:
+Fades distant geometry toward a colour. The stage's `fog` is `null`, clear air, or one of these kinds:
 
 ```ts
 Canvas3D({ fill: '#0b0d12', fog: { type: 'distance', near: 15, far: 36 } })
@@ -265,7 +265,6 @@ Canvas3D({ fog: { type: 'volume', source: MIST, uniforms: { density: 0.3 } } })
 
 | `type` | Fields (defaults) | What it is |
 |---|---|---|
-| `'none'` | | Clear air, the default |
 | `'distance'` | `color`, `near`, `far` | Begins at `near` metres from the camera and is total at `far`. Unset, it begins at what the camera looks at and is total four times as far |
 | `'thick'` | `color`, `density` | Thickens with the square of the distance. Unset, a third of what the camera looks at is lost in it |
 | `'volume'` | `source`, `uniforms`, `textures`, `steps` (`48`), `reach` | Air written in WGSL, lit and shadowed. See [Shaders](./shaders#volumes-and-air) |
@@ -274,7 +273,7 @@ With no `color` the fog takes the viewport's first opaque solid fill. Fog that d
 
 `fogTo` moves `color`, `near`, `far` and `density`, only those it is given and its kind has. A length you leave out follows the scene, so the same fog suits a table top and a town.
 
-A node's `render` sets fog with `ctx.fog`; `Fog.linear`, `Fog.exp` and `Fog.volume` build the three.
+A node's `render` sets the same with `ctx.fog`; `Fog.distance()`, `Fog.thick()` and `Fog.volume()` build the three.
 
 ## Taking over from a node
 
@@ -298,8 +297,8 @@ export const Studio = component3d({
 Shadows are on, at medium quality. Turning them on or off compiles another version of every material, so treat it as setup rather than something to animate.
 
 ```ts
-Canvas3D({ shadows: 'high' })                 // or { quality: 'high' }
-Canvas3D({ shadows: 'off' })
+Canvas3D({ shadows: { quality: 'high' } })
+Canvas3D({ shadows: false })
 ```
 
 | `quality` | Shadow map | Edges | Memory per map |
@@ -331,7 +330,7 @@ It lets the viewport's `fill` through everywhere else. A floor with a colour, a 
 
 ### Which objects take part
 
-Every 3D node also has a `shadow` prop, and on an object it means *participation*: `true`, `false`, `'cast'` or `'receive'`. It applies to what the node itself draws, so a `Box3D` with `shadow: 'receive'` receives and does not cast. Leave it out and a mesh casts and receives, but for the things light comes from. It does not cascade to a node's children: each child has its own.
+Every 3D node also has a `shadow` prop, and on an object it means *participation*: `true`, `false`, or `{ cast, receive }`, each a switch. It applies to what the node itself draws, so a `Box3D` with `shadow: { cast: false }` receives and does not cast. Leave it out and a mesh casts and receives, but for the things light comes from. It does not cascade to a node's children: each child has its own.
 
 **What light comes from doesn't block it.** Without a `shadow` of its own:
 
@@ -339,9 +338,9 @@ Every 3D node also has a `shadow` prop, and on an object it means *participation
 * A sky dome casts nothing. That is a mesh that glows and is seen only from inside (`faces: 'back'`), or an unlit one around the camera and the scene.
 * An ordinary lit surface blocks light from either side. A lit box with a window is a room, and only the window lets the sun in, whatever its `faces`. A lamp inside a closed lit shape lights nothing outside it, and the scene reports an issue. A sky dome with a lit material needs `emission`, or `shadow: false`.
 
-`shadow: true` and `'cast'` cast whatever the mesh is.
+`shadow: true` and `{ cast: true }` cast whatever the mesh is.
 
-What a material leaves out leaves its shadow too: a cut-out (`alphaTest`) casts its holes. Glass and anything `transparent` cast a whole shadow, and see-through particles cast none unless they say `shadow: 'cast'`. Give a water surface or a window pane `shadow: 'receive'` to let the light through.
+What a material leaves out leaves its shadow too: a cut-out (`alphaTest`) casts its holes. Glass and anything `transparent` cast a whole shadow, and see-through particles cast none unless they say `shadow: { cast: true }`. Give a water surface or a window pane `shadow: { cast: false }` to let the light through.
 
 A custom node gets the same behaviour. Whatever its `render` draws takes the node's `shadow`, unless the drawable states its own:
 
@@ -350,7 +349,7 @@ export const Crate = component3d({
   key: 'crate',
   render: (ctx) => {
     ctx.draw(new Graphics3D().box({ fill: 'tomato' }));                     // takes the node's shadow
-    ctx.draw(new Graphics3D().box({ fill: 'tomato', shadow: 'receive' }));  // states its own
+    ctx.draw(new Graphics3D().box({ fill: 'tomato', shadow: { cast: false } }));  // states its own
   },
 });
 ```
@@ -374,7 +373,7 @@ Canvas3D({ indirect: false })
 
 The default reach suits things on a table and a street alike. Raise it where walls are what you look at. `indirectTo` moves the three numbers.
 
-It is off by itself with `tone: 'none'`, and where nothing in the scene takes real light: only [`toon` and `unlit`](./materials) surfaces, lines or points. Turn it off where a colour has to stay the same all over a surface that is lit, as in a diagram with a legend, and where a heavy scene has to play smoothly: it takes about a quarter of the time of a full room, and little of a few things on a ground.
+It is off by itself with `tone: null`, and where nothing in the scene takes real light: only [`toon` and `unlit`](./materials) surfaces, lines or points. Turn it off where a colour has to stay the same all over a surface that is lit, as in a diagram with a legend, and where a heavy scene has to play smoothly: it takes about a quarter of the time of a full room, and little of a few things on a ground.
 
 What a lamp or the sun sends is never dimmed: that is a [shadow's](#shadows) work. Reflections are: metal and gloss show what stands near them, roughly, in place of a sky they can't see. For a clear picture of the scene in a floor use [`mirror`](./materials#reflections) or `Post.ssr`. [The ground](#the-ground) shows the darkening too. Things more than 60 km from the camera get none of it: build a planet smaller.
 
@@ -397,7 +396,7 @@ Canvas3D({ lighting: Lighting.toon({ ramp: 'bands.png' }) })
 How bright colour is mapped into displayable range. Set it on the viewport:
 
 ```ts
-Canvas3D({ tone: 'agx', exposure: 0.5 })
+Canvas3D({ tone: { type: 'agx' }, exposure: 0.5 })
 ```
 
 | Mode | Notes |
@@ -408,7 +407,7 @@ Canvas3D({ tone: 'agx', exposure: 0.5 })
 | `'reinhard'` | Gentle rolloff |
 | `'cineon'` | Film-style curve |
 | `'linear'` | Straight scale |
-| `'none'` | The colours as they are; what is brighter than white is cut off |
+| `null` | The colours as they are; what is brighter than white is cut off |
 
 `exposure` brightens or darkens the whole picture before the mapping, in **stops** as on a camera: `1` is twice as bright, `-1` half, `0` the default. Fog keeps its exact colour whatever the exposure is.
 
@@ -417,10 +416,10 @@ Canvas3D({ tone: 'agx', exposure: 0.5 })
 A chart, a map or a diagram in 3D needs the colours it was given, the same as in 2D. Two ways:
 
 * **`material: { lighting: { type: 'unlit' } }`** on a node draws [its own colour](./materials#drawn-surfaces) whatever the light, the exposure and the tone mapping are: `Box3D({ fill: '#3b82f6', material: { lighting: { type: 'unlit' } } })`. Mix it with lit things in one scene.
-* **`tone: 'none'`** on the stage leaves the lit colours alone too, so light only shades them. Add an even light to keep that shading slight:
+* **`tone: null`** on the stage leaves the lit colours alone too, so light only shades them. Add an even light to keep that shading slight:
 
 ```ts
-Canvas3D({ tone: 'none', environment: { type: 'none' },
+Canvas3D({ tone: null, environment: null,
   lights: [{ type: 'ambient', intensity: 0.7 }, { type: 'sun', intensity: 0.5 }] })
 ```
 

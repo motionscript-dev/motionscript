@@ -41,7 +41,7 @@ async function open(type: string, props: Record<string, unknown>, options: Recor
     const document_: CompositionDocument = comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#000000" }),
-            node("view", "canvas3d", { shadows: "off", width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, distance: 10, fov: 45 }, null, 1),
+            node("view", "canvas3d", { shadows: false, width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, distance: 10, fov: 45 }, null, 1),
             inside,
         ] as never,
         type === "tower" ? [{ target: "it", args: { floors: 6 }, duration: 1 }] as never : [],

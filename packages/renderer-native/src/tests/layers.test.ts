@@ -37,7 +37,7 @@ const SHAPES = {
     box: (material: LitMaterial3D) => new Graphics3D().mesh(Solid.box({ width: 1, height: 1, depth: 1 }), { material, rotation: [20, 30, 0] }),
     sphere: (material: LitMaterial3D) => new Graphics3D().sphere({ radius: 0.7, segments: 64, material }),
 };
-const seen = (g: Graphics3D) => new Scene3D().perspective({ position: [0, 0.4, 3], target: [0, 0, 0], fov: 35 }).tone({ mapping: "none" })
+const seen = (g: Graphics3D) => new Scene3D().perspective({ position: [0, 0.4, 3], target: [0, 0, 0], fov: 35 }).tone({ mapping: null })
     .light({ type: "ambient", intensity: 0.3 }).light({ type: "sun", intensity: 0.7, orbit: 27, elevation: 34 }).draw(g);
 /** How far two pictures are apart on the thing itself, 0-255: a highlight's own pixels may differ by more. */
 const apart = (a: Uint8Array, b: Uint8Array) => {

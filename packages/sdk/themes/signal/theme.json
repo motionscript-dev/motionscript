@@ -263,7 +263,7 @@
           "curve": "linear",
           "dots": true,
           "dotSize": 16,
-          "area": "none",
+          "area": null,
           "swatch": "square"
         }
       }
@@ -324,8 +324,8 @@
       "usage": "Every 3D stage: its lens, light and shadow.",
       "props": {
         "fov": 32,
-        "tone": "none",
-        "shadows": "high",
+        "tone": null,
+        "shadows": { "quality": "high" },
         "lights": [
           {
             "type": "ambient",
@@ -339,13 +339,9 @@
             "shadow": true
           }
         ],
-        "environment": {
-          "type": "none"
-        },
+        "environment": null,
         "ground": false,
-        "fog": {
-          "type": "none"
-        },
+        "fog": null,
         "post": []
       }
     },
@@ -404,7 +400,7 @@
       "props": {
         "fill": "primary/12",
         "cornerRadius": 0,
-        "finish": "none",
+        "finish": null,
         "stroke": []
       }
     },
@@ -457,8 +453,8 @@
       "usage": "A 3D stage whose brightest thing spills a little light. For a glowing subject.",
       "props": {
         "fov": 32,
-        "tone": "none",
-        "shadows": "off",
+        "tone": null,
+        "shadows": false,
         "lights": [
           {
             "type": "ambient",
@@ -472,13 +468,9 @@
             "shadow": true
           }
         ],
-        "environment": {
-          "type": "none"
-        },
+        "environment": null,
         "ground": false,
-        "fog": {
-          "type": "none"
-        },
+        "fog": null,
         "post": [
           {
             "type": "bloom",

@@ -15,7 +15,7 @@ const places: Transform3D[] = Array.from({ length: 300 }, (_, i) => ({
 const scene = (apart: boolean, shadows: boolean) => {
     const g = new Graphics3D().mesh(Solid.box({ width: 30, height: 0.2, depth: 30 }), { material: Mat.lit({ fill: "#909090", roughness: 1 }), position: [0, -0.1, 0] });
     places.forEach((place, i) => g.mesh(Solid.box({ width: 0.4, height: 0.4, depth: 0.4 }), { ...place, material: Mat.lit({ fill: COLOURS[i % 3]!, roughness: 0.8 - (apart ? i * 1e-6 : 0) }) }));
-    const s = new Scene3D().perspective({ position: [0, 3, 8], target: [0, 0.6, 0], fov: 40 }).tone({ mapping: "none" }).ground(false)
+    const s = new Scene3D().perspective({ position: [0, 3, 8], target: [0, 0.6, 0], fov: 40 }).tone({ mapping: null }).ground(false)
         .light({ type: "sky", intensity: 0.4 }).light({ type: "sun", intensity: 0.7, orbit: 200, elevation: 30, shadow: shadows })
         .light({ type: "spot", intensity: 30, position: [3, 6, 4], target: [0, 0, 0], angle: 40, shadow: shadows });
     return (shadows ? s.shadows() : s).draw(g);

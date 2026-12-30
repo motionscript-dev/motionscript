@@ -13,6 +13,8 @@ import { Graphics3D } from '@/render3d/graphics3d';
 import { Scene3D, type Scene3DOp } from '@/render3d/scene3d';
 import type { AssetScope } from '@/assets/scope';
 import { Fog, Post, Tex } from '@/render3d/builders';
+import type { DistanceFog3D } from '@/render3d/scene-settings';
+import { Tone } from '@/render3d/tone';
 import { Fills } from '@/attributes/shape/fill/chain';
 import { canvas3DFill, type Canvas3DFillResolved } from '@/attributes/shape/fill/implementations/canvas3d';
 import { parseColor } from '@/attributes/shape/fill/color/parser';
@@ -70,7 +72,7 @@ describe('Canvas3D defaults', () => {
         const canvas = new Canvas3D();
         expect(canvas.maxPixelRatio).toBe(2);
         expect(canvas.antialias).toBe(true);
-        expect(canvas.shadows).toBe('medium');
+        expect(canvas.shadows).toBe(true);
         expect(canvas.tone).toBeUndefined();
         expect(canvas.exposure).toBe(0);
         expect(canvas.post).toBeUndefined();
@@ -79,7 +81,7 @@ describe('Canvas3D defaults', () => {
         expect([canvas.lens, canvas.sensor, canvas.fov, canvas.fStop, canvas.focus]).toEqual([50, 36, undefined, undefined, undefined]);
         expect([canvas.lights, canvas.ground]).toEqual([[], true]);
         expect([canvas.projection, canvas.frustumHeight, canvas.target]).toEqual(['perspective', 10, undefined]);
-        expect([canvas.fog, canvas.environment]).toEqual([{ type: 'none' }, undefined]);
+        expect([canvas.fog, canvas.environment]).toEqual([null, undefined]);
 
         expect([canvas.showGrid, canvas.gridSize, canvas.gridDivisions, canvas.gridMajorEvery]).toEqual([false, 40, 40, 5]);
         expect([canvas.showAxes, canvas.gridFade]).toEqual([false, 0.55]);
@@ -208,21 +210,21 @@ describe('Canvas3D render settings', () => {
 
     it('has soft shadows, and leaves tone and post to the renderer, by default', () => {
         const built = scene({});
-        expect(built.shadowSettings()).toEqual({ enabled: true, quality: 'medium' });
+        expect(built.shadowSettings()).toEqual({});
         expect(built.toneSettings()).toBeNull();
         expect(built.postEffects()).toEqual([]);
     });
 
     it('takes shadows as a switch or a quality', () => {
-        expect(scene({ shadows: true }).shadowSettings()).toEqual({ enabled: true, quality: 'medium' });
-        expect(scene({ shadows: 'high' }).shadowSettings()).toEqual({ enabled: true, quality: 'high' });
+        expect(scene({ shadows: true }).shadowSettings()).toEqual({});
+        expect(scene({ shadows: { quality: 'high' } }).shadowSettings()).toEqual({ quality: 'high' });
         expect(scene({ shadows: false }).shadowSettings()).toBeNull();
     });
 
     it('records tone mapping and exposure, in stops, when either is set', () => {
-        expect(scene({ tone: 'aces' }).toneSettings()).toEqual({ mapping: 'aces', exposure: 0 });
+        expect(scene({ tone: Tone.aces() }).toneSettings()).toEqual({ mapping: { type: 'aces' }, exposure: 0 });
         expect(scene({ exposure: 1 }).toneSettings()).toEqual({ mapping: undefined, exposure: 1 });
-        expect(scene({ tone: 'none', exposure: -0.5 }).toneSettings()).toEqual({ mapping: 'none', exposure: -0.5 });
+        expect(scene({ tone: null, exposure: -0.5 }).toneSettings()).toEqual({ mapping: null, exposure: -0.5 });
     });
 
     it('records a single post pass or a chain, in order', () => {
@@ -252,17 +254,17 @@ describe('Canvas3D render settings', () => {
 
 describe('Canvas3D fog colour', () => {
     const fogOf = (props: Record<string, unknown>, fog = new SceneFog({ near: 5, far: 30 })) =>
-        new Canvas3D({ ...props, children: [fog, new Box3D()] } as never)._scene3D().fogDescriptor();
+        new Canvas3D({ ...props, children: [fog, new Box3D()] } as never)._scene3D().fogDescriptor() as DistanceFog3D | null;
 
     it('gives a fog with no colour the first solid layer of the viewport fill', () => {
-        expect(fogOf({ fill: '#102030' })).toEqual({ near: 5, far: 30, color: parseColor('#102030') });
+        expect(fogOf({ fill: '#102030' })).toEqual({ type: 'distance', near: 5, far: 30, color: parseColor('#102030') });
     });
 
     it('leaves an air written in WGSL its own colour', () => {
         const Air = component3d({ key: 'testAir', render: (ctx) => ctx.fog(Fog.volume('fn medium(in: VolumeIn) -> Medium { }')) });
         const fog = new Canvas3D({ fill: '#102030', children: [new Air(), new Box3D()] } as never)._scene3D().fogDescriptor();
-        expect(fog?.shader).toBeDefined();
-        expect(fog?.color).toBeUndefined();
+        expect(fog).toMatchObject({ type: 'volume', source: expect.stringContaining('fn medium') });
+        expect(fog).not.toHaveProperty('color');
     });
 
     it('reads past a gradient to the first solid layer of a stack', () => {

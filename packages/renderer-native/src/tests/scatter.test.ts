@@ -18,7 +18,7 @@ interface Shot { options?: ScatterOptions3D; things?: ScatterThing3D | ScatterTh
 const lawn = ({ options, things = grass, time = 0, from = [0, 2, 7], shadows = true, sun = { orbit: 40, elevation: 45 } }: Shot = {}) => {
     const g = new Graphics3D().mesh(ground, { material: soil });
     if (options) g.scatter({ on: ground, things, ...options });
-    return Object.assign(new Scene3D(), { elapsed: time }).perspective({ position: [...from], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).ground(false)
+    return Object.assign(new Scene3D(), { elapsed: time }).perspective({ position: [...from], target: [0, 0, 0], fov: 40 }).tone({ mapping: null }).ground(false)
         .light({ type: "sky", intensity: 0.4 }).light({ type: "sun", intensity: 0.8, ...sun, shadow: true }).shadows(shadows).draw(g);
 };
 const apart = (a: Uint8Array, b: Uint8Array) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
@@ -94,7 +94,7 @@ describe.skipIf(!adapter)("scattered copies", () => {
         const things: ScatterThing3D = { geometry: Geo.grass({ height: 1, width: 0.05 }), fill: "#ff00ff", material: { lighting: { type: "unlit" } } };
         // From above the sun, so that a shadow lies straight below its tuft in the picture.
         const picture = (size: number, shadows: boolean) => one.draw(Object.assign(new Scene3D(), { elapsed: 0 })
-            .perspective({ position: [0, 30, 30], target: [0, 0, 0], fov: 34 }).tone({ mapping: "none" }).ground(false)
+            .perspective({ position: [0, 30, 30], target: [0, 0, 0], fov: 34 }).tone({ mapping: null }).ground(false)
             .light({ type: "sky", intensity: 0.4 }).light({ type: "sun", intensity: 0.8, orbit: -90, elevation: 45, shadow: true })
             .shadows(shadows && { quality: size === 1024 ? "low" : "high" })
             .draw(new Graphics3D().mesh(field, { material: soil }).scatter({ on: field, things, density: 0.6, spacing: 0.6 })));
@@ -175,7 +175,7 @@ describe.skipIf(!adapter)("scattered copies", () => {
         const shot = async (options?: ScatterOptions3D) => {
             const g = new Graphics3D().mesh(plate, { fill: "#6c7a45" });
             if (options) g.scatter({ on: plate, things: tree, ...options });
-            return one.draw(new Scene3D().perspective({ position: [0, 3, 9], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).light({ type: "sky", intensity: 0.4 }).light({ type: "sun", orbit: 40, elevation: 30, shadow: true }).shadows(true).draw(g));
+            return one.draw(new Scene3D().perspective({ position: [0, 3, 9], target: [0, 0, 0], fov: 40 }).tone({ mapping: null }).light({ type: "sky", intensity: 0.4 }).light({ type: "sun", orbit: 40, elevation: 30, shadow: true }).shadows(true).draw(g));
         };
         // Hardly grown, they show nothing, and have their full room.
         const bare = await shot(), with_ = await shot({ count: 14, slope: 5, edge: 0.3, grow: 1e-4 });

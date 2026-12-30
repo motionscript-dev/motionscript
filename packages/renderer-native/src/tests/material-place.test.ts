@@ -8,7 +8,7 @@ const SIZE = 96;
 /** What a node draws. */
 type Node = readonly [id: string, draw: Graphics3D];
 const drawn = (...nodes: Node[]) => nodes.reduce((scene, [key, draw]) => { scene.begin({ id: key } as never); scene.draw(draw); scene.end(); return scene; },
-    new Scene3D().perspective({ position: [0, 0, 6], target: [0, 0, 0], fov: 24 }).tone({ mapping: "none" }).light({ type: "ambient", intensity: 1 }));
+    new Scene3D().perspective({ position: [0, 0, 6], target: [0, 0, 0], fov: 24 }).tone({ mapping: null }).light({ type: "ambient", intensity: 1 }));
 const matt = (fill: string): LitMaterial3D => ({ fill, roughness: 1, environment: 0 });
 const box = (id: string, material: LitMaterial3D, at: [number, number, number] = [0, 0, 0], more: object = {}): Node => [id, new Graphics3D().mesh(Solid.box({ width: 1.5, height: 1.5, depth: 1.5 }), { material, position: at, ...more })];
 type Point = readonly [x: number, y: number];
@@ -19,7 +19,7 @@ describe.runIf(adapter)("the material at a point", () => {
     it("is the one that shows the most, by its place in the list as written", { timeout: 60_000 }, async () => {
         const one = lab(SIZE);
         const of = async (layers: MaterialLayer3D[], v = 0.5) => { await one.draw(drawn(box("a", { ...matt("#0000ff"), layers }))); return (await one.at(0.5, v))?.layer; };
-        const low = layer("#ff0000", { where: "bottom", spread: 0.5 });
+        const low = layer("#ff0000", { mask: { type: "bottom", spread: 0.5 } });
         expect(await of([])).toBeNull();
         expect(await of([layer("#00ff00", { strength: 0.4 })])).toBeNull();
         expect(await of([layer("#00ff00", { strength: 0.6 })])).toBe(0);
@@ -34,7 +34,7 @@ describe.runIf(adapter)("the material at a point", () => {
 
     it("says what the picture shows, on edges, in noise and on top", { timeout: 60_000 }, async () => {
         const one = lab(SIZE);
-        const layers = [layer("#00ff00", { where: "edges", width: 0.2, spread: 1 }), layer("#ff0000", { pattern: "noise", scale: 3 })];
+        const layers = [layer("#00ff00", { mask: { type: "edges", width: 0.2, spread: 1 } }), layer("#ff0000", { mask: { type: "noise", scale: 3 } })];
         const px = await one.draw(drawn(box("a", { ...matt("#0000ff"), layers }, [0, 0, 0], { rotation: [25, 35, 0] })));
         const count = [0, 0, 0], wrong: string[] = [];
         for (let y = 6; y < SIZE; y += 7) for (let x = 6; x < SIZE; x += 7) {
@@ -80,7 +80,7 @@ describe.runIf(adapter)("the material at a point", () => {
 describe.runIf(adapter)("a marked material", () => {
     it("is tinted as much as it shows and nowhere else, and gone without a trace", { timeout: 60_000 }, async () => {
         const one = lab(SIZE);
-        const scene = () => drawn(box("a", { ...matt("#0000ff"), layers: [layer("#ff0000", { where: "bottom", spread: 0.5 })] }), box("b", matt("#00ff00"), [0.7, 0, 1.6]));
+        const scene = () => drawn(box("a", { ...matt("#0000ff"), layers: [layer("#ff0000", { mask: { type: "bottom", spread: 0.5 } })] }), box("b", matt("#00ff00"), [0.7, 0, 1.6]));
         const plain = await one.draw(scene());
         const marked = async (layer: number | null, nodeId = "a") => { one.mark({ nodeId, layer, color: "#ffffff" }); return one.draw(scene()); };
         const up: Point = [30, 22], down: Point = [30, 77], other: Point = [75, 48], out: Point = [2, 2];
@@ -100,7 +100,7 @@ describe.runIf(adapter)("a marked material", () => {
 
     it("costs nothing until there is one, and asking leaves the picture as it was", { timeout: 60_000 }, async () => {
         const one = lab(SIZE);
-        const scene = () => drawn(box("a", { ...matt("#0000ff"), layers: [layer("#ff0000", { pattern: "noise" })] }));
+        const scene = () => drawn(box("a", { ...matt("#0000ff"), layers: [layer("#ff0000", { mask: { type: "noise" } })] }));
         const plain = await one.draw(scene()), passes = one.passes();
         for (const u of [0.3, 0.5, 0.7]) await one.at(u, 0.5);
         expect(await one.draw(scene())).toEqual(plain);

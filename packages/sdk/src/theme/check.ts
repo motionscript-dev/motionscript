@@ -1,3 +1,4 @@
+import { currentTheme } from "./current";
 import { resolveColors } from "./colors";
 import { mergeTheme } from "./merge";
 import { paintColor } from "./paint";
@@ -26,8 +27,9 @@ const isNumber = (value: unknown): value is number => typeof value === "number" 
  * `theme.extends` names; references are checked against the two merged. {@link compileTheme} refuses a theme
  * with any error here.
  */
-export function checkTheme(theme: Theme, options: { base?: Theme } = {}): ThemeIssue[] {
+export function checkTheme(given: Theme, options: { base?: Theme } = {}): ThemeIssue[] {
     const issues: ThemeIssue[] = [];
+    const theme = currentTheme(given);
     const error = (path: string, message: string) => issues.push({ severity: "error", path, message });
     const warn = (path: string, message: string) => issues.push({ severity: "warning", path, message });
     if (!isObject(theme)) return [{ severity: "error", path: "", message: "A theme is a JSON object." }];
@@ -149,7 +151,7 @@ function referenceIssues(theme: Theme, error: Report, warn: Report): void {
         for (const [at, props] of bags) {
             if (!isObject(props)) { error(at, "Props are an object."); continue; }
             const finish = isObject(props.finish) ? props.finish.name : props.finish;
-            if (typeof finish === "string" && finish !== "none" && !finishIds.has(finish)) error(`${at}.finish`, `"${finish}" is not in \`finishes\`.`);
+            if (typeof finish === "string" && !finishIds.has(finish)) error(`${at}.finish`, `"${finish}" is not in \`finishes\`.`);
             if (props.variant !== undefined) error(`${at}.variant`, "A style builds on no other style.");
         }
     });

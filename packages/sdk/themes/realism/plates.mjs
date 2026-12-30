@@ -77,7 +77,7 @@ const tuft = Solid.group([[0.24, 8, 0], [0.3, 22, 50], [0.2, 38, 95], [0.27, 16,
 
 export const place = lit(held([
     stage('plain', { variant: 'dusk', target: [-5, 3.1, 0], orbit: 78, elevation: 2, distance: 31 }, [
-        solid('ground', 'box3d', { variant: 'earth', width: 260, height: 1, depth: 260, y: -0.5, shadow: 'receive' }),
+        solid('ground', 'box3d', { variant: 'earth', width: 260, height: 1, depth: 260, y: -0.5, shadow: { cast: false } }),
         solid('grass', 'scatter3d', {
             on: Solid.box({ width: 80, height: 0.02, depth: 80 }), part: 'top', things: { geometry: tuft, fill: '#FFFFFF', roughness: 0.8, material: { subsurface: { color: '#D8F06A', radius: 0.002 } } },
             count: 190000, mask: { circle: [0, 0], radius: 34, soft: 12 }, colors: ['#75783A', '#8C8745', '#A39A58'], colorVariation: 0.3, size: [0.45, 1.05], tilt: 14, seed: 4,

@@ -1,4 +1,3 @@
-import { STUDIO_LAYOUTS } from '@/render3d/studio';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { component3d } from '@/components/factory/component3d';
 import { Types } from '@/components/factory/types';
@@ -38,15 +37,15 @@ describe('shader builders', () => {
         const shader = { source, ...WGSL, uniforms: { density: 3 } };
         const inputs = { uniforms: { density: 3 } };
         expect(Mat.volume(source, { ...inputs, steps: 32 })).toEqual({ type: 'volume', ...shader, steps: 32 });
-        expect(Env.shader(source, { ...inputs, intensity: 2, background: true })).toEqual({ shader, intensity: 2, background: true });
-        expect(Fog.volume(source, { ...inputs, steps: 24, reach: 90 })).toEqual({ shader, steps: 24, reach: 90 });
+        expect(Env.shader(source, { ...inputs, intensity: 2, background: true })).toEqual({ type: 'shader', ...shader, intensity: 2, background: true });
+        expect(Fog.volume(source, { ...inputs, steps: 24, reach: 90 })).toEqual({ type: 'volume', ...shader, steps: 24, reach: 90 });
         expect(Post.shader(source, inputs)).toEqual({ type: 'shader', ...shader });
     });
 
     it('builds what is not a shader as today’s plain settings', () => {
-        expect(Env.studio({ intensity: 0.5, floor: 'red' })).toEqual({ studio: { ...STUDIO_LAYOUTS.product, floor: 'red' }, intensity: 0.5 });
-        expect(Fog.linear({ color: 'white', near: 2, far: 9 })).toEqual({ color: 'white', near: 2, far: 9 });
-        expect(Fog.exp({ density: 0.1 })).toEqual({ density: 0.1 });
+        expect(Env.studio({ intensity: 0.5, floor: 'red' })).toEqual({ type: 'studio', intensity: 0.5, floor: 'red' });
+        expect(Fog.distance({ color: 'white', near: 2, far: 9 })).toEqual({ type: 'distance', color: 'white', near: 2, far: 9 });
+        expect(Fog.thick({ density: 0.1 })).toEqual({ type: 'thick', density: 0.1 });
         expect(Post.bloom({ threshold: 1, strength: 0.6 })).toEqual({ type: 'bloom', threshold: 1, strength: 0.6 });
     });
 

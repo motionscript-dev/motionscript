@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Env, Graphics3D, Mat, Post, type AssetManifest, type CompositionDocument, type Material3D, type NodeConstructor, type RenderIssue } from "@motionscript/core";
+import { Env, environmentData3D, Graphics3D, Mat, Post, type AssetManifest, type CompositionDocument, type Environment3D, type Material3D, type NodeConstructor, type RenderIssue } from "@motionscript/core";
 import { component3d } from "@motionscript/core/sdk";
 import { comp, node } from "./document.fixtures";
 import { AMBER_HDR, DRACO_QUAD, MESHOPT_QUAD, SKINNED_QUAD } from "./models-3d.fixtures";
 import { createBrowserEngine } from "../src/engine";
 
 /** Files a 3D scene reads (models and panoramas) and the post passes of its own, in a browser. */
+
+/** `to`, half of the way there from `from`. */
+const between = (from: Environment3D, to: Environment3D) => ({ ...environmentData3D(to)!, blend: { from: environmentData3D(from)!, amount: 0.5 } }) as unknown as Environment3D;
 
 const VIEWPORT = { width: 96, height: 64 };
 const FPS = 10;
@@ -20,7 +23,7 @@ async function open(draw: (ctx: { environment(e: unknown): void; light(l: unknow
     const document_: CompositionDocument = comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
-            node("view", "canvas3d", { width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, distance: 4, fov: 45, tone: "none", environment: { type: "none" }, shadows: "off", ...stage }, null, 1),
+            node("view", "canvas3d", { width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, distance: 4, fov: 45, tone: null, environment: null, shadows: false, ...stage }, null, 1),
             node("it", "probe", {}, "view"),
         ] as never,
         [],
@@ -113,7 +116,7 @@ describe("a panorama", () => {
     it("leaves no texture behind when it changes", async () => {
         const live = count();
         const sky = Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(0.5); }"), picture = Env.image(AMBER_HDR), studio = Env.studio();
-        const turns = [studio, picture, sky, { ...picture, blend: { from: studio, amount: 0.5 } }, { ...Env.studio({ layout: "rim" }), blend: { from: studio, amount: 0.5 } }, null];
+        const turns = [studio, picture, sky, between(studio, picture), between(studio, Env.studio({ layout: "rim" })), null];
         const scene = await open((ctx) => {
             const frame = Math.round(ctx.time.elapsed * FPS);
             ctx.environment(ctx.declaring ? picture : turns[Math.floor(frame / 3)] ?? null);
@@ -136,7 +139,7 @@ describe("a panorama", () => {
         const labelled = (label: string) => [...live].filter((t) => t.label === label).length;
         const picture = Env.image(AMBER_HDR);
         // The map between two is as large as the larger: a studio's is larger than a small picture's.
-        const large = { ...picture, blend: { from: Env.studio(), amount: 0.5 } }, small = { ...picture, blend: { from: { ...picture, rotation: [0, 90, 0] as [number, number, number] }, amount: 0.5 } };
+        const large = between(Env.studio(), picture), small = between({ ...picture, rotation: [0, 90, 0] }, picture);
         const scene = await open((ctx) => {
             const frame = Math.round(ctx.time.elapsed * FPS);
             ctx.environment(ctx.declaring || frame === 0 ? picture : frame % 2 ? large : small);

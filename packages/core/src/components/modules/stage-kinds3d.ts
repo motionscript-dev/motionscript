@@ -5,12 +5,14 @@ import type { Removed } from "@/document/prop-evolution";
 import { CAMERA_FITS } from "@/render3d/camera";
 import { COLOR, fitting3D, FLAG, misfit3D, namedFit, numberFit, POINT, shown3D, TEXT, type Fit3D, type Fits3D } from "@/render3d/fits3d";
 import { lightingIssue3D } from "@/render3d/lighting";
+import { isShadows3D } from "@/render3d/scene-settings";
+import { toneIssue3D } from "@/render3d/tone";
 import { STUDIO_LAYOUT_NAMES, type StudioPanel3D } from "@/render3d/studio";
 
-/** The kinds of environment a stage can have, in the order a host offers them. `none` is the lack of one. */
+/** The kinds of environment a stage can have, in the order a host offers them; `null` is the lack of one. */
 export const STAGE_ENVIRONMENT_TYPES = ["studio", "image", "shader"] as const;
 
-/** The kinds of fog a stage can have, in the order a host offers them. `none` is the lack of one. */
+/** The kinds of fog a stage can have, in the order a host offers them; `null` is the lack of one. */
 export const STAGE_FOG_TYPES = ["distance", "thick", "volume"] as const;
 
 /** The passes a stage can run, in the order a host offers them. */
@@ -20,19 +22,17 @@ export const STAGE_POST_TYPES = ["bloom", "outline", "ssr", "shader"] as const;
 const SHADER_FIELDS = ["source", "language", "contract", "uniforms", "textures", "buffers", "shaderId"] as const;
 
 /** Every environment kind's fields besides `type`; a shader sky also takes the shader's. */
-export const STAGE_ENVIRONMENT_FIELDS: Readonly<Record<(typeof STAGE_ENVIRONMENT_TYPES)[number] | "none", readonly string[]>> = {
+export const STAGE_ENVIRONMENT_FIELDS: Readonly<Record<(typeof STAGE_ENVIRONMENT_TYPES)[number], readonly string[]>> = {
     studio: ["intensity", "rotation", "background", "blur", "layout", "panels", "floor", "backdrop"],
-    image: ["intensity", "rotation", "background", "blur", "src", "sun"],
+    image: ["intensity", "rotation", "background", "blur", "src", "faces", "sun"],
     shader: ["intensity", "rotation", "background", "blur", ...SHADER_FIELDS],
-    none: [],
 };
 
 /** Every fog kind's fields besides `type`. */
-export const STAGE_FOG_FIELDS: Readonly<Record<(typeof STAGE_FOG_TYPES)[number] | "none", readonly string[]>> = {
+export const STAGE_FOG_FIELDS: Readonly<Record<(typeof STAGE_FOG_TYPES)[number], readonly string[]>> = {
     distance: ["color", "near", "far"],
     thick: ["color", "density"],
     volume: ["steps", "reach", ...SHADER_FIELDS],
-    none: [],
 };
 
 /** Each pass's own fields besides `type`. A shader pass takes a shader's. */
@@ -48,13 +48,14 @@ const AMOUNT = numberFit({ least: 0 }), LENGTH = numberFit({ least: 0 }, "metres
 /** What each field of an environment, a fog or a post pass has to be; a name means one thing in all of them. */
 export const STAGE_FIELD_FITS: Fits3D = {
     intensity: AMOUNT, strength: AMOUNT, radius: AMOUNT, threshold: AMOUNT, thickness: AMOUNT, density: AMOUNT,
-    rotation: numberFit({}, "degrees"),
+    rotation: { takes: (v) => POINT.takes(v), says: "degrees about the vertical axis, or [x, y, z] about all three" },
     blur: SHARE,
     near: LENGTH, far: LENGTH,
     reach: numberFit({ above: 0 }, "metres"),
     steps: numberFit({ least: 1 }),
     background: FLAG, sun: FLAG,
     color: COLOR, floor: COLOR, backdrop: COLOR,
+    faces: { takes: (v) => Array.isArray(v) && v.length === 6 && v.every(TEXT.takes), says: "the six pictures of a cube: +X, −X, +Y, −Y, +Z, −Z" },
     layout: namedFit(STUDIO_LAYOUT_NAMES),
     src: TEXT, source: TEXT,
 };
@@ -70,7 +71,6 @@ export const PANEL_FITS: Fits3D = {
     softness: SHARE,
 };
 
-const SHADOWS = ["off", "low", "medium", "high"];
 const ALL_AROUND = { orbit: CAMERA_FITS.orbit, elevation: CAMERA_FITS.elevation, distance: CAMERA_FITS.distance, target: CAMERA_FITS.target };
 
 /** `panels` as a studio paints them: without those that have no place or size, and with the defaults of what is written wrong. */
@@ -91,16 +91,12 @@ const ENTRY_FITS: Fits3D = {
         says: "what is sharp: a distance in metres, above 0, a point, [x, y, z], or the `id` of a 3D node",
     },
     projection: namedFit(["perspective", "orthographic"]),
-    shadows: {
-        takes: (v) => typeof v === "boolean" || SHADOWS.includes(v as string) || (typeof v === "object" && Object.entries(v as object).every(([key, own]) => key === "enabled" || (key === "quality" && SHADOWS.slice(1).includes(own)))),
-        says: `true, false or ${namedFit(SHADOWS).says}`,
-    },
+    shadows: { takes: isShadows3D, says: 'true, false or `{ quality: "low" }`, "medium" (the default) or "high"' },
     ground: { takes: (v) => typeof v === "boolean" || Number.isFinite(v), says: "true, false or the height it lies at, in metres" },
     indirect: {
         takes: (v) => typeof v === "boolean" || (typeof v === "object" && v !== null && Object.entries(v).every(([key, own]) => Object.hasOwn(INDIRECT_FITS, key) && misfit3D(INDIRECT_FITS[key], own) === undefined)),
         says: "true, false or `{ strength, reach, bounce }`: a strength and a bounce of 0 or more, 1 as it would be, and a reach of 0 or more, in metres",
     },
-    tone: namedFit(["neutral", "agx", "aces", "reinhard", "cineon", "linear", "none"]),
     exposure: numberFit({ least: -10, most: 10 }, "stops, 1 twice as bright"),
     shutter: numberFit({ least: 0, most: 720 }, "degrees, 180 a film camera's"),
     lights: { takes: Array.isArray, says: 'a list, `[{ type: "sun" }]`' },
@@ -116,7 +112,7 @@ const notOf = (types: readonly string[], instead: string) => (value: unknown): s
     const type = (value as { type?: unknown } | null)?.type as string;
     // A blend is a tween's own value.
     if (value === null || types.includes(type) || type === "blend") return undefined;
-    if (type !== undefined && !/fill|gradient|solid|color/i.test(String(type))) return `its \`type\` is one of ${types.join(", ")}, not ${shown3D(type)}.`;
+    if (type !== undefined && !/fill|gradient|solid|color/i.test(String(type))) return `its \`type\` is one of ${types.join(", ")}, not ${shown3D(type)}${type === "none" ? ": none is `null`" : ""}.`;
     return `it is an object with a \`type\`, one of ${types.join(", ")}: ${instead}.`;
 };
 
@@ -125,6 +121,7 @@ export const STAGE_REMOVED: Readonly<Record<string, Removed>> = {
     ...Object.fromEntries(Object.entries(ENTRY_FITS).map(([key, fit]) => [key, wrongEntry(fit)])),
     aperture: "it is `fStop`, as a lens says it: 1.4 blurs all but the subject, 16 hardly anything.",
     lighting: lightingIssue3D,
+    tone: toneIssue3D,
     environment: notOf(Object.keys(STAGE_ENVIRONMENT_FIELDS), '`{ type: "image", src: "sky.hdr" }` for a picture'),
     fog: notOf(Object.keys(STAGE_FOG_FIELDS), '`{ type: "distance", color: "#c8d4e0", near: 8, far: 30 }` for what a colour did'),
 };

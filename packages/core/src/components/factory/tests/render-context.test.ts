@@ -45,7 +45,7 @@ describe("a 3D component whose render throws", () => {
         key: "broken",
         render: (ctx) => {
             ctx.draw(new Graphics3D().box());
-            ctx.fog("#fff");
+            ctx.fog({ type: "distance", color: "#fff" });
             throw new Error("no such shape");
         },
     });

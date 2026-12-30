@@ -156,7 +156,7 @@ export const PieChart = component2d({
       }) as unknown as Node2D,
     ]
     const position = state.style.legend
-    if (position !== "none") {
+    if (position !== null) {
       const side = position === "right"
       const legend = new PieLegend({
         slices,
@@ -172,7 +172,7 @@ export const PieChart = component2d({
       else parts.push(legend)
     }
     const row = new Rect({
-      flow: position === "right" || position === "none" ? "horizontal" : "vertical",
+      flow: position === "right" || position === null ? "horizontal" : "vertical",
       width: "fill",
       height: "fill",
       gap: state.gap,

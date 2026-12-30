@@ -138,7 +138,7 @@ describe('Effects builders', () => {
                 axis: 'both',
                 original: 'behind',
                 blend: 'screen',
-                tint: 'none',
+                tint: null,
                 color: 'white',
                 colors: ['white', '#ffa640'],
                 stops: [0, 1],
@@ -457,7 +457,7 @@ describe('Effects builders — roadmap effects', () => {
 
     it('bitCrush defaults to 3 bits per channel with no palette', () => {
         expect([...Effects.bitCrush()]).toEqual([
-            { type: 'bitCrush', bits: 3, palette: 'none', amount: 1 },
+            { type: 'bitCrush', bits: 3, palette: null, amount: 1 },
         ]);
     });
 

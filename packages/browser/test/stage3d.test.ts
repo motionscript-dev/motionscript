@@ -21,12 +21,12 @@ const Bent = component3d({ key: "bent", render: (ctx) => ctx.draw(new Graphics3D
 const registry = new Registry({ nodes: { gate: Gate, bent: Bent } as unknown as Record<string, NodeConstructor> });
 
 const scene: CompositionDocument = comp([
-    node("view", "canvas3d", { environment: { type: "none" }, shadows: "off", ground: false, width: 200, height: 100, orbit: 90, elevation: 0, distance: 6, fov: 45, target: [0, 1, 0] }),
+    node("view", "canvas3d", { environment: null, shadows: false, ground: false, width: 200, height: 100, orbit: 90, elevation: 0, distance: 6, fov: 45, target: [0, 1, 0] }),
     node("model", "gate", {}, "view"),
 ] as never);
 
 const lit: CompositionDocument = comp([
-    node("view", "canvas3d", { environment: { type: "none" }, lights: [{ type: "ambient", intensity: 1 }], shadows: "off", ground: false, width: 200, height: 100, orbit: 90, elevation: 0, distance: 6, fov: 45, target: [0, 1, 0] }),
+    node("view", "canvas3d", { environment: null, lights: [{ type: "ambient", intensity: 1 }], shadows: false, ground: false, width: 200, height: 100, orbit: 90, elevation: 0, distance: 6, fov: 45, target: [0, 1, 0] }),
     node("model", "gate", {}, "view"),
 ] as never);
 

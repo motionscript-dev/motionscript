@@ -32,6 +32,7 @@ export type {
 export { compileTheme } from "./theme/compile";
 export type { CompileThemeOptions } from "./theme/compile";
 export { checkTheme } from "./theme/check";
+export { currentTheme } from "./theme/current";
 export { mergeTheme } from "./theme/merge";
 export { aliasTarget } from "./theme/colors";
 export { slugId } from "./theme/slug";

@@ -1,5 +1,6 @@
 import { WGSL_CONTRACT } from "@/attributes/shape/shaders/language";
-import { normalizeUniforms, type ShaderUniformRecord } from "@/attributes/shape/shaders/uniforms";
+import type { ShaderTexture } from "@/attributes/shape/fill/implementations/shader";
+import { normalizeUniforms, type ShaderUniform, type ShaderUniformRecord } from "@/attributes/shape/shaders/uniforms";
 import type { GpuBufferRef3D, GpuTextureRef3D } from "./gpu";
 import type { Texture3D } from "./texture";
 
@@ -26,6 +27,35 @@ export interface ShaderSource3D extends ShaderInputs3D {
     language: "wgsl";
     /** The WGSL contract it is written against (`WGSL_CONTRACT`). */
     contract: 1;
+}
+
+/**
+ * A WGSL program as a document holds it, in the shape a shader fill has: the source, its uniforms, the images it
+ * samples, as a list or by name, and the library row it came from (carried, never read). What a builder made is one too.
+ */
+export interface StageShader3D {
+    source: string;
+    uniforms?: ShaderUniformRecord | readonly ShaderUniform[] | ShaderUniforms3D;
+    textures?: readonly ShaderTexture[] | ShaderInputs3D["textures"];
+    buffers?: ShaderInputs3D["buffers"];
+    shaderId?: string;
+}
+
+/** What a 3D builder takes beside the source. */
+export function shaderOptions(shader: StageShader3D): ShaderOptions3D {
+    const { textures, buffers } = shader;
+    const images = Array.isArray(textures)
+        ? Object.fromEntries((textures as readonly ShaderTexture[]).filter(({ name, src }) => name && src).map(({ name, src }) => [name, src]))
+        : (textures as ShaderInputs3D["textures"]) ?? {};
+    return {
+        uniforms: normalizeUniforms((shader.uniforms ?? {}) as ShaderUniformRecord),
+        ...(Object.keys(images).length > 0 && { textures: images }),
+        ...(buffers && { buffers }),
+    };
+}
+
+export function hasSource(shader: { readonly source?: unknown }): boolean {
+    return typeof shader.source === "string" && shader.source.trim() !== "";
 }
 
 /** Bindings a shader may name of each kind: what one WebGPU stage is guaranteed. */

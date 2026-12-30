@@ -43,7 +43,7 @@ async function open(floor: Floor, stage: Record<string, unknown> = {}) {
     const document_: CompositionDocument = comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#000000" }),
-            node("view", "canvas3d", { shadows: "off", width: "fill", height: "fill", fill: [], orbit: 20, elevation: 14, distance: 7, fov: 45, ...stage }, null, 1),
+            node("view", "canvas3d", { shadows: false, width: "fill", height: "fill", fill: [], orbit: 20, elevation: 14, distance: 7, fov: 45, ...stage }, null, 1),
             node("it", "room", {}, "view"),
         ] as never,
         [{ target: "view", args: { orbit: 70, elevation: 28 }, duration: 2 }],
@@ -154,7 +154,7 @@ describe("3D reflections", () => {
 
     it("reports a mirror on a surface that is not flat", async () => {
         const ball = component3d({ key: "room", render: (ctx) => ctx.draw(new Graphics3D().sphere({ radius: 1, material: { mirror: {} } })) });
-        const document_: CompositionDocument = comp([node("view", "canvas3d", { shadows: "off", width: "fill", height: "fill" }), node("it", "room", {}, "view")] as never, [], 1);
+        const document_: CompositionDocument = comp([node("view", "canvas3d", { shadows: false, width: "fill", height: "fill" }), node("it", "room", {}, "view")] as never, [], 1);
         const engine = await createBrowserEngine({ viewport: VIEWPORT, fps: FPS, manifest: MANIFEST, nodes: { room: ball as NodeConstructor } });
         const session = engine.open({ document: document_, viewport: VIEWPORT, fps: FPS });
         cleanup.push(() => { session.dispose(); engine.dispose(); });
