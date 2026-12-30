@@ -95,6 +95,16 @@ describe("a Graphics2D drawn again", () => {
         for (const scale of [1, 1.3, 1.31, 4]) right((c) => c.draw(g.scale(scale, { x: 0, y: 0 })));
     });
 
+    it("draws shapes a little apart as a fresh drawing at that scale does", () => {
+        const g = new Graphics2D();
+        for (let i = 0; i < TILES; i++) g.rect({ x: i * 11, width: 10, height: 20 });
+        g.fill("red");
+        settle(g);
+        for (const scale of [1, 1.9, 2.1, 9, 2.1, 1.9, 0.5]) right((c) => c.draw(g.scale(scale, { x: 0, y: 0 })));
+        settle(g);
+        for (const scale of [9, 1]) right((c) => c.draw(g.scale(scale, { x: 0, y: 0 })));
+    });
+
     it("measures a fill over the frame by where it is seen", () => {
         const fill = Fills.linearGradient(["red", "blue"], { space: "global" });
         const g = tiles(undefined, () => fill);

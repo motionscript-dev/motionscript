@@ -60,10 +60,19 @@ export class MissingKinds extends Set<string> {
 const SHAPE_OPS = new Set(["rect", "ellipse", "path", "line", "polygon", "polygram", "text"]);
 type LeafProps = Parameters<Doc["pathNode"]>[1];
 
+const isWhole = (s: ShapeOut) => s.opacity === undefined || s.opacity === 1;
 const isSolid = (f: unknown) => (f as { type?: string }).type === "solid";
 /** Placed by the shape's bounds alone, so it can be measured from the shape's own corner. */
 const isPlaced = (f: unknown) => PLACED.has((f as { type?: string }).type!);
 const PLACED = new Set(["image", "linear-gradient", "radial-gradient", "conic-gradient"]);
+
+/** Device px between shapes that share no pixel, their soft edges included. */
+const PIXELS_APART = 2;
+
+/** Device px per unit along the axis that has fewer; 0 in perspective. */
+const leastScale = (m: Xform) => (isProjective(m) ? 0 : Math.min(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])));
+
+const isWithin = ([from, to]: readonly [number, number], m: Xform) => (from === 0 && to === Infinity) || (from <= leastScale(m) && leastScale(m) < to);
 
 /** `box` grown by `d` (shrunk when negative), each rounded corner with it; null where that is no longer the offset outline. */
 function offsetBox(box: NativeShape, d: number): NativeShape | null {
@@ -73,6 +82,24 @@ function offsetBox(box: NativeShape, d: number): NativeShape | null {
     if (box.kind === "ellipse") return { ...box, x: box.x - d, y: box.y - d, w, h };
     if (box.radii.some((r) => r > 0 && !(r + d > 0))) return null;
     return { ...box, x: box.x - d, y: box.y - d, w, h, radii: box.radii.map((r) => (r > 0 ? r + d : 0)) as NativeShape["radii"] };
+}
+
+/** The least distance between any two boxes, no further than `far`; 0 where two touch. */
+function apart(boxes: NativeShape[], far: number): number {
+    const open: NativeShape[] = [];
+    let least = far;
+    for (const b of boxes.slice().sort((p, q) => p.x - q.x)) {
+        let n = 0;
+        for (const a of open) {
+            if (a.x + a.w + least <= b.x) continue;
+            open[n++] = a;
+            least = Math.min(least, Math.max(b.x - a.x - a.w, b.y - a.y - a.h, a.y - b.y - b.h));
+            if (!(least > 0)) return 0;
+        }
+        open.length = n;
+        open.push(b);
+    }
+    return least;
 }
 
 /** What a paint covers: one path, or a compound's members (a boolean result). */
@@ -279,6 +306,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     private worldAlpha = 1;
     // The current surface: shapes chained before a paint, as ShapeHandler.
     private shapes: ShapeOut[] = [];
+    /** The device scales, from and up to, at which what is being drawn is drawn this way (`ownShapes`). */
+    private atScales: [number, number] = [0, Infinity];
     private painted = false;
     private shadows: ShadowResolved[] = [];
 
@@ -539,7 +568,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         }
         const theme = activeTheme();
         const same = last !== null && saysStill(ops, last.note);
-        if (same && last.alpha === this.worldAlpha && last.theme === theme && (!last.device || sameXform(last.device, this.device())) && this.doc.again(this.cur, last.nodes)) {
+        if (same && last.alpha === this.worldAlpha && last.theme === theme && (!last.device || sameXform(last.device, this.device())) && isWithin(last.scales, this.device()) && this.doc.again(this.cur, last.nodes)) {
             this.shapes = [...last.shapes];
             this.painted = last.painted;
             this.shadows = last.shadows;
@@ -551,6 +580,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         const group = this.doc.group(this.cur);
         this.stack.push(group);
         this.readsDevice = this.readsFrame = false;
+        this.atScales = [0, Infinity];
         this.keeps = true;
         try {
             this.replay(ops as any[]);
@@ -561,7 +591,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         this.stack.pop();
         const made = nodes.slice(from);
         const again = !this.readsFrame && this.missing.added === missed && timeless(made);
-        this.kept.set(ops, again ? { note, theme, alpha: this.worldAlpha, device, nodes: made, shapes: [...this.shapes], painted: this.painted, shadows: this.shadows } : null);
+        this.kept.set(ops, again ? { note, theme, alpha: this.worldAlpha, device, scales: this.atScales, nodes: made, shapes: [...this.shapes], painted: this.painted, shadows: this.shadows } : null);
     }
 
     private replay(ops: any[]): void {
@@ -630,8 +660,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
      */
     private byShapeOpacity(paint: () => void): void {
         const shapes = this.shapes;
+        if (shapes.every(isWhole)) return paint();
         const levels = [...new Set(shapes.map((s) => s.opacity ?? 1))];
-        if (levels.length === 0 || (levels.length === 1 && levels[0] === 1)) return paint();
         const alpha = this.worldAlpha;
         const shadows = this.shadows;
         try {
@@ -808,42 +838,70 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     }
 
     /**
-     * One rect or ellipse with no shadow to cast, drawn as the renderer's own
-     * shape. An image or gradient is measured from the shape's corner, so equal
+     * The shapes as the renderer's own where each may be painted by itself: one, or several unturned ones so far apart,
+     * `reach` round them included, that no pixel holds two. Several drawn as one outline cost every pixel between them.
+     */
+    private ownShapes(reach: number): NativeShape[] | null {
+        const { shapes } = this;
+        if (shapes.length === 1) return shapes[0].native ? [shapes[0].native] : null;
+        if (!shapes.length || !shapes.every((s) => s.native && !s.native.turn)) return null;
+        const reads = this.readsDevice, scale = leastScale(this.device());
+        if (!(scale > 0)) return null;
+        this.readsDevice = reads;
+        const boxes = shapes.map((s) => s.native!);
+        const gap = apart(boxes, 2 * reach + (4 * PIXELS_APART) / scale) - 2 * reach;
+        if (!(gap > 0)) return null;
+        const needs = PIXELS_APART / gap, at = this.atScales;
+        if (scale >= needs) at[0] = Math.max(at[0], needs);
+        else at[1] = Math.min(at[1], needs);
+        return scale >= needs ? boxes : null;
+    }
+
+    /**
+     * Rects and ellipses with no shadow to cast, drawn as the renderer's own
+     * shapes. An image or gradient is measured from the shape's corner, so equal
      * boxes share one paint wherever they are; on a turned shape, which it does
      * not turn with, it stays a path's.
      */
     private fillNative(layers: ReturnType<typeof fillOps.resolve>): boolean {
-        const shape = this.shapes.length === 1 ? this.shapes[0] : null;
-        const box = shape?.native;
-        if (!shape || !box || this.inVectorMask || this.shadows.length || !layers.every((f) => isSolid(f) || (isPlaced(f) && !box.turn))) return false;
+        if (this.inVectorMask || this.shadows.length) return false;
+        const several = this.shapes.length > 1;
+        if (several && !layers.every((f) => isSolid(f) && this.blendOf(f) === "normal")) return false;
+        const boxes = this.ownShapes(0);
+        if (!boxes || !(several || layers.every((f) => isSolid(f) || (isPlaced(f) && !boxes[0].turn)))) return false;
+        const [{ w, h }] = boxes;
         for (const f of layers) {
-            const paint = fillPaint(f, [0, 0, Math.fround(box.w), Math.fround(box.h)], this.missing, this.assets);
-            if (paint) this.native(this.cur, box, { fill: paint, opacity: this.worldAlpha * ((f as any).opacity ?? 1), blend: this.blendOf(f) });
+            const paint = fillPaint(f, [0, 0, Math.fround(w), Math.fround(h)], this.missing, this.assets);
+            if (!paint) continue;
+            const props = { fill: paint, opacity: this.worldAlpha * ((f as any).opacity ?? 1), blend: this.blendOf(f) };
+            for (const box of boxes) this.native(this.cur, box, props);
         }
         return true;
     }
 
     /**
-     * An undashed solid stroke round one rect, or round a circle (an ellipse's
-     * offset outline is no ellipse), drawn as the renderer's own shape. Biased by
+     * An undashed solid stroke round rects, or round circles (an ellipse's
+     * offset outline is no ellipse), drawn as the renderer's own shapes. Biased by
      * `align`, the band is a centred stroke round the shape offset by
      * align·weight/2, which stays exact while no rounded corner shrinks away. The
      * renderer keeps a square corner sharp, which is a miter join.
      */
     private strokeNative(st: ReturnType<typeof strokeOps.resolve>[number], thin: number, scale: number, dev: Xform): boolean {
-        const shape = this.shapes.length === 1 ? this.shapes[0] : null;
-        const native = shape?.native;
-        // Only an outline along the pixels sits on their edges.
-        const intWidth = native?.turn ? -1 : thin;
+        if ((st.dash?.length ?? 0) > 0 || !st.fill.every(isSolid)) return false;
+        const several = this.shapes.length > 1;
+        // Only one outline, along the pixels, sits on their edges: several are one figure.
+        const intWidth = several || this.shapes[0]?.native?.turn ? -1 : thin;
         const weight = intWidth > 0 ? intWidth / scale : st.weight;
-        if (!shape || !native || weight <= 0 || (st.dash?.length ?? 0) > 0 || !st.fill.every(isSolid)) return false;
-        if (native.kind === "ellipse" && Math.abs(native.w - native.h) > 1e-3) return false;
-        if (native.kind === "rect" && native.radii.some((r) => r === 0) && (st.join !== "miter" || !(st.miterLimit >= Math.SQRT2))) return false;
+        if (weight <= 0) return false;
         const a = Math.max(-1, Math.min(1, st.align ?? 0));
-        const box = offsetBox(native, (a * weight) / 2);
-        if (!box) return false;
-        const b = shape.bounds!;
+        if (several && !st.fill.every((f) => this.blendOf(f) === "normal")) return false;
+        const boxes = this.ownShapes(((1 + a) * weight) / 2)?.map((native) => {
+            if (native.kind === "ellipse" && Math.abs(native.w - native.h) > 1e-3) return null;
+            if (native.kind === "rect" && native.radii.some((r) => r === 0) && (st.join !== "miter" || !(st.miterLimit >= Math.SQRT2))) return null;
+            return offsetBox(native, (a * weight) / 2);
+        });
+        if (!boxes || !boxes.every((box) => box !== null)) return false;
+        const b = this.shapes[0].bounds!;
         // As the path's points hold the box: in 32-bit floats.
         const snapM = this.snapBounds([Math.fround(b[0]), Math.fround(b[1]), Math.fround(b[2]), Math.fround(b[3])], intWidth, dev);
         const parent = snapM ? this.doc.group(this.cur, { transform: snapM }) : this.cur;
@@ -852,7 +910,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             if (!paint) continue;
             const stroke = { paint, width: weight, join: st.join as never, cap: st.cap as never, miter: st.miterLimit };
             // As the path route: an aligned band keeps the normal blend.
-            this.native(parent, box, { opacity: this.worldAlpha * ((f as any).opacity ?? 1), stroke, ...(a === 0 && { blend: this.blendOf(f) }) });
+            for (const box of boxes) this.native(parent, box, { opacity: this.worldAlpha * ((f as any).opacity ?? 1), stroke, ...(a === 0 && { blend: this.blendOf(f) }) });
         }
         return true;
     }

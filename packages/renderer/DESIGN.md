@@ -1021,7 +1021,9 @@ Pieces, all under `web/src/adapter/`:
     unturned shape (measured from its corner, so equal boxes share a paint);
   - or the stroke is solid and undashed, round a rect (a square corner only
     with a miter join) or a circle;
-  - and it is the only shape in its paint.
+  - and it is the only shape in its paint, or (one solid paint, normal blend) they are all unturned and at least 2
+    device px apart, strokes included: one outline of shapes far apart costs every pixel between them. That hangs on the
+    scale, so a kept drawing holds for the scales at which the answer is the same (`atScales`).
 
   A biased stroke draws as a centred one round the offset box. Everything else
   is a path. The edge pixels this changes are in

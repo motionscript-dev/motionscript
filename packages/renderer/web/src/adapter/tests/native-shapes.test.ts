@@ -71,9 +71,18 @@ describe("a rect or ellipse drawn as the renderer's own shape", () => {
             ["a partial sweep", g().ellipse({ width: 20, height: 20, sweep: 90 }).fill("red")],
             ["an angled corner", g().rect({ width: 20, height: 20, cornerRadius: 4, cornerStyle: "angled" }).fill("red")],
             ["a radius past half the short side", g().rect({ width: 100, height: 20, cornerRadius: { topLeft: 18, topRight: 0, bottomRight: 0, bottomLeft: 2 } }).fill("red")],
-            ["two shapes painted together", g().rect({ width: 20, height: 20 }).ellipse({ x: 30, width: 20, height: 20 }).fill("red")],
+            ["two shapes that overlap", g().rect({ width: 20, height: 20 }).ellipse({ x: 15, width: 20, height: 20 }).fill("red")],
+            ["two shapes that touch", g().rect({ width: 20, height: 20 }).rect({ x: 20, width: 20, height: 20 }).fill("red")],
+            ["shapes apart under one gradient", g().rect({ width: 20, height: 20 }).rect({ x: 60, width: 20, height: 20 }).fill(Fills.linearGradient(["red", "blue"]))],
+            ["shapes whose strokes overlap", g().rect({ width: 20, height: 20 }).rect({ x: 26, width: 20, height: 20 }).stroke({ fill: "red", weight: 8, align: "center" } as never)],
         ];
         for (const [what, graphics] of cases) expectPaths(graphics, what);
+    });
+
+    it("paints several shapes apart from each other as one each", () => {
+        const three = () => new Graphics2D().rect({ width: 20, height: 20 }).ellipse({ x: 30, width: 20, height: 20 }).rect({ y: 30, width: 20, height: 20, cornerRadius: 3 });
+        expect(kinds(three().fill("red"))).toEqual(["rect", "ellipse", "rect"]);
+        expect(kinds(three().stroke({ fill: "red", weight: 2, align: "center" } as never))).toEqual(["rect", "ellipse", "rect"]);
     });
 
     it("strokes a rect centred at its width, and a biased band round the offset rect", () => {

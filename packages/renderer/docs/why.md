@@ -56,7 +56,8 @@ A rect or ellipse the primitive draws exactly is sent as a rect or ellipse node 
 - or a whole ellipse;
 - filled with solids, images and gradients, or outlined with a solid;
 - turned or not, though an image or gradient does not turn with its shape, so a turned one keeps those as a path;
-- no shadow on a fill, and no dash on a stroke.
+- no shadow on a fill, and no dash on a stroke;
+- alone in its paint, or apart from the others in it (see below).
 
 A stroke only goes native round a rect (a square corner needs a miter join) or a circle. An ellipse's offset outline is not an ellipse. Everything else stays a path, as before.
 
@@ -71,6 +72,7 @@ A stroke only goes native round a rect (a square corner needs a miter join) or a
   - the lane passes within its thresholds, so its baselines were not re-recorded.
 - Small shapes move most: on 2–5 px dots nearly every pixel is an edge, and about 7.5% of such a frame changes by ~13 levels on average.
 - Turned shapes, images and gradients joined on 2026-12-30, compared with the same shapes drawn eight times larger and averaged down. 500 turned boxes are off by 0.5 levels (root mean square) where the path route was off by 3.1, nearly all of it at rounded corners, whose flattened outline cuts them short. 10,000 of them take about a sixth of the time.
+- Several under one paint joined the same day, where no pixel holds two of them. As one outline, 24 bars across a 1080p canvas cost every pixel between them: 0.37 ms of GPU time, against 0.06 as bars. Closer than 2 device px they stay one outline, since two soft edges in a pixel would add up differently.
 - An image or gradient is measured from the box's own corner, so a wall of equal tiles showing the same photo shares one paint.
 - Widening the native route further (shadows have the renderer's closed-form rrect shadow) changes more edges, and needs the same comparison: exact per-pixel, against the path route, not the e2e lane's tolerance.
 

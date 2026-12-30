@@ -42,8 +42,15 @@ export const SHAPE_ALIGNMENT_KEYS: AlignmentKey[] = [
     "topCenter", "bottomCenter", "centerLeft", "centerRight",
 ];
 
+/** The first alignment a descriptor is placed by. */
+function alignmentKeyOf(descriptor: object): AlignmentKey | undefined {
+    for (const k of SHAPE_ALIGNMENT_KEYS) if ((descriptor as Record<string, unknown>)[k] !== undefined) return k;
+    return undefined;
+}
+
 /** Validates a descriptor's alignment usage like `alignmentOps.validateProps`, also rejecting `x`/`y`. Throws on more than one alignment, or an alignment combined with `pivot`, `x` or `y`. */
 export function validateShapeAlignmentProps(descriptor: Record<string, unknown>): void {
+    if (alignmentKeyOf(descriptor) === undefined) return;
     const present = SHAPE_ALIGNMENT_KEYS.filter(k => descriptor[k] !== undefined);
     if (present.length > 1) {
         throw new Error(`Cannot set multiple shape alignment props at once: ${present.join(", ")}`);
@@ -59,7 +66,7 @@ export function validateShapeAlignmentProps(descriptor: Record<string, unknown>)
 /** Drops the input-only alignment keys so a `{ ...descriptor }` spread doesn't leak them onto the resolved `*State` (its x/y/pivot already carry their effect). Shallow copy. */
 export function stripShapeAlignmentKeys<T extends object>(descriptor: T): Omit<T, keyof ShapeAlignmentInput> {
     const out = { ...descriptor } as Record<string, unknown>;
-    for (const k of SHAPE_ALIGNMENT_KEYS) delete out[k];
+    for (const k of SHAPE_ALIGNMENT_KEYS) if (k in out) delete out[k];
     return out as Omit<T, keyof ShapeAlignmentInput>;
 }
 
@@ -75,10 +82,9 @@ export function resolveShapeAlignment(
     width: number,
     height: number,
 ): { x: number; y: number; pivot: Alignment } {
-    validateShapeAlignmentProps(descriptor as Record<string, unknown>);
-
-    const alignmentKey = SHAPE_ALIGNMENT_KEYS.find(k => (descriptor as Record<string, unknown>)[k] !== undefined);
+    const alignmentKey = alignmentKeyOf(descriptor);
     if (alignmentKey) {
+        validateShapeAlignmentProps(descriptor as Record<string, unknown>);
         const target = (descriptor as Record<string, Vector2>)[alignmentKey];
         const a = alignmentOps.resolve(alignmentKey); // normalised [-1,1], y-up
         return {
@@ -108,8 +114,7 @@ export function resolvePivotPosition<T extends Partial<ShapeState> & ShapeAlignm
     width: number,
     height: number,
 ): T {
-    const alignmentKey = SHAPE_ALIGNMENT_KEYS.find(k => (descriptor as Record<string, unknown>)[k] !== undefined);
-    if (alignmentKey || descriptor.pivot === undefined) return descriptor;
+    if (descriptor.pivot === undefined || alignmentKeyOf(descriptor)) return descriptor;
 
     const a = alignmentOps.resolve(descriptor.pivot); // normalised [-1,1], y-up
     if (a.x === 0 && a.y === 0) return descriptor;

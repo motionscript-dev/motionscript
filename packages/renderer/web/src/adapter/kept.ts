@@ -13,6 +13,8 @@ export interface KeptDrawing {
     alpha: number;
     /** Set where a node depends on it: the device transform it was drawn under. */
     device: Xform | null;
+    /** The device scales, from and up to, at which it is drawn the same way. */
+    scales: readonly [number, number];
     /** Its group first, then all in it, their ids in a row. */
     nodes: Node[];
     /** The surface it left, which a paint in the next drawing goes on. */
