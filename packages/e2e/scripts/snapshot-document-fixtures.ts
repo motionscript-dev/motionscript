@@ -154,7 +154,7 @@ const fills = [
             textStyle,
             row('text', { text: 'Hello', fill: 'ink', fontSize: '=[size]', effects: [{ type: 'glow', radius: 6 }] }, textStyle.id),
             row('text', { text: 'Rich text', runs: [{ start: 5, end: 9, fontWeight: 700 }] }, theme.id),
-            row('number', { value: 1234.5, format: 'currency', fractionDigits: 2 }, theme.id),
+            row('number', { value: 1234.5, format: { type: 'currency', fractionDigits: 2 } }, theme.id),
             row('rect', { width: 60, height: 60, fill: 'card', blend: 'multiply', opacity: 0.8, effects: [{ type: 'blur', radius: 4 }] }, group.id),
         ],
     };
