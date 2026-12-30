@@ -1,10 +1,11 @@
 //! Render pipelines, by what a draw needs of one.
 
+use super::drawn::flags;
 use super::*;
 use crate::programs::Program3D;
 use crate::trimmed::trimmed;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PipeKey {
     pub(super) lines: bool,
     /// 0 none, 1 back, 2 front.
@@ -200,7 +201,20 @@ fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
     if blend > 2 { Some(wgpu::BlendState { color: keep, alpha: keep }) } else { blend_state(blend) }
 }
 
+// Every draw looks its pipeline up by this.
+impl std::hash::Hash for PipeKey {
+    fn hash<H: std::hash::Hasher>(&self, to: &mut H) {
+        (flags(&self.flags()), self.cull, self.blend, self.into, self.bias, self.shape).hash(to);
+    }
+}
+
 impl PipeKey {
+    /// All it says yes or no to, in the order `read_key` has them.
+    pub(super) fn flags(&self) -> [bool; 26] {
+        let PipeKey { lines, cw, depth_write, depth_test, background, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, cull: _, blend: _, into: _, bias: _, shape: _ } = *self;
+        [lines, cw, depth_write, depth_test, background, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts]
+    }
+
     fn switches(self) -> Switches {
         let PipeKey { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, shape, .. } = self;
         Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, copies: shape.copies }

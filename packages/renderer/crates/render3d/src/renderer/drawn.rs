@@ -60,7 +60,7 @@ fn place<T: PartialEq>(all: &[T], one: &T) -> Option<u32> {
     all.iter().position(|a| a == one).map(|i| i as u32)
 }
 
-fn flags(all: &[bool]) -> u32 {
+pub(super) fn flags(all: &[bool]) -> u32 {
     all.iter().enumerate().map(|(i, on)| (*on as u32) << i).sum()
 }
 
@@ -78,10 +78,9 @@ fn read_shape(w: &mut Words) -> Option<VertexShape> {
 }
 
 fn write_key(k: &PipeKey, out: &mut Vec<u32>) {
-    let PipeKey { lines, cull, cw, blend, depth_write, depth_test, background, into, bias, shape, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts } = *k;
-    out.push(flags(&[lines, cw, depth_write, depth_test, background, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts]));
-    out.extend([cull as u32, blend as u32, place(&PASSES, &into).unwrap_or(0), bias.0 as u32, bias.1]);
-    write_shape(&shape, out);
+    out.push(flags(&k.flags()));
+    out.extend([k.cull as u32, k.blend as u32, place(&PASSES, &k.into).unwrap_or(0), k.bias.0 as u32, k.bias.1]);
+    write_shape(&k.shape, out);
 }
 
 fn read_key(w: &mut Words) -> Option<PipeKey> {
