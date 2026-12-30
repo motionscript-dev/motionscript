@@ -153,7 +153,7 @@ fn fs_panels(@builtin(position) pos: vec4<f32>) -> Panels {
         if (most[slot] > 0.0) {
             let q = panel_of(slot, light, world.xyz);
             let off = panel_off(slot, light);
-            let got = panel_rays(q, light, lit_normal, nth_of(texel), 64, 1.0, off, off, exp2(FOUND - least[slot]), min(1.1 * exp2(most[slot] - FOUND), q.most), TILE_RAYS, vec2<f32>(0.0));
+            let got = panel_rays(q, light, lit_normal, nth_of(texel), 64, off, exp2(FOUND - least[slot]), min(1.1 * exp2(most[slot] - FOUND), q.most), TILE_RAYS, vec2<f32>(0.0), 0.0).all;
             if (got.y > 0.0) {
                 out.seen = at_slot(out.seen, slot, got.x / got.y);
                 out.sharp = at_slot(out.sharp, slot, got.z / got.y);

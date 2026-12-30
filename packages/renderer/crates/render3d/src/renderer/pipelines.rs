@@ -388,7 +388,7 @@ impl Shared3D {
     }
 
     fn telling(&self, label: &str, source: String) -> wgpu::ShaderModule {
-        self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(source.into()) })
+        crate::programs::module_of(&self.device, label, source.into())
     }
 
     fn telling_module(&self, asked: Told, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {

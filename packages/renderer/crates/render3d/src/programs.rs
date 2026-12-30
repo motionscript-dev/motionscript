@@ -118,6 +118,14 @@ pub struct Program3D {
 /// The programs a device's scenes draw with, by the id the host gave them.
 pub type Programs3D = HashMap<u32, Rc<Program3D>>;
 
+/// A module of the materials'. Natively wgpu counts the turns of every loop, lest one never ends: over a third of what FXC takes to
+/// compile a surface in the light of a soft box.
+pub(crate) fn module_of(device: &wgpu::Device, label: &str, wgsl: std::borrow::Cow<'_, str>) -> wgpu::ShaderModule {
+    let checks = wgpu::ShaderRuntimeChecks { force_loop_bounding: false, ..wgpu::ShaderRuntimeChecks::checked() };
+    // SAFETY: every loop ends. The renderer's own do, and an author's are on a budget (`guard_loops` in `user_shader.rs`).
+    unsafe { device.create_shader_module_trusted(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(wgsl) }, checks) }
+}
+
 impl Program3D {
     pub fn new(device: &wgpu::Device, source: ProgramSource) -> Program3D {
         let compute = matches!(source.kind, KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL);
@@ -191,7 +199,7 @@ impl Program3D {
             if !cfg!(target_arch = "wasm32") && !wgsl.contains("@id(") {
                 wgsl = without_overrides(&wgsl).into();
             }
-            device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("user-3d"), source: wgpu::ShaderSource::Wgsl(wgsl) })
+            module_of(device, "user-3d", wgsl)
         })
     }
 

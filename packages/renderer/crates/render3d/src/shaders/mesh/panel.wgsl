@@ -9,6 +9,8 @@ const RAYS: i32 = 6;
 const LONE_RAYS: i32 = 8;
 // How much nearer to the face each step along one is.
 const PACE: f32 = 1.8;
+// More of them than cross the largest map.
+const STEPS: i32 = 24;
 // The same for the looks around that say where rays are needed.
 const GLANCES: i32 = 5;
 const GLANCE: f32 = 2.6;
@@ -150,20 +152,29 @@ fn panel_looks(p: Panel, frag: vec2<f32>) -> vec3<f32> {
 }
 
 // How much of the light over the rays comes, how much would, and how sharply the rest is cut off: one over how many `lit_pixel` each blurs to
-// both sides, at most 1, or one ray past something close would speak for all. The rays go over `part` of the panel around `off` from its
-// map's own point. `middle`: how far from that point the panel's middle is. `least` and `most`: how near to the light what hides it is.
-fn panel_rays(p: Panel, light: LightU, n: vec3<f32>, mine: i32, pixels: i32, part: f32, off: vec2<f32>, middle: vec2<f32>, least: f32, most: f32, rays: i32, turn: vec2<f32>) -> vec3<f32> {
-    var sums = vec3<f32>(0.0);
-    let end = max(least * 0.8, 1.0);
-    let close = select(1e9, p.size * CLOSE / part, part < 1.0);
-    for (var i = 0; i < rays; i = i + 1) {
-        let point = ray_point(mine, pixels, i, rays, turn);
-        let o = point.xy * part + off;
+// both sides, at most 1, or one ray past something close would speak for all.
+struct Rays {
+    // Over all of the panel,
+    all: vec3<f32>,
+    // and over `part` of it around the map's own point, where that is over 0.
+    around: vec3<f32>,
+}
+
+// `off`: how far from its map's own point the panel's middle is. `least` and `most`: how near to the light what hides it is. One loop for
+// both sums, as a compiler writes this out wherever it is called: it is most of what a soft box takes to compile.
+fn panel_rays(p: Panel, light: LightU, n: vec3<f32>, mine: i32, pixels: i32, off: vec2<f32>, least: f32, most: f32, rays: i32, turn: vec2<f32>, part: f32) -> Rays {
+    var sums = Rays(vec3<f32>(0.0), vec3<f32>(0.0));
+    for (var i = 0; i < select(rays, 2 * rays, part > 0.0); i = i + 1) {
+        let around = i >= rays;
+        let end = max(select(least, min(1.0 / part, most), around) * 0.8, 1.0);
+        let close = select(1e9, p.size * CLOSE / part, around && part < 1.0);
+        let point = ray_point(mine, pixels, select(i, i - rays, around), rays, turn);
+        let o = select(point.xy + off, point.xy * part, around);
         let to = p.middle + light.direction.xyz * o.x + light.ground.xyz * o.y;
         let square = dot(to, to);
         let sends = max(dot(to, n), 0.0) * max(dot(to, p.back), 0.0) / (square * square);
         // A part of it may reach past its edge.
-        if (sends > 0.0 && all(abs(o - middle) < vec2<f32>(1.0001))) {
+        if (sends > 0.0 && all(abs(o - off) < vec2<f32>(1.0001))) {
             // A bump still faces some of it that the face it is on doesn't.
             var lit = saturate(4.0 * dot(to, lit_normal) / max(dot(to, n), 1e-12));
             let on = p.shape * o;
@@ -171,7 +182,7 @@ fn panel_rays(p: Panel, light: LightU, n: vec3<f32>, mine: i32, pixels: i32, par
             var w = most * pow(PACE, 0.5 - point.z);
             var under = select(w * THICK, 1e9, most >= p.most);
             var edge = 0.0;
-            loop {
+            for (var step = 0; step < STEPS; step = step + 1) {
                 let last = w < end;
                 let hides = hides_at(p, on * min(w, p.most));
                 if (hides > select(w * THIN, 0.0, last) && (hides <= under || hides > close)) {
@@ -187,7 +198,12 @@ fn panel_rays(p: Panel, light: LightU, n: vec3<f32>, mine: i32, pixels: i32, par
                 w = w / PACE;
                 under = w * THICK;
             }
-            sums = sums + sends * vec3<f32>(lit, 1.0, edge);
+            let sent = sends * vec3<f32>(lit, 1.0, edge);
+            if (around) {
+                sums.around = sums.around + sent;
+            } else {
+                sums.all = sums.all + sent;
+            }
         }
     }
     return sums;
@@ -206,25 +222,29 @@ fn panel_off(slot: i32, light: LightU) -> vec2<f32> {
         dot(to, light.ground.xyz) / dot(light.ground.xyz, light.ground.xyz));
 }
 
-// What one of an export's samples adds. Each has a map seen from another point of the panel, but the light comes from all of it in
+// How much of the panel's light comes, and how much would: from `least` to `most` of the way to it, over `rays`. One of an export's
+// samples is looked at whole. Each has a map seen from another point of the panel, but the light comes from all of it in
 // every one: it guesses at the whole panel, and takes back what is wrong with that by what it sees of the part around its point.
-fn panel_sample(light: LightU, n: vec3<f32>, frag: vec2<f32>, flux: f32, p: Panel, off: vec2<f32>) -> f32 {
+fn panel_seen(light: LightU, n: vec3<f32>, frag: vec2<f32>, flux: f32, p: Panel, off: vec2<f32>, least: f32, most: f32, rays: i32) -> vec2<f32> {
     let slot = i32(light.info.y);
-    let part = frame.shadows[slot].at.w;
-    let rays = clamp(i32(round(8.0 * part)), 2, RAYS);
-    // Each sample has points of its own.
-    let turn = fract(off * vec2<f32>(5.31, 7.77));
-    if (hides_at(p, vec2<f32>(0.0)) * part > p.size * CLOSE) {
-        return 0.0;
+    let sample = frame.shadows[slot].info.w == SHARP;
+    let part = select(0.0, frame.shadows[slot].at.w, sample);
+    if (sample && hides_at(p, vec2<f32>(0.0)) * part > p.size * CLOSE) {
+        return vec2<f32>(0.0, 1.0);
     }
-    let all = panel_rays(p, light, n, of_quad(frag), 4, 1.0, off, off, 1.0, max(p.most, 1.0), rays, turn);
-    let guess = all.x / max(all.y, 1e-20);
+    let count = select(rays, clamp(i32(round(8.0 * part)), 2, RAYS), sample);
+    // Each sample has points of its own.
+    let turn = select(quad_noise(frag), fract(off * vec2<f32>(5.31, 7.77)), sample);
+    let got = panel_rays(p, light, n, of_quad(frag), 4, off, select(least, 1.0, sample), select(most, max(p.most, 1.0), sample), count, turn, part);
+    if (!sample) {
+        return got.all.xy;
+    }
+    let guess = got.all.x / max(got.all.y, 1e-20);
     // What is around that point sends more or less than the rest. Over all samples that evens out, and only how they differ from this
     // one's guess is left to them.
-    let around = panel_rays(p, light, n, of_quad(frag), 4, part, vec2<f32>(0.0), off, min(1.0 / part, max(p.most, 1.0)), max(p.most, 1.0), rays, turn);
     let area = 4.0 * length(cross(light.direction.xyz, light.ground.xyz));
-    let share = area / (f32(rays) * PI * max(flux, 1e-6) * frame.shadow_layers[p.layer].blend.x);
-    return max(guess + (around.x - guess * around.y) * share, 0.0);
+    let share = area / (f32(count) * PI * max(flux, 1e-6) * frame.shadow_layers[p.layer].blend.x);
+    return vec2<f32>(max(guess + (got.around.x - guess * got.around.y) * share, 0.0), 1.0);
 }
 
 // How far the shadow is asked for from off the surface (`raise_face`, 0-1), where the pictures don't have it.
@@ -272,20 +292,17 @@ fn panel_shadow(light: LightU, world: vec3<f32>, n: vec3<f32>, frag: vec2<f32>, 
     var got = 1.0;
     var blurs = 0.0;
     if (wanted) {
-        if (frame.shadows[slot].info.w == SHARP) {
-            got = panel_sample(light, n, frag, flux, p, off);
-        } else if (count > 0.0 || thorough) {
-            if (count >= f32(GLANCES) + 0.99) {
+        let sample = frame.shadows[slot].info.w == SHARP;
+        if (sample || count > 0.0 || thorough) {
+            if (!sample && count >= f32(GLANCES) + 0.99) {
                 got = 0.0;
             } else {
                 // All of a shadow is looked for where nothing was found: it has no edge there.
                 let none = count == 0.0;
-                let all = panel_rays(p, light, n, of_quad(frag), 4, 1.0, off, off, select(exp2(-ends.x), 1.0, none), select(min(1.1 * exp2(ends.y), p.most), max(p.most, 1.0), none), select(RAYS, 2, none), quad_noise(frag));
+                let all = panel_seen(light, n, frag, flux, p, off, select(exp2(-ends.x), 1.0, none), select(min(1.1 * exp2(ends.y), p.most), max(p.most, 1.0), none), select(RAYS, 2, none));
                 // One look that finds something among all of them says little: a shadow begins there, and doesn't jump in.
-                got = mix(1.0, (all.x + 1e-20) / (all.y + 1e-20), select(saturate(2.0 * count), 1.0, thorough));
+                got = select(mix(1.0, (all.x + 1e-20) / (all.y + 1e-20), select(saturate(2.0 * count), 1.0, thorough)), all.x, sample);
             }
-        }
-        if (frame.shadows[slot].info.w == SHARP || count > 0.0 || thorough) {
             blurs = saturate(0.25 * p.most * p.texel / max(lit_pixel, 1e-12) - 1.0);
         }
     }
@@ -293,9 +310,9 @@ fn panel_shadow(light: LightU, world: vec3<f32>, n: vec3<f32>, frag: vec2<f32>, 
     return mix(mix(got, all.x / max(all.y, 1e-6), blurs), picture.x, picture.y);
 }
 
-// How much of a light of any kind gets there. `bands` for toon.
+// How much of a light of any kind gets there, but of a soft box on a lit surface: `panel_shadow` says that. `bands` for toon.
 fn light_shadow(light: LightU, world: vec3<f32>, n: vec3<f32>, frag: vec2<f32>, bands: bool, wanted: bool) -> f32 {
-    if (AREA && light.info.x == 5.0) {
+    if (AREA && !LIT && light.info.x == 5.0) {
         let from_panel = panel_light(light, world);
         let seen = panel_shadow(light, world, n, frag, dot(from_panel.xyz, n) * from_panel.w, wanted);
         // Its own far side: bands are drawn there as they are.
@@ -312,10 +329,8 @@ fn own_light_shadow(light: LightU, world: vec3<f32>, n: vec3<f32>, frag: vec2<f3
         let off = panel_off(slot, light);
         let p = panel_of(slot, light, world);
         var seen = 1.0;
-        if (frame.shadows[slot].info.w == SHARP) {
-            seen = panel_sample(light, n, frag, dot(from_panel.xyz, n) * from_panel.w, p, off);
-        } else if (p.most > 0.5) {
-            let all = panel_rays(p, light, n, of_quad(frag), 4, 1.0, off, off, 1.0, max(p.most, 1.0), LONE_RAYS, quad_noise(frag));
+        if (frame.shadows[slot].info.w == SHARP || p.most > 0.5) {
+            let all = panel_seen(light, n, frag, dot(from_panel.xyz, n) * from_panel.w, p, off, 1.0, max(p.most, 1.0), LONE_RAYS);
             seen = select(1.0, all.x / all.y, all.y > 0.0);
         }
         return select(seen, mix(1.0, seen, saturate(4.0 * dot(lit_normal, from_panel.xyz))), bands);

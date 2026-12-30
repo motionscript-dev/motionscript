@@ -95,6 +95,26 @@ The same machine, Chrome, nothing in the driver's cache, before and after turn a
 
 A frame takes as long as before, or a little less.
 
+### Natively on Direct3D 12
+
+wgpu picks Vulkan on this card, where the driver compiles. On D3D12, and always in software on Windows (WARP), FXC does, far slower. A cup
+with a coat between two soft boxes, 640x360, the whole command (`motionscript still`):
+
+| | Before the split | Now |
+|---|---|---|
+| in software | 38 s, and the cup black | 15 s |
+| the card on D3D12 | 30 s | 9 s |
+| the card on Vulkan | 1.5 s | 1.5 s |
+
+- WARP fails on a surface's shader that is too long: black, or it draws for minutes without an end. Seen at 7100 instructions of FXC's and at
+  8700, never up to 6300. It is not the shader: the card draws the same one right on D3D12, and WARP still didn't end with the source's open
+  loops on a count. The cup's is 3700 now. A coat in the light of a soft box with moved vertices, noise, pictures from three sides, a hidden
+  repeat and cuts, all on one surface, is still too long for it; either half of them is not.
+- A soft box's rays (`panel_rays`) were written out six times: once for each of three calls, and all again in `light_shadow`, which a lit surface
+  never asks for a soft box. Once now.
+- wgpu counts the turns of every loop, lest one never ends: over a third of FXC's time. The renderer's end by themselves and an
+  author's are on a budget, so theirs go without (`module_of` in `programs.rs`).
+
 ## Where an author's light goes
 
 Each is asked for from one place, for a hook to take over:
