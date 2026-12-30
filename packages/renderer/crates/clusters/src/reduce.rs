@@ -102,6 +102,7 @@ pub struct Reducer {
     /// As the tile has it.
     point: Vec<V3>,
     kind: Vec<u8>,
+    inside: Vec<bool>,
     line: Vec<[u16; 2]>,
     quadric: Vec<Quadric>,
     wide: Vec<f32>,
@@ -116,6 +117,8 @@ pub struct Reducer {
     marks: u32,
     /// Squared distance, triangle, and which it is.
     found: Vec<(f32, u16, Sample)>,
+    /// Spheres about the triangles that are left.
+    holds: Vec<[f32; 4]>,
     order: Vec<u64>,
     /// Per triangle that is left where its samples start.
     kept_from: Vec<u16>,
@@ -256,6 +259,10 @@ impl Reducer {
 
     /// What moving each place costs, and which edges are to be kept.
     fn edges(&mut self) {
+        self.inside.clear();
+        for i in 0..self.p.len() as u16 {
+            self.inside.push(self.closed(i));
+        }
         for i in 0..self.tris.len() {
             let t = self.tris[i];
             let at = t.map(|v| self.at[v as usize]);
@@ -271,7 +278,7 @@ impl Reducer {
             for k in 0..3 {
                 let l = (k + 1) % 3;
                 let (a, b) = (at[k], at[l]);
-                if self.kind[a as usize] == STILL && self.kind[b as usize] == STILL {
+                if self.inside[a as usize] || self.inside[b as usize] || self.kind[a as usize] == STILL && self.kind[b as usize] == STILL {
                     continue;
                 }
                 // The triangles on the other side, and whether another has this side too.
@@ -313,6 +320,25 @@ impl Reducer {
                 self.kind[i] = STILL;
             }
         }
+    }
+
+    /// Whether the triangles around a place are plainly one fan, with nothing to keep: each vertex that one of them has
+    /// next, another has last. False says nothing.
+    fn closed(&self, p: u16) -> bool {
+        let around = self.around(p);
+        let Some(own) = around.first().map(|c| self.from(*c)[0]) else { return false };
+        let (mut sum, mut nexts) = (0u32, 0u64);
+        let mix = |v: u16| (v as u32 + 1).wrapping_mul(0x9e37_79b1);
+        for c in around {
+            let [v, next, last] = self.from(*c);
+            let bit = 1 << (next & 63);
+            if v != own || nexts & bit != 0 {
+                return false;
+            }
+            nexts |= bit;
+            sum = sum.wrapping_add(mix(next) ^ mix(next) >> 15).wrapping_sub(mix(last) ^ mix(last) >> 15);
+        }
+        sum == 0
     }
 
     fn keep(&mut self, a: u16, b: u16) {
@@ -520,6 +546,7 @@ impl Reducer {
         }
         let mut found = std::mem::take(&mut self.found);
         found.clear();
+        self.holds.clear();
         let gone = (0..self.p.len()).filter(|i| self.went[*i] as usize != *i).map(|i| (self.p[i], i as u16, self.point[i]));
         let by = 1.0 / size;
         let before = samples.iter().map(|s| (sub(s.p, middle).map(|v| v * by), self.place_of[s.at as usize], s.p));
@@ -528,10 +555,20 @@ impl Reducer {
         for (p, at, own) in before.chain(gone) {
             let (mut far, mut tri, mut at) = self.near(p, self.went[at as usize], most);
             if far > most {
+                if self.holds.is_empty() {
+                    self.holds.extend(self.tris.iter().map(|t| around(t.map(|v| self.p[self.at[v as usize] as usize]))));
+                }
+                let mut reach = far.sqrt();
                 for (i, t) in self.tris.iter().enumerate() {
+                    let [x, y, z, r] = self.holds[i];
+                    let d = sub(p, [x, y, z]);
+                    if dot(d, d) > (reach + r) * (reach + r) {
+                        continue;
+                    }
                     let d = from_triangle(p, t.map(|v| self.p[self.at[v as usize] as usize]));
                     if d < far {
                         (far, tri, at) = (d, i as u16, self.at[t[0] as usize]);
+                        reach = far.sqrt();
                     }
                 }
                 most = most.max(far);
@@ -616,6 +653,12 @@ impl Reducer {
         }
         (best, tri, at)
     }
+}
+
+fn around([a, b, c]: [V3; 3]) -> [f32; 4] {
+    let m = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) * (1.0 / 3.0));
+    let r = [a, b, c].map(|v| sub(v, m)).map(|d| dot(d, d)).into_iter().fold(0.0, f32::max);
+    [m[0], m[1], m[2], r.sqrt() * 1.000_01]
 }
 
 /// Squared distance.
