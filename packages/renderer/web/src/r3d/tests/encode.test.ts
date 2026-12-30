@@ -257,7 +257,7 @@ describe("what a mesh was given that it can't use", () => {
         const [a, b, c] = [sheet(1), sheet(2), sheet(3)];
         const of = (...sheets: ReturnType<typeof sheet>[]) => {
             const g = new Graphics3D();
-            for (const s of sheets) g.mesh(s, { material: Mat.lit({ shading: "unlit" }) });
+            for (const s of sheets) g.mesh(s, { material: Mat.lit({ lighting: { type: "unlit" } }) });
             const s = new Scene3D();
             s.draw(g);
             return s;

@@ -307,8 +307,8 @@ pub struct Draw {
     pub instance_colors: Vec<Vec3>,
     /// The list its copies are in, in place of the two above, where the renderer keeps it (v27).
     pub list: Option<u32>,
-    /// Its `instances` were draws of their own (`gather.rs`), each a body by itself.
-    pub gathered: bool,
+    /// Where its `instances` were draws of their own (`gather.rs`), each a body by itself: the op and the order of each.
+    pub members: Vec<(u32, u32)>,
     pub cast_shadow: Casts,
     pub receive_shadow: bool,
     pub render_order: f32,
@@ -1093,8 +1093,6 @@ fn read_program(r: &mut Reader) -> Result<GpuProgramDesc, String> {
 struct Frame {
     world: Mat4,
     visible: bool,
-    /// Which push of the stream it is, from 1.
-    scope: u32,
 }
 
 /// Decodes a scene stream (see `docs-3d-renderer.md`).
@@ -1180,8 +1178,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     })?;
 
     let count = r.u()? as usize;
-    let mut stack = vec![Frame { world: Mat4::IDENTITY, visible: true, scope: 0 }];
-    let mut scopes = 0;
+    let mut stack = vec![Frame { world: Mat4::IDENTITY, visible: true }];
     let mut gather = Gather::default();
     // Shadow flags ride on each drawable's own transform (core copies the
     // scope's onto ops that state none), so groups don't pass them down.
@@ -1193,8 +1190,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             1 => {
                 let t = Transform::read(&mut r)?;
                 let world = top.0 * t.local(&top.0, false);
-                scopes += 1;
-                stack.push(Frame { world, visible: top.1 && !t.hidden, scope: scopes });
+                stack.push(Frame { world, visible: top.1 && !t.hidden });
             }
             2 => {
                 if stack.len() > 1 {
@@ -1355,7 +1351,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     instances,
                     instance_colors,
                     list,
-                    gathered: false,
+                    members: Vec::new(),
                     cast_shadow: cast,
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),
@@ -1368,8 +1364,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     model: None,
                     copies: None,
                 });
-                let (at, scope) = (scene.draws.len() - 1, stack.last().map_or(0, |f| f.scope));
-                gather.note(at, &scene.draws[at], scope, which);
+                let at = scene.draws.len() - 1;
+                gather.note(at, &scene.draws[at], which);
                 order += 1;
             }
             11 => {
@@ -1398,7 +1394,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
                     list: None,
-                    gathered: false,
+                    members: Vec::new(),
                     cast_shadow: cast,
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),
@@ -1430,7 +1426,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
                     list: None,
-                    gathered: false,
+                    members: Vec::new(),
                     cast_shadow: Casts::No,
                     receive_shadow: false,
                     render_order: t.render_order.unwrap_or(0.0),
@@ -1491,7 +1487,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         instances: if places.len() == 1 { Vec::new() } else { places },
                         instance_colors: Vec::new(),
                     list: None,
-                    gathered: false,
+                    members: Vec::new(),
                         cast_shadow: cast,
                         receive_shadow: receive,
                         render_order: t.render_order.unwrap_or(0.0),
@@ -1560,7 +1556,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
                     list: None,
-                    gathered: false,
+                    members: Vec::new(),
                     cast_shadow: cast,
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),

@@ -38,7 +38,7 @@ function meshMaterial(mesh: object): Material3D {
     return resolveMaterialShorthand3D(defined<MaterialShorthand3D>(mesh, SHORTHAND_KEYS));
 }
 
-/** What a component with this `state` had before engine 2, and what a `to` can't change of its `material`: put it in the spec's `removed`. */
+/** What a component with this `state` has no entry for though one might look for it, and what a `to` can't change of its `material`: put it in the spec's `removed`. */
 export const removed = { ...MOVED_FROM_MESH, ...NOT_IN_A_CHANGE };
 
 /** A WGSL surface, `fn surface(in: SurfaceIn) -> Surface` or `fn shade(in: SurfaceIn) -> vec4f`, unset until given; its uniforms tween. */
@@ -161,11 +161,6 @@ export function mesh(s: MaterialState, geometry: Geometry3D | undefined): Graphi
 /** The mesh's own material, without its parts' and its finish. */
 export function whole(s: MaterialState): Material3D {
     return meshMaterial(s);
-}
-
-/** What `whole` was called in engine 1, when a mesh could have several. */
-export function single(_s: unknown): never {
-    throw new TypeError("Material has no \"single\" any more: write `Material.whole(s)`.");
 }
 
 /** A points material: the given one, or the fill's colour and picture with what a point cloud reads. */

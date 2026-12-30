@@ -1,4 +1,4 @@
-import { Axes2d, CurveArea, DropLines, FunctionPlot, RiemannSum } from '@motionscript/math';
+import { Axes2d, CurveArea, FunctionPlot, RiemannSum } from '@motionscript/math';
 import { createRef, easeInOut, el, scene } from '../doc';
 import { holdTail } from './_lib';
 
@@ -40,17 +40,15 @@ export default scene((stage) => {
                     domain: [0, 4],
                     stroke: { weight: 3, fill: '#4ade80', align: 'center', join: 'round' },
                 }),
-                el(DropLines, {
-                    on: 'functionPlot0',
-                    x: 2,
-                    axis: 'x',
-                    stroke: { weight: 3, fill: '#facc15', align: 'center' },
+                el(FunctionPlot, {
+                    expression: '(2, t)',
+                    domain: [0, 4],
+                    stroke: { weight: 3, fill: '#facc15', align: 'center', dash: [8, 6] },
                 }),
-                el(DropLines, {
-                    on: 'functionPlot0',
-                    x: 3,
-                    axis: 'x',
-                    stroke: { weight: 3, fill: '#facc15', align: 'center' },
+                el(FunctionPlot, {
+                    expression: '(3, t)',
+                    domain: [0, 3],
+                    stroke: { weight: 3, fill: '#facc15', align: 'center', dash: [8, 6] },
                 }),
             ],
         }),

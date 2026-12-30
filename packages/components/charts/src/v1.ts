@@ -1,2 +1,2 @@
-// `@motionscript/charts/v1`: the root as of v1, for components written for engine 1.
+// `@motionscript/charts/v1`: the root, under the path a custom component imports, which a later major keeps working.
 export * from ".";

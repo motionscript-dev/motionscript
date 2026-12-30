@@ -156,7 +156,7 @@ describe("the built-in post passes", () => {
     const walls = (material: Material3D) => new Graphics3D()
         .plane({ width: 20, height: 20, rotation: [-90, 0, 0], material })
         .box({ width: 2, height: 2, depth: 2, position: [0, 1, 0], material });
-    const open_ = (props: { post?: unknown; indirect?: unknown }, material: Material3D = Mat.lit({ shading: "unlit", fill: "#ffffff" })) => open((ctx) => {
+    const open_ = (props: { post?: unknown; indirect?: unknown }, material: Material3D = Mat.lit({ lighting: { type: "unlit" }, fill: "#ffffff" })) => open((ctx) => {
         // A matte white surface under it is white.
         ctx.light({ type: "ambient", intensity: 1 });
         ctx.draw(walls(material));
@@ -191,7 +191,7 @@ describe("the built-in post passes", () => {
 
     it("blur what is out of focus", async () => {
         const edge = async (focus: number) => {
-            const scene = await open((ctx) => ctx.draw(new Graphics3D().box({ width: 2, height: 8, depth: 0.1, material: Mat.lit({ shading: "unlit", fill: "#ffffff" }) })), { fStop: 1, focus });
+            const scene = await open((ctx) => ctx.draw(new Graphics3D().box({ width: 2, height: 8, depth: 0.1, material: Mat.lit({ lighting: { type: "unlit" }, fill: "#ffffff" }) })), { fStop: 1, focus });
             const at = await scene.frame(0);
             let soft = 0;
             for (let x = 0; x < 96; x++) if (at(x, 32)[0] > 30 && at(x, 32)[0] < 240) soft++;

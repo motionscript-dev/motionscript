@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Graphics3D, migrateNodeProps, Registry, Scene3D, type Solid, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
+import { Graphics3D, Registry, Scene3D, type Solid, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
 import { AssetDeclaration, ManifestAssetCatalog } from "@motionscript/core";
 import { EQUATION_KINDS, parseSpaceCurve, parseSurface, spaceCurveError, surfaceError, surfaceParams } from "../kit/equation3d";
 import { NODES } from "../nodes";
@@ -251,19 +251,6 @@ describe("a surface", () => {
             expect(bare.map((op) => op.kind)).toEqual(["mesh"]);
             expect((bare[0] as Extract<Scene3DOp, { kind: "mesh" }>).material).not.toHaveProperty("polygonOffset");
         }
-    });
-
-    it("reads what engine 1 called its paint", () => {
-        const moved = (props: Record<string, unknown>) => {
-            const { props: next, removed } = migrateNodeProps(registry, "surfacePlot3d", props);
-            return { next, removed: removed.map((note) => note.prop) };
-        };
-        expect(moved({ colorScale: ["#000000", "#ffffff"], fill: "#58a6ff", meshColor: "#ff0000", segments: 80, floorShadow: 0 })).toEqual({
-            next: { fill: [{ type: "linear-gradient", colors: ["#000000", "#ffffff"], start: { x: 0, y: -1 }, end: { x: 0, y: 1 } }], stroke: [{ fill: "#ff0000", weight: 12 }] },
-            removed: ["segments", "floorShadow"],
-        });
-        expect(moved({ colorScale: [], fill: "#58a6ff" }).next).toEqual({ fill: "#58a6ff" });
-        expect(moved({ colorScale: ["#ff0000"] }).next).toEqual({ fill: [{ type: "solid", color: "#ff0000" }] });
     });
 
     it("declares the textures it is painted with, without sampling its equation", () => {

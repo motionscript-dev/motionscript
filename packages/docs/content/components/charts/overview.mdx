@@ -16,9 +16,9 @@ npm install @motionscript/charts @motionscript/sdk
 ```
 
 ```ts title="src/project.ts"
-import { NODES } from '@motionscript/charts/v2';
+import { NODES } from '@motionscript/charts/v1';
 
-export const nodes = NODES; // [LineChart, BarChart, PieChart, RadarChart, RadialChart]
+export const nodes = NODES; // [LineChart, BarChart, PieChart, RadarChart]
 ```
 
 Importing the package registers nothing; the host hands `NODES` to the engine.

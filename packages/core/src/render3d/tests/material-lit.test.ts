@@ -12,7 +12,7 @@ const said = (material: object) => resolveLitMaterial3D(material as LitMaterial3
 describe("resolveLitMaterial3D", () => {
     it("fills in what a material leaves out", () => {
         expect(resolveLitMaterial3D({})).toMatchObject({
-            shading: "lit", roughness: 1, metalness: 0, ior: 1.5, environment: 1, flat: false,
+            lighting: { type: "realistic" }, roughness: 1, metalness: 0, ior: 1.5, environment: 1, flat: false,
             coat: { amount: 0 }, sheen: { amount: 0 }, subsurface: { amount: 0 }, glass: { amount: 0 }, brushed: { amount: 0 }, film: { amount: 0 }, mirror: { amount: 0 },
             relief: { normal: 1, occlusion: 1, height: 0, level: 0.5 }, layers: [], issues: [],
         });
@@ -76,17 +76,19 @@ describe("resolveLitMaterial3D", () => {
         expect(said({ maps: { orm: { noise: "fbm" } } })[0]).toMatch(/^maps\.orm: .*can't be a noise/);
         expect(said({ fill: "a.png", maps: { color: "b.png" } })[0]).toMatch(/^fill: .*only `fill` is drawn/);
         expect(said({ relief: { height: 0.1 } })[0]).toMatch(/^relief\.height: .*give `maps: { height/);
-        expect(said({ shading: "flat" })[0]).toMatch(/^shading: .*Facets are `flat: true`/);
-        expect(said({ shading: "unlit", coat: {} })[0]).toMatch(/^shading: .*draws no `coat`/);
-        expect(said({ ramp: "r.png" })[0]).toMatch(/^ramp: .*add `shading: "toon"`/);
+        expect(said({ lighting: "unlit" })[0]).toMatch(/^lighting: .*write `Lighting.realistic\(\)`/);
+        expect(said({ lighting: { type: "unlit", ramp: "r.png" } })[0]).toMatch(/^lighting: .*no `ramp`/);
+        expect(said({ shading: "toon" })[0]).toMatch(/^shading: .*is its `lighting`/);
+        expect(said({ lighting: { type: "unlit" }, coat: {} })[0]).toMatch(/^lighting: .*draws no `coat`/);
+        expect(said({ ramp: "r.png" })[0]).toMatch(/^ramp: .*`Lighting.toon\({ ramp }\)`/);
         expect(said({ layers: 3 })[0]).toMatch(/^layers: /);
     });
 
     it.each<[object, RegExp]>([
-        [{ shading: "unlit", emission: "#ff0000" }, /^shading: .*draws no `emission`: leave it out/],
-        [{ shading: "unlit", maps: { normal: "n.png" } }, /^shading: .*`maps\.normal`/],
-        [{ shading: "unlit", roughness: 0.2, metalness: 1, environment: 0 }, /^shading: .*`roughness`, `metalness` or `environment`/],
-        [{ shading: "toon", metalness: 1 }, /^shading: .*draws no `metalness`/],
+        [{ lighting: { type: "unlit" }, emission: "#ff0000" }, /^lighting: .*draws no `emission`: leave it out/],
+        [{ lighting: { type: "unlit" }, maps: { normal: "n.png" } }, /^lighting: .*`maps\.normal`/],
+        [{ lighting: { type: "unlit" }, roughness: 0.2, metalness: 1, environment: 0 }, /^lighting: .*`roughness`, `metalness` or `environment`/],
+        [{ lighting: { type: "toon" }, metalness: 1 }, /^lighting: .*draws no `metalness`/],
         [{ maps: { emission: "e.png" } }, /^maps\.emission: .*add `emission: "#ffffff"`/],
         [{ maps: { height: "h.png" } }, /^maps\.height: .*add `relief: \{ height: … \}`/],
         [{ relief: { normal: 2 } }, /^relief\.normal: .*add `maps: \{ normal: … \}`/],
@@ -119,7 +121,7 @@ describe("resolveLitMaterial3D", () => {
     it.each<object>([
         { glass: {} }, { glass: { tint: "red" } }, { glass: { tint: "red", thickness: 0 } }, { glass: { thickness: 0.2, tint: "rgb(200 20 20)", tintDepth: 0.1 } },
         { emission: "tomato", emissionStrength: 2 }, { maps: { orm: "orm.png" }, relief: { occlusion: 0.5 } }, { faces: "both", flat: true, wireframe: false },
-        { shading: "toon", emission: "red", maps: { orm: "orm.png", normal: "n.png" } }, { shading: "unlit", fill: [1, 0, 0, 1], maps: { color: "c.png" } }, { film: { thickness: [100, 400] } },
+        { lighting: { type: "toon" }, emission: "red", maps: { orm: "orm.png", normal: "n.png" } }, { lighting: { type: "unlit" }, fill: [1, 0, 0, 1], maps: { color: "c.png" } }, { film: { thickness: [100, 400] } },
     ])("%j is nothing to speak of", (material) => {
         expect(said(material)).toEqual([]);
     });
@@ -279,7 +281,7 @@ describe("materialProperties", () => {
     it("tells a host every value, its range and its default", () => {
         const properties = materialProperties();
         expect(properties.coat.properties!.roughness).toEqual({ kind: "number", default: 0, min: 0, max: 1, step: 0.01 });
-        expect(properties.shading).toMatchObject({ kind: "enum", options: ["lit", "toon", "unlit"] });
+        expect(properties.lighting).toMatchObject({ kind: "lighting3d" });
         expect(properties.fillSpan).toEqual({ kind: "enum", options: ["object", "side"] });
         expect(properties).not.toHaveProperty("roughness");
     });

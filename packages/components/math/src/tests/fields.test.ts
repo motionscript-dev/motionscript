@@ -6,15 +6,15 @@ import { EQUATION_KINDS } from "../kit/equation3d";
 import { fieldError, fieldParams, parseField } from "../kit/field";
 import { NODES } from "../nodes";
 import { plotArea } from "../kit/system";
-import { planeMap } from "../systems/axes2d";
-import {type NumberPlane } from "../systems/number-plane";
+import { planeMap, type Axes2d } from "../systems/axes2d";
 import { inkOf, play, scene, type Row, type Step } from "./harness";
 
 const registry = new Registry({ nodes: NODES });
 
 /** 800 × 400 with no padding: 100 px a unit both ways over [-4, 4] × [-2, 2]. */
 const FLAT = cartesianMap({ xRange: [-4, 4], yRange: [-2, 2], area: { minX: -400, maxX: 400, minY: -200, maxY: 200 } });
-const PLANE: Row = { id: "plane", type: "numberPlane", props: { width: 800, height: 400, xRange: [-4, 4], labels: false, ticks: false } };
+const GRID = { weight: 1, fill: "#3b4658", align: "center" };
+const PLANE: Row = { id: "plane", type: "axes2d", props: { width: 800, height: 400, xRange: [-4, 4], squareUnits: true, gridStroke: GRID, minorStroke: GRID, labels: false, ticks: false } };
 const AXES: Row = { id: "axes", type: "axes2d", props: { width: 800, height: 400, xRange: [-4, 4], yRange: [-2, 2], labels: false } };
 
 const near = (got: Vector2, x: number, y: number) => {
@@ -111,7 +111,7 @@ describe("a warped map", () => {
     });
 });
 
-describe("a number plane's transformation", () => {
+describe("a plane's transformation", () => {
     const dot: Row = { id: "dot", type: "rect", parentId: "plane", props: { x: 1, y: 1, width: 10, height: 10 } };
 
     it("carries everything on the plane through its matrix", () => {
@@ -123,7 +123,7 @@ describe("a number plane's transformation", () => {
         near(played.node("dot").global, 150, 100);
         played.at(1);
         near(played.node("dot").global, 200, 100);
-        const plane = played.node<NumberPlane>("plane");
+        const plane = played.node<Axes2d>("plane");
         expect(planeMap(plotArea(plane.layoutBounds, plane.padding as InsetsResolved), plane as never).xRange).toEqual([-6, 6]);
     });
 
@@ -149,13 +149,13 @@ describe("a number plane's transformation", () => {
     it("keeps itself and what is on it inside its box while it is transformed, and not otherwise", () => {
         const flat = play(scene([PLANE]));
         flat.at(0);
-        expect(flat.node<NumberPlane>("plane").clip).toBe(false);
+        expect(flat.node<Axes2d>("plane").clip).toBe(false);
         const sheared = play(scene([{ ...PLANE, props: { ...PLANE.props, matrix: [1, 1, 0, 1] } }]));
         sheared.at(0);
-        expect(sheared.node<NumberPlane>("plane").clip).toBe(true);
+        expect(sheared.node<Axes2d>("plane").clip).toBe(true);
         const open = play(scene([{ ...PLANE, props: { ...PLANE.props, matrix: [1, 1, 0, 1], clip: false } }]));
         open.at(0);
-        expect(open.node<NumberPlane>("plane").clip).toBe(false);
+        expect(open.node<Axes2d>("plane").clip).toBe(false);
     });
 
     it("leaves its flat self behind, faintly, only while it is transformed", () => {
@@ -233,37 +233,6 @@ describe("an implicit plot", () => {
         expect(hyperbola).toHaveLength(2);
         for (const run of hyperbola) for (const p of run) expect(p.x * p.y).toBeCloseTo(1, 1);
         expect(traceContour(() => NaN, [-1, 1], [-1, 1], 8, 8)).toEqual([]);
-    });
-});
-
-describe("a traced path", () => {
-    const trail = (props: Record<string, unknown>): Row => ({ id: "t", type: "tracedPath", parentId: "axes", props: { expression: "(t, t / 2)", ...props } });
-
-    it("is the curve from where its value began to where it is", () => {
-        const played = play(scene([AXES, trail({ from: -1, value: "=[v]" })], [{ type: "variableTo", targetId: "v", args: { value: 3 } }], [{ id: "v", value: -1 }]));
-        played.at(0);
-        expect(inkOf(played.node("t")).width).toBeCloseTo(0, 6);
-        played.at(0.5);
-        expect(inkOf(played.node("t"))).toMatchObject({ width: 200, height: 100 });
-        played.at(1);
-        expect(inkOf(played.node("t")).width).toBeCloseTo(400, 6);
-    });
-
-    it("is drawn on by its own command, where no variable drives it", () => {
-        const played = play(scene([AXES, trail({})], [{ type: "traceTo", targetId: "t", args: { value: 2 } }]));
-        played.at(0.5);
-        expect(inkOf(played.node("t")).width).toBeCloseTo(100, 6);
-        played.at(1);
-        expect(inkOf(played.node("t")).width).toBeCloseTo(200, 6);
-    });
-
-    it("keeps only its most recent stretch when it has a tail, whichever way the value runs", () => {
-        const forward = play(scene([AXES, trail({ value: 3, tail: 1 })]));
-        forward.at(0);
-        expect(inkOf(forward.node("t"))).toMatchObject({ x: 250, width: 100 });
-        const back = play(scene([AXES, trail({ value: -3, tail: 1 })]));
-        back.at(0);
-        expect(inkOf(back.node("t"))).toMatchObject({ x: -250, width: 100 });
     });
 });
 
@@ -372,7 +341,7 @@ describe("a field's equation", () => {
     it("is the kind a field and a plane's warp declare, so a host checks it as one", () => {
         expect(registry.describe("vectorField")!.properties!.expression.kind).toBe("fieldEquation");
         expect(registry.describe("streamLines")!.properties!.expression.kind).toBe("fieldEquation");
-        expect(registry.describe("numberPlane")!.properties!.warp.kind).toBe("fieldEquation");
+        expect(registry.describe("axes2d")!.properties!.warp.kind).toBe("fieldEquation");
         expect(EQUATION_KINDS.fieldEquation.error("(sin(y), cos(x))")).toBeNull();
         expect(EQUATION_KINDS.fieldEquation.error("sin(x)")).not.toBeNull();
     });

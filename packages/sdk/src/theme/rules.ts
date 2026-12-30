@@ -102,7 +102,7 @@ interface Ctx {
 
 /** Props that are the theme's to decide: a node setting one by hand has left the look. */
 const LOOK_KEYS = [
-    "cornerRadius", "cornerStyle", "shadow", "effects", "finish", "shading", "roughness", "metalness", "material", "surface",
+    "cornerRadius", "cornerStyle", "shadow", "effects", "finish", "lighting", "shading", "roughness", "metalness", "material", "surface",
     "lights", "environment", "tone", "post",
 ] as const;
 

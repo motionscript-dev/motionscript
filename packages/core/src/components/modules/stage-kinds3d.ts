@@ -4,6 +4,7 @@
 import type { Removed } from "@/document/prop-evolution";
 import { CAMERA_FITS } from "@/render3d/camera";
 import { COLOR, fitting3D, FLAG, misfit3D, namedFit, numberFit, POINT, shown3D, TEXT, type Fit3D, type Fits3D } from "@/render3d/fits3d";
+import { lightingIssue3D } from "@/render3d/lighting";
 import { STUDIO_LAYOUT_NAMES, type StudioPanel3D } from "@/render3d/studio";
 
 /** The kinds of environment a stage can have, in the order a host offers them. `none` is the lack of one. */
@@ -110,12 +111,11 @@ const wrongEntry = (fit: Fit3D) => (value: unknown): string | undefined => {
     return wants && `it is ${wants}, not ${shown3D(value)}.`;
 };
 
-/** What to write in place of a stage's `environment` or `fog` that is no object of a kind it knows, as a fill list was in engine 1. */
+/** What to write in place of a stage's `environment` or `fog` that is no object of a kind it knows, a colour say. */
 const notOf = (types: readonly string[], instead: string) => (value: unknown): string | undefined => {
     const type = (value as { type?: unknown } | null)?.type as string;
     // A blend is a tween's own value.
     if (value === null || types.includes(type) || type === "blend") return undefined;
-    if ((value as { preset?: unknown }).preset === "studio") return `it has no \`preset\` any more: write \`{ type: "studio" }\`.`;
     if (type !== undefined && !/fill|gradient|solid|color/i.test(String(type))) return `its \`type\` is one of ${types.join(", ")}, not ${shown3D(type)}.`;
     return `it is an object with a \`type\`, one of ${types.join(", ")}: ${instead}.`;
 };
@@ -123,14 +123,8 @@ const notOf = (types: readonly string[], instead: string) => (value: unknown): s
 /** The entries and values a 3D stage no longer takes: a spec's `removed`. */
 export const STAGE_REMOVED: Readonly<Record<string, Removed>> = {
     ...Object.fromEntries(Object.entries(ENTRY_FITS).map(([key, fit]) => [key, wrongEntry(fit)])),
-    zoom: "how far off the camera is, in metres, is `distance`; a longer `lens` sees less.",
     aperture: "it is `fStop`, as a lens says it: 1.4 blurs all but the subject, 16 hardly anything.",
-    ambientIntensity: "it is the `intensity` of an `ambient` light in `lights`: `{ type: \"ambient\", intensity: 0.15 }`.",
-    ambientColor: "it is the `color` of an `ambient` light in `lights`.",
-    keyIntensity: "it is the `intensity` of a `sun` in `lights`: `{ type: \"sun\", intensity: 0.8 }`.",
-    keyColor: "it is the `color` of a `sun` in `lights`.",
-    fogNear: "it is the `near` of a fog, `fog: { type: \"distance\", near, far }`.",
-    fogFar: "it is the `far` of a fog, `fog: { type: \"distance\", near, far }`.",
+    lighting: lightingIssue3D,
     environment: notOf(Object.keys(STAGE_ENVIRONMENT_FIELDS), '`{ type: "image", src: "sky.hdr" }` for a picture'),
     fog: notOf(Object.keys(STAGE_FOG_FIELDS), '`{ type: "distance", color: "#c8d4e0", near: 8, far: 30 }` for what a colour did'),
 };

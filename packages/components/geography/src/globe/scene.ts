@@ -234,7 +234,7 @@ export function globeSurface(s: GlobeValues, view: GlobeView, map: SurfaceTextur
         return { ...shader(finish), fallback: shader(PLAIN_FINISH) }
     }
     return s.shading === "flat"
-        ? { shading: "unlit", fill: map, toneMapped: false }
+        ? { lighting: { type: "unlit" }, fill: map, toneMapped: false }
         : { fill: map, roughness: 0.85 }
 }
 
@@ -273,7 +273,7 @@ export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void
         // Depth only: hides the far side's lines behind an ocean that shows the background.
         g3.mesh(
             Solid.sphere({ radius: view.radius * (1 - view.gap), segments }),
-            { material: { shading: "unlit", fill: [0, 0, 0, 1], opacity: 0.001, transparent: true, depthWrite: true, toneMapped: false }, renderOrder: 0 },
+            { material: { lighting: { type: "unlit" }, fill: [0, 0, 0, 1], opacity: 0.001, transparent: true, depthWrite: true, toneMapped: false }, renderOrder: 0 },
         )
     }
     const sets = lineSetsOf(s, land, own)

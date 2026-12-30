@@ -450,7 +450,7 @@ function dynamicNodesConfig() {
 }
 
 const dynamicBlobSource = `
-    const { Node2D, node } = require("motion-script");
+    const { Node2D, node } = require("@motionscript/sdk/v1");
     class Blob extends Node2D {}
     node("dynamic-blob")(Blob);
     module.exports.default = Blob;

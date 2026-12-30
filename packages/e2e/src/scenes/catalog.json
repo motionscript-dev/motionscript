@@ -2160,12 +2160,6 @@
     "description": "A box drawn on one term of a formula, then slid to another, with a brace and its label (Manim's MovingFrameBox and BraceAnnotation)"
   },
   {
-    "id": "math-moving-angle",
-    "name": "MathMovingAngle",
-    "section": "Math",
-    "description": "A line turning about a point with the angle marked and measured as it opens (Manim's MovingAngle)"
-  },
-  {
     "id": "math-surface-plot",
     "name": "MathSurfacePlot",
     "section": "Math",
@@ -2200,18 +2194,6 @@
     "name": "MathFollowingCamera",
     "section": "Math",
     "description": "A camera following a dot along a sine curve, moving in and back out (Manim's FollowingGraphCamera)"
-  },
-  {
-    "id": "math-network-graph",
-    "name": "MathNetworkGraph",
-    "section": "Math",
-    "description": "A graph in a circle rearranged as a tree and by springs, with a path coloured in (Manim's Graph and change_layout)"
-  },
-  {
-    "id": "math-sample-space",
-    "name": "MathSampleSpace",
-    "section": "Math",
-    "description": "A probability split into parts by two conditions, each part's area its probability, the cuts moving (Manim's SampleSpace)"
   },
   {
     "id": "component2d-rect",
@@ -2278,12 +2260,6 @@
     "name": "ChartRadar",
     "section": "Charts",
     "description": "Radar chart, two series over six spokes"
-  },
-  {
-    "id": "chart-radial",
-    "name": "ChartRadial",
-    "section": "Charts",
-    "description": "Radial bar chart with tracks"
   },
   {
     "id": "solid-building",

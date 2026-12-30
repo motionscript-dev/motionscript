@@ -14,7 +14,7 @@ export type { AnimatedToken, LatexMorphStrategy } from './tex/tween';
 export { Latex } from './tex/node';
 export type { LatexProps, LatexStrategies } from './tex/node';
 export {
-    drawFormula, formula, formulaFrame, formulaOf, isFormula, latexPartBounds, layoutFormula, lerpMorph, loadFormula, measureFormula, Morph, morphOf,
+    drawFormula, formula, formulaFrame, formulaOf, isFormula, latexPartBounds, layoutFormula, lerpMorph, loadFormula, measureFormula, Morph,
     partBoundsIn, settled, TYPESET, TYPESET_COMMANDS,
 } from './tex/typeset';
 export type { FormulaFrame, Morphing, TypesetValues } from './tex/typeset';
@@ -80,5 +80,3 @@ export {
 } from './kit/coords';
 export type { Matrix2, Warp } from './kit/coords';
 export { braceOutline } from './kit/brace';
-export { GRAPH_LAYOUTS, layOut } from './structures/graph-layout';
-export type { GraphEdge, GraphLayout } from './structures/graph-layout';

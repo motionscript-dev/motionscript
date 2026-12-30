@@ -254,12 +254,25 @@ impl Renderer3D {
         if !draws.staged.data.is_empty() {
             self.queue.write_buffer(&self.user_buf, 0, &draws.staged.data);
         }
+        // Of many draws of one program most bind the same.
+        let mut made: HashMap<*const Program3D, Vec<(&ShaderUse, wgpu::BindGroup)>> = HashMap::new();
         let users: Vec<Option<UserDraw>> = draws
             .pending
             .iter()
             .map(|p| {
                 let order = p.sorted.and_then(|o| self.orders.get(&o)).unwrap_or(&self.no_order);
-                let group = self.user_group(&p.program, p.shader, &self.user_buf, ENGINE_SIZE, order)?;
+                let alike = made.entry(Rc::as_ptr(&p.program)).or_default();
+                let same = |s: &ShaderUse| s.textures == p.shader.textures && s.buffers == p.shader.buffers;
+                let group = match alike.iter().rev().take(8).find(|(s, _)| p.sorted.is_none() && same(s)) {
+                    Some((_, group)) => group.clone(),
+                    None => {
+                        let group = self.user_group(&p.program, p.shader, &self.user_buf, ENGINE_SIZE, order)?;
+                        if p.sorted.is_none() {
+                            alike.push((p.shader, group.clone()));
+                        }
+                        group
+                    }
+                };
                 Some(UserDraw { program: p.program.clone(), group, params: p.params, engine: p.engine })
             })
             .collect();

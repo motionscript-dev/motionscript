@@ -377,7 +377,7 @@ function documentTheme(document: unknown, projectRoot: string): { found?: { them
     const where = file ? path.relative(projectRoot, file) : `the built-in theme "${theme.id}"`;
     const issues: CheckIssue[] = checkTheme(theme, { base }).map((issue) => ({
         severity: 'warning',
-        path: `${file ? path.relative(projectRoot, file) : `theme:${theme.id}`}${issue.path ? `#${issue.path}` : ''}`,
+        path: `${file ? path.relative(projectRoot, file).replaceAll(path.sep, '/') : `theme:${theme.id}`}${issue.path ? `#${issue.path}` : ''}`,
         message: `In ${where}: ${issue.message}`,
     }));
     if (typeof source.revision === 'number' && typeof theme.revision === 'number' && theme.revision > source.revision) {

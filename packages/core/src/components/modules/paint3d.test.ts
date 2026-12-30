@@ -30,7 +30,7 @@ function bars(op: Instances): Bar[] {
 describe("Paint3D.material", () => {
     it("makes one solid layer a colour, its alpha the opacity", () => {
         const m = Paint3D.material(fillOps.resolve("rgba(255, 0, 0, 0.5)")) as LitMaterial3D;
-        expect(m).toMatchObject({ type: "lit", shading: "unlit" });
+        expect(m).toMatchObject({ type: "lit", lighting: { type: "unlit" } });
         expect(m.fill).toEqual([1, 0, 0, 1]);
         expect(m.opacity).toBeCloseTo(0.5);
     });
@@ -41,8 +41,8 @@ describe("Paint3D.material", () => {
     });
 
     it("lights it when asked, laying extra fields over it", () => {
-        const m = Paint3D.material(fillOps.resolve("white"), { shading: "lit", roughness: 0.4, opacity: 0.5 }) as LitMaterial3D;
-        expect(m).toMatchObject({ type: "lit", shading: "lit", roughness: 0.4 });
+        const m = Paint3D.material(fillOps.resolve("white"), { lighting: { type: "realistic" }, roughness: 0.4, opacity: 0.5 }) as LitMaterial3D;
+        expect(m).toMatchObject({ type: "lit", lighting: { type: "realistic" }, roughness: 0.4 });
         expect(m.opacity).toBeCloseTo(0.5);
     });
 
@@ -54,7 +54,7 @@ describe("Paint3D.material", () => {
     });
 
     it("makes an empty fill invisible", () => {
-        expect(Paint3D.material([])).toMatchObject({ shading: "unlit", visible: false });
+        expect(Paint3D.material([])).toMatchObject({ lighting: { type: "unlit" }, visible: false });
     });
 });
 
@@ -146,7 +146,7 @@ describe("Paint3D.lines", () => {
 
     it("colours with the first solid fill, opaque unless its alpha says otherwise", () => {
         const [solid] = draw({ weight: 5, fill: "red" });
-        expect(solid!.material).toEqual({ type: "lit", shading: "unlit", fill: [1, 0, 0, 1], opacity: 1 });
+        expect(solid!.material).toEqual({ type: "lit", lighting: { type: "unlit" }, fill: [1, 0, 0, 1], opacity: 1 });
         const [faint] = draw({ weight: 5, fill: "rgba(0, 0, 255, 0.4)" });
         expect(faint!.material).toMatchObject({ fill: [0, 0, 1, 1], transparent: true, depthWrite: false });
         expect((faint!.material as { opacity: number }).opacity).toBeCloseTo(0.4);

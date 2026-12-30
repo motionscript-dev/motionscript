@@ -102,8 +102,7 @@ export const OWN_FIELDS: { readonly [K in Exclude<keyof MaterialOptions3D, Mater
     strength: share(1),
     ior: { kind: "number", default: 1.5, min: 1, max: 3, step: 0.01 },
     environment: { kind: "number", default: 1, min: 0, step: 0.05 },
-    shading: { kind: "enum", options: ["lit", "toon", "unlit"], default: "lit" },
-    ramp: picture(),
+    lighting: { kind: "other", editor: "lighting3d" },
     flat: { kind: "boolean" },
 };
 
@@ -121,7 +120,7 @@ export function materialProperties(): Record<string, PropertyEditor> {
     return { ...out, ...all(OWN_FIELDS), ...all(common) };
 }
 
-/** Where a value of the materials before engine 2 is said now; `null` where nothing drew it. */
+/** Where a value that other engines have on a material is said here; `null` where nothing draws it. */
 const MOVED: Readonly<Record<string, string | null>> = {
     map: "maps.color",
     alphaMap: "maps.opacity",
@@ -156,7 +155,6 @@ const MOVED: Readonly<Record<string, string | null>> = {
     iridescenceThicknessMax: "film.thickness",
     iridescenceThicknessRange: "film.thickness",
     iridescenceThicknessMap: "film.map",
-    gradientMap: "ramp",
     envMap: null,
     lightMap: null,
     lightMapIntensity: null,
@@ -174,8 +172,7 @@ const MOVED: Readonly<Record<string, string | null>> = {
 const SAID_DIFFERENTLY: Readonly<Record<string, string>> = {
     vertexColors: "a mesh that has colours of its own is drawn in them, so leave it out",
     color: "a surface's colour is `fill`",
-    unlit: "write `shading: \"unlit\"`",
-    toon: "write `shading: \"toon\"`",
+    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a surface answers light is its `lighting`: `Lighting.unlit()`, or `Lighting.toon({ ramp })`"])),
     shininess: "a tight highlight is a low `roughness`",
     specular: "how much a surface reflects is its `ior`, and the colour of a metal's reflections its `fill`",
     specularIntensity: "how much a surface reflects is its `ior`",
@@ -188,7 +185,7 @@ const SAID_DIFFERENTLY: Readonly<Record<string, string>> = {
 /** `a.b` as an author writes it. */
 const written = (path: string) => path.split(".").reduceRight((inside, key) => (inside ? `${key}: { ${inside} }` : key), "");
 
-/** What to write in a material in place of `key`, which it had before engine 2; `undefined` for a key it never had. */
+/** What to write in a material in place of `key`, as other engines call it; `undefined` for a key none has. */
 export function movedOption(key: string): string | undefined {
     if (key === "material") return "it is one already, so write what is in there beside its `fill`.";
     if (Object.hasOwn(SAID_DIFFERENTLY, key)) return `${SAID_DIFFERENTLY[key]}.`;
@@ -197,14 +194,13 @@ export function movedOption(key: string): string | undefined {
     return path === null ? "it drew nothing, so leave it out." : `it is now \`${written(path)}\`.`;
 }
 
-/** The entries a mesh had before engine 2, and what one might take for them, with what to write instead. A torus has a `thickness`. */
+/** What a mesh has no entry for though one might look for it, with what to write instead. A torus has a `thickness`. */
 export const MOVED_FROM_MESH: Readonly<Record<string, string>> = {
     ...Object.fromEntries(Object.entries(MOVED).filter(([key, path]) => path !== null && key !== "thickness").map(([key, path]) => [key, `it is now \`material: { ${written(path!)} }\`.`])),
     color: "a mesh's colour is its `fill`.",
     vertexColors: "a mesh that has colours of its own is drawn in them, so leave it out.",
     override: "it is now `parts`, by the same names.",
-    unlit: "write `material: { shading: \"unlit\" }`.",
-    toon: "write `material: { shading: \"toon\" }`.",
+    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a mesh answers light is its `lighting`: `Lighting.unlit()`, or `Lighting.toon({ ramp })`."])),
 };
 
 /** Everything of a material that a mesh also takes beside its `fill`, as if it stood in its `material`: all but `visible`, which is the mesh's own. */
@@ -243,7 +239,7 @@ export function unknownOfKind(material: Material3D, issue: (at: string, message:
     }
 }
 
-/** The kinds of material there were before engine 2, with what to write instead. */
+/** Kinds of material other engines have, with what to write instead. */
 export const MOVED_KINDS: Readonly<Record<string, string>> = {
     basic: "write `Mat.lit({ shading: \"unlit\", … })`",
     standard: "write `Mat.lit({ … })`",

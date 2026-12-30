@@ -11,7 +11,7 @@ Adds a soft glow to bright areas of any node. Pixels above `threshold` luminance
 ## Usage
 
 ```ts
-import { Rect, Effects } from '@motionscript/sdk/v2';
+import { Rect, Effects } from '@motionscript/sdk/v1';
 
 // Default bloom
 Rect({ effects: Effects.bloom() })
@@ -41,7 +41,7 @@ fields of the effect object it produces.
 Animate `intensity` to fade a glow on or off:
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v2';
+import { Effects } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

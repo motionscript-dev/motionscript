@@ -7,7 +7,7 @@ sidebar_position: 2
 A component's `state` is its properties. Each entry is what makes a custom node's knob behave like a built-in one: it accepts loose author input, works in a call and in a document's `props`, works with `set`, can be bound, and animates with `to`.
 
 ```ts
-import { component2d, Paint } from '@motionscript/sdk/v2';
+import { component2d, Paint } from '@motionscript/sdk/v1';
 
 export const Gauge = component2d({
   key: 'gauge',
@@ -64,7 +64,7 @@ The same is true of a resolve. Without one, `glow: 'red'` stores the string `'re
 Getting the pair right means knowing which resolve goes with which lerp, and several of those halves are internal and not exported at all. The `Types` builders pre-bake each pair, so there is one definition of every attribute's resolve and lerp and you never copy an incantation out of a built-in node.
 
 ```ts
-import { component2d, Paint, Shapes, Types } from '@motionscript/sdk/v2';
+import { component2d, Paint, Shapes, Types } from '@motionscript/sdk/v1';
 
 export const Card = component2d({
   key: 'card',
@@ -274,7 +274,7 @@ See [Commands](./commands#what-goes-where) for when to reach for one.
 A node can hand its subtree a value, and an entry below can take it when the author left it unset. `provide` returns the values, each under a context; an entry's `inherit` reads them:
 
 ```ts
-import { component2d, createContext, provides, Types, type Color } from '@motionscript/sdk/v2';
+import { component2d, createContext, provides, Types, type Color } from '@motionscript/sdk/v1';
 
 const Accent = createContext<Color>('#6990DD', 'accent');
 

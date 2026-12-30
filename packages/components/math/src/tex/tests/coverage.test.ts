@@ -137,13 +137,11 @@ describe("a formula's loader", () => {
     it("is declared for each formula a node typesets", () => {
         const rows: Row[] = [
             { id: "f", type: "latex", props: { latex: String.raw`\text{Привет}` } },
-            { id: "m", type: "latexMatrix", props: { entries: [["é"]] } },
             { id: "a", type: "axes2d", props: { width: 400, height: 300, xLabel: String.raw`$\text{été}$`, yLabel: "y" } },
         ];
         const played = play(scene(rows));
         played.at(0);
         expect(loaders(played.node("f"))).toContain(latexLoaderKey(String.raw`\text{Привет}`));
-        expect(loaders(played.node("m"))).toContain(latexLoaderKey(String.raw`\begin{bmatrix} é \end{bmatrix}`));
         expect(loaders(played.node("a"))).toEqual(["math:mathjax", latexLoaderKey(String.raw`\text{été}`)]);
     });
 

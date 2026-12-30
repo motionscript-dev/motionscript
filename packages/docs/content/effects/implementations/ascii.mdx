@@ -11,7 +11,7 @@ Divides the content into a grid of cells and replaces each cell's tone with the 
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // Default: a 12px grid, white on black, classic ASCII ramp
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.ascii() })
@@ -71,7 +71,7 @@ Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.ascii({ ink: 'black', 
 `size` and the colours interpolate. `charset`, `fontFamily` and `colored` snap at the midpoint — each changes what gets baked, and there is no meaningful halfway charset.
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

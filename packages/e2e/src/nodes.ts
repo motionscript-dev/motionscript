@@ -6,11 +6,11 @@ import { ThemedRect } from '@/components/themed-rect';
 // The kits' own nodes, not local re-implementations: nothing here needs to
 // differ from what the packages ship.
 import { Code } from '@motionscript/code';
-import { BarChart, LineChart, PieChart, RadarChart, RadialChart } from '@motionscript/charts';
+import { BarChart, LineChart, PieChart, RadarChart } from '@motionscript/charts';
 import {
-    AngleMark, Axes2d, Axes3d, CurlyBrace, CurveArea, CurvePlot3d, DropLines, EmphasisMark, FunctionPlot, Latex, NumberLine,
-    NumberPlane, PlotPoint, PlotPoint3d, PointsPlot, PolarPlane, RiemannSum, StreamLines, SurfacePlot3d, TangentLine, TracedPath, VectorArrow,
-    VectorArrow3d, VectorField, NetworkGraph, SampleSpace,
+    Axes2d, Axes3d, CurlyBrace, CurveArea, CurvePlot3d, EmphasisMark, FunctionPlot, Latex, NumberLine,
+    PlotPoint, PlotPoint3d, PointsPlot, PolarPlane, RiemannSum, StreamLines, SurfacePlot3d, TangentLine, VectorArrow,
+    VectorArrow3d, VectorField,
 } from '@motionscript/math';
 import { Path } from '@motionscript/sdk';
 import { GaugeV2, RadialMenuV2, RectV2 } from '@/components/component-syntax';
@@ -37,7 +37,6 @@ export const NODES: Record<string, unknown> = {
     barChart: BarChart,
     pieChart: PieChart,
     radarChart: RadarChart,
-    radialChart: RadialChart,
     latex: Latex,
     pivotRect: PivotRect,
     pivotEllipse: PivotEllipse,
@@ -80,7 +79,6 @@ export const NODES: Record<string, unknown> = {
     themedRect: ThemedRect,
     numberLine: NumberLine,
     axes2d: Axes2d,
-    numberPlane: NumberPlane,
     functionPlot: FunctionPlot,
     pointsPlot: PointsPlot,
     plotPoint: PlotPoint,
@@ -88,9 +86,7 @@ export const NODES: Record<string, unknown> = {
     curveArea: CurveArea,
     riemannSum: RiemannSum,
     tangentLine: TangentLine,
-    dropLines: DropLines,
     curlyBrace: CurlyBrace,
-    angleMark: AngleMark,
     emphasisMark: EmphasisMark,
     axes3d: Axes3d,
     surfacePlot3d: SurfacePlot3d,
@@ -100,9 +96,6 @@ export const NODES: Record<string, unknown> = {
     polarPlane: PolarPlane,
     vectorField: VectorField,
     streamLines: StreamLines,
-    tracedPath: TracedPath,
-    networkGraph: NetworkGraph,
-    sampleSpace: SampleSpace,
     // Core's `path` key builds the unit-box `PathShape`; the path and morph
     // scenes author pixel-space data for the face-value `Path`, which no core
     // key reaches. An e2e-only key keeps their geometry as written.

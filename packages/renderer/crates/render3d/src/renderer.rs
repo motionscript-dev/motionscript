@@ -449,6 +449,7 @@ impl Renderer3D {
         self.stacks.staged.clear();
         let gone = self.stacks.retire(self.frame_no, None, &mut self.textures);
         self.forget_textures(&gone);
+        self.stand_out(&mut scene);
         self.run_programs(&scene, programs);
 
         // Geometry first: its bounds frame the camera and the shadow frustums.

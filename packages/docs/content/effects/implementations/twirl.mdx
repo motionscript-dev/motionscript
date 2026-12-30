@@ -13,7 +13,7 @@ The falloff is what separates this from rotating the node: rotation is rigid, th
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // A half-turn vortex over the whole node
 Rect({ fill: Fills.image('photo.jpg'), effects: Effects.twirl(180) })
@@ -39,7 +39,7 @@ Coordinates are normalised by the node's half-extent before rotating, so the vor
 `angle` has no wrap point, so a long tween keeps winding into an ever-tightening spiral.
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

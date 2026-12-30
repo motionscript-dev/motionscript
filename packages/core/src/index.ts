@@ -29,7 +29,6 @@ export { STAGGER_ORDERS, staggerProgress, staggerRanks, staggerSchedule } from '
 export type { StaggerOrder, StaggerWindow } from './components/modules/stagger';
 export * from './project';
 export * from './document';
-export { V1_REMOVED } from './sdk/v1';
 export * from './render';
 export * from './render3d';
 export * from './review3d';

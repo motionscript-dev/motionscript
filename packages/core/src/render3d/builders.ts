@@ -1,4 +1,4 @@
-import { MOVED_SHAPES, NO_PASS } from "./leftovers3d";
+import { NO_PASS } from "./leftovers3d";
 import { grassGeometry3D, type GrassOptions3D } from "./scatter";
 import { studioData3D, type StudioOptions3D } from "./studio";
 import type {
@@ -25,10 +25,7 @@ export const Geo = {
     /** Raw vertex buffers — any mesh you can compute. */
     buffer: (o: ParamsOf<BufferGeometry3D>): BufferGeometry3D => ({ type: "buffer", ...o }),
     /** A surface sampled over a `[0,1]²` grid. Sugar over {@link Geo.buffer}. */
-    parametric: (o: ParamsOf<ParametricGeometry3D>): ParametricGeometry3D => {
-        if ("revision" in o && o.revision !== undefined) throw new TypeError("Geo.parametric has no \"revision\" any more: write `changes: [ … ]` with every value that `vertex` and `color` read and that can change.");
-        return { type: "parametric", ...o };
-    },
+    parametric: (o: ParamsOf<ParametricGeometry3D>): ParametricGeometry3D => ({ type: "parametric", ...o }),
 
     /** The hard edges of another geometry — a clean outline, no triangulation diagonals. */
     edges: (source: Geometry3D, o?: Omit<ParamsOf<EdgesGeometry3D>, "source">): EdgesGeometry3D =>
@@ -45,11 +42,6 @@ export const Geo = {
     /** Triangles a GPU program computed: marching cubes, hair. */
     gpu: (o: ParamsOf<GpuGeometry3D>): GpuGeometry3D => ({ type: "gpu", ...o }),
 } as const;
-
-// Code written for engine 1 stops with what to write instead, not with "is not a function".
-for (const shape in MOVED_SHAPES) {
-    Object.defineProperty(Geo, shape, { value: () => { throw new TypeError(`Geo has no "${shape}" any more: write \`${MOVED_SHAPES[shape]}\`, with \`Solid\` from "@motionscript/sdk/v2".`); } });
-}
 
 /** What {@link Mat.shader} takes beside its source. */
 export type SurfaceOptions3D = ShaderOptions3D & MaterialCommon3D & Pick<SurfaceMaterial3D, "mirror" | "reach" | "coat" | "glass" | "ior">;

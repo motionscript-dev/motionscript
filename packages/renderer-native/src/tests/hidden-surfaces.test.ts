@@ -27,7 +27,7 @@ describe.skipIf(!adapter)("the depth that comes before the light", { timeout: 12
     const USED = process.platform !== "darwin";
     const cube = Solid.box({ width: 1.6, height: 1.6, depth: 0.2 });
     // Nothing that is seen, in the floor: but what blends and leaves a depth keeps the depth of all after it from coming first.
-    const last = (g: Graphics3D) => g.mesh(Solid.box({ width: 0.05, height: 0.05, depth: 0.05 }), { material: Mat.lit({ shading: "unlit", fill: "#000000", blend: "additive", depthWrite: true }), position: [0, -0.1, 0], renderOrder: -1, shadow: false });
+    const last = (g: Graphics3D) => g.mesh(Solid.box({ width: 0.05, height: 0.05, depth: 0.05 }), { material: Mat.lit({ lighting: { type: "unlit" }, fill: "#000000", blend: "additive", depthWrite: true }), position: [0, -0.1, 0], renderOrder: -1, shadow: false });
     const back: V3 = [0, 0.8, -1], front: V3 = [0, 0.8, 1];
     /** Sheets close behind each other, so that much of what is drawn is hidden. */
     const sheets = (g: Graphics3D) => g.instances(Solid.box({ width: 5, height: 3, depth: 0.02 }), { instances: Array.from({ length: 40 }, (_, i) => ({ position: [0, 1, -1.5 - i * 0.05] })), material: matt("#707070") });

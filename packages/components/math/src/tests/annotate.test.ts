@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { handleValueAt, nodeHandlesAt, type Graphics2D, type Node2D } from "@motionscript/sdk";
-import type { AngleMark } from "../annotate/angle-mark";
 import { play, scene, type Recorder, type Row, type Step } from "./harness";
 
 /** Two boxes on the stage, 200 × 100 at (-200, 50) and 100 × 60 at (250, -80). */
@@ -141,51 +140,6 @@ describe("a curly brace", () => {
         expect(kinds(formula)).not.toContain("text");
         // The formula's two glyphs, beside the brace itself.
         expect(paths(formula) - paths(text)).toBe(2);
-    });
-});
-
-describe("an angle mark", () => {
-    it("draws an arc from one direction to the other, at its own position", () => {
-        const { ink: box } = run([mark("angleMark", { x: 50, y: 20, fromAngle: 0, toAngle: 90, radius: 40, corner: "arc" })]).at(0);
-        expect(box.width).toBeCloseTo(40, 0);
-        expect(box.height).toBeCloseTo(40, 0);
-        expect(box.x).toBeCloseTo(70, 0);
-        expect(box.y).toBeCloseTo(40, 0);
-    });
-
-    it("draws the square of a right angle unless told to draw the arc", () => {
-        const points = (props: Record<string, unknown>) => {
-            const { ctx } = run([mark("angleMark", { radius: 40, ...props })]).at(0);
-            const path = ctx.drawn[0].ops().find((op) => op.kind === "path")!.state as { data: unknown[] };
-            return path.data.length;
-        };
-        expect(points({ fromAngle: 10, toAngle: 100 })).toBe(3);
-        expect(points({ fromAngle: 10, toAngle: 100, corner: "arc" })).toBeGreaterThan(3);
-        expect(points({ fromAngle: 0, toAngle: 60 })).toBeGreaterThan(3);
-        expect(points({ fromAngle: 0, toAngle: 60, corner: "square" })).toBe(3);
-    });
-
-    it("says its own size for a label of °, and follows a variable", () => {
-        const played = play(
-            scene(
-                [mark("angleMark", { fromAngle: 0, toAngle: "=[theta]", label: "°", fontFamily: "Inter" })],
-                [{ type: "variableTo", targetId: "theta", args: { value: 120 } }],
-                [{ id: "theta", value: 30 }],
-            ),
-        );
-        const label = (ctx: Recorder) =>
-            ctx.drawn.flatMap((graphics: Graphics2D) => graphics.ops().flatMap((op) => (op.kind === "text" ? [(op.state as { text: string }).text] : [])));
-        expect(label(played.at(0))).toEqual(["30°"]);
-        expect(label(played.at(1))).toEqual(["120°"]);
-        expect(played.node<AngleMark>("m").value).toBe(120);
-    });
-
-    it("grows with radiusTo", () => {
-        const played = run([mark("angleMark", { radius: 20, corner: "arc", toAngle: 90 })], [
-            { type: "radiusTo", targetId: "m", args: { radius: 60 } },
-        ]);
-        expect(played.at(0).ink.width).toBeCloseTo(20, 0);
-        expect(played.at(1).ink.width).toBeCloseTo(60, 0);
     });
 });
 

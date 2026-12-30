@@ -11,7 +11,7 @@ Sine displacement — the procedural warp that needs no asset. Pixels are resamp
 ## Usage
 
 ```ts
-import { Rect, Text, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Text, Fills, Effects } from '@motionscript/sdk/v1';
 
 // A horizontal ripple travelling across the content
 Text({ text: 'WOBBLE', effects: Effects.wave(20) })
@@ -43,7 +43,7 @@ A bare number sets the **Y** amplitude, not both axes. A wave that displaces alo
 **`phase` is the one to animate.** It is in degrees and the sine wraps, so a linear tween over `360` loops seamlessly — that is how you make the wave travel. A static wave reads as a distortion rather than as motion.
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v2';
+import { Effects } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { buildLatexPath, findLatexParts, latexPartNames } from "../geometry";
-import { matrixSource } from "../matrix";
 
 const chars = (latex: string, selector: string): string[] => {
     const { tokens, parts } = buildLatexPath(latex, 40);
@@ -54,13 +53,12 @@ describe("the names a host offers to pick a part from", () => {
     });
 
     it("are a matrix's entries among them", () => {
-        const names = latexPartNames(matrixSource([["x^2", "0"], ["0", "y"]], "round"));
+        const names = latexPartNames(String.raw`\begin{pmatrix} x^2 & 0 \\ 0 & y \end{pmatrix}`);
         for (const entry of ["x^2", "0", "y"]) expect(names).toContain(entry);
     });
 
     it("are none for an empty formula or one that will not typeset", () => {
         expect(latexPartNames("")).toEqual([]);
         expect(latexPartNames("\\frac{")).toEqual([]);
-        expect(matrixSource([])).toBe("");
     });
 });

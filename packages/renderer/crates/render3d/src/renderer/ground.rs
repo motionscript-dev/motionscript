@@ -87,7 +87,7 @@ pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: 
         instances: Vec::new(),
         instance_colors: Vec::new(),
         list: None,
-        gathered: false,
+        members: Vec::new(),
         cast_shadow: Casts::No,
         receive_shadow: true,
         // Under all else that is seen through.

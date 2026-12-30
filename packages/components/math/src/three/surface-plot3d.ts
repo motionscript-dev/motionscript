@@ -23,7 +23,7 @@ import {
     type Node3D as _Node3D,
     type Node3DProps as _Node3DProps,
     type NormalizedColor as _NormalizedColor,
-    type Shading3D as _Shading3D,
+    type LightingData3D as _LightingData3D,
     type Texture3D as _Texture3D,
     type Finish as _Finish,
     type FinishResolved as _FinishResolved,
@@ -42,13 +42,6 @@ import { graphEntry, graphOf, type GraphSpace } from "./space";
 const SEGMENTS = 96;
 /** What the lines across it weigh, in millimetres: about a pixel on axes that fill a picture. */
 const LINE_WEIGHT = 12;
-
-/** Colours by height, lowest first, as the gradient that paints them; `undefined` for none. */
-function heightFill(scale: unknown): object | undefined {
-    if (!Array.isArray(scale) || scale.length === 0) return undefined;
-    if (scale.length === 1) return [{ type: "solid", color: scale[0] }];
-    return [{ type: "linear-gradient", colors: scale, start: { x: 0, y: -1 }, end: { x: 0, y: 1 } }];
-}
 
 /** A graph point for grid coordinate `(u, v)`, both 0 to 1, written into `out`. */
 type SurfaceSampler = (u: number, v: number, out: Vector3) => void;
@@ -86,17 +79,8 @@ export const SurfacePlot3d = component3d({
     key: "surfacePlot3d",
     state,
     defaults: { fill: PLOT_COLOR, stroke: { fill: "#0b1220", weight: LINE_WEIGHT } },
-    // What engine 1 called them: a row a host wrote states the `fill` too, so the scale is read there as well.
-    renamed: { colorScale: "fill", meshColor: "stroke" },
-    migrate: {
-        colorScale: (scale) => heightFill(scale),
-        fill: (fill, row) => heightFill(row.colorScale) ?? fill,
-        meshColor: (color) => (color === undefined ? undefined : [{ fill: color, weight: LINE_WEIGHT }]),
-    },
     removed: {
         ...Material.removed,
-        segments: "a surface is sampled finely enough by itself: leave it out.",
-        floorShadow: "leave it out: the viewport's `ground` takes the surface's own shadow.",
     },
     commands: {
         ...Material.commands,

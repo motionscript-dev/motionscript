@@ -16,7 +16,7 @@ It draws two ways:
 ## Usage
 
 ```ts
-import { Ellipse, Effects } from '@motionscript/sdk/v2';
+import { Ellipse, Effects } from '@motionscript/sdk/v1';
 
 // Default settings (50% shutter, centered phase)
 Ellipse({ effects: Effects.motionBlur() })
@@ -31,7 +31,7 @@ Ellipse({ effects: [{ type: 'motionBlur', length: 50, alignment: 'centered', sam
 The effect is only visible while the node is moving. Add it to a node before animating it:
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v2';
+import { Effects } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',
@@ -64,7 +64,7 @@ export default {
 `motionBlur` is typically set once and left alone; the smear responds automatically to the node's movement speed. To ramp the effect in or out, animate `strength`:
 
 ```tsx
-import { Effects } from '@motionscript/sdk/v2';
+import { Effects } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

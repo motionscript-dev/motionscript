@@ -3,7 +3,7 @@
 
 import {
     LAYER_STATES, depthNudge3D, isLitMaterial3D, isNoiseTexture3D, isPlain3D, materialKindIssue3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
-    type Color, type FillPlacement3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
+    type Color, type FillPlacement3D, type LightingData3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
     type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ShaderScope3D, ShaderWriter, WordWriter } from "./programs";
@@ -21,6 +21,8 @@ export interface MaterialContext {
     readonly shaders: ShaderWriter;
     readonly at: ShaderScope3D;
     readonly textures: TextureTable | undefined;
+    /** The scene's, for what says none of its own. */
+    readonly lighting?: LightingData3D | null;
     /** Whether a picture is loaded. */
     readonly here?: (texture: Picture3D) => boolean;
     readonly report: { unsupported: Set<string>; issues?: RenderIssue[] };
@@ -28,7 +30,7 @@ export interface MaterialContext {
     readonly glass?: { any: boolean; /** The node of the first that colours what is seen through it. */ tinted?: string };
 }
 
-const SHADING: Record<ResolvedLitMaterial3D["shading"], number> = { lit: 0, unlit: 1, toon: 2 };
+const LIGHTING: Record<LightingData3D["type"], number> = { realistic: 0, unlit: 1, toon: 2 };
 const KIND: Record<Exclude<Kind, "lit">, number> = { normal: 3, depth: 4, points: 5, lineBasic: 6, lineDashed: 6, sprite: 7, shadow: 8, surface: 9, volume: 10 };
 const FACES: Record<string, number> = { front: 0, back: 1, both: 2 };
 const BLEND: Record<string, number> = { normal: 0, additive: 1, subtractive: 2, multiply: 3, none: 4 };
@@ -56,11 +58,11 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
     const unknown = materialKindIssue3D(material.type);
     if (unknown) issue("type", unknown);
     if (unknown || isLitMaterial3D(material as Material3D)) {
-        const lit = resolveLitMaterial3D(material as LitMaterial3D);
+        const lit = resolveLitMaterial3D(material as LitMaterial3D, ctx.lighting);
         for (const { at, message } of lit.issues) issue(at, message);
-        writeCommon(w, SHADING[lit.shading], material as LitMaterial3D, lit.color, lit.opacity, { flat: lit.flat });
+        writeCommon(w, LIGHTING[lit.lighting.type], material as LitMaterial3D, lit.color, lit.opacity, { flat: lit.flat, lighting: lit.lighting });
         writeLit(w, lit, ctx);
-        for (const m of ctx.glass && lit.shading === "lit" ? [lit, ...lit.layers.map((l) => l.material)] : []) {
+        for (const m of ctx.glass && lit.lighting.type === "realistic" ? [lit, ...lit.layers.map((l) => l.material)] : []) {
             if (!ctx.glass || m.glass.amount <= 0) continue;
             ctx.glass.any = true;
             if (m.glass.tint !== undefined || m.maps.color || !isWhite(m.color)) ctx.glass.tinted ??= ctx.at.node;
@@ -109,10 +111,10 @@ export function materialIssue({ issues }: MaterialContext["report"], node: strin
     issues?.push({ kind: "missing", feature, message, ...(node && { nodeId: node }) });
 }
 
-function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color: Color | undefined, opacity: number | undefined, own: { flat?: boolean; steady?: boolean; dashed?: boolean }): void {
+function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color: Color | undefined, opacity: number | undefined, own: { flat?: boolean; steady?: boolean; dashed?: boolean; lighting?: LightingData3D }): void {
     w.u(kind);
     w.u(bits(
-        m.transparent === true, m.wireframe === true, !isPlain3D(m), own.flat, !toneMapped3D(m), m.visible === false, m.depthTest === false,
+        m.transparent === true, m.wireframe === true, !isPlain3D(m), own.flat, !toneMapped3D(m, own.lighting), m.visible === false, m.depthTest === false,
         m.depthWrite !== undefined, m.depthWrite === true, m.polygonOffset === true, own.steady, own.dashed,
     ));
     w.color(color);
@@ -123,11 +125,11 @@ function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color
 }
 
 function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialContext): void {
-    const lit = m.shading === "lit";
-    const { relief, coat, sheen, subsurface, glass, brushed, film, mirror, ramp } = m;
+    const lit = m.lighting.type === "realistic", ramp = m.lighting.type === "toon" ? m.lighting.ramp : undefined;
+    const { relief, coat, sheen, subsurface, glass, brushed, film, mirror } = m;
     const maps: Pictures = lit ? { ...m.maps, brushed: brushed.amount !== 0 ? brushed.map : undefined, film: film.amount > 0 ? film.map : undefined } : m.maps;
     const layers = lit ? m.layers : [];
-    const toon = m.shading === "toon" && isPicture3D(ramp) && ctx.textures !== undefined && (ctx.here?.(ramp) ?? true);
+    const toon = isPicture3D(ramp) && ctx.textures !== undefined && (ctx.here?.(ramp) ?? true);
     const groups = {
         maps: PICTURES.some((k) => maps[k] !== undefined),
         relief: maps.normal !== undefined || maps.occlusion !== undefined || maps.height !== undefined,

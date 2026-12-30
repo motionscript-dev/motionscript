@@ -20,6 +20,8 @@ export type {
 /** @internal */ export type { ScatterPlan3D, ScatterStancePlan3D } from "./scatter";
 
 export { Env, Fog, Geo, Mat, Post, Tex } from "./builders";
+export { Lighting } from "./lighting";
+export type { LightingData3D, RealisticLighting3D, ToonLighting3D, UnlitLighting3D } from "./lighting";
 export type { SurfaceOptions3D } from "./builders";
 
 export { lerpStudio3D, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, STUDIO_PANEL_DEFAULTS, studioData3D, studioPanel3D } from "./studio";
@@ -109,7 +111,7 @@ export type {
     ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
 } from "./material-layers";
 export type {
-    Material3D, MaterialCommon3D, MaterialBasics3D, MaterialOptions3D, LitMaterial3D, LayerMaterial3D, Uniform3D, Shading3D, FillSpan3D,
+    Material3D, MaterialCommon3D, MaterialBasics3D, MaterialOptions3D, LitMaterial3D, LayerMaterial3D, Uniform3D, FillSpan3D,
     MaterialMaps3D, Relief3D, Coat3D, Sheen3D, Subsurface3D, Glass3D, Brushed3D, Film3D, Mirror3D,
     NormalMaterial3D, DepthMaterial3D, PointsMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D,
     SpriteMaterial3D, ShadowMaterial3D, SurfaceMaterial3D, VolumeMaterial3D,

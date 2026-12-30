@@ -80,7 +80,7 @@ describe.runIf(adapter)("layers of whole materials", () => {
 
     it("let light into and through themselves", { timeout: 120_000 }, async () => {
         const one = lab(192), paint: LitMaterial3D = { fill: "#c04020", roughness: 0.6 };
-        const behind = (material: LitMaterial3D) => seen(SHAPES.sphere(material).plane({ width: 1, height: 3, position: [0.5, 0, -1.5], material: { shading: "unlit", fill: "#00ff00" } }));
+        const behind = (material: LitMaterial3D) => seen(SHAPES.sphere(material).plane({ width: 1, height: 3, position: [0.5, 0, -1.5], material: { lighting: { type: "unlit" }, fill: "#00ff00" } }));
         for (const material of [{ fill: "#ffffff", roughness: 0.1, glass: { amount: 1, thickness: 0.2, tint: "#80c0ff" } }, { fill: "#e0c0a0", roughness: 0.5, subsurface: { amount: 1, color: "#ff8060", radius: 0.1 } }] as LayerMaterial3D[]) {
             const alone = await one.draw(behind(material));
             expect(apart(alone, await one.draw(behind(under([{ material }], paint)))), Object.keys(material).at(-1)).toBeLessThanOrEqual(4);

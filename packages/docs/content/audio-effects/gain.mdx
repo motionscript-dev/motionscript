@@ -9,7 +9,7 @@ Scales the clip's amplitude by a linear factor. Use it to raise or lower the vol
 ## Usage
 
 ```ts
-import { AudioEffects, SoundNode } from '@motionscript/sdk/v2';
+import { AudioEffects, SoundNode } from '@motionscript/sdk/v1';
 
 // Via AudioEffects builder
 SoundNode({ src: './voice.mp3', effects: AudioEffects.gain(1.5) })
@@ -30,7 +30,7 @@ SoundNode({ src: './voice.mp3', effects: [{ type: 'gain', value: 1.5 }] })
 Pass a ramp as `value` to fade volume in or out:
 
 ```ts
-import { AudioEffects, SoundNode, ramp, easeOut } from '@motionscript/sdk/v2';
+import { AudioEffects, SoundNode, ramp, easeOut } from '@motionscript/sdk/v1';
 
 // Fade in over the clip's first 2 seconds, then hold
 SoundNode({ src: './music.mp3', effects: AudioEffects.gain(ramp(0, 1, 2, { ease: easeOut() }).hold()) })

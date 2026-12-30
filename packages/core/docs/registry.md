@@ -31,13 +31,13 @@ Five tables, one value per key:
 | Group | Keys |
 |---|---|
 | Clip root and structural | `canvas2d`, `provider`, `theme-provider`, `default-text-style` |
-| Geometry | `rect`, `ellipse`, `path`, `sketch`, `polygon`, `polygram`, `boolean`, `mask`, `triangle`, `rightTriangle`, `pentagon`, `hexagon`, `octagon`, `star` |
+| Geometry | `rect`, `ellipse`, `path`, `sketch`, `polygon`, `polygram`, `boolean`, `mask`, `triangle`, `rightTriangle`, `star` |
 | Layout | `camera`, `orbitCamera`, `rotated-box`, `repeater`, `parallax` |
 | Text | `text`, `number` |
 | Media | `video` |
 | Audio | `audioBus`, `sound` |
 | 3D scene | `canvas3d`, `group3d`, `mesh3d` |
-| 3D geometry | `box3d`, `sphere3d`, `plane3d`, `circle3d`, `cylinder3d`, `cone3d`, `capsule3d`, `torus3d`, `torus-knot3d`, `tube3d`, `lathe3d`, `extrude3d`, `ring3d`, `polyhedron3d` |
+| 3D geometry | `box3d`, `sphere3d`, `plane3d`, `circle3d`, `cylinder3d`, `cone3d`, `capsule3d`, `torus3d`, `tube3d`, `lathe3d`, `extrude3d`, `ring3d`, `polyhedron3d` |
 | 3D drawables | `points3d`, `line3d`, `sprite3d`, `callout3d`, `sketch3d`, `instances3d`, `scatter3d`, `model3d` |
 
 `path` is `PathShape` (`components/builtins/geometry/geometry.ts`), the unit-box path whose `data` is a fraction of the node's own box, so a resize is a `width`/`height` write. `Path` (face-value, key `facePath`) is exported and declares its key, but is not built in: a host that wants it hands it to the registry. The mixed casing (`audioBus`, `orbitCamera` beside `theme-provider`) is what stored documents contain.

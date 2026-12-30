@@ -11,7 +11,7 @@ Reproduces tone as the **area** of a mark on a rotated grid, the way offset prin
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // Default: an 8px dot screen at 45°
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.halftone() })
@@ -56,7 +56,7 @@ The grid is anchored to the node's center, so the screen travels with the node i
 ## Animating
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',
