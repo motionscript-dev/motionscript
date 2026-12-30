@@ -28,7 +28,7 @@ const failureOf = (work: Promise<unknown>) => work.then(() => undefined, (error:
 /** The codec of each stream ffprobe finds, or `null` without an ffprobe. */
 function streamsOf(bytes: Uint8Array): string[] | null {
     const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', '-i', 'pipe:0'], { input: bytes, encoding: 'utf8' });
-    return probe.status === 0 ? probe.stdout.trim().split('\n') : null;
+    return probe.status === 0 ? probe.stdout.trim().split(/\r?\n/) : null;
 }
 
 describe('the host API', () => {
