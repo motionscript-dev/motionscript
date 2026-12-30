@@ -28,17 +28,17 @@ struct How {
 impl Frame<'_> {
     /// The pipeline `it` is drawn with; `reflections`: it mirrors some of the scene there.
     fn key(&self, it: &Item, how: How, reflections: bool) -> PipeKey {
-        let lit = !matches!(how.into, Into::Prepass | Into::Wide | Into::FarSides);
         let key = PipeKey {
             into: how.into,
             cw: it.pipe.cw != how.flip,
             reflections,
-            shadows: self.shadows && it.pipe.shadows && lit,
-            areas: self.areas && it.pipe.areas && lit,
+            shadows: self.shadows && it.pipe.shadows,
+            areas: self.areas && it.pipe.areas,
             cuts: it.pipe.cuts || how.flip,
             ..it.pipe
         };
         match how.into {
+            Into::Prepass => key.prepass(),
             Into::Through => key.through(),
             Into::FarSides => key.far_sides(),
             Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
@@ -277,7 +277,10 @@ impl Renderer3D {
         pass.set_bind_group(0, group, &[]);
         for (it, pipeline) in ready {
             pass.set_pipeline(&pipeline);
-            self.bind_look(&mut pass, f, it);
+            match it.user.and_then(|u| f.users[u].as_ref()) {
+                Some(d) if !d.program.uses(user_programs::HAS_VERTEX) => pass.set_bind_group(2, &self.map_groups[&NO_MAPS], &[]),
+                _ => self.bind_look(&mut pass, f, it),
+            }
             self.draw_mesh(&mut pass, f, it, View::Picture);
         }
         true
@@ -286,11 +289,11 @@ impl Renderer3D {
     /// What lays down the depth of what `key` shades, if it is compiled.
     fn first_pipeline(&self, f: &Frame, it: &Item, key: PipeKey) -> Option<wgpu::RenderPipeline> {
         let first = it.pipe.first();
-        let Some(u) = it.user else { return self.shared.spare(Program::Draw(first)) };
+        let Some(u) = it.user else { return self.shared.spare(Program::first(None, first)) };
         let program = &f.users[u].as_ref()?.program;
         // A shader the GPU refuses to shade with would leave a hole.
         self.user_pipe(program, Stage::Draw(key))?;
-        self.shared.spare(Program::User(Of(program.clone()), Stage::Draw(first)))
+        self.shared.spare(Program::first(Some(&Of(program.clone())), first))
     }
 
     /// Binds what `it` is made of.

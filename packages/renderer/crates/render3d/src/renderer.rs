@@ -528,6 +528,7 @@ impl Renderer3D {
         }
         self.upload(&draws, &lighting.layers);
         self.map_group(NO_MAPS, true);
+        self.map_group(NO_MAPS, false);
         for it in draws.items() {
             self.map_group(it.maps, it.user.is_some());
         }

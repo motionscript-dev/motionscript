@@ -206,10 +206,24 @@ const S_HEIGHT: u32 = 6u;
 
 // What a pipeline's materials have. A pipeline without compiles their code out, so a plain surface pays nothing for it. No
 // switch has a default: a pipeline that doesn't say (`Switches` in renderer/pipelines.rs) isn't made at all.
-// Pictures beyond the colour's own, projections and noise.
+// It takes light as a real surface does, in bands, or is the ground (or a mesh) that shows shadows alone. None of them: it takes none.
+override LIT: bool;
+override TOON: bool;
+override GROUND: bool;
+// Heights move its vertices.
+override MOVED: bool;
+// Pictures beyond the colour's own.
 override MAPPED: bool;
-// A coat, a sheen, glass, brushing or a film.
-override LAYERED: bool;
+// Noise, of anything.
+override NOISY: bool;
+// Its pictures are projected from three sides.
+override PROJECTED: bool;
+// Each part of its light beside its own sheen.
+override COATED: bool;
+override GLASSY: bool;
+override SHEENED: bool;
+override BRUSHED: bool;
+override FILMED: bool;
 // Layers over it (`stack.wgsl`).
 override STACKED: bool;
 // One of them, or what they lie on, has more than a colour, a roughness and a metalness (`covers.wgsl`).

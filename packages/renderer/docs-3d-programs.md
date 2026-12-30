@@ -1,0 +1,95 @@
+# Programs of the 3D materials
+
+Every material of the renderer is one WGSL module (`crates/render3d/src/shaders/mesh`), of which each pipeline gets the part it runs:
+`Switches` says what its materials have, and `trimmed.rs` writes the module without the rest. This page is how that is split into
+programs, and why so.
+
+## What a compile costs
+
+Chrome on an RTX 5070 Ti and a Ryzen 9700X, Direct3D 12, the driver's cache kept from knowing the code: processor time of
+the GPU process for one pipeline alone, the least of seven rounds. With other work on the machine all of it takes two to three times as
+long.
+
+| Pipeline | Before | Without what it never runs |
+|---|---|---|
+| a plain lit box, no shadow | 393 ms | 127 ms |
+| glass with a coat, in shadow | 2300 ms | 419 ms |
+| a depth alone | about 300 ms | about 35 ms |
+
+A pipeline's time goes with how much code is left in it, evenly: no single line of it is slow. What it never ran was more than half:
+
+- moving vertices by a noise or a picture (`displaced`), behind a run-time flag in every vertex stage, a third to a half of a plain box;
+- noise in the fragment, pictures projected from three sides, toon and the ground;
+- a sheen, a film and brushing wherever there was a coat or glass.
+
+What is left of a plain box is 40 ms for its vertices and what any pipeline costs, 40 ms for what the surface is, 50 ms for its light.
+The shadow filter is 255 ms more: its two loops of 16 samples are written out one after the other. It is the one part that keeps a
+material in shadow over 300 ms.
+
+## Two ways
+
+**A. A pass of its own for what of each light arrives,** read by the material. It takes the filter out of every material: 163 ms for the
+glass, and 250 ms once for the pass. But the filter asks for the face and the normal of what is lit, so the pass draws the meshes once more, into a
+multisampled picture. Measured, that doubles what the geometry costs (`one pass / with one for shadows`):
+
+| | 100 thousand triangles | 2 million | 8 million |
+|---|---|---|---|
+| 1920x1080 | 0.08 / 0.15 ms | 0.33 / 0.63 ms | 1.07 / 2.13 ms |
+| 3840x2160 | 0.20 / 0.40 ms | 0.59 / 1.10 ms | 1.37 / 2.66 ms |
+
+A pixel shared by two surfaces would have to tell whose light it reads, a 4K frame carries 127 MB more, and what is blended,
+of glass or in the wide view can't read it, so the filter would stay in those materials.
+
+**B. Programs that hold only what they run.** Every material keeps one pass and its picture; nothing is added to a frame.
+
+B it is: it costs a frame nothing, and materials in shadow that differ in values pay for the filter once. A would come back if materials
+in shadow by the dozen were still slow to come in; `find_shadows` and `seen_by` are where it would go.
+
+## How it is split
+
+A program is a module, its switches and its entry points. A switch is *what a material has*, never how much of it, so
+materials that differ in values share a program, and a value that moves never makes a new one.
+
+| Switch | On for |
+|---|---|
+| `LIT`, `TOON`, `GROUND` | the kind of light it takes; none of them: unlit, a normal, a depth, the background |
+| `MOVED` | heights that move its vertices |
+| `MAPPED`, `NOISY`, `PROJECTED`, `BROKEN` | pictures beside its colour's, a noise, pictures from three sides, a hidden repeat |
+| `COATED`, `GLASSY`, `SHEENED`, `BRUSHED`, `FILMED`, `SCATTER` | each part of its light by itself |
+| `STACKED`, `RICH`, `WORN` | layers on it |
+| `SHADOWS`, `AREA`, `REFLECTIONS`, `CUTS`, `COPIES` | what the frame and the draw do |
+
+- **Blended and glass** surfaces are the same program with another blend state, or with `GLASSY`: they read the scene behind them as before.
+- **Layered** ones have the parts that any of their layers has (`MaterialDesc::has`).
+- **Toon and unlit** ones no longer carry the lit surface's code, nor it theirs.
+- **An author's shader** is hooked into the same module, with the same switches. The browser first reads it with only what of the module
+  runs it (`trimmed::checkable`), a fifth of the whole. Where it moves and cuts nothing, its depth is laid down by the renderer's own
+  program (`Program::first`).
+- **Between the stages** goes only what the fragment reads: `trimmed.rs` takes the other members out of `VsOut`, with the lines that fill
+  them. A plain box hands on five of fifteen, a depth alone none.
+- **The text** a browser is given has no comments and no declaration that nothing reaches: 32 KB of 104 for a plain box, 4 of 71 for a depth.
+
+Nothing waits for more than its frame needs. The page asks for a program when there is room to compile it (`begin3d`), what a frame
+waits for before what is only known to come, the longest first. A browser reads modules one after the other, so asking for 100 at
+once held up the first of them for 4.5 s. `Ahead::programs` names those of a clip before it is drawn.
+
+Tried and left out:
+
+- *The filter's 16 samples kept as a loop*, by a count the compiler can't know: 419 to 352 ms, and every frame pays for a loop it had
+  written out.
+- *An author's number literals as parameters*, so that shaders that differ in numbers share a program: a literal can be an array's
+  length, a loop's end or part of a `const`, and what a frame then draws depends on finding out which.
+
+## Where an author's light goes
+
+Each is asked for from one place, for a hook to take over:
+
+| Hook | Place |
+|---|---|
+| `fn light` | `incident_light` (`light.wgsl`): which way a light comes from, and its colour there |
+| `fn shadow` | `light_shadow`, which `find_shadows` calls for every light before any of them is worked out; the material reads `seen_by` |
+| `fn respond` | the body of the lights' loop in `shade_fragment`, under `LIT`: what one light does to the surface |
+| `fn bounce` | `indirect_light` (`indirect.wgsl`) |
+| `fn lighting` | all of `shade_fragment` under `LIT || TOON` |
+
+Another kind of light is another switch beside `LIT` and `TOON`: the others' code goes from its program.

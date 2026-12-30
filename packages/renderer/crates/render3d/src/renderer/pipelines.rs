@@ -26,9 +26,21 @@ pub(super) struct PipeKey {
     pub(super) shadows: bool,
     /// The scene has soft boxes; off, `AREA` compiles them out.
     pub(super) areas: bool,
-    /// What its materials have, compiled out where they don't: `MAPPED`, `LAYERED`, `STACKED`, `RICH`, `WORN`, `BROKEN` and `SCATTER` in `mesh/frame.wgsl`.
+    /// What its materials have, compiled out where they don't, each a switch in `mesh/frame.wgsl`: which light they take,
+    pub(super) lit: bool,
+    pub(super) toon: bool,
+    pub(super) ground: bool,
+    /// what their pictures and noises do,
+    pub(super) moved: bool,
     pub(super) mapped: bool,
-    pub(super) layered: bool,
+    pub(super) noisy: bool,
+    pub(super) projected: bool,
+    /// and each part of their light.
+    pub(super) coated: bool,
+    pub(super) glassy: bool,
+    pub(super) sheened: bool,
+    pub(super) brushed: bool,
+    pub(super) filmed: bool,
     pub(super) stacked: bool,
     pub(super) rich: bool,
     pub(super) worn: bool,
@@ -45,8 +57,18 @@ pub(super) struct Switches {
     pub reflections: bool,
     pub shadows: bool,
     pub areas: bool,
+    pub lit: bool,
+    pub toon: bool,
+    pub ground: bool,
+    pub moved: bool,
     pub mapped: bool,
-    pub layered: bool,
+    pub noisy: bool,
+    pub projected: bool,
+    pub coated: bool,
+    pub glassy: bool,
+    pub sheened: bool,
+    pub brushed: bool,
+    pub filmed: bool,
     pub stacked: bool,
     pub rich: bool,
     pub worn: bool,
@@ -59,22 +81,32 @@ pub(super) struct Switches {
 impl Switches {
     /// For what is drawn for its place alone, or for where its colour lets light through (`base_color`), whichever material it has.
     pub fn colour(shape: VertexShape) -> Switches {
-        Switches { reflections: false, shadows: false, areas: false, mapped: true, layered: false, stacked: false, rich: false, worn: false, broken: true, scatter: false, cuts: true, copies: shape.copies }
+        Switches { reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: true, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, broken: true, scatter: false, cuts: true, copies: shape.copies }
     }
 
     /// For an author's pass over the picture, which may light what it likes.
     pub fn all() -> Switches {
-        Switches { reflections: true, shadows: true, areas: true, mapped: true, layered: true, stacked: true, rich: true, worn: true, broken: true, scatter: true, cuts: true, copies: false }
+        Switches { reflections: true, shadows: true, areas: true, lit: true, toon: true, ground: true, moved: true, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, broken: true, scatter: true, cuts: true, copies: false }
     }
 
     /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
-    pub fn told(&self, prefix: &str) -> [(String, bool); 12] {
+    pub fn told(&self, prefix: &str) -> [(String, bool); 22] {
         [
             ("REFLECTIONS", self.reflections),
             ("SHADOWS", self.shadows),
             ("AREA", self.areas),
+            ("LIT", self.lit),
+            ("TOON", self.toon),
+            ("GROUND", self.ground),
+            ("MOVED", self.moved),
             ("MAPPED", self.mapped),
-            ("LAYERED", self.layered),
+            ("NOISY", self.noisy),
+            ("PROJECTED", self.projected),
+            ("COATED", self.coated),
+            ("GLASSY", self.glassy),
+            ("SHEENED", self.sheened),
+            ("BRUSHED", self.brushed),
+            ("FILMED", self.filmed),
             ("STACKED", self.stacked),
             ("RICH", self.rich),
             ("WORN", self.worn),
@@ -135,7 +167,7 @@ impl Told {
     pub(super) fn key(self, key: PipeKey, own: bool) -> PipeKey {
         let over = !self.plain();
         let (stacked, rich, worn) = (key.stacked && over, key.rich && over, key.worn && over);
-        PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, mapped: false, layered: false, stacked, rich, worn, broken: false, scatter: false, cuts: own && key.cuts && self != Told::Object, ..key }
+        PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: false, mapped: false, noisy: false, projected: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked, rich, worn, broken: false, scatter: false, cuts: own && key.cuts && self != Told::Object, ..key }
     }
 
     pub(super) fn format(self) -> wgpu::TextureFormat {
@@ -170,31 +202,43 @@ fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
 
 impl PipeKey {
     fn switches(self) -> Switches {
-        let PipeKey { reflections, shadows, areas, mapped, layered, stacked, rich, worn, broken, scatter, cuts, shape, .. } = self;
-        Switches { reflections, shadows, areas, mapped, layered, stacked, rich, worn, broken, scatter, cuts, copies: shape.copies }
+        let PipeKey { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, shape, .. } = self;
+        Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, copies: shape.copies }
+    }
+
+    /// Without what only the scene's own light asks.
+    pub(super) fn unlit(self) -> PipeKey {
+        PipeKey { lit: false, toon: false, ground: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, ..self }
     }
 
     /// What lays its depth down first: one for all that stand alike, whatever they are made of.
     pub(super) fn first(self) -> PipeKey {
         // The faces that wind the other way are the other faces.
         let cull = if self.cw && self.cull != 0 { 3 - self.cull } else { self.cull };
-        PipeKey { into: Into::First, cull, depth_write: true, depth_test: true, background: false, bias: self.bias, shape: VertexShape { within: false, ..self.shape }, ..BACKGROUND }
+        // By what the heights that move it are read.
+        let (moved, noisy, projected, broken) = (self.moved, self.moved && self.noisy, self.moved && self.projected, self.moved && self.broken);
+        PipeKey { into: Into::First, cull, depth_write: true, depth_test: true, background: false, bias: self.bias, shape: VertexShape { within: false, ..self.shape }, moved, noisy, projected, broken, ..BACKGROUND }
+    }
+
+    /// What draws how far off it is, for reflections.
+    pub(super) fn prepass(self) -> PipeKey {
+        PipeKey { into: Into::Prepass, reflections: false, shadows: false, areas: false, stacked: false, rich: false, worn: false, scatter: false, ..self.unlit() }
     }
 
     /// What draws it in the wide view, where all is opaque.
     pub(super) fn wide(self, lit: bool) -> PipeKey {
         let into = if lit { Into::WideLit } else { Into::Wide };
-        PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, layered: self.layered && lit, stacked: self.stacked && lit, rich: self.rich && lit, worn: self.worn && lit, scatter: self.scatter && lit, ..self }
+        PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, stacked: self.stacked && lit, rich: self.rich && lit, worn: self.worn && lit, scatter: self.scatter && lit, ..self.unlit() }
     }
 
     /// What draws the side of it that is turned away from the wide view.
     pub(super) fn far_sides(self) -> PipeKey {
-        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, stacked: false, rich: false, worn: false, bias: (0, 0), ..self }
+        PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, stacked: false, rich: false, worn: false, bias: (0, 0), ..self.unlit() }
     }
 
     /// What draws it in the pass of what is seen though it left no depth.
     pub(super) fn through(self) -> PipeKey {
-        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, layered: false, stacked: false, rich: false, worn: false, scatter: false, ..self }
+        PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, stacked: false, rich: false, worn: false, scatter: false, ..self.unlit() }
     }
 }
 
@@ -215,7 +259,7 @@ impl Shared3D {
             Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
             Into::Through => ("fs_through", Vec::new()),
         };
-        let told = if key.into == Into::First { Switches::colour(key.shape) } else { key.switches() }.told(prefix);
+        let told = key.switches().told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let vertex = format!("{prefix}{}", if key.background { "vs_background" } else { "vs_main" });
         let entry = format!("{prefix}{entry}");
@@ -288,7 +332,8 @@ impl Shared3D {
         let counted = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Constant, dst_factor: wgpu::BlendFactor::Zero, operation: wgpu::BlendOperation::Add };
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let (vertex, fragment) = (format!("{prefix}vs_main"), format!("{prefix}{fs}"));
-        let entries: &[&str] = if bare { &[&vertex] } else { &[&vertex, &fragment] };
+        // `told.part.txt` has only that of a vertex.
+        let entries: &[&str] = if bare { &[&vertex, "world_pos"] } else { &[&vertex, &fragment] };
         let module = if program.is_some() || bare { self.stage(program, &told, entries) } else { self.telling_module(asked, &told, entries) };
         let written = if bare { (self.told_module(), fs) } else { (&module, &fragment[..]) };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

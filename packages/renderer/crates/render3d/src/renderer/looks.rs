@@ -81,8 +81,18 @@ impl Look {
                 // A normal, a depth or a colour of its own takes no light.
                 shadows: matches!(shading, 1 | 3 | 5),
                 areas: matches!(shading, 1 | 3 | 5),
+                lit: shading == 1,
+                toon: shading == 5,
+                ground: shading == 3,
+                moved: kind == DrawKind::Mesh && m.moves(lines),
                 mapped: m.mapped(lines),
-                layered: m.layered(lines),
+                noisy: m.noisy(lines),
+                projected: m.projected(),
+                coated: m.has(lines, |m| m.coat.amount > 0.0),
+                glassy: m.has(lines, |m| m.glass.amount > 0.0),
+                sheened: m.has(lines, |m| m.sheen.color != Vec3::ZERO),
+                brushed: m.has(lines, |m| m.brushed.amount != 0.0),
+                filmed: m.has(lines, |m| m.film.amount > 0.0),
                 stacked: m.stacked(lines),
                 rich: m.rich(lines),
                 worn: m.worn(lines),
@@ -119,8 +129,18 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     reflections: false,
     shadows: false,
     areas: false,
+    lit: false,
+    toon: false,
+    ground: false,
+    moved: false,
     mapped: false,
-    layered: false,
+    noisy: false,
+    projected: false,
+    coated: false,
+    glassy: false,
+    sheened: false,
+    brushed: false,
+    filmed: false,
     stacked: false,
     rich: false,
     worn: false,
@@ -263,13 +283,13 @@ impl Ahead {
                 }
                 if look.firm && first {
                     // One that is mirrored winds the other way, and has its own once it is drawn (`Shared3D::spare`).
-                    out.push(draw(look.pipe(*side, false).first()));
+                    out.push(Program::first(program.as_ref(), look.pipe(*side, false).first()));
                 }
                 if look.through && on(does::LENS_BLUR) {
                     out.push(draw(pipe.through()));
                 }
                 if look.prepass && on(does::REFLECTIONS) {
-                    out.push(draw(PipeKey { into: Into::Prepass, shadows: false, areas: false, ..pipe }));
+                    out.push(draw(pipe.prepass()));
                 }
                 if look.prepass && on(does::INDIRECT) {
                     let lit = on(does::BOUNCE);

@@ -320,7 +320,7 @@ impl Renderer3D {
             let g = &self.geoms[&it.geom];
             let (triangles, share) = ((it.range.1 / 3) as f32, it.range.1 as f32 / g.count.max(1) as f32);
             let front = if it.pipe.cull == 0 { 1.0 } else { 0.5 };
-            let costs = SHADING[(shadows && it.pipe.shadows) as usize] * if it.user.is_some() || it.pipe.mapped || it.pipe.stacked { COSTLY } else { 1.0 };
+            let costs = SHADING[(shadows && it.pipe.shadows) as usize] * if it.user.is_some() || it.pipe.mapped || it.pipe.noisy || it.pipe.stacked { COSTLY } else { 1.0 };
             let mut add = |within, copies: f32, size: f32| spread.add(within, g.area * share * front * copies * size, triangles * front * copies, costs);
             if let Some(f) = it.field.map(|f| &draws.fields[f]) {
                 self.set_of(f).into_iter().flat_map(|set| f.covers(set, runs)).for_each(|(b, copies, size)| add(b, copies as f32, size));

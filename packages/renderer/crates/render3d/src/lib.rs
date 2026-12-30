@@ -23,7 +23,7 @@ pub mod renderer;
 pub mod sample;
 pub mod scene;
 mod scratch;
-mod trimmed;
+pub mod trimmed;
 pub mod folds;
 pub mod within;
 #[cfg(feature = "wasm")]

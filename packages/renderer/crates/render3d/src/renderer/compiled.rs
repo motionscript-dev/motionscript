@@ -25,6 +25,14 @@ pub(super) enum Program {
 }
 
 impl Program {
+    /// What lays down the depth of `key`: an author's shader that moves nothing leaves that to the renderer's own.
+    pub(super) fn first(own: Option<&Of>, key: PipeKey) -> Program {
+        match own.filter(|p| p.0.uses(user_programs::HAS_VERTEX)) {
+            Some(p) => Program::User(p.clone(), Stage::Draw(key)),
+            None => Program::Draw(key),
+        }
+    }
+
     /// How long it takes to compile beside the others: shading with the scene's lights is most of the work, and depth alone next to none.
     pub(super) fn cost(&self) -> u8 {
         match self {

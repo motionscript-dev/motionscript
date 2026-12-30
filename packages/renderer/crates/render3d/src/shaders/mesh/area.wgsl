@@ -214,7 +214,7 @@ fn lobe_of(n: vec3<f32>, v: vec3<f32>, roughness: f32, f0: f32, grain: vec4<f32>
 fn highlight_of(n: vec3<f32>, v: vec3<f32>, m: Material) -> Lobe {
     var grain = vec4<f32>(0.0);
     // @maps
-    if (LAYERED && feat(G_BRUSHED)) {
+    if (BRUSHED && feat(G_BRUSHED)) {
         grain = vec4<f32>(g_brushed_t, g_alpha_t);
     }
     // @end
@@ -224,7 +224,7 @@ fn highlight_of(n: vec3<f32>, v: vec3<f32>, m: Material) -> Lobe {
 fn sent_by(lobe: Lobe, m: Material) -> vec3<f32> {
     var sent = lobe.sent.y + (m.specular_blended - PLASTIC) * ((lobe.sent.x - lobe.sent.y) / (1.0 - PLASTIC));
     // @maps
-    if (LAYERED && feat(G_FILM)) {
+    if (FILMED && feat(G_FILM)) {
         sent = mix(sent, g_film_fresnel * lobe.sent.x, g_film);
     }
     // @end

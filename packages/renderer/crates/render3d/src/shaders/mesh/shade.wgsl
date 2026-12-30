@@ -42,7 +42,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
-    if (kind == 1u || kind == 5u || kind == 3u) {
+    if (LIT || TOON || GROUND) {
         find_wide(in.clip.xy, in.depth_and_off.x, view_n);
     }
     if (CUTS && diffuse.a < draw.pbr.z) {
@@ -51,20 +51,20 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
 
     made = made_itself();
     // @maps
-    if (LAYERED) {
+    if (BRUSHED || FILMED) {
         read_finish();
     }
     var unseen = 0.0;
+    if (MAPPED && has(F_NORMAL_MAP)) {
+        let mapped = mapped_normal(n, in.world_pos);
+        n = mapped.xyz;
+        unseen = mapped.w;
+    } else if (NOISY && feat(G_NOISE << 2u)) {
+        // A bump: the noise's gradient, carried to the screen by the mesh's own position's derivatives.
+        let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP * rise(in));
+        n = bumped(n, in.world_pos, dot(g, dpdx(in.local_pos)), dot(g, dpdy(in.local_pos)));
+    }
     if (MAPPED) {
-        if (has(F_NORMAL_MAP)) {
-            let mapped = mapped_normal(n, in.world_pos);
-            n = mapped.xyz;
-            unseen = mapped.w;
-        } else if (feat(G_NOISE << 2u)) {
-            // A bump: the noise's gradient, carried to the screen by the mesh's own position's derivatives.
-            let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP * rise(in));
-            n = bumped(n, in.world_pos, dot(g, dpdx(in.local_pos)), dot(g, dpdy(in.local_pos)));
-        }
         if (has(F_OCCLUSION | F_ROUGHNESS | F_METALNESS)) {
             let orm = look(orm_tex, orm_sampler, S_ORM);
             if (has(F_OCCLUSION)) {
@@ -77,12 +77,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 base_metalness = base_metalness * orm.b;
             }
         }
-        if (feat(G_NOISE << 1u)) {
-            base_roughness = base_roughness * pattern(1u, in.local_pos).x;
-        }
         if (has(F_EMISSION_MAP)) {
             base_emission = base_emission * look(emission_tex, emission_sampler, S_EMISSION).rgb;
         }
+    }
+    if (NOISY && feat(G_NOISE << 1u)) {
+        base_roughness = base_roughness * pattern(1u, in.local_pos).x;
     }
     if (STACKED && draw.feat.w > 0u) {
         made.emission = base_emission;
@@ -117,11 +117,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         return finish_raw(vec3<f32>(in.clip.z), diffuse.a);
     }
 
-    let ground = kind == 3u && draw.pbr.y > 0.5;
+    let ground = GROUND && draw.pbr.y > 0.5;
     // Even light is not mirrored, so it lights the colour as it is.
     let sheenless = diffuse.rgb * (1.0 - base_metalness);
     var contribution = sheenless;
-    if (kind == 1u && made.measured < 1.0) {
+    if (LIT && made.measured < 1.0) {
         contribution = mix(under_sheen_of(diffuse.rgb), diffuse.rgb, made.measured) * (1.0 - base_metalness);
     }
     // @maps
@@ -130,10 +130,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     }
     // @end
     if (SHADOWS && (shadows_on || ground)) {
-        find_shadows(in, n, kind, ground);
+        find_shadows(in, n, ground);
     }
 
-    if (kind == 1u || kind == 5u) {
+    if (LIT || TOON) {
         var v: vec3<f32>;
         if (frame.camera.w > 0.5) {
             v = frame.camera_dir.xyz;
@@ -154,10 +154,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         m.specular_blended = mix(m.specular_color, diffuse.rgb, metal);
         m.specular_f90 = 1.0;
         // @maps
-        if (LAYERED && feat(G_BRUSHED)) {
+        if (BRUSHED && feat(G_BRUSHED)) {
             setup_brushed(in, n, m.roughness, front);
         }
-        if (LAYERED && feat(G_FILM)) {
+        if (FILMED && feat(G_FILM)) {
             setup_film(n, v, m);
         }
         // @end
@@ -175,11 +175,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var coat_direct = vec3<f32>(0.0);
         let dfg_v = dfg(m.roughness, saturate(dot(n, v)));
 
-        if (AREA && kind == 1u) {
+        if (AREA && LIT) {
             // Soft boxes by themselves: a GPU has few registers to spare beside the other lights.
             let lobe = highlight_of(n, v, m);
             var coat_lobe: Lobe;
-            if (LAYERED && coat > 0.0) {
+            if (COATED && coat > 0.0) {
                 coat_lobe = lobe_of(coat_n, v, coat_roughness, PLASTIC, vec4<f32>(0.0));
             }
             for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
@@ -190,7 +190,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 if (light.info.x != 5.0) {
                     continue;
                 }
-                let shows = panel_shows(light, in.world_pos, n) || (LAYERED && coat > 0.0 && panel_shows(light, in.world_pos, coat_n));
+                let shows = panel_shows(light, in.world_pos, n) || (COATED && coat > 0.0 && panel_shows(light, in.world_pos, coat_n));
                 var seen = 1.0;
                 var shares: Shares;
                 if (shows) {
@@ -225,11 +225,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     let l = direction_of(shares.flux);
                     var irr = color * (PI * saturate(dot(shares.flux, n)));
                     var highlight = color * shares.shown * sent_by(lobe, m);
-                    if (LAYERED && coat > 0.0) {
+                    if (COATED && coat > 0.0) {
                         coat_direct = coat_direct + color * (shares_of(light, in.world_pos, coat_n, coat_lobe.space).shown * coat_lobe.sent.y);
                     }
                     // @maps
-                    if (LAYERED && feat(G_SHEEN)) {
+                    if (SHEENED && feat(G_SHEEN)) {
                         let under = under_sheen_light(irr, l, v, n);
                         irr = irr * under;
                         highlight = highlight * under;
@@ -252,7 +252,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 irradiance = irradiance + mix(light.ground.rgb, light.color.rgb, w);
                 continue;
             }
-            if (AREA && lk == 5u && kind == 1u) {
+            if (AREA && LIT && lk == 5u) {
                 continue;
             }
             let slot = i32(light.info.y);
@@ -264,12 +264,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             }
             let dot_nl = saturate(dot(n, l));
             var irr = dot_nl * color;
-            if (kind == 1u) {
-                if (LAYERED && coat > 0.0) {
+            if (LIT) {
+                if (COATED && coat > 0.0) {
                     coat_direct = coat_direct + saturate(dot(coat_n, l)) * color * brdf_coat(l, v, coat_n, coat_roughness);
                 }
                 // @maps
-                if (LAYERED && feat(G_SHEEN)) {
+                if (SHEENED && feat(G_SHEEN)) {
                     irr = irr * under_sheen_light(irr, l, v, n);
                 }
                 // @end
@@ -295,7 +295,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let visibility = occlusion * indirect.visibility;
         // What a picture hides is hidden by the surface itself, and nothing near lights it there.
         let bounce = indirect.bounce * occlusion;
-        if (kind == 5u) {
+        if (TOON) {
             // The environment has no direction to make bands of, but for a studio's panels.
             outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + toon_surroundings(n, environment, visibility, shadows_on) + bounce) * diffuse.rgb + direct_specular + base_emission;
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), 1.0);
@@ -307,12 +307,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             lit_normal = kept_normal;
             lit_face = kept_face;
             lit_pixel = kept_pixel;
-            if (MAPPED && (has(F_NORMAL_MAP) || feat(G_NOISE << 2u))) {
+            if ((MAPPED && has(F_NORMAL_MAP)) || (NOISY && feat(G_NOISE << 2u))) {
                 body_n = soft_normal(g_geometry_n, in);
             }
             let more = inside(n, in.world_pos, shadows_on);
             var under = made.body.w;
-            if (LAYERED && feat(G_SHEEN)) {
+            if (SHEENED && feat(G_SHEEN)) {
                 under = under * (1.0 - max3(made.sheen.rgb) * ibl_sheen(n, v, made.sheen.w));
             }
             direct_diffuse = max(direct_diffuse + more.direct * (under * RECIPROCAL_PI) * m.diffuse_contribution, vec3<f32>(0.0));
@@ -335,10 +335,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var fr_dielectric = m.specular_color;
         var fr_metal = m.diffuse_color;
         // @maps
-        if (LAYERED && feat(G_BRUSHED)) {
+        if (BRUSHED && feat(G_BRUSHED)) {
             spec_radiance = env_radiance(reflect(-v, bent_normal(v, n, m.roughness)), m.roughness) * environment;
         }
-        if (LAYERED && feat(G_FILM)) {
+        if (FILMED && feat(G_FILM)) {
             fr_dielectric = mix(fr_dielectric, g_film_f0_dielectric, g_film);
             fr_metal = mix(fr_metal, g_film_f0_metal, g_film);
         }
@@ -375,7 +375,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         // What a sheen leaves of the light for the layers under it.
         var under_sheen = 1.0;
         // @maps
-        if (LAYERED && feat(G_SHEEN)) {
+        if (SHEENED && feat(G_SHEEN)) {
             let albedo = ibl_sheen(n, v, made.sheen.w);
             g_sheen_ambient = (irradiance + ibl_irradiance) * made.sheen.rgb * albedo * RECIPROCAL_PI;
             under_sheen = 1.0 - max3(made.sheen.rgb) * albedo;
@@ -385,7 +385,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         // @end
         indirect_diffuse = indirect_diffuse * visibility + bounce * m.diffuse_contribution * (1.0 - total_d) * under_sheen;
         // @maps
-        if (LAYERED && feat(G_SHEEN)) {
+        if (SHEENED && feat(G_SHEEN)) {
             g_sheen_ambient = g_sheen_ambient * visibility + bounce * made.sheen.rgb * ibl_sheen(n, v, made.sheen.w);
         }
         // @end
@@ -393,7 +393,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         var total_diffuse = direct_diffuse + indirect_diffuse;
         var alpha_t = 1.0;
         let transmission = made.glass.x;
-        if (LAYERED && transmission > 0.0) {
+        if (GLASSY && transmission > 0.0) {
             // Refracted through the thickness: the opaque scene where the ray comes out, blurred by roughness.
             let bent = normalize(refract(-v, n, 1.0 / ior)) * in.model_scale;
             let ray = bent * made.glass.y;
@@ -427,11 +427,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         }
         outgoing = total_diffuse + direct_specular + indirect_specular + base_emission;
         // @maps
-        if (LAYERED && feat(G_SHEEN)) {
+        if (SHEENED && feat(G_SHEEN)) {
             outgoing = outgoing + g_sheen_light + g_sheen_ambient;
         }
         // @end
-        if (LAYERED && coat > 0.0) {
+        if (COATED && coat > 0.0) {
             // What the coat sends back is not there for what lies under it.
             let sent = coat * environment_brdf(coat_n, v, vec3<f32>(0.04), 1.0, coat_roughness);
             let coat_seen = specular_visibility(saturate(dot(coat_n, v)), visibility, coat_roughness);
@@ -449,7 +449,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             a = 1.0;
         }
         return finish_raw(normalize(view_n) * 0.5 + 0.5, a);
-    } else if (kind == 3u) {
+    } else if (GROUND) {
         if (ground) {
             // The ground's: over what is painted under the scene, in the page's own colours.
             // Past all the shadows it is made for (`ground.rs`), so that one cut off there has no edge.
@@ -510,7 +510,7 @@ fn panel_band(n: vec3<f32>, key: LightU) -> f32 {
 }
 
 // Fills `seen_by` with what the surface asks for: of every light, and of a studio's panels past them.
-fn find_shadows(in: VsOut, n: vec3<f32>, kind: u32, ground: bool) {
+fn find_shadows(in: VsOut, n: vec3<f32>, ground: bool) {
     let count = u32(frame.tone.w);
     // @maps
     let kept_normal = lit_normal;
@@ -521,19 +521,23 @@ fn find_shadows(in: VsOut, n: vec3<f32>, kind: u32, ground: bool) {
         let light = frame.lights[i];
         let slot = i32(light.info.y);
         // A soft box lights by its parts, in a loop of its own.
-        if (slot < 0 || (AREA && light.info.x == 5.0 && kind == 1u)) {
+        if (slot < 0 || (AREA && LIT && light.info.x == 5.0)) {
             continue;
         }
         var place = in.world_pos;
         var faces = n;
-        var bands = kind == 5u;
+        var bands = TOON;
         var wanted = true;
         if (i >= count) {
-            if ((kind == 5u && i > count) || (kind == 3u && !ground)) {
+            if ((TOON && i > count) || (GROUND && !ground)) {
                 break;
             }
-            wanted = select(dot(n, light.position.xyz), panel_band(n, light), kind == 5u) > 0.0;
-        } else if (kind == 3u && !ground) {
+            if (TOON) {
+                wanted = panel_band(n, light) > 0.0;
+            } else {
+                wanted = dot(n, light.position.xyz) > 0.0;
+            }
+        } else if (GROUND && !ground) {
             bands = light.info.x == 5.0;
         } else {
             let incident = incident_light(light, place);

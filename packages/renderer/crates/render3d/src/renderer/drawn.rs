@@ -78,8 +78,8 @@ fn read_shape(w: &mut Words) -> Option<VertexShape> {
 }
 
 fn write_key(k: &PipeKey, out: &mut Vec<u32>) {
-    let PipeKey { lines, cull, cw, blend, depth_write, depth_test, background, into, bias, shape, reflections, shadows, areas, mapped, layered, stacked, rich, worn, broken, scatter, cuts } = *k;
-    out.push(flags(&[lines, cw, depth_write, depth_test, background, reflections, shadows, areas, mapped, layered, stacked, rich, worn, broken, scatter, cuts]));
+    let PipeKey { lines, cull, cw, blend, depth_write, depth_test, background, into, bias, shape, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts } = *k;
+    out.push(flags(&[lines, cw, depth_write, depth_test, background, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts]));
     out.extend([cull as u32, blend as u32, place(&PASSES, &into).unwrap_or(0), bias.0 as u32, bias.1]);
     write_shape(&shape, out);
 }
@@ -96,14 +96,24 @@ fn read_key(w: &mut Words) -> Option<PipeKey> {
         reflections: has(5),
         shadows: has(6),
         areas: has(7),
-        mapped: has(8),
-        layered: has(9),
-        stacked: has(10),
-        rich: has(11),
-        worn: has(12),
-        broken: has(13),
-        scatter: has(14),
-        cuts: has(15),
+        lit: has(8),
+        toon: has(9),
+        ground: has(10),
+        moved: has(11),
+        mapped: has(12),
+        noisy: has(13),
+        projected: has(14),
+        coated: has(15),
+        glassy: has(16),
+        sheened: has(17),
+        brushed: has(18),
+        filmed: has(19),
+        stacked: has(20),
+        rich: has(21),
+        worn: has(22),
+        broken: has(23),
+        scatter: has(24),
+        cuts: has(25),
         cull: w.u()? as u8,
         blend: w.u()? as u8,
         into: w.of(&PASSES)?,

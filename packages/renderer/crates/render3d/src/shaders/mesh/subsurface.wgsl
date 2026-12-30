@@ -288,11 +288,11 @@ fn body_around() -> vec3<f32> {
 // `n` with as much of its relief as is wider than light goes inside.
 fn soft_normal(n: vec3<f32>, in: VsOut) -> vec3<f32> {
     let reach = dot(draw.within.xyz, vec3<f32>(1.0 / 3.0));
-    if (has(F_NORMAL_MAP)) {
+    if (MAPPED && has(F_NORMAL_MAP)) {
         let k = draw.map0.w;
         let strength = vec3<f32>(k, k, 1.0);
         let p = in.world_pos;
-        if (has(F_PROJECTED)) {
+        if (PROJECTED && has(F_PROJECTED)) {
             let ux = flipped(S_NORMAL, spot.x);
             let uy = flipped(S_NORMAL, spot.y);
             let uz = flipped(S_NORMAL, spot.z);
@@ -301,6 +301,9 @@ fn soft_normal(n: vec3<f32>, in: VsOut) -> vec3<f32> {
         }
         let uv = flipped(S_NORMAL, spot.uv);
         return tilted(n, p, uv, blurred_tilt(uv, 0u, p, reach) * strength);
+    }
+    if (!NOISY) {
+        return n;
     }
     let high = rise(in);
     let bump = draw.noise[2].x * reach * 3.0 / high;

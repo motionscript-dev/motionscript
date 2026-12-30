@@ -346,20 +346,31 @@ impl MaterialDesc {
         self.alpha_test > 0.0 || self.dash.is_some()
     }
 
-    /// Whether a picture or noise is read beside its colour's.
+    /// Whether a picture is read beside its colour's.
     pub fn mapped(&self, lines: bool) -> bool {
         let m = &self.maps;
         self.surface.is_none()
-            && (m.opacity.is_some()
-                || self.noise.of[0].is_some()
-                || (self.shades(lines) && ([&m.normal, &m.emission, &m.occlusion, &m.roughness, &m.metalness].iter().any(|m| m.is_some()) || self.noise.of[1].is_some() || self.noise.of[2].is_some())))
+            && (m.opacity.is_some() || (self.shades(lines) && [&m.normal, &m.emission, &m.occlusion, &m.roughness, &m.metalness].iter().any(|m| m.is_some())))
     }
 
-    /// Whether there is more to its light than its own roughness and metalness.
-    pub fn layered(&self, lines: bool) -> bool {
-        matches!(self.kind, MaterialKind::Lit | MaterialKind::User)
-            && !lines
-            && self.any(|m| m.sheen.color != Vec3::ZERO || m.brushed.amount != 0.0 || m.film.amount > 0.0 || m.coat.amount > 0.0 || m.glass.amount > 0.0)
+    /// Whether a noise is read, of its heights too.
+    pub fn noisy(&self, lines: bool) -> bool {
+        let [color, roughness, normal, height] = self.noise.of.each_ref().map(|n| n.is_some());
+        self.surface.is_none() && (color || (self.shades(lines) && (roughness || normal)) || (height && self.moves(lines)))
+    }
+
+    /// Whether its pictures are projected from three sides.
+    pub fn projected(&self) -> bool {
+        self.surface.is_none() && self.place.projection != Projection::Uv
+    }
+
+    /// Whether a part of its light, beside its own sheen, is there, on it or on a material laid over it.
+    pub fn has(&self, lines: bool, part: impl Fn(&MaterialDesc) -> bool) -> bool {
+        matches!(self.kind, MaterialKind::Lit | MaterialKind::User) && !lines && self.any(part)
+    }
+
+    fn layered(&self) -> bool {
+        self.has(false, |m| m.sheen.color != Vec3::ZERO || m.brushed.amount != 0.0 || m.film.amount > 0.0 || m.coat.amount > 0.0 || m.glass.amount > 0.0)
     }
 
     /// Whether it, or a material laid over it, is so.
@@ -382,7 +393,7 @@ impl MaterialDesc {
     /// Whether its layers take more than a colour, a roughness and a metalness: `RICH` in `mesh/frame.wgsl`.
     pub fn rich(&self, lines: bool) -> bool {
         let more = |m: &MaterialDesc| {
-            m.layered(false) || m.scatters(false) || m.maps.any() || m.noise.of.iter().any(|n| n.is_some()) || m.emission != Vec3::ZERO || m.ior != 1.5
+            m.layered() || m.scatters(false) || m.maps.any() || m.noise.of.iter().any(|n| n.is_some()) || m.emission != Vec3::ZERO || m.ior != 1.5
         };
         self.stacked(lines) && (self.strength < 1.0 || more(self) || self.layers.iter().any(|l| more(&l.material)))
     }

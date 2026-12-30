@@ -15,9 +15,31 @@ impl Modules {
     }
 }
 
-/// `wgsl` with the switches in `told` constants, without the branches those close and without the functions none of `entries` reaches.
+/// `wgsl` with the switches in `told` constants, without the branches those close, without what none of `entries` reaches or runs
+/// and without what those pass on that none reads. `entries` may name what another module's fragments read, too.
 pub(crate) fn trimmed(wgsl: &str, told: &[(&str, bool)], entries: &[&str]) -> String {
-    reached(&settled(wgsl, told), entries)
+    let left = reached(&settled(wgsl, told), entries, usize::MAX);
+    let own = told.iter().any(|t| t.0.starts_with("ms_"));
+    // What worked it out may be for nothing now.
+    carried(&left, if own { "ms_VsOut" } else { "VsOut" }, entries).map_or(left, |less| reached(&less, entries, usize::MAX))
+}
+
+/// `wgsl` for a compiler to say what is wrong with its author's part, all from `mark` on: that part as it is, after what `entries` take
+/// to run it, what it calls or names anew, and all else it is given that isn't a function. Its switches are all off.
+pub fn checkable(wgsl: &str, mark: &str, entries: &[&str]) -> String {
+    let Some(own) = wgsl.find(mark) else { return wgsl.into() };
+    let told: Vec<(&str, bool)> = wgsl[..own].lines().filter_map(|l| Some((l.strip_prefix("override ")?.split_once(": bool;")?.0, false))).collect();
+    let mut left = settled(&wgsl[..own], &told);
+    let own_from = left.len();
+    left.push_str(&wgsl[own..]);
+    let tokens = Tokens::of(&left);
+    let given = |name: &str, range: &Range<usize>| !name.starts_with("ms_") && !tokens.all[range.clone()].iter().any(|t| t.0 == Token::Word("fn"));
+    let mut all: Vec<&str> = entries.to_vec();
+    all.extend(tokens.declared().into_iter().filter(|(name, range)| tokens.all[range.start].1.start >= own_from || given(name, range)).map(|d| d.0));
+    let mut out = reached(&left, &all, own_from);
+    out.push('\n');
+    out.push_str(&wgsl[own..]);
+    out
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -111,6 +133,53 @@ impl<'a> Tokens<'a> {
             }
         }
         self.all.len()
+    }
+
+    /// Name and tokens of each declaration, from its first attribute on.
+    fn declared(&self) -> Vec<(&'a str, Range<usize>)> {
+        let mut out = Vec::new();
+        let mut begin = 0;
+        while begin < self.all.len() {
+            let of = self.until(begin, self.all.len(), |t| matches!(t, Token::Word("fn" | "struct" | "const" | "var" | "alias" | "override") | Token::Mark(b';')));
+            let block = matches!(self.all.get(of), Some((Token::Word("fn" | "struct"), _)));
+            let mut end = if block { self.closing(self.until(of, self.all.len(), |t| t == Token::Mark(b'{'))) } else { self.until(of, self.all.len(), |t| t == Token::Mark(b';')) };
+            if block && self.is(end + 1, Token::Mark(b';')) {
+                end += 1;
+            }
+            let end = (end + 1).min(self.all.len());
+            // `var<storage, read> name`
+            let name = if self.is(of + 1, Token::Mark(b'<')) { self.until(of, end, |t| t == Token::Mark(b'>')) + 1 } else { of + 1 };
+            if let (false, Some((Token::Word(name), _))) = (self.is(of, Token::Mark(b';')), self.all.get(name)) {
+                out.push((*name, begin..end));
+            }
+            begin = end;
+        }
+        out
+    }
+
+    /// The text up to `end` without the tokens in `gone`, and without comments.
+    fn without(&self, mut gone: Vec<Range<usize>>, end: usize) -> String {
+        gone.sort_by_key(|r| r.start);
+        let mut gone = gone.into_iter().peekable();
+        let mut out = String::with_capacity(self.src.len());
+        let (mut i, mut last) = (0, 0);
+        while i < self.all.len() {
+            if let Some(range) = gone.next_if(|r| r.start <= i) {
+                i = range.end.max(i);
+                continue;
+            }
+            let at = &self.all[i].1;
+            if at.start >= end {
+                break;
+            }
+            if at.start > last && last > 0 {
+                out.push(if self.src[last..at.start].contains('\n') { '\n' } else { ' ' });
+            }
+            out.push_str(&self.src[at.clone()]);
+            last = at.end;
+            i += 1;
+        }
+        out
     }
 
     /// The first token at or after `i` that `ends` says ends it, outside any bracket.
@@ -243,34 +312,13 @@ fn settled(wgsl: &str, told: &[(&str, bool)]) -> String {
     out
 }
 
-fn reached(wgsl: &str, entries: &[&str]) -> String {
+/// `wgsl` up to `end`, without what none of `entries` reaches.
+fn reached(wgsl: &str, entries: &[&str], end: usize) -> String {
     let tokens = Tokens::of(wgsl);
-    // Each function's tokens, from its first attribute on.
-    let mut functions: Vec<(&str, Range<usize>)> = Vec::new();
-    let (mut i, mut begin) = (0, 0);
-    while i < tokens.all.len() {
-        match tokens.all[i].0 {
-            Token::Word("fn") => {
-                let Some((Token::Word(name), _)) = tokens.all.get(i + 1) else { return wgsl.into() };
-                let close = tokens.closing(tokens.until(i, tokens.all.len(), |t| t == Token::Mark(b'{')));
-                functions.push((name, begin..(close + 1).min(tokens.all.len())));
-                i = close + 1;
-                begin = i;
-            }
-            Token::Mark(b'{') => {
-                i = tokens.closing(i) + 1;
-                begin = i;
-            }
-            Token::Mark(b';') => {
-                i += 1;
-                begin = i;
-            }
-            _ => i += 1,
-        }
-    }
-    let by_name: HashMap<&str, &Range<usize>> = functions.iter().map(|(name, range)| (*name, range)).collect();
+    let named = tokens.declared();
+    let by_name: HashMap<&str, &Range<usize>> = named.iter().map(|(name, range)| (*name, range)).collect();
     let mut live: HashSet<&str> = HashSet::new();
-    let mut next: Vec<&str> = functions.iter().map(|f| f.0).filter(|name| entries.contains(name)).collect();
+    let mut next: Vec<&str> = named.iter().map(|f| f.0).filter(|name| entries.contains(name)).collect();
     while let Some(name) = next.pop() {
         if live.insert(name) {
             next.extend(tokens.all[by_name[name].clone()].iter().filter_map(|t| match t.0 {
@@ -279,14 +327,82 @@ fn reached(wgsl: &str, entries: &[&str]) -> String {
             }));
         }
     }
-    let mut out = String::with_capacity(wgsl.len());
-    let mut from = 0;
-    for (_, range) in functions.iter().filter(|f| !live.contains(f.0)) {
-        out.push_str(&wgsl[from..tokens.all[range.start].1.start]);
-        from = tokens.all[range.end - 1].1.end;
+    let gone = named.into_iter().filter(|(name, _)| !live.contains(name)).map(|n| n.1).collect();
+    tokens.without(gone, end)
+}
+
+/// `wgsl` without the members of `struct name`, what its vertices hand its fragments, that nothing reads, and without the statements
+/// that fill them; none where all are read. A function that returns one calls it `out`.
+fn carried(wgsl: &str, name: &str, kept: &[&str]) -> Option<String> {
+    let tokens = Tokens::of(wgsl);
+    let all = &tokens.all;
+    let open = (2..all.len()).find(|&i| tokens.is(i, Token::Mark(b'{')) && tokens.is(i - 1, Token::Word(name)) && tokens.is(i - 2, Token::Word("struct")))?;
+    let close = tokens.closing(open);
+    let mut members: Vec<(&str, Range<usize>)> = Vec::new();
+    let mut live: HashSet<&str> = kept.iter().copied().collect();
+    let mut i = open + 1;
+    while i < close {
+        let colon = tokens.until(i, close, |t| t == Token::Mark(b':'));
+        // A type's own commas are between `<` and `>`.
+        let mut end = colon;
+        let mut depth = 0;
+        while end < close && !(depth == 0 && tokens.is(end, Token::Mark(b','))) {
+            depth += tokens.is(end, Token::Mark(b'<')) as i32 - tokens.is(end, Token::Mark(b'>')) as i32;
+            end += 1;
+        }
+        let Token::Word(member) = all[colon - 1].0 else { return None };
+        if tokens.is(i + 1, Token::Word("builtin")) {
+            live.insert(member);
+        }
+        end = (end + 1).min(close);
+        members.push((member, i..end));
+        i = end;
     }
-    out.push_str(&wgsl[from..]);
-    out
+    // Where one is read, and by what it is worked out: (member, the statement that fills one, and which).
+    let mut reads: Vec<(&str, Option<&str>)> = Vec::new();
+    let mut fills: Vec<(&str, Range<usize>)> = Vec::new();
+    for (_, range) in tokens.declared().into_iter().filter(|(_, range)| all[range.clone()].iter().any(|t| t.0 == Token::Word("fn"))) {
+        let body = tokens.until(range.start, range.end, |t| t == Token::Mark(b'{'));
+        let mut holds: Vec<&str> = Vec::new();
+        for i in range.start + 2..body {
+            if tokens.is(i, Token::Word(name)) {
+                match (all[i - 1].0, all[i - 2].0) {
+                    (Token::Mark(b':'), Token::Word(of)) => holds.push(of),
+                    (Token::Mark(b'>'), _) => holds.push("out"),
+                    _ => return None,
+                }
+            }
+        }
+        let mut filling: Option<(&str, usize)> = None;
+        for i in body..range.end {
+            if filling.is_some_and(|(_, end)| i > end) {
+                filling = None;
+            }
+            let (Token::Word(of), Some((Token::Word(member), _))) = (all[i].0, all.get(i + 2)) else { continue };
+            if !holds.contains(&of) || !tokens.is(i + 1, Token::Mark(b'.')) || tokens.is(i - 1, Token::Mark(b'.')) {
+                continue;
+            }
+            if of == "out" && matches!(all[i - 1].0, Token::Mark(b';' | b'{' | b'}')) {
+                let end = tokens.until(i, range.end, |t| t == Token::Mark(b';'));
+                fills.push((member, i..end + 1));
+                filling = Some((member, end));
+            } else {
+                reads.push((member, filling.map(|f| f.0)));
+            }
+        }
+    }
+    loop {
+        let more: Vec<&str> = reads.iter().filter(|(member, by)| !live.contains(member) && by.is_none_or(|by| live.contains(by))).map(|r| r.0).collect();
+        if more.is_empty() {
+            break;
+        }
+        live.extend(more);
+    }
+    let gone: Vec<Range<usize>> = members.into_iter().chain(fills).filter(|(member, _)| !live.contains(member)).map(|m| m.1).collect();
+    if gone.is_empty() {
+        return None;
+    }
+    Some(tokens.without(gone, usize::MAX))
 }
 
 #[cfg(test)]
@@ -333,9 +449,37 @@ mod tests {
     #[test]
     fn only_what_an_entry_point_reaches_stays() {
         let wgsl = "const N = 2; /* fn no() { /* } */ } */ @must_use fn a() -> i32 { return b(); }\nfn b() -> i32 { return N; } // fn c() {\nfn c() { }\nstruct S { @location(0) p: vec2<f32> };\n@fragment\nfn fs(in: S) { _ = a(); }\n@compute @workgroup_size(1, 1) fn other() { c(); }";
-        let left = reached(wgsl, &["fs"]);
+        let left = reached(wgsl, &["fs"], usize::MAX);
         assert!(["const N", "fn a()", "@must_use", "fn b()", "struct S", "@fragment"].iter().all(|part| left.contains(part)), "{left}");
         assert!(!left.contains("fn other") && !left.contains("workgroup_size") && !left.contains("c() { }"), "{left}");
+    }
+
+    #[test]
+    fn an_authors_part_is_checked_as_it_is() {
+        let wgsl = "override ms_ON: bool;\nfn ms_a() -> i32 { if (ms_ON) { ms_b(); } return own(); }\nfn ms_b() {}\nfn noise() -> i32 { return 1; }\nfn ms_unused() {}\n// own\n// mine\nfn own() -> i32 { return noise(); }\nfn mine() {}\n";
+        let left = checkable(wgsl, "// own\n", &["ms_a"]);
+        assert!(left.ends_with("// own\n// mine\nfn own() -> i32 { return noise(); }\nfn mine() {}\n"), "{left}");
+        assert!(left.contains("fn ms_a(") && left.contains("fn noise(") && !left.contains("ms_b") && !left.contains("ms_unused") && left.matches("fn own(").count() == 1, "{left}");
+    }
+
+    #[test]
+    fn what_no_fragment_reads_is_not_handed_on() {
+        let wgsl = "struct VsOut { @builtin(position) @invariant clip: vec4<f32>, @location(0) @interpolate(flat, either) a: vec2<f32>, @location(1) b: f32, @location(2) c: f32, @location(3) d: f32 };
+fn far() -> f32 { return 1.0; }
+@vertex fn vs() -> VsOut { var out: VsOut; out.clip = vec4(0.0); out.a = vec2(1.0); out.b = far(); if (x) { out.c.x = out.b; } out.d = out.a.x; return out; }
+fn other(in: Else) -> f32 { return in.b; }
+@fragment fn fs(in: VsOut) -> f32 { return in.d + other(e); }";
+        let left = bare(&trimmed(wgsl, &[], &["vs", "fs"]));
+        assert_eq!(
+            left,
+            bare("struct VsOut { @builtin(position) @invariant clip: vec4<f32>, @location(0) @interpolate(flat, either) a: vec2<f32>, @location(3) d: f32 };
+@vertex fn vs() -> VsOut { var out: VsOut; out.clip = vec4(0.0); out.a = vec2(1.0); if (x) { } out.d = out.a.x; return out; }
+fn other(in: Else) -> f32 { return in.b; }
+@fragment fn fs(in: VsOut) -> f32 { return in.d + other(e); }")
+        );
+        // A depth alone, and one whose fragments are another module's.
+        assert!(!trimmed(wgsl, &[], &["vs"]).contains("@location"));
+        assert!(trimmed(wgsl, &[], &["vs", "b"]).contains("out.b = far()"));
     }
 
     #[test]
@@ -344,6 +488,27 @@ mod tests {
         let switches: Vec<(&str, bool)> = mesh.lines().filter_map(|l| Some((l.strip_prefix("override ")?.split(':').next()?, false))).collect();
         let plain = trimmed(mesh, &switches, &["vs_main", "fs_marked"]);
         assert!(plain.contains("fn shade_fragment(") && !plain.contains("fn paint_stack(") && !plain.contains("fn find_shadows("));
-        assert!(!plain.contains("override "));
+        assert!(!plain.contains("override ") && !plain.contains("fn displaced("));
+        assert!(plain.contains(" world_pos:") && !plain.contains(" still_normal:") && !plain.contains("out.tangent"));
+    }
+
+    #[test]
+    fn the_mesh_shader_is_one_with_any_of_its_switches() {
+        let mesh = crate::hooks::MESH_WGSL;
+        let names: Vec<&str> = mesh.lines().filter_map(|l| l.strip_prefix("override ")?.split(':').next()).collect();
+        let valid = |told: &[(&str, bool)], entries: &[&str]| {
+            let left = trimmed(mesh, told, entries);
+            let module = wgpu::naga::front::wgsl::parse_str(&left).unwrap_or_else(|e| panic!("{entries:?} {told:?}: {}", e.emit_to_string(&left)));
+            let mut validator = wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all());
+            validator.validate(&module).unwrap_or_else(|e| panic!("{entries:?} {told:?}: {}", e.emit_to_string(&left)));
+        };
+        for on in names.iter().copied().chain(["", "all"]) {
+            let told: Vec<(&str, bool)> = names.iter().map(|n| (*n, *n == on || on == "all")).collect();
+            valid(&told, &["vs_main", "fs_marked"]);
+        }
+        let all: Vec<(&str, bool)> = names.iter().map(|n| (*n, true)).collect();
+        for entries in [&["vs_main"][..], &["vs_main", "world_pos"], &["vs_background", "fs_main"], &["vs_main", "fs_prepass"], &["vs_main", "fs_wide"], &["vs_main", "fs_wide_lit"], &["vs_main", "fs_through"], &["vs_dressed_shadow", "fs_cut_shadow"], &["vs_dressed_shadow"]] {
+            valid(&all, entries);
+        }
     }
 }

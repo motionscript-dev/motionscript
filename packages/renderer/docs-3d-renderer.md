@@ -92,7 +92,7 @@ Every scene then goes through the same passes, in linear light until the last.
   cutout, dashes, a WGSL surface that says `discard`) keeps its depth for the scene pass, and so does everything after an opaque
   item that blends and writes depth, since that one shows what it was drawn over. `Prepass` can't take its place: it has one
   sample, at the pixel's middle. Its pipelines are made ahead with the look's own (`Ahead::programs`), one for all that stand alike
-  whatever they are made of, and never by a frame: without one, an item's depth comes with its light. In a mirror, whose clip
+  whatever they are made of, a WGSL surface that moves nothing among them, and never by a frame: without one, an item's depth comes with its light. In a mirror, whose clip
   plane cuts, there is none. A GPU that draws in tiles (`draws_tiles`) tells by itself what is in front. A valley of 2,400 trees
   takes 5 ms to shade for 11, and 1.6 to lay down.
   It is left out where it doesn't pay (`Renderer3D::depth_first` in `renderer/sight.rs`): draws come front to back as it is, so what it
@@ -270,15 +270,17 @@ Every scene then goes through the same passes, in linear light until the last.
 - **`CUTS`** compiles `discard` out of a pipeline whose material has no `alphaTest` or dashes and that isn't in a mirror.
   With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:
   without, `real-product` takes 0.7 ms less at 1080p on an M4.
-- **Six switches** beside `REFLECTIONS` compile out what no material of a pipeline has: `MAPPED` (pictures beyond the
-  colour's own, and noise), `LAYERED` (coat, sheen, glass, brushed, film), `STACKED` (layers), `RICH` (more in them than a colour, a roughness and a metalness), `WORN` (a layer on top, edges or creases)
-  and `BROKEN` (`maps.breakup`). `renderer/materials.rs` sets them
-  per draw, so a plain surface pays for neither, and a scene has at most four of its other variants each. A switch has no
+- **Switches** compile out what no material of a pipeline has, one for each thing a material may have: the kind of light it takes
+  (`LIT`, `TOON`, `GROUND`), heights that move it (`MOVED`), pictures and noise (`MAPPED`, `NOISY`, `PROJECTED`, `BROKEN`), each part of
+  its light (`COATED`, `GLASSY`, `SHEENED`, `BRUSHED`, `FILMED`, `SCATTER`) and layers (`STACKED`, `RICH`, `WORN`).
+  [docs-3d-programs.md](docs-3d-programs.md) has what each saves, and why a program is split so. `Look::new` (`renderer/looks.rs`) sets them by
+  what a material has, never by how much, so those that differ in values share a pipeline. A switch has no
   default in WGSL, and `Switches` in `renderer/pipelines.rs` names them all: a pipeline that leaves one out isn't made.
 - **A pipeline's module holds only what it runs** (`trimmed.rs`): the branches its switches close, what follows a taken `return`
   and the functions its entry points don't reach are cut from the text first. A browser's compiler drops them too, but only after
-  it has read, inlined and optimized them, once per pipeline: a third of what a rich scene's shaders took. A condition is cut
-  only where switches alone decide it, so name a new one there, not in a `let`.
+  it has read, inlined and optimized them, once per pipeline. A condition is cut
+  only where switches alone decide it, so name a new one there, not in a `let`. What of `VsOut` no fragment left reads goes too, with
+  the lines that fill it: a vertex function calls it `out`.
 - A material's layer stack (`renderer/stack.rs`, `paint_stack` in `mesh/stack.wgsl`; lit surfaces only): after
   the maps and before lighting, each layer bottom first moves the colour, roughness and metalness toward its own
   by `strength` × region × pattern, all of them where it has a colour, else those it states. Regions: `rim` `reach(1 - N·V)`, `facing`
@@ -483,9 +485,10 @@ fragment reads thirteen textures of the sixteen a stage may: **three are free**.
 - **Compiled ahead** (`core render3d/looks.ts`, `renderer/looks.rs`). Core declares each drawable's *look*, its
   material without its values, as a resource of the clip, so it is loaded ahead as a picture is. `encodeLook3D` writes
   it as a list of materials, and `prepare3d` works out its pipelines with the code a frame uses (`Look`). Native
-  compiles them there and then; a browser, whose own call would block, is asked twice (`Pipelines3D` in
-  `web/src/r3d/looks.ts`): once for the descriptors, which go to `createRenderPipelineAsync`, and once with what came of
-  them. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
+  compiles them there and then; a browser, whose own call would block, is asked twice for each (`Pipelines3D` in
+  `web/src/r3d/looks.ts`): for its descriptor, which goes to `createRenderPipelineAsync`, and with what came of
+  it. The first is only once there is room to compile it (`begin3d`), what a frame waits for before the rest: a browser reads a page's
+  modules one after the other, and 100 at once held up the first compile for 4.5 s. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
   prepared look misses, a frame compiles for itself. The passes over a whole picture (`passes.rs`, `Over`) are among
   what is made ahead and counted: a lens blur's, bloom's, and those that end a frame. So are indirect light's, only of the
   kind the frames ask for (with a bounce or without). A surface written in WGSL is a look by its source and the kinds of

@@ -24,7 +24,7 @@ fn tiled(p: vec2<f32>) -> vec2<f32> {
 
 fn spot_at(uv: vec2<f32>, p: vec3<f32>, normal: vec3<f32>) -> Spot {
     var s: Spot;
-    if (!has(F_PROJECTED)) {
+    if (!PROJECTED || !has(F_PROJECTED)) {
         s.uv = tiled(uv);
         return s;
     }
@@ -79,7 +79,7 @@ fn patch_of(uv: vec2<f32>, side: i32, grid: vec2<f32>) -> Patch {
 
 fn broken_up(at: Spot) -> Spot {
     var s = at;
-    if (has(F_PROJECTED)) {
+    if (PROJECTED && has(F_PROJECTED)) {
         let x = patch_at(s.x, 0);
         let y = patch_at(s.y, 1);
         let z = patch_at(s.z, 2);
@@ -156,7 +156,7 @@ fn look(t: texture_2d<f32>, sm: sampler, slot: u32) -> vec4<f32> {
     } else if (slot == S_FINISH) {
         wraps = draw.feat.y >> 16u;
     }
-    if (has(F_PROJECTED)) {
+    if (PROJECTED && has(F_PROJECTED)) {
         return read_side(t, sm, slot, spot.x, 0u, wraps) * spot.w.x + read_side(t, sm, slot, spot.y, 1u, wraps) * spot.w.y
             + read_side(t, sm, slot, spot.z, 2u, wraps) * spot.w.z;
     }
@@ -183,7 +183,7 @@ fn tilted_by(n: vec3<f32>, q0: vec3<f32>, q1: vec3<f32>, st0: vec2<f32>, st1: ve
 fn mapped_normal(n: vec3<f32>, p: vec3<f32>) -> vec4<f32> {
     let k = draw.map0.w;
     let strength = vec3<f32>(k, k, 1.0);
-    if (has(F_PROJECTED)) {
+    if (PROJECTED && has(F_PROJECTED)) {
         let ux = flipped(S_NORMAL, spot.x);
         let uy = flipped(S_NORMAL, spot.y);
         let uz = flipped(S_NORMAL, spot.z);

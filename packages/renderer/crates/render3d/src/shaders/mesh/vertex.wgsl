@@ -76,7 +76,7 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     var position = v.position;
     var normal = v.normal;
     // @maps
-    if (feat(G_HEIGHT)) {
+    if (MOVED && feat(G_HEIGHT)) {
         let d = displaced(v.position, v.normal, laid_uv(v.uv, v.lay), model);
         position = d.position;
         normal = d.normal;
@@ -130,10 +130,11 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     let across = axes * cross(v.normal, v.tangent.xyz) * v.tangent.w;
     out.tangent = vec4<f32>(axes * v.tangent.xyz, select(1.0, -1.0, dot(cross(n, axes * v.tangent.xyz), across) < 0.0));
     // @end
-    out.model_scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));
+    let scale = vec3<f32>(length(v.m0.xyz), length(v.m1.xyz), length(v.m2.xyz));
+    out.model_scale = scale;
     // @maps
     let along = length(axes * v.normal);
-    out.body = vec4<f32>(v.body.x * 3.0 / max(out.model_scale.x + out.model_scale.y + out.model_scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0), 0.0, 0.0);
+    out.body = vec4<f32>(v.body.x * 3.0 / max(scale.x + scale.y + scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0), 0.0, 0.0);
     let moves = v.body.z <= 1.5;
     out.still_pos = select(raw.position, v.still, moves) * draw.unit.xyz;
     out.still_normal = vec4<f32>(select(raw.normal, unfolded(v.body.zw), moves), select(v.n0.w, raw.m2.w * 977.0, COPIES));
@@ -146,7 +147,7 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     }
     // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
-    out.depth_and_off = vec2<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(out.model_scale.x, max(out.model_scale.y, out.model_scale.z)));
+    out.depth_and_off = vec2<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(scale.x, max(scale.y, scale.z)));
     return out;
 }
 
@@ -359,22 +360,22 @@ fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, model: mat4x4<f32>)
     let n = select(vec3<f32>(0.0), normal / unit / len, len > 0.0);
     var h: f32;
     var bent = normal;
-    if (feat(G_NOISE << 3u)) {
+    if (NOISY && feat(G_NOISE << 3u)) {
         let k = pattern(3u, p * unit);
         h = k.x;
         let g = k.yzw * draw.disp.x;
         bent = select(normal, normalize(n - (g - n * dot(n, g))) * unit * len, len > 0.0);
     } else {
         // Faces meeting at a hard edge read a picture at different places: the edge stays put.
-        if (!has(F_PROJECTED) && dot(normal, normal) > 2.25) {
+        if (!(PROJECTED && has(F_PROJECTED)) && dot(normal, normal) > 2.25) {
             return Displaced(p, bent);
         }
         let world = has(F_WORLD);
         var q = spot_at(uv, select(p * unit, (model * vec4<f32>(p, 1.0)).xyz, world), select(normal, (model * vec4<f32>(normal, 0.0)).xyz, world));
-        if (draw.flags.w != 0u) {
+        if (BROKEN && draw.flags.w != 0u) {
             q = broken_up(q);
         }
-        if (has(F_PROJECTED)) {
+        if (PROJECTED && has(F_PROJECTED)) {
             h = height_at(q.x, q.moves[0], q.mixed.x) * q.w.x + height_at(q.y, q.moves[1], q.mixed.y) * q.w.y + height_at(q.z, q.moves[2], q.mixed.z) * q.w.z;
         } else {
             h = height_at(q.uv, q.moves[0], q.mixed.x);

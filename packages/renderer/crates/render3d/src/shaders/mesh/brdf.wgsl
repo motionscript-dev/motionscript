@@ -47,10 +47,10 @@ fn brdf_ggx(l: vec3<f32>, v: vec3<f32>, n: vec3<f32>, m: Material) -> vec3<f32> 
     var vis = v_ggx_smith_correlated(alpha, dot_nl, dot_nv);
     var d = d_ggx(alpha, dot_nh);
     // @maps
-    if (LAYERED && feat(G_FILM)) {
+    if (FILMED && feat(G_FILM)) {
         f = mix(f, g_film_fresnel, g_film);
     }
-    if (LAYERED && feat(G_BRUSHED)) {
+    if (BRUSHED && feat(G_BRUSHED)) {
         let alpha_t = max(g_alpha_t, alpha);
         let t = g_brushed_t;
         let b = g_brushed_b;
