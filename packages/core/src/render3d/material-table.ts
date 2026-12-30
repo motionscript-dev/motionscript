@@ -29,7 +29,7 @@ export const BASIC_FIELDS: Fields<MaterialBasics3D> = {
     emissionStrength: { kind: "number", default: 1, min: 0, step: 0.1 },
 };
 
-export const COMMON_FIELDS: Fields<Omit<MaterialCommon3D, "_plain">> = {
+export const COMMON_FIELDS: Fields<MaterialCommon3D> = {
     opacity: share(1),
     visible: { kind: "boolean" },
     transparent: { kind: "boolean" },

@@ -96,6 +96,7 @@ export type {
 } from "./geometry";
 
 export { isLitMaterial3D, partMaterial3D, resolveLitMaterial3D } from "./material-lit";
+export { isPlain3D, plain3D } from "./material";
 /** @internal */ export { toneMapped3D } from "./material-lit";
 export type { FillPlacement3D, MaterialIssue3D, MaterialPlacement3D, ResolvedLitMaterial3D } from "./material-lit";
 /** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D, unknownInMaterial3D } from "./material-lit";

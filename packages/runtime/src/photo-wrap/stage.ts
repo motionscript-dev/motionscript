@@ -1,4 +1,4 @@
-import { isLitMaterial3D, Mat, multiply4, partMaterial3D, resolveLitMaterial3D, type BufferGeometry3D, type LitMaterial3D, type Material3D, type MaterialParts3D, type Matrix4 } from "@motionscript/core";
+import { isLitMaterial3D, Mat, multiply4, partMaterial3D, plain3D, resolveLitMaterial3D, type BufferGeometry3D, type LitMaterial3D, type Material3D, type MaterialParts3D, type Matrix4 } from "@motionscript/core";
 import { comparedSize, maskAt, type StagePhoto3D } from "../stage3d/compare";
 import { Stage3DError } from "../stage3d/error";
 import { hiddenAt } from "../stage3d/mask-geometry";
@@ -178,9 +178,8 @@ function lighten({ data }: StagePicture3D, by: number): void {
 /** `material` with a photo for its colour, and its relief and roughness as they were. */
 function coloured(material: Material3D, color: StagePicture3D): Material3D {
     const own = (isLitMaterial3D(material) ? material : {}) as LitMaterial3D;
-    return { ...own, ...PHOTOGRAPHED, type: "lit", maps: { ...own.maps, color: { ...color, flipY: false } }, ...(own.maps?.metalness ? {} : { metalness: 0 }) };
+    return plain3D({ ...own, type: "lit", fill: "#ffffff", maps: { ...own.maps, color: { ...color, flipY: false } }, ...(own.maps?.metalness ? {} : { metalness: 0 }) });
 }
-const PHOTOGRAPHED = { fill: "#ffffff", _plain: true } as const;
 
 type Parts = ReturnType<typeof stageSubject3D>["parts"];
 

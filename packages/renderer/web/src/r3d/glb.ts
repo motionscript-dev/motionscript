@@ -1,7 +1,7 @@
 // A recorded scene's meshes as a GLB file: every part of a mesh with its own material, for another 3D program.
 
 import {
-    evaluateParametric, identity4, isLitMaterial3D, isNoiseTexture3D, multiply4, parseColor, partMaterial3D, resolveLitMaterial3D, solidOf, transformMatrix4,
+    evaluateParametric, identity4, isLitMaterial3D, isNoiseTexture3D, isPlain3D, multiply4, parseColor, partMaterial3D, resolveLitMaterial3D, solidOf, transformMatrix4,
     type BufferGeometry3D, type Color, type Geometry3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type Matrix4,
     type ResolvedLitMaterial3D, type Scene3D, type Solid, type Texture3D,
 } from "@motionscript/core";
@@ -223,7 +223,7 @@ class Glb {
             if (place) attributes.TEXCOORD_0 = placed(place);
             else if (uv) attributes.TEXCOORD_0 = once("uv", () => this.floats(Float32Array.from(uv, (v, i) => (i % 2 ? 1 - v : v)), 2));
             if (colorPlace) attributes.TEXCOORD_1 = placed(colorPlace);
-            if (!m._plain && color) {
+            if (!isPlain3D(m) && color) {
                 if (color.some((v) => v > 1)) left.add(BRIGHT);
                 attributes.COLOR_0 = once("color", () => this.floats(color.map(share), 3));
             }

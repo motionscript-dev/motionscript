@@ -28,8 +28,6 @@ export interface MaterialCommon3D {
     wireframe?: boolean;
     /** **Structural.** How the colour combines with the framebuffer. */
     blend?: Blend3D;
-    /** @internal Without the colours the mesh itself has: for a look that stands in place of its own material. */
-    _plain?: true;
     /** **Structural.** Bring its light onto the screen with the scene's, by its tone mapping and exposure. Default true for what is lit; `shading: "unlit"`, lines, points and sprites take no light, and are the very colour they say. */
     toneMapped?: boolean;
 
@@ -347,3 +345,9 @@ export type Material3D =
     | SpriteMaterial3D
     | ShadowMaterial3D
     | SurfaceMaterial3D;
+
+/** @internal A look that stands in place of a mesh's own material, so without the colours the mesh itself has. */
+export const isPlain3D = (material: object): boolean => (material as { _plain?: true })._plain === true;
+
+/** @internal Marks a look as one {@link isPlain3D} answers for. */
+export const plain3D = (material: object): Material3D => ({ ...material, _plain: true }) as unknown as Material3D;
