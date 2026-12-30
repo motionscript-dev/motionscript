@@ -407,7 +407,7 @@ impl Renderer3D {
             }
             let n_inst = r.instances.len() as u32;
             stats.instances += n_inst;
-            let center = if d.gathered { r.instances[0] } else { d.world }.transform_point3(r.own.filter(|_| d.copies.is_some()).map_or(g.sphere.0, |(lo, hi)| (lo + hi) * 0.5));
+            let center = if d.gathered() { r.instances[0] } else { d.world }.transform_point3(r.own.filter(|_| d.copies.is_some()).map_or(g.sphere.0, |(lo, hi)| (lo + hi) * 0.5));
             let clip = eye.proj * eye.view * center.extend(1.0);
             // Standard-Z NDC depth (reversed flipped back), the key three sorts by.
             let z = if clip.w != 0.0 { 1.0 - clip.z / clip.w } else { 0.0 };
