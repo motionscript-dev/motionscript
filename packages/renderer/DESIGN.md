@@ -126,7 +126,10 @@ Two passes over the retained tree per changed frame:
 Layer rules: a group needs a layer for opacity < 1 (unless it holds exactly
 one single-paint leaf, where the opacity folds into the paint alpha), a
 non-normal blend, or a filter. A leaf with a non-normal blend is isolated in a
-layer, so the shape blends as a unit. Leaf opacity multiplies each paint's
+layer, so the shape blends as a unit; one that is a single primitive already is
+one, and draws straight with a fixed-function blend where there is one: plus,
+screen, and multiply over an opaque canvas (`s·d + d·(1 − sa)`, exact while
+what is under it has no transparency). Leaf opacity multiplies each paint's
 alpha.
 
 Cost today: 0.2 ms for 2k nodes.
@@ -279,10 +282,12 @@ level 0):
    a per-region viewport, scissor and viewport uniform.
 3. **Filter passes.** For blur/drop shadow: 2x downsample steps while σ > 4,
    then horizontal, then vertical. Each step is one pass for all filtered
-   layers of the level. The compositor's bilinear sample upsamples.
+   layers of the level, effects' blurs among them. The compositor's bilinear
+   sample upsamples; a plain blur that ends an effect chain is composited so
+   too, without a pass to bring it back to size.
 4. **Canvas.** Its backdrops, then a single pass replaying target 0, with
    composites drawing atlas regions in place (fixed-function blend for
-   normal/plus/screen, a shader blend reading the backdrop region for the other
+   normal/plus/screen and multiply over an opaque canvas, a shader blend reading the backdrop region for the other
    13 W3C modes).
 5. **Blit** to the canvas texture (or an RGBA8 readback texture): sRGB encode
    in linear mode, triangular dither of one 8-bit step.
@@ -364,8 +369,8 @@ surface keeps what a target begins with as a texture, copies it back and draws o
   or dithered.
 - **Redrawn whole:** a pan or zoom, anything that changes under the drawing, taking back several strokes at once, the
   first frame of an eraser, and a sweep of the outline cache.
-- **A blend that reads what is under it** (multiply) has that drawn again in half floats, pictures or not, so a multiply
-  stroke over a full drawing stays slow.
+- **A blend that reads what is under it** has that drawn again in half floats, pictures or not, so a group that
+  multiplies over a full drawing, or a stroke of a mode with no fixed-function blend, stays slow.
 
 300 pencil and ink strokes at 1600×900 (Apple M4, Chrome, GPU included): 85–91 ms a frame before; 5–8 ms held still,
 6–9 ms with a stroke growing on top, 31–35 ms when that stroke multiplies, 75–97 ms in a pan or zoom.

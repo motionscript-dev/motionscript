@@ -107,8 +107,8 @@ export function lab(size = SIZE, page?: string) {
         return backend.readPixels();
     };
     /** A frame with no 3D scene in it. */
-    const flat = async (g: Graphics2D): Promise<Uint8Array> => {
-        ctx.execute(() => ctx.draw(g));
+    const flat = async (...drawings: Graphics2D[]): Promise<Uint8Array> => {
+        ctx.execute(() => drawings.forEach((g) => ctx.draw(g)));
         backend.sync(ctx.doc);
         return backend.readPixels();
     };

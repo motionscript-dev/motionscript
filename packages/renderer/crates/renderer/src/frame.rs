@@ -28,8 +28,11 @@ pub const K_RIBBON: u32 = 6;
 pub const PROJECTIVE: u32 = 0x100;
 
 pub const BLEND_NORMAL: u8 = 0;
+const BLEND_MULTIPLY: u8 = 1;
 const BLEND_SCREEN: u8 = 2;
 const BLEND_PLUS: u8 = 16;
+/// Multiply over what is known to be opaque, where the blender can do it: `Frame::blend_here` says so.
+const BLEND_MULTIPLY_OPAQUE: u8 = 17;
 
 /// Blend modes the fixed-function blender can do on premultiplied colour.
 pub fn hardware_blend(mode: u8) -> Option<usize> {
@@ -37,6 +40,7 @@ pub fn hardware_blend(mode: u8) -> Option<usize> {
         BLEND_NORMAL => Some(0),
         BLEND_PLUS => Some(1),
         BLEND_SCREEN => Some(2),
+        BLEND_MULTIPLY_OPAQUE => Some(3),
         _ => None,
     }
 }
@@ -72,8 +76,9 @@ pub struct Prim {
 #[derive(Clone, Copy, Debug)]
 pub enum Op {
     /// Instanced primitives; `image` is the texture their paint samples
-    /// (`NONE` for none). Runs split where it changes.
-    Prims { start: u32, count: u32, image: u32 },
+    /// (`NONE` for none), `blend` how each meets what is under it
+    /// (`hardware_blend`). Runs split where either changes.
+    Prims { start: u32, count: u32, image: u32, blend: u8 },
     /// Draw a finished layer (see [`Layer`]) into this target.
     Composite(u32),
 }
@@ -176,6 +181,10 @@ pub struct Frame {
     cur_rect: [f32; 4],
     /// Clip (index + 1) that new primitives get.
     cur_clip: u32,
+    /// `Op::Prims::blend` of new primitives.
+    cur_blend: u8,
+    /// The canvas starts opaque, so it stays so.
+    opaque: bool,
     pub culled: u32,
     /// No prim run may grow across this point (target, op count): the start
     /// of a subtree whose ops are being recorded for reuse.
@@ -201,10 +210,20 @@ impl Frame {
         self.targets.iter().map(|t| t.ops.len()).sum()
     }
 
+    fn on_opaque(&self) -> bool {
+        self.opaque && self.cur == 0
+    }
+
+    /// `mode`, as the current target can have it drawn.
+    fn blend_here(&self, mode: u8) -> u8 {
+        if mode == BLEND_MULTIPLY && self.on_opaque() { BLEND_MULTIPLY_OPAQUE } else { mode }
+    }
+
     /// Opens a layer: subsequent ops go to its own target until `end_layer`.
     fn begin_layer(&mut self, mut layer: Layer) -> (u32, usize) {
         let idx = self.layers.len() as u32;
         layer.clip = self.cur_clip;
+        layer.blend = self.blend_here(layer.blend);
         self.cur_clip = 0;
         let target = self.targets.len();
         self.targets.push(TargetOps::default());
@@ -562,6 +581,8 @@ struct SubCache {
     base: [u32; 6],
     entry_target: u32,
     entry_clip: u32,
+    /// `Frame::on_opaque` at entry: blends are chosen by it.
+    on_opaque: bool,
     prims: Vec<Prim>,
     ops: Vec<Op>,
     bounds: Vec<Rect>,
@@ -592,6 +613,7 @@ impl FrameBuilder {
         self.reuse = true;
         self.main_builds += 1;
         out.prev_build_id = out.build_id;
+        out.opaque = vp.clear[3] >= 1.0;
         self.build_inner(scene, geom, out, root, w, h, scale);
         self.reuse = false;
         self.last_rev = scene.revision;
@@ -610,6 +632,7 @@ impl FrameBuilder {
     pub fn build_subtree(&mut self, scene: &Scene, geom: &mut GeomCache, engine: &mut TextEngine, root: u32, w: u32, h: u32, out: &mut Frame) {
         std::mem::swap(&mut self.engine, engine);
         out.prev_build_id = 0;
+        out.opaque = false;
         self.build_inner(scene, geom, out, root, w, h, 1.0);
         std::mem::swap(&mut self.engine, engine);
     }
@@ -625,6 +648,7 @@ impl FrameBuilder {
         out.effects.clear();
         out.fields.clear();
         out.cur_clip = 0;
+        out.cur_blend = 0;
         out.paint_images = scene.paints.images();
         out.user_paints = scene.paints.users();
         out.layers.clear();
@@ -906,12 +930,13 @@ impl FrameBuilder {
         let idx = out.prims.len() as u32;
         p.info[3] = out.cur_clip;
         out.prims.push(p);
-        let rect = out.cur_rect;
+        let (rect, blend) = (out.cur_rect, out.cur_blend);
         let sealed = out.seal == (out.cur, out.targets[out.cur].ops.len());
         let t = &mut out.targets[out.cur];
-        if let Some(Op::Prims { start, count, image: im }) = t.ops.last_mut()
+        if let Some(Op::Prims { start, count, image: im, blend: bl }) = t.ops.last_mut()
             && *start + *count == idx
             && *im == image
+            && *bl == blend
             && !sealed
         {
             *count += 1;
@@ -919,7 +944,7 @@ impl FrameBuilder {
             *b = union(*b, rect);
             return;
         }
-        out.push(Op::Prims { start: idx, count: 1, image });
+        out.push(Op::Prims { start: idx, count: 1, image, blend });
     }
 
     fn base_prim(m: &Xf, opacity: f32) -> Prim {
@@ -961,7 +986,7 @@ impl FrameBuilder {
                     return;
                 }
                 if let Some(c) = self.subs[i].take() {
-                    if c.rev >= s.sub_rev[i] && c.rev >= s.flush_rev && c.world == m && c.cull == ctx.cull && c.alpha == ctx.alpha {
+                    if c.rev >= s.sub_rev[i] && c.rev >= s.flush_rev && c.world == m && c.cull == ctx.cull && c.alpha == ctx.alpha && c.on_opaque == out.on_opaque() {
                         let mut c = c;
                         self.replay_sub(out, &mut c);
                         self.subs[i] = Some(c);
@@ -984,6 +1009,11 @@ impl FrameBuilder {
                     self.emit_shadow_layers(s, geom, out, id, &m, alpha, ctx.cull);
                     out.cur_rect = intersect(b, ctx.cull);
                     self.emit_leaf(s, geom, out, id, &m, alpha);
+                } else if let Some(hw) = hardware_blend(out.blend_here(blend)).filter(|_| !foreground && one_prim(s, i, &out.paint_images)) {
+                    // Nothing in it overlaps, so blending it as it is drawn is blending it whole.
+                    out.cur_blend = hw as u8;
+                    self.emit_leaf(s, geom, out, id, &m, alpha);
+                    out.cur_blend = 0;
                 } else {
                     // A blend mode applies to the shape as a unit (shadow, fill and
                     // stroke together), so it is isolated in a layer that the
@@ -1046,6 +1076,7 @@ impl FrameBuilder {
                 base,
                 entry_target: et as u32,
                 entry_clip,
+                on_opaque: out.on_opaque(),
                 prims: out.prims[base[0] as usize..].to_vec(),
                 ops: t.ops[base[1] as usize..].to_vec(),
                 bounds: t.bounds[base[1] as usize..].to_vec(),
@@ -1105,7 +1136,7 @@ impl FrameBuilder {
         c.placed = placed;
         let (old_et, base_ops) = (c.entry_target, c.base[1]);
         let reloc_op = |op: &Op| match *op {
-            Op::Prims { start, count, image } => Op::Prims { start: start.wrapping_add(dp), count, image },
+            Op::Prims { start, count, image, blend } => Op::Prims { start: start.wrapping_add(dp), count, image, blend },
             Op::Composite(l) => Op::Composite(l.wrapping_add(dl)),
         };
         {
@@ -1148,11 +1179,11 @@ impl FrameBuilder {
         if k == 0 || k >= ops.ops.len() {
             return;
         }
-        if let (Op::Prims { start: s0, count: c0, image: i0 }, Op::Prims { start: s1, count: c1, image: i1 }) = (ops.ops[k - 1], ops.ops[k])
+        if let (Op::Prims { start: s0, count: c0, image: i0, blend: b0 }, Op::Prims { start: s1, count: c1, image: i1, blend: b1 }) = (ops.ops[k - 1], ops.ops[k])
             && s0 + c0 == s1
-            && i0 == i1
+            && (i0, b0) == (i1, b1)
         {
-            ops.ops[k - 1] = Op::Prims { start: s0, count: c0 + c1, image: i0 };
+            ops.ops[k - 1] = Op::Prims { start: s0, count: c0 + c1, image: i0, blend: b0 };
             ops.bounds[k - 1] = union(ops.bounds[k - 1], ops.bounds[k]);
             ops.ops.remove(k);
             ops.bounds.remove(k);
@@ -2003,6 +2034,17 @@ fn isolated(s: &Scene, i: usize) -> bool {
 
 fn is_backdrop(e: &EffectSpec) -> bool {
     e.flags & 2 != 0
+}
+
+/// Whether a leaf draws one primitive, with the renderer's own shader.
+fn one_prim(s: &Scene, i: usize, paint_images: &[u32]) -> bool {
+    let (fill, st) = (s.fill[i], s.stroke[i]);
+    let stroked = st.paint != NONE && st.width > 0.0;
+    let paint = if stroked { st.paint } else { fill };
+    matches!(s.kind[i], Kind::Rect | Kind::Ellipse | Kind::Path | Kind::Compound)
+        && s.shadows[i].is_empty()
+        && stroked != (fill != NONE)
+        && paint_images.get(paint as usize).is_none_or(|&im| im == NONE || im & USER_FILL == 0)
 }
 
 /// Whether a leaf's shadows need the blurred-layer path.
