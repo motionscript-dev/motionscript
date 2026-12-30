@@ -8,11 +8,12 @@
 //!    which groups need an offscreen layer, and appends instances.
 
 use crate::paths::{
-    build_path, compound_outline, kurbo_stroke, members_exact, members_hash, push_segments, shape_path, stroke_outline, zoom_bucket, GeomCache, GeomKey, GeomSource, GeomStyle,
+    build_path, compound_outline, kurbo_stroke, members_exact, members_hash, push_segments, shape_path, zoom_bucket, GeomCache, GeomKey, GeomSource, GeomStyle,
     Outline, Segments,
 };
 use crate::field::{outline_key, Field, FieldCache, FieldSource};
 use crate::scene::*;
+use crate::strokes::push_stroke;
 use ms_text::{block_shift, place_on_path, Align, Paragraph, ParagraphLayout, PlacedGlyph, Polyline, TextEngine};
 
 pub const K_FILL_RRECT: u32 = 0;
@@ -1419,9 +1420,8 @@ impl FrameBuilder {
                         let key = GeomKey { source: GeomSource::Shape { ellipse, dims }, style: stroke_style(&st), zoom };
                         let exact = !ellipse && radii.iter().all(|&r| r <= 0.0) && stroke_exact(&st);
                         let built = geom.get_or_build(key, exact, self.frame_no, |tol| {
-                            let outline = stroke_outline(&shape_path(ellipse, w, h, radii), &kurbo_stroke(&st, Some(d)), tol);
                             let mut add = Vec::new();
-                            push_segments(&outline, tol, false, &mut add);
+                            push_stroke(&shape_path(ellipse, w, h, radii), &kurbo_stroke(&st, Some(d)), tol, &mut add);
                             Some(Segments { add, sub: Vec::new(), even_odd: false })
                         });
                         if let Some(o) = built {
@@ -1468,9 +1468,8 @@ impl FrameBuilder {
                     let key = GeomKey { source, style: stroke_style(&st), zoom };
                     let built = geom.get_or_build(key, exact && stroke_exact(&st), self.frame_no, |tol| {
                         let union = compound_outline(members, &s.paths, tol);
-                        let outline = stroke_outline(&union, &kurbo_stroke(&st, dash), tol);
                         let mut add = Vec::new();
-                        push_segments(&outline, tol, false, &mut add);
+                        push_stroke(&union, &kurbo_stroke(&st, dash), tol, &mut add);
                         Some(Segments { add, sub: Vec::new(), even_odd: false })
                     });
                     if let Some(o) = built {
@@ -1498,9 +1497,8 @@ impl FrameBuilder {
                     let dash = s.dashes.get(st.dash as usize).and_then(|d| d.as_ref());
                     let key = GeomKey { source, style: stroke_style(&st), zoom };
                     let built = geom.get_or_build(key, !pd.has_curves && stroke_exact(&st), self.frame_no, |tol| {
-                        let outline = stroke_outline(&pd.path, &kurbo_stroke(&st, dash), tol);
                         let mut add = Vec::new();
-                        push_segments(&outline, tol, false, &mut add);
+                        push_stroke(&pd.path, &kurbo_stroke(&st, dash), tol, &mut add);
                         Some(Segments { add, sub: Vec::new(), even_odd: false })
                     });
                     if let Some(o) = built {
@@ -1790,9 +1788,8 @@ impl FrameBuilder {
                     let st = Stroke { paint: NONE, width: 2.0 * spread, join: 1, cap: 1, miter: 4.0, dash: NONE };
                     let key = GeomKey { source, style: stroke_style(&st), zoom };
                     if let Some(o) = geom.get_or_build(key, exact && stroke_exact(&st), self.frame_no, |tol| {
-                        let outline = stroke_outline(&silhouette(tol)?, &kurbo_stroke(&st, None), tol);
                         let mut add = Vec::new();
-                        push_segments(&outline, tol, false, &mut add);
+                        push_stroke(&silhouette(tol)?, &kurbo_stroke(&st, None), tol, &mut add);
                         Some(Segments { add, sub: Vec::new(), even_odd: false })
                     }) {
                         Self::push_outline(out, m, 1.0, NONE, o, aa);
@@ -1890,12 +1887,11 @@ impl FrameBuilder {
                     return None;
                 }
                 let path = build_path(&gp.verbs, &gp.points);
-                let path = match &stroke {
-                    Some(st) => stroke_outline(&path, &kurbo_stroke(st, None), tol),
-                    None => path,
-                };
                 let mut add = Vec::new();
-                push_segments(&path, tol, false, &mut add);
+                match &stroke {
+                    Some(st) => push_stroke(&path, &kurbo_stroke(st, None), tol, &mut add),
+                    None => push_segments(&path, tol, false, &mut add),
+                }
                 Some(Segments { add, sub: Vec::new(), even_odd: false })
             });
             let Some(o) = built else { continue };

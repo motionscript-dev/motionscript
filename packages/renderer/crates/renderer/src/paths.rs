@@ -5,14 +5,14 @@
 //! bands. The fragment shader computes exact area coverage of each pixel from
 //! the segments of its band (see `path_coverage` in prim.wgsl), so edges get
 //! analytic anti-aliasing under any transform and an animated transform reuses
-//! the cached outline. Strokes and dashes are turned into outlines by kurbo.
+//! the cached outline. Strokes and dashes are turned into segments in strokes.rs.
 //! Segments and bands are cached apart: a zoom bucket change builds new bands
 //! (their margin is one device pixel) over cached segments where it can, and
 //! only a change of path data or stroke style, or a finer tolerance than any
 //! cached flattening of a curved outline, flattens again.
 
 
-use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Stroke as KStroke, StrokeOpts};
+use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Stroke as KStroke};
 
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -174,11 +174,6 @@ pub fn kurbo_stroke(st: &Stroke, dash: Option<&Dash>) -> KStroke {
         }
     }
     k
-}
-
-/// Outline of `path` stroked with `style` (dashes included).
-pub fn stroke_outline(path: &BezPath, style: &KStroke, tolerance: f64) -> BezPath {
-    kurbo::stroke(path.iter(), style, &StrokeOpts::default(), tolerance)
 }
 
 /// Appends the line segments of `path`, flattened, to `out`. Every contour is
@@ -584,7 +579,7 @@ impl GeomCache {
 
     /// The outline for `key`, building its segments with `build` (given the
     /// flattening tolerance) when no cached flattening serves. `exact`: lines
-    /// only, built at the finest tolerance (kurbo leaves out a join that turns
+    /// only, built at the finest tolerance (a stroke leaves out a join that turns
     /// less than 2·tolerance/width), so one build serves every zoom. Otherwise
     /// a flattening up to `MAX_FINER` buckets finer serves too, so scaling down
     /// builds bands only.
