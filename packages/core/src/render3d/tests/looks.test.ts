@@ -60,7 +60,7 @@ describe("what a renderer compiles for a scene", () => {
     });
 
     it("tells layers on edges, creases and top from the rest, and pictures that hide their repeat", () => {
-        const on = (...where: string[]) => lit({ layers: where.map((w) => ({ where: w, material: { metalness: 1 } })) } as LitMaterial3D);
+        const on = (...where: string[]) => lit({ layers: where.map((w) => ({ ...(w !== "all" && { mask: { type: w } }), material: { metalness: 1 } })) } as LitMaterial3D);
         expect(on("edges")).toBe(on("creases", "all", "top"));
         expect(new Set([on("all"), on("top"), on("edges")]).size).toBe(3);
         expect(on("rim", "bottom")).toBe(on("all"));
@@ -101,7 +101,7 @@ describe("what a renderer compiles for a scene", () => {
     });
 
     it("says what a scene does with all of it", () => {
-        const scene = new Scene3D().fog(Fog.linear({ color: "red", near: 1, far: 9 })).post([Post.ssr(), Post.bloom()]).environment({ ...Env.studio(), background: true }).shadows();
+        const scene = new Scene3D().fog(Fog.distance({ color: "red", near: 1, far: 9 })).post([Post.ssr(), Post.bloom()]).environment({ ...Env.studio(), background: true }).shadows();
         expect(looksOf3D(scene)).toEqual([{ kind: "frame", fog: true, reflections: true, background: true, bloom: true, shadows: true }]);
         expect(looksOf3D(new Scene3D().perspective({ fStop: 2 }))).toEqual([{ kind: "frame", lensBlur: true }]);
         expect(looksOf3D(new Scene3D().shadows().ground(true))).toEqual([{ kind: "frame", shadows: true }, { kind: "mesh", material: { type: "shadow", depthWrite: false } }]);

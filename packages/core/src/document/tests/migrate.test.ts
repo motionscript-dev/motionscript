@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ClipInstance } from "@/runtime/clip-instance";
+import { checkMaterialLayers3D } from "@/render3d/material-lit";
 import { solidOf, Solid } from "@/render3d/solid/solid";
 import { runtimeScope } from "@/runtime/document.fixtures";
 import { resolveProjectDocument } from "@/runtime/session";
@@ -255,8 +256,70 @@ describe("format 5 to 6: lighting, and the parts that were presets of others", (
         expect(solidOf(geometry).bounds).toEqual(Solid.torusKnot({ radius: 2, windings: [3, 5] }).bounds);
     });
 
-    it("leaves a document with none of it", () => {
-        expect(migrated([row("rect", { fill: "red" })]).changes).toEqual([]);
+    it("says a word and the settings beside it as one value", () => {
+        const { document } = migrated([
+            row("canvas3d", { tone: "agx", shadows: "high", fog: { type: "none" }, environment: { type: "none" } }), row("canvas3d", { tone: "none", shadows: "medium" }, "b"),
+            row("canvas3d", { shadows: { enabled: false, quality: "low" } }, "c"), row("canvas3d", { shadows: { enabled: true, quality: "low" } }, "d"),
+            row("box3d", { shadow: "receive" }, "e"), row("box3d", { shadow: "cast" }, "f"),
+        ]);
+        expect(document.nodes.map((n) => n.props)).toEqual([
+            { tone: { type: "agx" }, shadows: { quality: "high" }, fog: null, environment: null }, { tone: null, shadows: true },
+            { shadows: false }, { shadows: { quality: "low" } }, { shadow: { cast: false, receive: true } }, { shadow: { cast: true, receive: false } },
+        ]);
+    });
+
+    it("says where a material layer lies as its mask, and draws it the same", () => {
+        const material = { fill: "red" };
+        const old = [
+            { material }, { where: "all", pattern: "even", material }, { where: "rim", spread: 0.2, material }, { where: "bottom", pattern: "noise", scale: 3, seed: 2, material },
+            { where: "edges", width: 0.01, softness: 0.1, height: -0.001, material }, { where: "edges", scale: 40, material }, { where: "creases", pattern: "even", material },
+            { where: "top", pattern: "picture", picture: "moss.png", scale: 2, material }, { pattern: "noise", material },
+        ];
+        const { document } = migrated([row("mesh3d", { material: { layers: old } }), row("mesh3d", { parts: { lid: { layers: old } } }, "b")]);
+        const layers = (document.nodes[0].props as { material: { layers: object[] } }).material.layers;
+        expect((document.nodes[1].props as { parts: { lid: { layers: object[] } } }).parts.lid.layers).toEqual(layers);
+        expect(layers).toEqual([
+            { material }, { material }, { mask: { type: "rim", spread: 0.2 }, material }, { mask: [{ type: "bottom" }, { type: "noise", scale: 3, seed: 2 }], material },
+            { mask: { type: "edges", width: 0.01, softness: 0.1 }, height: -0.001, material }, { mask: { type: "edges", noise: { scale: 40 } }, material }, { mask: { type: "creases", noise: null }, material },
+            { mask: [{ type: "top" }, { type: "picture", picture: "moss.png", scale: 2 }], material }, { mask: { type: "noise" }, material },
+        ]);
+        const drawn = checkMaterialLayers3D([...layers.slice(2), layers[0]]);
+        expect(drawn.issues).toEqual([]);
+        expect([...drawn.layers].reverse().map(({ where, pattern, scale, seed }) => [where, pattern, scale, seed])).toEqual([
+            ["rim", "even", 4, 0], ["bottom", "noise", 3, 2], ["edges", "noise", -1, 0], ["edges", "noise", 40, 0], ["creases", "even", -1, 0],
+            ["top", "picture", 2, 0], ["all", "noise", 4, 0], ["all", "even", 4, 0],
+        ]);
+    });
+
+    it("says a number's format as one value, and a command's from what it was then", () => {
+        const { document } = migrated(
+            [row("number", { value: 3, format: "currency", currencySymbol: "€", fractionDigits: 2 }), row("number", { format: "custom", customPattern: "0 kg", grouped: false }, "b"), row("number", { value: 1 }, "c")],
+            [{ id: "2", type: "to", targetId: "a", at: 4, args: { format: "percent" } }, { id: "1", type: "to", targetId: "a", at: 1, args: { fractionDigits: 0, value: 9 } }, { id: "3", type: "countTo", targetId: "a", at: 5, args: { value: 2 } }],
+        );
+        expect(document.nodes.map((n) => n.props)).toEqual([{ value: 3, format: { type: "currency", symbol: "€", fractionDigits: 2 } }, { format: { type: "pattern", pattern: "0 kg" } }, { value: 1 }]);
+        expect(document.commands.map((c) => c.args)).toEqual([{ format: { type: "percent", fractionDigits: 0 } }, { value: 9, format: { type: "currency", symbol: "€", fractionDigits: 0 } }, { value: 2 }]);
+    });
+
+    it("says \"none\" as null where it was one of a setting's words, and nowhere else", () => {
+        const { document } = migrated([
+            row("text", { text: "none", textDecoration: "none", textCase: "none", runs: [{ start: 0, end: 1, textDecoration: "none" }] }),
+            row("rect", { variant: "none", finish: "none", fill: { type: "video", src: "none", loop: "none" }, effects: [{ type: "glow", tint: "none" }, { type: "bitCrush", palette: "none" }] }, "b"),
+            row("parallax", { wrap: "none" }, "c"), row("barChart", { stack: "none", style: { legend: "none", values: "none" } }, "d"), row("pieChart", { labelMode: "none", style: { labelPlacement: "none" } }, "e"),
+            row("mesh3d", { geometry: { type: "solid", root: "a", nodes: { a: { op: "along", of: "b", align: "none" } } }, material: { blend: "none" } }, "f"),
+            row("myNode", { wrap: "none", stack: "none", mode: "none" }, "g"),
+        ]);
+        expect(document.nodes.map((n) => n.props)).toEqual([
+            { text: "none", textDecoration: null, textCase: null, runs: [{ start: 0, end: 1, textDecoration: null }] },
+            { variant: null, finish: null, fill: { type: "video", src: "none", loop: null }, effects: [{ type: "glow", tint: null }, { type: "bitCrush", palette: null }] },
+            { wrap: null }, { stack: null, style: { legend: null, values: null } }, { labelMode: null, style: { labelPlacement: null } },
+            { geometry: { type: "solid", root: "a", nodes: { a: { op: "along", of: "b", align: null } } }, material: { blend: "none" } },
+            { wrap: "none", stack: "none", mode: "none" },
+        ]);
+    });
+
+    it("leaves a document with none of it, and one that is written so already", () => {
+        const now = [row("rect", { fill: "red" }), row("number", { format: { type: "currency" } }, "b"), row("canvas3d", { tone: { type: "agx" }, shadows: { quality: "low" }, fog: null }, "c"), row("box3d", { shadow: { cast: false }, material: { layers: [{ mask: { type: "edges" }, material: {} }] } }, "d")];
+        expect(migrated(now).changes).toEqual([]);
     });
 });
 
@@ -272,11 +335,11 @@ describe("format 4 to 5: a 3D graph is an object in a scene", () => {
     it("puts it in a canvas3d that keeps its id, its place and its camera", () => {
         const { nodes, changes } = migrated([row("g", "axes3d", null, { x: 40, width: 800, distance: 14, xRange: [0, 5], color: "red" })]);
         expect(nodes).toEqual([
-            row("g", "canvas3d", null, { x: 40, width: 800, distance: 14, ground: false, tone: "none", indirect: false }),
+            row("g", "canvas3d", null, { x: 40, width: 800, distance: 14, ground: false, tone: null, indirect: false }),
             row("g-graph", "axes3d", "g", { material: { lighting: { type: "unlit" } }, xRange: [0, 5], fill: "red" }),
         ]);
-        // The step, and the next one, which says its lighting.
-        expect(changes).toHaveLength(2);
+        // The step, and the next one, which says the stage's tone and the graph's lighting.
+        expect(changes).toHaveLength(3);
     });
 
     it("rules it with a stroke where it had a grid", () => {

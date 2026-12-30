@@ -9,8 +9,8 @@ import { defineEffect, effectDataOf, param, type EffectFields } from "../spec";
 /** What the glow reads for strength: `"luminance"` (bright pixels bleed; {@link GlowEffect.threshold} sets the cut) or `"alpha"` (every opaque pixel glows equally: a halo around a shape rather than light escaping an image). */
 export type GlowChannel = "luminance" | "alpha";
 
-/** What the glow is coloured with: `"none"` keeps the source colours scaled by intensity, `"solid"` one {@link GlowEffect.color}, `"ramp"` maps strength through {@link GlowEffect.colors} / {@link GlowEffect.stops} (heat, neon, aurora). */
-export type GlowTint = "none" | "solid" | "ramp";
+/** What the glow is coloured with: `null` keeps the source colours scaled by intensity, `"solid"` one {@link GlowEffect.color}, `"ramp"` maps strength through {@link GlowEffect.colors} / {@link GlowEffect.stops} (heat, neon, aurora). */
+export type GlowTint = null | "solid" | "ramp";
 
 /** How the ramp repeats past one pass ({@link GlowEffect.cycles}): `"repeat"` restarts at the first stop (hard seam), `"mirror"` walks back down (seamless, halves the apparent frequency). */
 export type GlowLoopStyle = "mirror" | "repeat";
@@ -57,7 +57,7 @@ export const glowSpec = defineEffect({
         /** How the glow merges with the layer. */
         blend: param.choice(BlendModes, { default: "screen", optionsLabel: "blendMode", order: 12 }),
         /** What the glow is coloured with. */
-        tint: param.choice(["none", "solid", "ramp"] satisfies GlowTint[], { default: "none", control: "segmented", optionsLabel: "glowTint", order: 4 }),
+        tint: param.choice([null, "solid", "ramp"] satisfies GlowTint[], { default: null, control: "segmented", optionsLabel: "glowTint", order: 4 }),
         /** The glow's colour when `tint` is `'solid'`. */
         color: param.color({ default: "white", order: 5 }),
         /** Ramp colours when `tint` is `'ramp'`, parallel to `stops`. Componentwise for equal stop counts; otherwise there is no correspondence to interpolate along, so it snaps at the midpoint. */

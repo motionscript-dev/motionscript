@@ -30,26 +30,26 @@ describe('fog', () => {
     });
 
     it('thickens over a distance, or by a density, and follows how far off the scene is', () => {
-        expect(scene({ fog: { type: 'distance', color: '#ff0000' } }).fogDescriptor()).toEqual({ color: parseColor('#ff0000'), near: 8, far: 32 });
+        expect(scene({ fog: { type: 'distance', color: '#ff0000' } }).fogDescriptor()).toEqual({ type: 'distance', color: parseColor('#ff0000'), near: 8, far: 32 });
         expect(scene({ distance: 80, fog: { type: 'distance' } }).fogDescriptor()).toMatchObject({ near: 80, far: 320 });
-        expect(scene({ fog: { type: 'thick', color: '#ff0000', density: 0.2 } }).fogDescriptor()).toEqual({ color: parseColor('#ff0000'), density: 0.2 });
+        expect(scene({ fog: { type: 'thick', color: '#ff0000', density: 0.2 } }).fogDescriptor()).toEqual({ type: 'thick', color: parseColor('#ff0000'), density: 0.2 });
         expect(scene({ fog: { type: 'thick', density: 0 } }).fogDescriptor()).toBeNull();
     });
 
     it('takes the background where it names no colour', () => {
-        expect(scene({ fill: '#00ff00', fog: { type: 'thick' } }).fogDescriptor()).toEqual({ color: parseColor('#00ff00'), density: expect.closeTo(0.0504, 4) });
+        expect(scene({ fill: '#00ff00', fog: { type: 'thick' } }).fogDescriptor()).toEqual({ type: 'thick', color: parseColor('#00ff00'), density: expect.closeTo(0.0504, 4) });
     });
 
     it('is a volume with a source, and nothing without one', () => {
         const fog = scene({ fog: { type: 'volume', source: AIR, uniforms: { amount: 2 }, textures: [{ name: 'noise', src: 'n.png' }] } }).fogDescriptor();
-        expect(fog).toMatchObject({ steps: 48, shader: { source: AIR, language: 'wgsl', uniforms: { amount: 2 }, textures: { noise: 'n.png' } } });
+        expect(fog).toMatchObject({ type: 'volume', steps: 48, source: AIR, language: 'wgsl', uniforms: { amount: 2 }, textures: { noise: 'n.png' } });
         expect(scene({ fog: { type: 'volume', source: ' ' } }).fogDescriptor()).toBeNull();
     });
 
     it('moves only the fields given, and only those its kind has', () => {
         const fog: FogEntryValue3D = { type: 'distance', near: 0, far: 10 };
         expect(fogToFrame(fog, { far: 30, density: 4 }, 0.5)).toMatchObject({ type: 'distance', near: 0, far: 20 });
-        expect(fogToFrame({ type: 'none' }, { far: 30 }, 0.5)).toEqual({ type: 'none' });
+        expect(fogToFrame(null, { far: 30 }, 0.5)).toBeNull();
     });
 });
 
@@ -78,8 +78,8 @@ describe('indirect light', () => {
     it('is on unless turned off, or where colours are to stay as written', () => {
         expect(scene({}).indirectSettings()).toEqual({});
         expect(scene({ indirect: false }).indirectSettings()).toBeNull();
-        expect(scene({ tone: 'none' }).indirectSettings()).toBeNull();
-        expect(scene({ tone: 'none', indirect: true }).indirectSettings()).not.toBeNull();
+        expect(scene({ tone: null }).indirectSettings()).toBeNull();
+        expect(scene({ tone: null, indirect: true }).indirectSettings()).not.toBeNull();
         for (const type of ['toon', 'unlit'] as const) {
             const flat = () => new Box3D({ material: { lighting: { type } } } as never);
             expect(scene({}, [flat()]).indirectSettings(), type).toBeNull();
@@ -117,7 +117,7 @@ describe('environment', () => {
         expect(strength({ lights, environment: { type: 'studio', layout: 'rim' } })).toBeCloseTo(0.35, 9);
         expect(strength({ lights, environment: { type: 'studio', intensity: 1 } })).toBe(1);
         expect(strength({ lights, environment: { type: 'image', src: 'sky.hdr' } })).toBe(1);
-        expect(scene({ environment: { type: 'none' } }).environmentDescriptor()).toBeNull();
+        expect(scene({ environment: null }).environmentDescriptor()).toBeNull();
         expect(() => scene({ environment: [{ type: 'image', src: 'sky.hdr' }] })).toThrow(/`environment`: it is an object with a `type`/);
     });
 
@@ -211,10 +211,8 @@ describe('post', () => {
     });
 
     it('takes shadows by quality', () => {
-        expect(scene({ shadows: 'high' }).shadowSettings()).toEqual({ enabled: true, quality: 'high' });
-        expect(scene({ shadows: true }).shadowSettings()).toEqual({ enabled: true, quality: 'medium' });
-        expect(scene({ shadows: { quality: 'low' } }).shadowSettings()).toEqual({ enabled: true, quality: 'low' });
-        expect(scene({ shadows: 'off' }).shadowSettings()).toBeNull();
+        expect(scene({ shadows: { quality: 'high' } }).shadowSettings()).toEqual({ quality: 'high' });
+        expect(scene({ shadows: true }).shadowSettings()).toEqual({});
         expect(scene({ shadows: false }).shadowSettings()).toBeNull();
     });
 });

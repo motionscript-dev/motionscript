@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Env, Geo, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type Geometry3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
+import { Env, environmentData3D, Geo, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type Geometry3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
 
 import { encodeScene3D, GeometryTable, type SceneHost } from "../encode";
 import { TextureTable } from "../textures";
@@ -192,7 +192,7 @@ describe("environments", () => {
     });
 
     it("write both of two that give way to one another, each with its share", () => {
-        const words = encoded({ ...Env.studio(), blend: { from: Env.image("/sky.hdr", { intensity: 3 }), amount: 0.25 } }, { panorama: () => sky });
+        const words = encoded({ ...environmentData3D(Env.studio()), blend: { from: environmentData3D(Env.image("/sky.hdr", { intensity: 3 }))!, amount: 0.25 } }, { panorama: () => sky });
         const first = words.indexOf(bits(3));
         expect(words.slice(first - 2, first + 2)).toEqual([2, 1, bits(3), bits(0.75)]);
         expect(words).toContain(bits(0.25));

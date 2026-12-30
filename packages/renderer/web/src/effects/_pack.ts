@@ -69,7 +69,7 @@ function encode(p: EffectParamDescriptor, given: unknown): number | readonly num
     switch (p.kind) {
         case "number": return value as number;
         case "boolean": return value ? 1 : 0;
-        case "enum": return Math.max(0, p.options!.indexOf(value as string | number));
+        case "enum": return Math.max(0, p.options!.indexOf(value as string | number)) + (p.nullable ? 1 : 0);
         case "color": return resolveEffectColor(value as Parameters<typeof resolveEffectColor>[0]);
         case "vec2": { const v = value as { x: number; y: number }; return [v.x, v.y]; }
         case "axis": { const v = resolveEffectAxis(value as Parameters<typeof resolveEffectAxis>[0]); return [v.x, v.y]; }

@@ -10,6 +10,7 @@ export {
     migrateDocument,
 } from "./migrate";
 export type { DocumentChange, DocumentMigration, DocumentMigrationResult, JsonDocument, NoteChange } from "./migrate";
+export { currentNodeStyle } from "./node-style";
 export { migrateNodeProps } from "./prop-evolution";
 export type { PropEvolution, PropMigration, PropNote } from "./prop-evolution";
 export { missingNodeOf } from "./missing-node";

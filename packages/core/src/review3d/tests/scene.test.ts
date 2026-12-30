@@ -6,6 +6,7 @@ import { resolveCameraPlacement, type PerspectiveCameraData3D } from "@/render3d
 import { Scene3D } from "@/render3d/scene3d";
 import { backdropParts3D, partsBounds3D, partsOutline3D, partGeometry3D, reviewCameras3D, sceneParts3D } from "@/review3d/scene-parts";
 import { Env, Mat } from "@/render3d/builders";
+import { environmentData3D } from "@/render3d/environment";
 import { reviewScene3D } from "@/review3d/review-scene";
 import { resolveVector3 } from "@/render3d/vector3";
 
@@ -14,7 +15,7 @@ function scene(): Scene3D {
     const s = new Scene3D();
     s.perspective({ position: [0, 5, 20], fov: 40 });
     s.light({ type: "ambient", intensity: 1 });
-    s.fog({ color: "#ffffff", near: 1, far: 50 });
+    s.fog({ type: "distance", color: "#ffffff", near: 1, far: 50 });
     s.environment({ ...Env.studio(), background: true });
     s.begin({ id: "set" });
     s.draw(new Graphics3D().box({ width: 40, height: 0.1, depth: 40, position: [0, -0.05, 0] }));
@@ -178,6 +179,6 @@ describe("reviewScene3D", () => {
         expect(same.fogDescriptor()).toEqual(scene().fogDescriptor());
         const plain = reviewScene3D(scene(), { look: "real", plain: true });
         expect(plain.fogDescriptor()).toBeNull();
-        expect(plain.environmentDescriptor()).toMatchObject({ ...Env.studio(), background: false });
+        expect(plain.environmentDescriptor()).toMatchObject({ ...environmentData3D(Env.studio()), background: false });
     });
 });

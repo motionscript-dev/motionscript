@@ -8,7 +8,7 @@ export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: 90, elevation: 17, distance: 13, fov: 33, target: [0.3, 0.9, 0],
-        shadows: 'high',
+        shadows: { quality: 'high' },
         indirect: true,
         children: [el(RealProduct, { worn: true })],
     }));

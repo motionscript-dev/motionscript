@@ -41,8 +41,8 @@ export default {
 | `lineHeight` | `number` | `1.2` | Line height multiplier |
 | `textAlign` | `'left' \| 'right' \| 'center' \| 'justify' \| 'start' \| 'end'` | `'center'` | Text alignment |
 | `verticalAlign` | `'top' \| 'center' \| 'bottom'` | `'center'` | Where the lines sit in a box taller than them — only a fixed or filled `height` leaves room |
-| `textDecoration` | `'none' \| 'underline' \| 'line-through'` | `'none'` | A line under or through the glyphs, painted with their fill and stroke |
-| `textCase` | `'none' \| 'upper' \| 'lower' \| 'title'` | `'none'` | Draws the text recased, leaving `text` as typed. `'title'` capitalises each word's first letter |
+| `textDecoration` | `'underline' \| 'line-through' \| null` | `null` | A line under or through the glyphs, painted with their fill and stroke |
+| `textCase` | `'upper' \| 'lower' \| 'title' \| null` | `null` | Draws the text recased, leaving `text` as typed. `'title'` capitalises each word's first letter |
 | `wrap` | `boolean` | `false` | Enable word wrapping |
 | `minFontSize` | `number` | `12` | Minimum font size when using `'autofit'` |
 | `runs` | `TextRun[]` | `[]` | Stretches of `text` styled apart from the rest. See [Styled stretches](#styled-stretches) |

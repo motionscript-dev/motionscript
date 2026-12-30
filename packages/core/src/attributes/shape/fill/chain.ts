@@ -41,7 +41,7 @@ export interface VideoFillOptions extends FillOptions, MediaPlacementOptions {
     /** Seconds after the painting node appears before playback begins. Default `0`. */
     playStart?: number;
     speed?: number;
-    loop?: 'forward' | 'reverse' | 'none';
+    loop?: 'forward' | 'reverse' | null;
     duration?: number;
 }
 

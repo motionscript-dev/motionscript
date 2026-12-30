@@ -241,7 +241,7 @@
           "curve": "linear",
           "dots": true,
           "dotSize": 16,
-          "area": "none",
+          "area": null,
           "swatch": "square"
         }
       },
@@ -328,8 +328,8 @@
       "usage": "Every 3D stage: its lens, light and shadow.",
       "props": {
         "fov": 32,
-        "tone": "none",
-        "shadows": "high",
+        "tone": null,
+        "shadows": { "quality": "high" },
         "lights": [
           {
             "type": "ambient",
@@ -343,13 +343,9 @@
             "shadow": true
           }
         ],
-        "environment": {
-          "type": "none"
-        },
+        "environment": null,
         "ground": false,
-        "fog": {
-          "type": "none"
-        },
+        "fog": null,
         "post": []
       }
     },

@@ -4,7 +4,8 @@ import { didYouMean } from "@/util/nearest-word";
 import { isGradientFill3D, lerpFill3D, resolveFill3D, type Fill3D, type ResolvedFill3D } from "./fill3d";
 import { lightingIssue3D, lightingOf, REALISTIC, type LightingData3D } from "./lighting";
 import type { FillSpan3D, LayerMaterial3D, LitMaterial3D, Material3D, MaterialOptions3D } from "./material";
-import { checkLayers, lerpLayers, liesOnFolds, type CheckedMaterialLayers3D, type LayerMaterials, type MaterialLayer3D, type ResolvedMaterialLayer3D } from "./material-layers";
+import { checkLayers, drawsOnFolds, lerpLayers, liesOnFolds, type CheckedMaterialLayers3D, type LayerMaterials, type MaterialLayer3D, type ResolvedMaterialLayer3D } from "./material-layers";
+import { masksOf } from "./masks";
 import { BASIC_FIELDS, COMMON_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, movedOption, MOVED_KINDS, OWN_FIELDS, unknownOfKind, type MaterialField, type MaterialGroup } from "./material-table";
 import { isNoiseTexture3D, type DataTexture3D, type ImageTexture3D, type NoiseTexture3D, type SurfaceTexture3D, type Texture3D, type TextureProjection3D } from "./texture";
 
@@ -160,7 +161,7 @@ export function lerpMaterialLayers3D(from: readonly MaterialLayer3D[] | undefine
 /** Whether something of a material lies on a mesh's edges or in its creases. */
 export function onFolds3D(material: unknown): boolean {
     const layers = (material as { layers?: unknown } | null | undefined)?.layers;
-    return Array.isArray(layers) && layers.some(liesOnFolds) && checkMaterialLayers3D(layers).layers.some(liesOnFolds);
+    return Array.isArray(layers) && layers.some(liesOnFolds) && checkMaterialLayers3D(layers).layers.some(drawsOnFolds);
 }
 
 type Parts = Readonly<Record<string, Material3D>>;
@@ -632,7 +633,7 @@ export function texturesOfLit3D(material: LitMaterial3D): Texture3D[] {
     // Hidden layers' too, so showing one draws at once.
     if (Array.isArray(material.layers)) for (const layer of material.layers) {
         if (!layer?.hidden) continue;
-        out.push(layer.picture);
+        for (const mask of masksOf(layer.mask)) if (isObject(mask)) out.push(mask.picture as Texture3D);
         if (isObject(layer.material)) out.push(...texturesOfLit3D(layer.material));
     }
     return out.filter((texture) => texture !== undefined);

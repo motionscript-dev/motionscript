@@ -572,7 +572,7 @@ fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
             let count = f.count("count", None, 0, MOST_COPIES);
             let smooth = f.flag("smooth", false);
             let closed = f.flag("closed", false);
-            let align = f.choice("align", &["upright", "path", "none"], Some(0));
+            let align = f.choice_or_null("align", &["upright", "path"], Some(0));
             let join = f.flag("join", true);
             Op::Copies { of, at: Copies { count, rule: Rule::Along { points, smooth, closed, align } }, join, restyle: false }
         }

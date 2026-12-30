@@ -62,7 +62,7 @@ Names resolve against a **theme scope** (`ThemeScope`: `themeScope(tokens)` flat
 
 ### Finishes and theme styles
 
-A **finish** (`attributes/shape/finish/`) says how a flat colour is laid on: one WGSL function, `fn finish(f: Finish) -> vec4f`, with an `ink`, a `paper`, `size`, `strength`, `light` and `outline`. A node's `finish` is a name from the theme scope, that finish with fields changed, one of its own, or `"none"`. The same source draws both kinds of node:
+A **finish** (`attributes/shape/finish/`) says how a flat colour is laid on: one WGSL function, `fn finish(f: Finish) -> vec4f`, with an `ink`, a `paper`, `size`, `strength`, `light` and `outline`. A node's `finish` is a name from the theme scope, that finish with fields changed, one of its own, or `null` for the plain colour. The same source draws both kinds of node:
 
 - **2D:** `finishFill` turns each solid layer of a fill into a shader fill whose bridge lights the flat shape from `light`. Pictures, gradients and shaders are left alone, and so are strokes and shadows.
 - **3D:** `finishMaterial` (`render3d/finish3d.ts`) gives the passes of a mesh: its faces, under the scene's main light, then an outline (the mesh again, `outline` pixels larger, seen from behind). A `material`, a `surface` or a picture fill wins over a finish.

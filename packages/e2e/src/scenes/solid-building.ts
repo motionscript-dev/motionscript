@@ -9,7 +9,7 @@ export default scene((stage) => {
     stage.variable('turn', 0);
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: '=55 + [turn] * 180', elevation: 12, distance: 42, fov: 35, target: [0, 9.2, 0],
-        shadows: 'high', environment: { type: 'studio' },
+        shadows: { quality: 'high' }, environment: { type: 'studio' },
         lights: [{ type: 'sun', intensity: 0.83, orbit: '=20 + [turn] * 180' as never, elevation: 42 }],
         children: [el(SolidBuilding, { floors: '=2 + [turn] * 4' as never })],
     }));

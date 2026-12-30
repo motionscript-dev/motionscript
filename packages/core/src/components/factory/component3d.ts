@@ -1,5 +1,4 @@
 import type { AssetScope } from "@/assets/scope";
-import type { Color } from "@/attributes/shape/fill/color/parser";
 import { getNodeDescriptor } from "@/document/node-decorator";
 import type { Node } from "@/components/trees/node/node";
 import { didYouMean } from "@/util/nearest-word";
@@ -11,6 +10,7 @@ import type { LightData3D } from "@/render3d/light";
 import { identity4, type Matrix4 } from "@/render3d/matrix4";
 import type { Scene3D } from "@/render3d/scene3d";
 import type { RenderContext3D as SceneTarget } from "@/render3d/render-context3d";
+import { environmentData3D, type Environment3D } from "@/render3d/environment";
 import type { EnvironmentData3D, FogData3D } from "@/render3d/scene-settings";
 import { declareEnvironment } from "@/render3d/tracking";
 import type { Transform3D } from "@/render3d/transform";
@@ -60,12 +60,12 @@ class RenderContext3DImpl implements RenderContext3D {
         this.target?.camera(this.lastCamera);
     }
 
-    fog(fog: FogData3D | Color | null): void {
+    fog(fog: FogData3D | null): void {
         this.target?.fog(fog);
     }
 
-    environment(environment: EnvironmentData3D | null): void {
-        this.environment3D = environment;
+    environment(environment: Environment3D | null): void {
+        this.environment3D = environmentData3D(environment);
         this.target?.environment(environment);
     }
 }

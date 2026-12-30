@@ -10,7 +10,7 @@ export default scene((stage) => {
     stage.variable('grow', 0.35);
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: 64.6, elevation: 1.2, distance: 15, target: [2.6, 1.2, 4], fov: 45,
-        shadows: 'high', fill: '#a9c8ea',
+        shadows: { quality: 'high' }, fill: '#a9c8ea',
         indirect: true,
         lights: [
             { type: 'sky', sky: '#cfe2ff', ground: '#77704f', intensity: 0.29 },

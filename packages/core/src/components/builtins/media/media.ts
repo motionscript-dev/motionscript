@@ -44,7 +44,7 @@ const video = {
     trimStart: Types.custom<number | undefined>(undefined),
     trimEnd: Types.custom<number | undefined>(undefined),
     speed: Types.custom<number | undefined>(undefined),
-    loop: Types.custom<"forward" | "reverse" | "none" | undefined>(undefined),
+    loop: Types.custom<"forward" | "reverse" | null | undefined>(undefined),
     duration: Types.custom<number | undefined>(undefined),
     volume: 1,
     muted: false,
@@ -156,7 +156,7 @@ export const Video = component2d({
                 const segment = timeline.args.from !== undefined;
                 if (!s.src || s.muted || (!segment && !s.playing)) return timeline.together([]);
                 const speed = timeline.args.speed ?? s.speed ?? 1;
-                const loop = segment ? timeline.args.loop === true : (s.loop ?? "none") !== "none";
+                const loop = segment ? timeline.args.loop === true : !!s.loop;
                 return timeline.sound(s.src, {
                     volume: timeline.args.volume ?? s.volume,
                     loop,
@@ -221,7 +221,7 @@ export interface VideoProps extends RectProps {
     trimEnd?: number;
     /** Playback-rate multiplier for both picture and audio. Default 1. */
     speed?: number;
-    loop?: 'forward' | 'reverse' | 'none';
+    loop?: 'forward' | 'reverse' | null;
     /** Length of one loop cycle, in seconds. Defaults to the trimmed clip length. */
     duration?: number;
     /** Audio volume in [0, 1]. Default 1. */
@@ -255,9 +255,9 @@ export interface VideoSegment {
     duration: number;
     /** Source out-point for it: the picture holds there and the sound stops. Defaults to the node's `trimEnd`; given, the node's `loop` no longer applies to this segment. */
     to?: number;
-    /** Plays `from`–`to` over and over for the segment's length (a speed ramp restarting each pass). Needs a finite `to` or `trimEnd`. */
+    /** Plays `from`â€“`to` over and over for the segment's length (a speed ramp restarting each pass). Needs a finite `to` or `trimEnd`. */
     loop?: boolean;
-    /** Playback rate through it, or a ramp over source seconds after `from` (placed on `from`–`to`). Defaults to the node's own `speed`. */
+    /** Playback rate through it, or a ramp over source seconds after `from` (placed on `from`â€“`to`). Defaults to the node's own `speed`. */
     speed?: Param;
     /** Gain for its sound, or a ramp over the segment's own seconds. Defaults to the node's own `volume`. */
     volume?: Param;

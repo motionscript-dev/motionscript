@@ -154,7 +154,7 @@ const fills = [
             textStyle,
             row('text', { text: 'Hello', fill: 'ink', fontSize: '=[size]', effects: [{ type: 'glow', radius: 6 }] }, textStyle.id),
             row('text', { text: 'Rich text', runs: [{ start: 5, end: 9, fontWeight: 700 }] }, theme.id),
-            row('number', { value: 1234.5, format: 'currency', fractionDigits: 2 }, theme.id),
+            row('number', { value: 1234.5, format: { type: 'currency', fractionDigits: 2 } }, theme.id),
             row('rect', { width: 60, height: 60, fill: 'card', blend: 'multiply', opacity: 0.8, effects: [{ type: 'blur', radius: 4 }] }, group.id),
         ],
     };
@@ -230,7 +230,7 @@ const fills = [
             { type: 'sky', sky: '#bcd', ground: '#432' }, { type: 'lamp', position: [1, 2, 1] },
             { type: 'spot', position: [0, 4, 2], angle: 25 }, { type: 'softBox', position: [0, 3, 3], width: 2 },
         ],
-        fog: { type: 'distance', color: 'bg', near: 4, far: 20 }, shadows: 'medium', lens: 85, fStop: 2.8, focus: [0, 0.5, 0],
+        fog: { type: 'distance', color: 'bg', near: 4, far: 20 }, shadows: true, lens: 85, fStop: 2.8, focus: [0, 0.5, 0],
         environment: { type: 'studio', intensity: 1, blur: 0 }, exposure: 1, post: [{ type: 'bloom', strength: 0.4 }],
     });
     const robot = row('model3d', { src: 'robot.glb', scaleX: 0.5, scaleY: 0.5, scaleZ: 0.5 }, group.id);

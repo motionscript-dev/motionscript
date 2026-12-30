@@ -23,7 +23,7 @@ const ball = createRef();
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(el(Canvas3D, {
-        width: 960, height: 540, orbit: 90, elevation: 16, distance: 11.5, fov: 36, target: [0, 0.9, 0], shadows: 'high',
+        width: 960, height: 540, orbit: 90, elevation: 16, distance: 11.5, fov: 36, target: [0, 0.9, 0], shadows: { quality: 'high' },
         lights: [{ type: 'sun', intensity: 0.48, orbit: 125, elevation: 50 }],
         environment: { type: 'studio', intensity: 1, background: true, blur: 0.5 },
         children: [

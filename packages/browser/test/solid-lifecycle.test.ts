@@ -12,7 +12,7 @@ const Cut = component3d({
     render: (ctx) => ctx.draw(new Graphics3D().mesh(Solid.box().subtract(Solid.sphere({ radius: 0.6 })), { fill: "red" })),
 });
 // A plain stage: this is about the solid, and a software adapter compiles all that light takes for most of a minute.
-const stage = { width: "fill", height: "fill", shadows: "off", indirect: false, lights: [{ type: "sun", intensity: 0.64, orbit: 120, elevation: 40 }] };
+const stage = { width: "fill", height: "fill", shadows: false, indirect: false, lights: [{ type: "sun", intensity: 0.64, orbit: 120, elevation: 40 }] };
 const document = comp([node("view", "canvas3d", stage, null, 1), node("it", "cut", {}, "view")] as never, [] as never);
 
 const load = globalThis.fetch;

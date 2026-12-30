@@ -31,8 +31,8 @@ Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.bitCrush({ palette: 'c
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `type` | `'bitCrush'` | – | Effect identifier |
-| `bits` | `number` | `3` | Bits per channel when `palette` is `'none'` (1–8) |
-| `palette` | `'none' \| 'gameboy' \| 'cga' \| 'nes'` | `'none'` | Fixed palette to snap to |
+| `bits` | `number` | `3` | Bits per channel when `palette` is `null` (1–8) |
+| `palette` | `'gameboy' \| 'cga' \| 'nes' \| null` | `null` | Fixed palette to snap to |
 | `amount` | `number` | `1` | 0–1 blend between the original colour and the crushed one |
 | `mode` | `'foreground' \| 'backdrop'` | `'foreground'` | `'backdrop'` crushes the content beneath the node |
 

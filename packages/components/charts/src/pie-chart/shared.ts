@@ -36,10 +36,10 @@ export type PieLabelMode =
   | "category"
   | "percent"
   /** No labels and no leader lines. */
-  | "none"
+  | null
 
 /** `"inside"` centres the label in the wedge's band with no leader or gutter, so the ring draws bigger; `"outside"` sets it on a leader, which a sliver too narrow for text needs. */
-export type PieLabelPlacement = "inside" | "outside" | "none"
+export type PieLabelPlacement = "inside" | "outside" | null
 
 
 /** A slice's plotted value: negatives and non-finite values count as 0. */
@@ -174,7 +174,7 @@ export const PIE_STYLE_GROUPS = {
   },
   labels: {
     /** Read as the chart is built: inside the wedge, outside on a leader, or none. */
-    labelPlacement: Types.oneOf(["inside", "outside", "none"] as const, { animatable: false }),
+    labelPlacement: Types.oneOf(["inside", "outside", null] as const, { animatable: false }),
     /** Each slice's name. */
     labelText: Types.typography({ fontSize: 28, fontWeight: 500, fill: CHART_MUTED }),
     /** Each slice's share or value, beside its name; inside a wedge both are set larger, inked for contrast. */

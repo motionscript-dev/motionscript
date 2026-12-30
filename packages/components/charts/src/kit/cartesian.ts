@@ -59,7 +59,7 @@ export function cartesianFrame(parts: CartesianParts): Node2D {
     rows.push(new Rect({ flow: "horizontal", width: "fill", height: "hug", children: [...(parts.ghost ? [parts.ghost] : []), parts.bottom] }) as unknown as Node2D)
   }
   const body = new Rect({ flow: "vertical", width: "fill", height: "fill", children: rows })
-  const legend = parts.legend && parts.legendAt !== "none" ? parts.legend : undefined
+  const legend = parts.legend && parts.legendAt !== null ? parts.legend : undefined
   const main = new Rect({
     flow: "horizontal",
     width: "fill",

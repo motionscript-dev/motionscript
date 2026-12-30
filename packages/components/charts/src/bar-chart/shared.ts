@@ -20,7 +20,7 @@ import { VALUE_TEXT } from "../kit/style"
 export type BarSeries = ChartSeries
 
 /** How the series share a category: side by side, stacked, or stacked as shares of 100. */
-export type BarStack = "none" | "stacked" | "percent"
+export type BarStack = "stacked" | "percent" | null
 
 /** Which way the bars grow: up from a category row, or right from a category column. */
 export type BarOrientation = "vertical" | "horizontal"
@@ -143,6 +143,6 @@ export const BAR_MARKS = {
 
 export const BAR_LABELS = {
   /** Read as the chart is built: each bar's value past its end, inside it, or none. */
-  values: Types.oneOf(["none", "end", "inside"] as const, { animatable: false }),
+  values: Types.oneOf([null, "end", "inside"] as const, { animatable: false }),
   ...VALUE_TEXT,
 }

@@ -67,7 +67,7 @@ export function reviewScene3D(source: Scene3D, options: ReviewSceneOptions3D): S
         if (ground !== null && !plain) out.ground(ground === "auto" ? true : ground);
     } else {
         // Exact colours: `parts` and `normals` are read back, and clay should not depend on a tone curve.
-        out.tone({ mapping: "none" });
+        out.tone({ mapping: null });
     }
     if (camera) out.camera(plain && camera.type === "perspective" ? { ...camera, fStop: undefined } : camera);
     if (look === "clay") for (const light of clayLights(camera)) out.light(light);

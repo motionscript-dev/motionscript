@@ -58,7 +58,7 @@ export default {
 | `data` | `DataRecord[]` | `[]` | The table, one row per sample |
 | `xField` | `string` | `''` | The column holding each row's x value, shared by every series |
 | `series` | `{ field, label?, fill?, enabled? }[]` | `[]` | One curve per entry: the column it plots, its legend caption (the column's name when left out), a paint override, and whether it shows at first |
-| `stack` | `'none' \| 'stacked' \| 'percent'` | `'none'` | `'stacked'` puts each series on the sum of those before it; `'percent'` reads every row as shares of 100 |
+| `stack` | `'stacked' \| 'percent' \| null` | `null` | `'stacked'` puts each series on the sum of those before it; `'percent'` reads every row as shares of 100 |
 | `xAxis` | `{ label?, range?, ticks?, format? }` | `{}` | The x axis's domain. `range` and `ticks` are in the x column's units (see Notes) |
 | `yAxis` | `{ label?, range?, ticks?, format? }` | `{}` | The value axis's domain. `range` defaults to the data's bounds rounded out to tidy values, `ticks` to five across it |
 | `style` | chart style | the default style | Colours, type, grid, curve, area, dots and legend; see [Style](#style) |
@@ -78,13 +78,13 @@ The line chart draws the shared colour, text, grid and legend groups (see
 | `curve` | `'smooth'` | `'smooth'` (monotone, never overshooting a sample), `'linear'` or `'step'` |
 | `dots` | `false` | A dot on every sample |
 | `dotSize` | `12` | Dot diameter in px |
-| `area` | `'none'` | Fill under each line: `'none'`, `'solid'` (the series colour) or `'gradient'` (the colour fading to nothing at the baseline). `'gradient'` is the area chart |
+| `area` | `null` | Fill under each line: `null` for none, `'solid'` (the series colour) or `'gradient'` (the colour fading to nothing at the baseline). `'gradient'` is the area chart |
 | `areaOpacity` | `0.4` | The fill's opacity at the line |
-| `values` | `'none'` | Print each point's value `'above'` or `'below'` it. Read once, when the node is built |
+| `values` | `null` | Print each point's value `'above'` or `'below'` it. Read once, when the node is built |
 
 ```tsx
 // A stepped line with dots and no gridlines.
-props: { style: { curve: 'step', dots: true, grid: 'none' } }
+props: { style: { curve: 'step', dots: true, horizontalGrid: [] } }
 ```
 
 ## Commands

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { checkTheme, compileTheme, mergeTheme, seriesColor, slugId, THEME_COLOR_NAMES, THEME_TEXT_NAMES, ThemeError, themeColor, type Theme } from "../theme";
+import { checkTheme, compileTheme, currentTheme, mergeTheme, seriesColor, slugId, THEME_COLOR_NAMES, THEME_TEXT_NAMES, ThemeError, themeColor, type Theme } from "../theme";
 import { validate } from "./json-schema";
 import { MOTIONSCRIPT } from "./theme-fixture";
 
@@ -252,6 +252,14 @@ describe("finishes and node styles", () => {
         const tokens = compileTheme(looks);
         expect(tokens.finishes).toEqual({ print: { source: finish.source, ink: "ink" } });
         expect(tokens.styles).toEqual({ panel: { props: { finish: "print", cornerRadius: 0 }, types: { rect: { opacity: 0.9 } } } });
+    });
+
+    it("take an older engine's words as they are written now", () => {
+        const old: Theme = { ...looks, styles: [{ id: "panel", name: "Panel", props: { finish: "none" }, types: { canvas3d: { tone: "agx", shadows: "high" }, barChart: { style: { legend: "none" } } } }] };
+        const now = { props: { finish: null }, types: { canvas3d: { tone: { type: "agx" }, shadows: { quality: "high" } }, barChart: { style: { legend: null } } } };
+        expect(compileTheme(old).styles).toEqual({ panel: now });
+        expect(currentTheme(old).styles).toMatchObject([now]);
+        expect(currentTheme(looks)).toBe(looks);
     });
 
     it("report a finish with no function, a colour it lacks and a style naming a finish it lacks", () => {

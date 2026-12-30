@@ -186,7 +186,7 @@ describe("RadarChart: legend", () => {
     const right = partsOf(chart({ style: { legend: "right" } }))
     expect((right.frame as unknown as { flow: string }).flow).toBe("horizontal")
     expect((right.legend as unknown as { flow: string }).flow).toBe("vertical")
-    expect(partsOf(chart({ style: { legend: "none" } })).legend).toBeNull()
+    expect(partsOf(chart({ style: { legend: null } })).legend).toBeNull()
   })
 
   it("takes the series colours", () => {
@@ -251,7 +251,7 @@ describe("RadarChart.enter", () => {
   })
 
   it("survives a chart with no legend, labels or series", () => {
-    const node = chart({ style: { legend: "none", spokeLabels: false }, series: [] })
+    const node = chart({ style: { legend: null, spokeLabels: false }, series: [] })
     expect(() => entering(node)(1)).not.toThrow()
   })
 })

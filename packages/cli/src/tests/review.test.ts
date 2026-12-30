@@ -465,7 +465,7 @@ export default component3d({ key: "slab", render: (ctx) => { ctx.draw(new Graphi
         component('const look = { material: Mat.lit({ fill: "#ffffff", roughness: 1 }) };');
         const brightness = async (intensity: number) => {
             const scene = alone({ type: 'slab', props: {} });
-            Object.assign(scene.tracks[0].clip.nodes[0].props!, { environment: { type: 'none' }, lights: [{ type: 'ambient', intensity }] });
+            Object.assign(scene.tracks[0].clip.nodes[0].props!, { environment: null, lights: [{ type: 'ambient', intensity }] });
             write('slab.json', scene);
             return (await run('wrap', 'slab.json', '--camera', 'two.camera.json', '--light', '0', ...SOFTWARE)).json.brightness;
         };
@@ -481,7 +481,7 @@ export default component3d({ key: "slab", render: (ctx) => { ctx.draw(new Graphi
         component('const look = { material: Mat.lit({ fill: "#8080a0", roughness: 1 }) };');
         const shot = (id: string, startAt: number, intensity: number) => {
             const [track] = alone({ type: 'slab', props: {} }).tracks;
-            Object.assign(track.clip.nodes[0].props!, { environment: { type: 'none' }, lights: [{ type: 'ambient', intensity }] });
+            Object.assign(track.clip.nodes[0].props!, { environment: null, lights: [{ type: 'ambient', intensity }] });
             return { ...track, id, startAt };
         };
         write('slab.json', { ...alone({}), tracks: [shot('day', 0, 1), shot('evening', 1, 0.05)] });

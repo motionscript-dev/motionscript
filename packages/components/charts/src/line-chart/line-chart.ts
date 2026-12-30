@@ -104,7 +104,7 @@ export interface LineChartValues {
   /** Each series' share of a stack, `1` when missing. */
   readonly weights?: readonly number[]
   /** An area must reach its baseline, so a chart with areas keeps zero on the scale. */
-  readonly style?: { readonly area: string }
+  readonly style?: { readonly area: string | null }
 }
 
 /** One argument, two controls: the commands take a `PlotRegion`, so the x and y spans a host draws are declared inside it. */
@@ -149,7 +149,7 @@ function drawnX(s: LineChartValues, domain: AxisDomainConfig): AxisDomainConfig 
 function autoY(s: LineChartValues, divisions: number): Range {
   const [lo, hi] = stackExtent(stacksOf(s, false))
   if (s.stack === "percent" && lo >= 0) return PERCENT
-  const zero = s.stack !== "none" || (s.style?.area ?? "none") !== "none"
+  const zero = s.stack !== null || (s.style?.area ?? null) !== null
   return niceRange(zero ? [Math.min(0, lo), Math.max(0, hi)] : [lo, hi], divisions)
 }
 
@@ -301,7 +301,7 @@ function toggling(timeline: AnyTimeline, state: LineState, children: readonly Ch
   const line = parts.lines[index]
   if (!line) return timeline.wait(timeline.duration)
   const legend = parts.legend ? [parts.legend.run(show ? "showSeries" : "hideSeries", { index })] : []
-  if (state.stack === "none") {
+  if (state.stack === null) {
     return timeline.together([line.run("enter", show ? { from: 0, to: 1 } : { from: 1, to: 0 }), ...legend])
   }
   const from = state.series.map((_, i) => weightOf(state, i))
@@ -336,7 +336,7 @@ export const LineChart = component2d({
     xField: "",
     series: fresh<LineSeries[]>(() => [], { kind: "series" }),
     /** `stacked`: each series sits on the sum of those before it; `percent`: every row reads as shares of 100. */
-    stack: Types.oneOf(["none", "stacked", "percent"] as const),
+    stack: Types.oneOf([null, "stacked", "percent"] as const),
     xAxis: Types.custom<AxisDomainConfig>({}, { resolve: resolveAxisDomain, lerp: lerpAxisEntry }),
     yAxis: Types.custom<AxisDomainConfig>({}, { resolve: resolveAxisDomain, lerp: lerpAxisEntry }),
     /** What the chart's areas are laid on in, in place of flat colour. Its lines, dots, plot and text stay as they are. */
@@ -452,7 +452,7 @@ export const LineChart = component2d({
     )
 
     const labels: Node2D[] = []
-    if (built.values !== "none") {
+    if (built.values !== null) {
       const below = built.values === "below"
       state.series.forEach((_, i) => {
         state.data.forEach((_row, k) => {
@@ -487,7 +487,7 @@ export const LineChart = component2d({
     }
 
     const legendAt = built.legend
-    const legend = legendAt !== "none"
+    const legend = legendAt !== null
       ? (new ChartLegend({
         series: state.series,
         swatches: () => state.series.map((s, i) => seriesFill(style(), s, i)),

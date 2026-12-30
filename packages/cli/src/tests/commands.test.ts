@@ -1012,7 +1012,7 @@ describe('themes', () => {
             { id: 'bare', type: 'rect', parentId: null, layerOrder: 3, props: { width: 100, height: 100, fill: 'primary' } },
             { id: 'round', type: 'rect', parentId: null, layerOrder: 4, props: { variant: 'shape', width: 100, height: 100, cornerRadius: 30, stroke: { weight: 17, fill: 'ink' } } },
             { id: 'good', type: 'ellipse', parentId: null, layerOrder: 5, props: { variant: 'highlight', width: 100, height: 100 } },
-            { id: 'none', type: 'rect', parentId: null, layerOrder: 6, props: { variant: 'none', width: 100, height: 100, fill: 'primary' } },
+            { id: 'none', type: 'rect', parentId: null, layerOrder: 6, props: { variant: null, width: 100, height: 100, fill: 'primary' } },
         ]);
         const issues = issuesOf(await run(['check', file, '--cwd', dir, '--no-layout', ...SOFTWARE]));
         expect(issues.map((i) => i.path).sort()).toEqual([
@@ -1092,11 +1092,11 @@ describe('themes', () => {
         expect((await run(['init', dir, '--theme', source, '--name', 'One two three four', '--no-install'])).code).toBe(0);
         const file = withNodes(dir, 'ruled.json', [
             { id: 'odd', type: 'text', parentId: null, layerOrder: 2, props: { text: 'Hello', fontFamily: 'Comic Sans MS', y: -200 } },
-            { id: 'dot-a', type: 'rect', parentId: null, layerOrder: 3, props: { variant: 'none', x: -300, width: 80, height: 80, fill: 'accent' } },
-            { id: 'dot-b', type: 'rect', parentId: null, layerOrder: 4, props: { variant: 'none', x: 300, width: 80, height: 80, fill: '#B5482B' } },
-            { id: 'card', type: 'rect', parentId: null, layerOrder: 5, props: { variant: 'none', y: -300, width: 900, height: 160, fill: 'primary' } },
+            { id: 'dot-a', type: 'rect', parentId: null, layerOrder: 3, props: { variant: null, x: -300, width: 80, height: 80, fill: 'accent' } },
+            { id: 'dot-b', type: 'rect', parentId: null, layerOrder: 4, props: { variant: null, x: 300, width: 80, height: 80, fill: '#B5482B' } },
+            { id: 'card', type: 'rect', parentId: null, layerOrder: 5, props: { variant: null, y: -300, width: 900, height: 160, fill: 'primary' } },
             { id: 'on-card', type: 'text', parentId: null, layerOrder: 6, props: { text: 'Low contrast', variant: 'body', y: -300 } },
-            { id: 'dot-c', type: 'rect', parentId: null, layerOrder: 7, props: { variant: 'none', x: 600, y: 200, width: 80, height: 80, fill: 'accent' } },
+            { id: 'dot-c', type: 'rect', parentId: null, layerOrder: 7, props: { variant: null, x: 600, y: 200, width: 80, height: 80, fill: 'accent' } },
         ]);
         const static_ = issuesOf(await run(['check', file, '--cwd', dir, '--no-layout', ...SOFTWARE]));
         expect(static_).toEqual([

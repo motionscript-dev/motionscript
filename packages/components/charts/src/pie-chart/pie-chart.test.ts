@@ -59,7 +59,7 @@ describe("PieChart: parts", () => {
 
   it("draws a legend unless it is told not to", () => {
     expect(partsOf(chart()).legend).not.toBeNull()
-    expect(partsOf(chart({ style: { legend: "none" } })).legend).toBeNull()
+    expect(partsOf(chart({ style: { legend: null } })).legend).toBeNull()
   })
 
   it("hands the ring and the legend its pops and its dimming, so the three cannot drift", () => {
@@ -361,7 +361,7 @@ describe("PieChart.enter's first frame", () => {
   })
 
   it("needs no legend", () => {
-    const node = chart({ style: { legend: "none" } })
+    const node = chart({ style: { legend: null } })
     expect(() => armed(node)).not.toThrow()
     expect(ring(node).growth).toBe(0)
   })
@@ -370,7 +370,7 @@ describe("PieChart.enter's first frame", () => {
 describe("PieChart.enter", () => {
   it("takes exactly the duration it is given, with or without a legend", () => {
     expect(chart().enter({ duration: 2 }).duration).toBe(2)
-    expect(chart({ style: { legend: "none" } }).enter({ duration: 2 }).duration).toBe(2)
+    expect(chart({ style: { legend: null } }).enter({ duration: 2 }).duration).toBe(2)
   })
 
   // The ring's beats are component commands, which run to their end as they are

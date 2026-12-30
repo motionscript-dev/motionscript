@@ -295,13 +295,13 @@ export function themeGuide(theme: Theme, tokens: ThemeTokens, source: ThemeSourc
     if (theme.styles?.length) {
         const types = new Map<string, string[]>();
         for (const [type, style] of Object.entries(theme.components ?? {})) types.set(style, [...(types.get(style) ?? []), type]);
-        add('## Styles', '', 'A node takes one with `"variant": "<id>"`: its fill, line, corners, finish, lens and lights come with it. `"none"` says a node is meant to have none.', '');
+        add('## Styles', '', 'A node takes one with `"variant": "<id>"`: its fill, line, corners, finish, lens and lights come with it. `null` says a node is meant to have none.', '');
         add('| variant | usage | for |', '| --- | --- | --- |');
         for (const style of theme.styles) add(`| \`${style.id}\` | ${cell(style.usage)} | ${(types.get(style.id) ?? []).join(', ')} |`);
         add('');
     }
     if (theme.finishes?.length) {
-        add('## Finishes', '', 'How a surface is drawn, flat or solid. The styles already carry them; `"finish": "<id>"` puts one on a node a style does not reach, `{ "name": "<id>", "strength": 0.5 }` turns it down, `"none"` takes it off.', '');
+        add('## Finishes', '', 'How a surface is drawn, flat or solid. The styles already carry them; `"finish": "<id>"` puts one on a node a style does not reach, `{ "name": "<id>", "strength": 0.5 }` turns it down, `null` takes it off.', '');
         for (const finish of theme.finishes) add(`- \`${finish.id}\`: ${cell(finish.usage ?? finish.name)}`);
         add('');
     }

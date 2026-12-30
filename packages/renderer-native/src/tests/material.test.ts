@@ -124,7 +124,7 @@ describe.skipIf(!adapter)("pictures", () => {
     it("bump a thing alike however large the group it is in", { timeout: 60_000 }, async () => {
         const one = lab();
         for (const more of [{}, { subsurface: { radius: 0.05 } }]) {
-            const seen = (by: number, normal: number) => one.draw(new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 2 * by }).tone({ mapping: "none" }).light({ type: "sun", ...sunAt([1, 1, 1]) })
+            const seen = (by: number, normal: number) => one.draw(new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 2 * by }).tone({ mapping: null }).light({ type: "sun", ...sunAt([1, 1, 1]) })
                 .draw(new Graphics3D().mesh(Solid.sphere({ radius: 0.9, segments: 96 }), { material: Mat.lit({ fill: "#cccccc", maps: { normal: { noise: "fbm", scale: 6 } }, relief: { normal }, ...("subsurface" in more && { subsurface: { radius: 0.05 * by } }) }), scale: by })));
             const own = await seen(1, 1);
             expect(most(own, await seen(1, 0))).toBeGreaterThan(40);

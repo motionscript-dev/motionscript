@@ -24,7 +24,7 @@ const bars = scene(1000, 440, {
         valueAxis: { range: [0, 60], ticks: [0, 20, 40, 60], format: '0' },
         style: {
             seriesFills: [[solid(PINK), { type: 'dotGrid', radius: 1.6, spacing: 6, color: PAPER, opacity: 0.55 }]],
-            legend: 'none', values: 'end',
+            legend: null, values: 'end',
             valueText: text(22, 700, PINK),
             xLabelText: text(16, 700, BLUE),
             yLabelText: text(15, 400, BLUE),
@@ -47,12 +47,12 @@ const line = scene(640, 330, {
         yAxis: { range: [0.8, 2.2], ticks: [1, 1.5, 2] },
         style: {
             seriesFills: [PINK, BLUE],
-            legend: 'none',
+            legend: null,
             xLabelText: text(14, 700, BLUE),
             yLabelText: text(14, 400, BLUE),
             axisStroke: { weight: 2.5, fill: BLUE },
             horizontalGrid: { weight: 1.2, fill: `${BLUE}40`, dash: [4, 6] },
-            strokeWidth: 4, curve: 'linear', dots: true, dotSize: 14, area: 'none',
+            strokeWidth: 4, curve: 'linear', dots: true, dotSize: 14, area: null,
         },
     },
 });

@@ -15,10 +15,10 @@ afterEach(() => {
 
 /** A blue cube in a turned viewport off the frame's middle, green over its lower half, with a 2D label over its left. */
 async function open() {
-    const material = { roughness: 1, layers: [{ where: "bottom", spread: 0.5, material: { fill: "#00ff00" } }] };
+    const material = { roughness: 1, layers: [{ mask: { type: "bottom", spread: 0.5 }, material: { fill: "#00ff00" } }] };
     const doc = comp([
         node("bg", "rect", { width: "fill", height: "fill", fill: "#ff00ff" }),
-        node("view", "canvas3d", { ...CAMERA, fov: 20, x: 30, y: 5, width: 80, height: 60, rotation: 90, fill: "#000033", tone: "none", ground: false }, null, 1),
+        node("view", "canvas3d", { ...CAMERA, fov: 20, x: 30, y: 5, width: 80, height: 60, rotation: 90, fill: "#000033", tone: null, ground: false }, null, 1),
         node("cube", "mesh3d", { geometry: { type: "solid", v: 1, root: "a", nodes: { a: { op: "box" } } }, fill: "#0000ff", material }, "view"),
         node("label", "rect", { x: 30, y: -10, width: 8, height: 8, fill: "#ffffff" }, null, 2),
     ] as never, [], 1);

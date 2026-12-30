@@ -15,7 +15,7 @@ import {
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
     identity4, invert4, multiply4, onFolds3D, transformMatrix4,
     type Matrix4, type ScatterOp3D,
-    resolveTexture3D, studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
+    resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneType3D, type Transform3D,
 } from "@motionscript/core";
 import { CopyTable } from "./copies";
 import type { ModelFile, ModelGeometry } from "./gltf";
@@ -44,7 +44,8 @@ function vec(v: VecIn): Vec {
 }
 
 const EULER: Record<string, number> = { XYZ: 0, YXZ: 1, ZXY: 2, ZYX: 3, YZX: 4, XZY: 5 };
-const TONE: Record<string, number> = { none: 0, linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6 };
+const NO_TONE = 0;
+const TONE: Record<ToneType3D, number> = { linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6 };
 const BUFFER = 9, EDGES = 14, WIREFRAME = 15, REF = 16, GPU = 17;
 const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "outline", "ssr"]);
 const LIGHT: Record<LightType3D, number> = { ambient: 0, sky: 1, sun: 2, lamp: 3, spot: 4, softBox: 5 };
@@ -138,7 +139,11 @@ export class Writer {
     }
 }
 
-const SHADOW = new Map<unknown, number>([[false, 0], [true, 1], ["cast", 2], ["receive", 3]]);
+/** Whether a mesh casts, receives, both or neither. */
+const shadowCode = (shadow: Shadow3D): number => {
+    const casts = shadowCasts(shadow), receives = shadowReceives(shadow);
+    return casts ? (receives ? 1 : 2) : receives ? 3 : 0;
+};
 
 function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeReport): void {
     if (!t) { w.u(0); return; }
@@ -149,9 +154,11 @@ function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeRe
     if (t.scale !== undefined) flags |= 8;
     if (t.lookAt !== undefined) flags |= 16;
     if (t.visible === false) flags |= 32;
-    const shadow = SHADOW.get(t.shadow);
+    const wrong = shadowIssue3D(t.shadow);
+    if (wrong) wrongShadow(report, `A mesh's \`shadow\`: ${wrong} It casts and receives as if there were none.`);
+    // Told nothing, what gives light casts none.
+    const shadow = wrong || t.shadow == null || (typeof t.shadow === "object" && t.shadow.cast === undefined && t.shadow.receive !== false) ? undefined : t.shadow;
     if (shadow !== undefined) flags |= 64;
-    else if (t.shadow != null) wrongShadow(report, `A mesh's \`shadow\` is true, false, "cast" or "receive", not ${JSON.stringify(t.shadow)}: it casts and receives as if there were none.`);
     if (t.renderOrder !== undefined) flags |= 128;
     w.u(flags);
     if (flags & 1) w.vec(t.position as VecIn);
@@ -162,7 +169,7 @@ function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeRe
     if (flags & 4) { const q = t.quaternion!; w.f(q.x); w.f(q.y); w.f(q.z); w.f(q.w); }
     if (flags & 8) w.vec(t.scale as VecIn);
     if (flags & 16) w.vec(t.lookAt as VecIn);
-    if (flags & 64) w.u(shadow!);
+    if (flags & 64) w.u(shadowCode(shadow!));
     if (flags & 128) w.f(t.renderOrder);
 }
 
@@ -787,18 +794,19 @@ export function encodeScene3D(
     w.u(VERSION);
 
     const tone = scene.toneSettings();
-    w.u(TONE[tone?.mapping ?? "neutral"] ?? TONE.neutral);
+    w.u(tone?.mapping === null ? NO_TONE : TONE[toneOf(tone?.mapping)?.type ?? "neutral"]);
     w.f(2 ** (tone?.exposure ?? 0));
-    const shadows = scene.shadowSettings();
-    w.u(shadows?.enabled === true ? 1 : 0);
+    const shadows = scene.shadowSettings() || null;
+    w.u(shadows ? 1 : 0);
     w.u(shadows?.quality === "low" ? 0 : shadows?.quality === "high" ? 2 : 1);
     const fog = scene.fogDescriptor();
-    w.u(!fog ? 0 : fog.density !== undefined ? 2 : 1);
-    w.color(fog?.color);
-    const haze = fogLengths3D(looksAt(scene.cameraDescriptor()) ?? 5);
-    w.f(fog?.near ?? haze.near);
-    w.f(fog?.far ?? haze.far);
-    w.f(fog?.density);
+    const air = fog?.type === "volume" ? fog : null, thick = fog?.type === "thick" ? fog : null, distance = fog?.type === "distance" ? fog : null;
+    w.u(!fog ? 0 : thick ? 2 : 1);
+    w.color((distance ?? thick)?.color);
+    const unsaid = fogLengths3D(looksAt(scene.cameraDescriptor()) ?? 5);
+    w.f(distance?.near ?? unsaid.near);
+    w.f(distance?.far ?? unsaid.far);
+    w.f(thick ? thick.density ?? unsaid.density : undefined);
     const env = scene.environmentDescriptor();
     const surroundings = (env?.blend ? [[env.blend.from, 1 - env.blend.amount], [env, env.blend.amount]] as const : env ? [[env, 1]] as const : [])
         .flatMap(([e, weight]) => writable(e, weight, host, report));
@@ -822,7 +830,7 @@ export function encodeScene3D(
     const ground = scene.groundLevel(), indirect = scene.indirectSettings();
     w.u(ground === null ? 0 : 1);
     // Told below, once what is scattered at rest can be asked for.
-    const level = w.n, rest = ground === "auto" && (shadows?.enabled === true || indirect) ? scene.atRest() : null;
+    const level = w.n, rest = ground === "auto" && (shadows || indirect) ? scene.atRest() : null;
     if (ground !== null) {
         w.f(ground !== "auto" ? ground : undefined);
     }
@@ -833,11 +841,11 @@ export function encodeScene3D(
         for (const v of [reach ?? 0, ownReach, strength, bounce]) w.f(v);
     }
     // v5: volumetric fog, post.
-    w.u(fog?.shader ? 1 : 0);
-    if (fog?.shader) {
-        shaders.shader("air", fog.shader, root);
-        w.u(fog.steps ?? 48);
-        w.f(fog.reach);
+    w.u(air ? 1 : 0);
+    if (air) {
+        shaders.shader("air", air, root);
+        w.u(air.steps ?? 48);
+        w.f(air.reach);
     }
     // A stored pass of a type this renderer has no code for would otherwise leave the count and the words disagreeing.
     const post = scene.postEffects().filter((p) => {

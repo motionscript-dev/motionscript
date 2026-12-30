@@ -12,7 +12,7 @@ const state = {
     scroll: Types.custom<Vector2>({ x: 0, y: 0 }, { lerp: vector2Ops.lerp, kind: "vector2" }),
     farSpeed: Types.number(0.1, SPEED),
     nearSpeed: Types.number(1, SPEED),
-    wrap: Types.oneOf(["none", "horizontal", "vertical", "both"]),
+    wrap: Types.oneOf([null, "horizontal", "vertical", "both"]),
 };
 
 /** What a parallax's layers move by. */
@@ -20,7 +20,7 @@ export interface ParallaxLayers {
     scroll: Vector2;
     farSpeed: number;
     nearSpeed: number;
-    wrap: "none" | "horizontal" | "vertical" | "both";
+    wrap: "horizontal" | "vertical" | "both" | null;
 }
 
 /** The share of `scroll` that layer `index` of `count` travels: `farSpeed` on the first (back), `nearSpeed` on the last (front). */
@@ -59,7 +59,7 @@ export const Parallax = component2d({
             toCoords: (ox: number, oy: number) => ({ x: ox + x, y: oy + y }),
         };
     },
-    render: (ctx, s) => (s.wrap === "none" ? ctx.children() : ctx.tile(s.wrap)),
+    render: (ctx, s) => (s.wrap === null ? ctx.children() : ctx.tile(s.wrap)),
 });
 
 export type Parallax = NodeOf<typeof Parallax>;

@@ -15,7 +15,7 @@ import { Types } from "@/components/factory/types";
  */
 
 function cascade(use: Parameters<Inherit>[0], given: Readonly<Record<string, unknown>>): TextStyle {
-    const variant = given.variant as string | undefined;
+    const variant = given.variant as string | null | undefined;
     return textOps.mergeStyle(
         textOps.mergeStyle(textOps.preset("default"), use(TextStyleToken)),
         variant ? textOps.preset(variant) : undefined,
@@ -43,10 +43,10 @@ export const state = {
     lineHeight: Types.number(1.2, { inherit: inherit("lineHeight") }),
     textAlign: Types.custom<TextAlign>("center", { inherit: inherit("textAlign") }),
     verticalAlign: Types.oneOf(["top", "center", "bottom"], { default: "center" }),
-    textDecoration: Types.oneOf(["none", "underline", "line-through"]),
-    textCase: Types.oneOf(["none", "upper", "lower", "title"]),
+    textDecoration: Types.oneOf([null, "underline", "line-through"]),
+    textCase: Types.oneOf([null, "upper", "lower", "title"]),
     minFontSize: Types.number(12),
-    variant: Types.custom<string | undefined>(undefined),
+    variant: Types.custom<string | null | undefined>(undefined),
     fill: Types.fill(undefined, { inherit: inherit("fill") }),
     stroke: Types.stroke(undefined, { inherit: inherit("stroke") }),
     shadow: Types.shadow(undefined, { inherit: inherit("shadow") }),

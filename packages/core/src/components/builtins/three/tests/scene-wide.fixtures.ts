@@ -5,7 +5,7 @@ import { Types } from "@/components/factory/types";
 import { defined, optional, optionalColor, optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
 import type { CameraData3D } from "@/render3d/camera";
 import type { LightData3D } from "@/render3d/light";
-import type { EnvironmentData3D, FogData3D } from "@/render3d/scene-settings";
+import type { EnvironmentData3D } from "@/render3d/scene-settings";
 
 // Children that set what a `Canvas3D` otherwise owns, through the render context any 3D component has.
 
@@ -33,7 +33,7 @@ export const SceneLight = component3d({
 export const SceneFog = component3d({
     key: "sceneFog",
     state: { color: optionalColor(), near: optionalNumber({}), far: optionalNumber({}) },
-    render: (ctx, s) => ctx.fog(defined<FogData3D>(s, ["color", "near", "far"])),
+    render: (ctx, s) => ctx.fog({ type: "distance", ...defined<object>(s, ["color", "near", "far"]) }),
 });
 
 export const SceneEnvironment = component3d({
@@ -41,6 +41,6 @@ export const SceneEnvironment = component3d({
     state: { studio: optional<StudioData3D>(), src: optional<string>(), faces: optional<readonly string[]>() },
     render: (ctx, s) => {
         const environment = defined<EnvironmentData3D>(s, ["studio", "src", "faces"]);
-        ctx.environment(Object.keys(environment).length > 0 ? environment : null);
+        ctx.environment(Object.keys(environment).length > 0 ? environment as never : null);
     },
 });

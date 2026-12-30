@@ -11,7 +11,7 @@ export default scene((stage) => {
     stage.variable('at', -3);
     stage.add(el(Canvas3D, {
         width: 960, height: 540, orbit: 90, elevation: 13, distance: 9, fov: 34, target: [0, 0.75, 0],
-        environment: { type: 'none' },
+        environment: null,
         lights: [
             { type: 'softBox', intensity: 1, position: ['=[at]' as never, 1.4, 2.6], target: [0, 0.6, 0], width: 1.4, height: 2.6 },
             { type: 'softBox', color: '#ffe2c0', intensity: 0.5, position: [3.4, 1.2, 1.4], target: [0, 0.6, 0], width: 0.5, height: 2.4 },

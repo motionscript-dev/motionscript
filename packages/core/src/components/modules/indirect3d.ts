@@ -5,17 +5,18 @@ import { fitting3D } from "@/render3d/fits3d";
 import { REALISTIC, type LightingData3D } from "@/render3d/lighting";
 import { isLitMaterial3D } from "@/render3d/material-lit";
 import type { Scene3D } from "@/render3d/scene3d";
-import { resolveIndirect3D, type Indirect3D, type MovingIndirect3D, type ToneMapping3D } from "@/render3d/scene-settings";
+import { resolveIndirect3D, type Indirect3D, type MovingIndirect3D } from "@/render3d/scene-settings";
+import type { ToneData3D } from "@/render3d/tone";
 import { INDIRECT_FITS } from "./stage-kinds3d";
 
 /** A 3D stage's indirect light: what stands near takes from the light all around, and what comes back off it. */
 
 /**
- * A stage's `indirect` where it states none: on, but where colours are to stay as written (`tone: "none"`) or nothing in
+ * A stage's `indirect` where it states none: on, but where colours are to stay as written (`tone: null`) or nothing in
  * `scene` is drawn in real light.
  */
-export function indirectOf(asked: Indirect3D | undefined, tone: ToneMapping3D | undefined, scene?: Scene3D): Indirect3D {
-    return asked ?? (tone !== "none" && (scene === undefined || scene.ops().some((op) => inRealLight(op, scene.lightingDescriptor()))));
+export function indirectOf(asked: Indirect3D | undefined, tone: ToneData3D | null | undefined, scene?: Scene3D): Indirect3D {
+    return asked ?? (tone !== null && (scene === undefined || scene.ops().some((op) => inRealLight(op, scene.lightingDescriptor()))));
 }
 
 function inRealLight(op: ReturnType<Scene3D["ops"]>[number], lighting: LightingData3D | null): boolean {

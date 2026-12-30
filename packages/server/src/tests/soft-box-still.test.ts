@@ -8,7 +8,7 @@ const document = (shadow: boolean, shadows: 'low' | 'medium' = 'medium') => ({
         id: 't', duration: 1, clip: {
             kind: 'composition', duration: 1, commands: [],
             nodes: [
-                { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 120, height: 100, x: -60, distance: 4, elevation: 25, shadows, environment: { type: 'none' }, lights: [{ type: 'softBox', position: [-1.5, 0.8, 0], target: [0, 0.3, 0], width: 1, height: 1, shadow }] } },
+                { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 120, height: 100, x: -60, distance: 4, elevation: 25, shadows, environment: null, lights: [{ type: 'softBox', position: [-1.5, 0.8, 0], target: [0, 0.3, 0], width: 1, height: 1, shadow }] } },
                 { id: 'floor', type: 'box3d', parentId: 'view', layerOrder: 0, props: { width: 8, height: 0.1, depth: 8, position: [0, -0.05, 0] } },
                 { id: 'block', type: 'box3d', parentId: 'view', layerOrder: 1, props: { width: 0.3, height: 0.9, depth: 0.3, position: [0, 0.45, 0] } },
                 { id: 'dot', type: 'circle', parentId: null, layerOrder: 1, props: { width: 60.5, height: 41.3, x: 60, fill: '#ff8040', rotation: 13 } },

@@ -201,7 +201,7 @@ export const RadarChart = component2d({
 
     const row: Node2D[] = [plot]
     const position = state.style.legend
-    if (position !== "none") {
+    if (position !== null) {
       const side = position === "right"
       const config = legendConfigOf(state.style)
       const legend = new ChartLegend({

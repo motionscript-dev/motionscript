@@ -334,7 +334,7 @@ describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", ()
             if (random() < 0.5) g.plane({ width: 1.6, height: 1.2, ...place } as never);
             else g.box({ width: 1, height: 1, depth: 1, ...place } as never);
         }
-        return new Scene3D().camera({ ...SHOT, position: [0, 0.3, 7] }).tone({ mapping: "none" }).post(post as never).light({ type: "ambient", intensity: 0.48 }).light({ type: "sun", intensity: 0.64, ...sunAt([2, 5, 4]) }).draw(g);
+        return new Scene3D().camera({ ...SHOT, position: [0, 0.3, 7] }).tone({ mapping: null }).post(post as never).light({ type: "ambient", intensity: 0.48 }).light({ type: "sun", intensity: 0.64, ...sunAt([2, 5, 4]) }).draw(g);
     }
 
     it("leaves a scene as it was where reflections are too faint to see", { timeout: 60_000 }, async () => {
@@ -357,7 +357,7 @@ describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", ()
         const corner = (indirect: boolean, post: unknown[], mirror?: number) => new Scene3D()
             .camera({ type: "perspective", position: [0, 1.6, 6], target: [0, 0.4, 0], fov: 40 })
             .environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(1.2); }"))
-            .tone({ mapping: "none" })
+            .tone({ mapping: null })
             .indirect(indirect && { reach: 0.8, bounce: 0 })
             .post(post as never)
             .draw(new Graphics3D()
@@ -380,9 +380,9 @@ describe.skipIf(!adapter)("light a 3D surface gets from the scene around it", ()
     it("fogs clear glass only as far as it covers the page", { timeout: 60_000 }, async () => {
         const one = canvas("#305070");
         const ball = (fog: string | null, intensity: number) => {
-            const scene = new Scene3D().camera(SHOT).tone({ mapping: "none" }).light({ type: "sun", intensity, ...sunAt([1, 3, 6]) })
+            const scene = new Scene3D().camera(SHOT).tone({ mapping: null }).light({ type: "sun", intensity, ...sunAt([1, 3, 6]) })
                 .draw(new Graphics3D().sphere({ radius: 1.2, position: [0, 0.3, 0], material: Mat.lit({ fill: "#ffffff", roughness: 0.25, glass: { thickness: 0 } }) }));
-            return one.draw(fog ? scene.fog(Fog.exp({ color: fog, density: 0.12 })) : scene);
+            return one.draw(fog ? scene.fog(Fog.thick({ color: fog, density: 0.12 })) : scene);
         };
         const light = (px: Uint8Array) => px.reduce((sum, v, i) => (i % 4 === 1 ? sum + v - 0x50 : sum), 0);
         // Unlit and with nothing behind it, it isn't there.

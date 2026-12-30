@@ -25,7 +25,7 @@ describe("scattered copies in a page", () => {
     it("stand on what is around them, alike on every seek", { timeout: 300_000 }, async () => {
         const document = project([track("t", {
             ...comp([
-                node("view", "canvas3d", { width: "fill", height: "fill", distance: 4, elevation: 35, fov: 40, shadows: true, tone: "none", lights: [{ type: "sun", shadow: true }] }),
+                node("view", "canvas3d", { width: "fill", height: "fill", distance: 4, elevation: 35, fov: 40, shadows: true, tone: null, lights: [{ type: "sun", shadow: true }] }),
                 node("block", "box3d", { width: 2, height: 1, depth: 2, fill: "#202020" }, "view"),
                 node("grass", "scatter3d", {
                     things: [{ geometry: solid("sphere", { radius: 0.04 }), ...glow("#ff00ff") }, { geometry: solid("box", { width: 0.03, height: 0.25, depth: 0.03 }), ...glow("#00ff00") }],

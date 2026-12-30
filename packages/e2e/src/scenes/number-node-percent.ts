@@ -2,7 +2,7 @@ import { NumberNode } from '@motionscript/sdk';
 import { createRef, easeOut, el, scene } from '../doc';
 import { holdTail } from './_lib';
 
-/** {@link NumberNode} `format: 'percent'`: a completion percentage counting up to 87%. */
+/** {@link NumberNode} `format: { type: 'percent' }`: a completion percentage counting up to 87%. */
 const percent = createRef<NumberNode>();
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
@@ -10,7 +10,7 @@ export default scene((stage) => {
         el(NumberNode, {
             ref: percent,
             value: 0,
-            format: 'percent',
+            format: { type: 'percent' },
             fontFamily: 'Inter',
             fontWeight: 700,
             fontSize: 72,

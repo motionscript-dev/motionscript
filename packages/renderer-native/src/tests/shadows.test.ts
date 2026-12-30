@@ -37,7 +37,7 @@ function post(k: number, { light, at }: { light: Shaded; at: V3 }, shadow: boole
         .box({ width: POST.width * k, height: POST.height * k, depth: POST.width * k, position: s(0, POST.height / 2, 0), material: white });
     return new Scene3D()
         .orthographic({ position: s(-2, 30, 0), target: s(-2, 0, 0), up: [0, 0, -1], frustumHeight: 5 * k } as never)
-        .tone({ mapping: "none" })
+        .tone({ mapping: null })
         .shadows({ quality })
         .light(placed(light, at, shadow, k))
         .draw(g);
@@ -138,7 +138,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
             // Seen from the shadow's side: below the box's edge is what it stands on.
             const scene = (shadow: boolean) => new Scene3D()
                 .orthographic({ position: [-10, 4, 0], target: [0, 0.5, 0], frustumHeight: 3 })
-                .tone({ mapping: "none" }).shadows({ quality })
+                .tone({ mapping: null }).shadows({ quality })
                 .light({ type: "sun", intensity: 0.64, size: 2, shadow, ...sunAt([x, y, 0]) })
                 .draw(new Graphics3D().plane({ width: 40, height: 40, rotation: flat, material: white }).box({ width: 1, height: 1, depth: 1.6, position: [0, 0.5, 0], material: Mat.lit({ fill: "#000000", roughness: 1 }) }));
             const px = await one.draw(scene(true)), lit = await one.draw(scene(false));
@@ -165,7 +165,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
             "a box that came as a mesh": (g) => g.mesh(slab, { material: white }),
         };
         for (const [name, lay] of Object.entries(floors)) {
-            const scene = (shadow: boolean) => new Scene3D().orthographic({ position: [0, 0.3, 5], target: [0, 0.3, 0], frustumHeight: 0.5 }).tone({ mapping: "none" }).shadows()
+            const scene = (shadow: boolean) => new Scene3D().orthographic({ position: [0, 0.3, 5], target: [0, 0.3, 0], frustumHeight: 0.5 }).tone({ mapping: null }).shadows()
                 .light({ type: "sun", orbit: 40, elevation: 48, intensity: 0.64, shadow })
                 // A wall with a board over it that stands out a little.
                 .draw(lay(new Graphics3D()).box(box(1, 0.6, 0.4, 0, 0.3, 0)).box(box(1, 0.1, 0.05, 0, 0.55, 0.225)));
@@ -183,7 +183,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         for (const { light } of Object.values(LIGHTS)) for (const at of [[4, 0.6, 1], [4, 4, 4], [0.5, 6, -3]] as V3[]) {
             const scene = (shadow: boolean) => new Scene3D()
                 .orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 2.2 })
-                .tone({ mapping: "none" }).shadows()
+                .tone({ mapping: null }).shadows()
                 .light(placed(light, at, shadow))
                 .draw(new Graphics3D().sphere({ radius: 1, segments: 48, material: white }).plane({ width: 40, height: 40, rotation: flat, position: [0, -1, 0], material: white }));
             const share = shares(await one.draw(scene(true)), await one.draw(scene(false)));
@@ -203,7 +203,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         const one = lab(N);
         const scene = (pan: number, turn: number, shadow: boolean, back = 1) => new Scene3D()
             .perspective({ position: [pan, 5 * back, 9 * back], target: [pan, 0, 0], fov: 40 })
-            .tone({ mapping: "none" }).shadows()
+            .tone({ mapping: null }).shadows()
             .light({ type: "sun", intensity: 0.64, size: 2, shadow, ...sunAt([3, 5, 2]) })
             .draw(new Graphics3D().plane({ width: 400, height: 400, rotation: flat, material: white }).box({ width: 1, height: 2, depth: 1, position: [0, 1, 0], rotation: [0, turn, 0], material: white }));
         // How much of the plane is dark, and around where: smooth under both, and jumping where texels or maps would.
@@ -250,7 +250,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
         const one = lab(N);
         const ball = (shadow: boolean, away: number) => new Scene3D()
             .orthographic({ position: [6, 0, 6], target: [0, 0, 0], frustumHeight: 3 })
-            .tone({ mapping: "none" }).shadows()
+            .tone({ mapping: null }).shadows()
             .light({ type: "lamp", intensity: 0.12, position: [0, 0, 0.2 + away], shadow })
             .draw(new Graphics3D().plane({ width: 6, height: 6, material: white }).sphere({ radius: 0.12, position: [0, 0, 0.2], material: Mat.lit({ fill: "#000000", roughness: 1 }) }));
         for (const away of [0.2, 0.3, 0.5]) {
@@ -277,7 +277,7 @@ describe.skipIf(!adapter)("shadows", { timeout: 180_000 }, () => {
     /** A ground so large, with things so far apart on it, that a sun takes three maps where `near`, and one from far above. */
     const large = (near: boolean, size = 2) => new Scene3D()
         .perspective(near ? { position: [0, 2, 8], target: [0, 0.5, 0], fov: 45 } : { position: [0, 900, 1], target: [0, 0, 0], fov: 45 })
-        .tone({ mapping: "none" }).shadows()
+        .tone({ mapping: null }).shadows()
         .light({ type: "sun", intensity: 0.64, size, shadow: true, ...sunAt([3, 4, 2]) })
         .draw(new Graphics3D().plane({ width: 600, height: 600, rotation: flat, material: white }).box({ position: [0, 0.5, 0], material: white }).box({ position: [280, 0.5, -280], material: white }).box({ position: [-280, 0.5, -280], material: white }));
 

@@ -56,7 +56,7 @@ describe('Node3D → Scene3D', () => {
         expect(modes(new Box3D())).toEqual([undefined]);
         expect(modes(new Box3D({ shadow: true }))).toEqual([true]);
         expect(modes(new Box3D({ shadow: false }))).toEqual([false]);
-        expect(modes(new Box3D({ shadow: 'receive' }))).toEqual(['receive']);
+        expect(modes(new Box3D({ shadow: { cast: false } }))).toEqual([{ cast: false }]);
     });
 
     it('keys each group by its node id, not by its index among siblings', () => {
@@ -97,7 +97,7 @@ describe('Node3D → Scene3D', () => {
         // `color` is a resolved attribute, so it arrives normalized — the same form
         // `Mesh3D.color` takes, and what the backend's `writeColor` reads.
         expect(scene.fogDescriptor()).toEqual({
-            color: parseColor('#0b0d12'), near: 5, far: 30,
+            type: 'distance', color: parseColor('#0b0d12'), near: 5, far: 30,
         });
     });
 

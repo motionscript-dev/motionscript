@@ -54,12 +54,12 @@ function sceneOf(s: GlobeValues, diameter: number): Scene3D | null {
     const finish = globeFinish(s)
     if (s.shading === "lit") {
         // Together 1, and no tone mapping, so a colour is the one it says where the light falls straight on it.
-        scene.tone({ mapping: "none" })
+        scene.tone({ mapping: null })
             .light({ type: "ambient", intensity: 0.35 })
             .light({ type: "sun", intensity: 0.65, orbit: 121, elevation: 34, shadow: false })
     } else if (finish) {
         // It stands to the light at the angle a 2D shape in the finish does.
-        scene.tone({ mapping: "none" }).light({ type: "sun", intensity: 1, shadow: false, ...sunAt(finish.light) })
+        scene.tone({ mapping: null }).light({ type: "sun", intensity: 1, shadow: false, ...sunAt(finish.light) })
     }
     return scene.draw(g3)
 }

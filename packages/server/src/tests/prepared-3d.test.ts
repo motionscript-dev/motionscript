@@ -107,7 +107,7 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
         expect(compiledLate(after)).toEqual([]);
         // With shadows every one of them is another, and so is what casts.
         const shaded = project(nodes, [{ id: 'a', type: 'openTo', targetId: 'can', at: 0.3, duration: 0.2, args: { open: 1 } }, { id: 'b', type: 'finishTo', targetId: 'can', at: 0.7, duration: 0, args: { finish: true } }]);
-        Object.assign((shaded.tracks[0].clip as unknown as { nodes: { props: object }[] }).nodes[0].props, { shadows: 'medium', lights: [{ type: 'sun', intensity: 0.64, orbit: 30, elevation: 45, shadow: true }] });
+        Object.assign((shaded.tracks[0].clip as unknown as { nodes: { props: object }[] }).nodes[0].props, { shadows: true, lights: [{ type: 'sun', intensity: 0.64, orbit: 30, elevation: 45, shadow: true }] });
         const cast = await played(shaded);
         expect(compiledLate(cast)).toEqual([]);
     }, 60_000);
@@ -138,10 +138,10 @@ describe.skipIf(!adapter)('what a clip will draw in 3D', () => {
 
     it('is compiled for shadows that come later, and for a cut-out among them', async () => {
         const box = { width: 0.5, height: 0.5, depth: 0.5 }, lights = [{ type: 'sun', intensity: 0.64, orbit: 30, elevation: 45, shadow: true }];
-        const view = { shadows: 'medium', lights };
+        const view = { shadows: true, lights };
         const cut = { material: { alphaTest: 0.5 } };
         const cases: [string, object, object[], object[]][] = [
-            ['turned on', { lights }, [{ id: 'a', type: 'box3d', props: box }], [{ id: 'c', type: 'set', targetId: 'view', at: 0.5, duration: 0, args: { shadows: 'medium' } }]],
+            ['turned on', { lights }, [{ id: 'a', type: 'box3d', props: box }], [{ id: 'c', type: 'set', targetId: 'view', at: 0.5, duration: 0, args: { shadows: true } }]],
             ['a second stage', { lights }, [
                 { id: 'a', type: 'box3d', props: box }, { id: 'w', type: 'canvas3d', parentId: null, layerOrder: 1, startAt: 0.5, props: { width: 160, height: 60, distance: 6, ...view } },
                 { id: 'b', type: 'box3d', parentId: 'w', props: box },

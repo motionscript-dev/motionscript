@@ -284,7 +284,7 @@
           "curve": "linear",
           "dots": true,
           "dotSize": 16,
-          "area": "none",
+          "area": null,
           "swatch": "square"
         }
       }
@@ -352,8 +352,8 @@
       "usage": "Every 3D stage: its lens, light and shadow.",
       "props": {
         "fov": 32,
-        "tone": "none",
-        "shadows": "high",
+        "tone": null,
+        "shadows": { "quality": "high" },
         "lights": [
           {
             "type": "ambient",
@@ -367,13 +367,9 @@
             "shadow": true
           }
         ],
-        "environment": {
-          "type": "none"
-        },
+        "environment": null,
         "ground": false,
-        "fog": {
-          "type": "none"
-        },
+        "fog": null,
         "post": []
       }
     },
@@ -548,7 +544,7 @@
       "usage": "Flat colour for small things: a dot, a leg.",
       "props": {
         "fill": "cream",
-        "finish": "none",
+        "finish": null,
         "stroke": []
       }
     },
@@ -558,7 +554,7 @@
       "usage": "A dashed seam just inside a patch's edge.",
       "props": {
         "fill": [],
-        "finish": "none",
+        "finish": null,
         "shadow": [],
         "cornerRadius": 30,
         "stroke": {

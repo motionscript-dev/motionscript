@@ -3,20 +3,29 @@ import type { Euler3, Quaternion, Vector3Input } from "./vector3";
 /**
  * An object's relationship to shadows. Unset, it casts and receives, so a viewport's `shadows` switch is enough without
  * tagging every mesh, but for what light comes from: a surface that glows doesn't block a lamp inside it, and a sky
- * around it all blocks nothing. `true` and `"cast"` cast whatever it is.
+ * around it all blocks nothing. `true` casts whatever it is, `false` does neither, and one of the two can be said by
+ * itself: `{ cast: false }` still receives.
  */
-export type Shadow3D = boolean | "cast" | "receive";
+export type Shadow3D = boolean | ShadowParts3D;
 
-export function shadowCasts(mode: Shadow3D | undefined): boolean {
-    if (mode === undefined || mode === true) return true;
-    if (mode === false) return false;
-    return mode === "cast";
+export interface ShadowParts3D {
+    cast?: boolean;
+    receive?: boolean;
 }
 
-export function shadowReceives(mode: Shadow3D | undefined): boolean {
-    if (mode === undefined || mode === true) return true;
-    if (mode === false) return false;
-    return mode === "receive";
+export function shadowCasts(mode: Shadow3D | null | undefined): boolean {
+    return typeof mode === "boolean" ? mode : mode?.cast ?? true;
+}
+
+export function shadowReceives(mode: Shadow3D | null | undefined): boolean {
+    return typeof mode === "boolean" ? mode : mode?.receive ?? true;
+}
+
+/** What is wrong with `value` as a `shadow`, with what to write; `undefined` where nothing is. */
+export function shadowIssue3D(value: unknown): string | undefined {
+    if (value === undefined || value === null || typeof value === "boolean") return undefined;
+    if (typeof value === "object" && Object.entries(value).every(([key, own]) => (key === "cast" || key === "receive") && (own === undefined || typeof own === "boolean"))) return undefined;
+    return `it is true, false or \`{ cast, receive }\`, each true or false, not ${JSON.stringify(value)}.`;
 }
 
 /**

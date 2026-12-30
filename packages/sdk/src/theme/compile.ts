@@ -1,6 +1,7 @@
 import type { ThemeTokens, TypographyPreset } from "@motionscript/core/sdk";
 import { checkTheme } from "./check";
 import { resolveColors } from "./colors";
+import { currentTheme } from "./current";
 import { mergeTheme } from "./merge";
 import { ThemeError, type Theme } from "./types";
 
@@ -16,9 +17,10 @@ export interface CompileThemeOptions {
  * colours of `roles.series`. Notes, motion, plates, assets, rules and the guide stay behind. Throws a {@link ThemeError}
  * listing every error {@link checkTheme} finds, so a broken alias never renders as black.
  */
-export function compileTheme(theme: Theme, options: CompileThemeOptions = {}): ThemeTokens {
-    const errors = checkTheme(theme, { base: options.base }).filter((issue) => issue.severity === "error");
-    const merged = options.base ? mergeTheme(options.base, theme) : theme;
+export function compileTheme(given: Theme, options: CompileThemeOptions = {}): ThemeTokens {
+    const theme = currentTheme(given), base = options.base && currentTheme(options.base);
+    const errors = checkTheme(theme, { base }).filter((issue) => issue.severity === "error");
+    const merged = base ? mergeTheme(base, theme) : theme;
     if (errors.length) throw new ThemeError(String(theme?.id), errors);
 
     const { values } = resolveColors(merged.colors);
@@ -32,13 +34,13 @@ export function compileTheme(theme: Theme, options: CompileThemeOptions = {}): T
         const { id, name: _name, font, color, usage: _usage, ...fields } = style;
         typography[id] = { fontFamily: families.get(font), ...fields, ...(color !== undefined && { fill: color }) };
     }
-    const base = merged.roles?.text;
+    const usual = merged.roles?.text;
     const finishes = Object.fromEntries((merged.finishes ?? []).map(({ id, name: _name, usage: _usage, ...finish }) => [id, finish]));
     const styles = Object.fromEntries((merged.styles ?? []).map(({ id, props, types }) => [id, { props, ...(types && { types }) }]));
     return {
         colors,
         ...(merged.finishes?.length && { finishes }),
         ...(merged.styles?.length && { styles }),
-        typography: base === undefined ? typography : { default: { ...typography[base] }, ...typography },
+        typography: usual === undefined ? typography : { default: { ...typography[usual] }, ...typography },
     };
 }

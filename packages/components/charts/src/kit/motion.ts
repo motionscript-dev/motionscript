@@ -9,7 +9,7 @@ export type AnyTimeline = Timeline<any, any>
 export const LEGEND_SLIDE = 20
 
 /** Where a legend waits before it comes up: below its place, above it, or to its right. */
-export function legendAway(at: string): { x?: number; y?: number } {
+export function legendAway(at: string | null): { x?: number; y?: number } {
   if (at === "top") return { y: LEGEND_SLIDE }
   if (at === "right") return { x: LEGEND_SLIDE }
   return { y: -LEGEND_SLIDE }
