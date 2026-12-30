@@ -40,14 +40,17 @@ function transformPath(p: PathData, m: [number, number, number, number, number, 
 /** Rotate/scale about the shape's (x, y) + pivot. */
 function shapeTransform(full: Any, p: PathData): PathData {
     const rotation = full.rotation ?? 0, scale = full.scale ?? 1;
-    if (rotation === 0 && scale === 1) return p;
+    return rotation === 0 && scale === 1 ? p : transformPath(p, turnOf(full, rotation, scale));
+}
+
+function turnOf(full: Any, rotation: number, scale: number): Mat {
     const pivot = full.pivot ?? { x: 0, y: 0 };
     const px = (full.x ?? 0) + pivot.x * ((full.width ?? 0) / 2);
     const py = (full.y ?? 0) - pivot.y * ((full.height ?? 0) / 2);
     const r = (rotation * Math.PI) / 180, c = Math.cos(r) * scale, s = Math.sin(r) * scale;
     // Row-major [a b e; c d f] = column form [a, c, b, d, e, f].
     const a = c, b = -s, cc = s, d = c;
-    return transformPath(p, [a, cc, b, d, px - a * px - b * py, py - cc * px - d * py]);
+    return [a, cc, b, d, px - a * px - b * py, py - cc * px - d * py];
 }
 
 /** A text op as a doc text node: its spec and placement (shapes/text.ts). */
@@ -141,6 +144,8 @@ export interface NativeShape {
     w: number;
     h: number;
     radii: [number, number, number, number];
+    /** The shape's own rotation about its pivot. */
+    turn?: Mat;
 }
 
 function parse(svg: string | null | undefined, full: Any): PathData | null {
@@ -207,17 +212,20 @@ function once<T>(make: () => T): () => T {
 }
 
 /**
- * The shape the renderer draws itself: an unturned, unscaled rect whose corners
+ * The shape the renderer draws itself: an unscaled rect whose corners
  * are all rounded (or square) and within half its shorter side, as the renderer
  * clamps them, or a whole ellipse with no hole.
  */
 function nativeOf(shape: ShapeGeometry<any, any>, full: Any, geo: Any): NativeShape | undefined {
-    if ((full.rotation ?? 0) !== 0 || (full.scale ?? 1) !== 1) return undefined;
+    if ((full.scale ?? 1) !== 1) return undefined;
+    const rotation = full.rotation ?? 0;
+    const turn = rotation === 0 ? undefined : turnOf(full, rotation, 1);
+    if (turn && !turn.every(Number.isFinite)) return undefined;
     if (shape instanceof EllipseGeometry) {
         if (!geo.isFullShape || geo.ratio > 0) return undefined;
         const w = geo.halfWidth * 2, h = geo.halfHeight * 2;
         if (!(w > 0 && h > 0) || !Number.isFinite(w + h + geo.cx + geo.cy)) return undefined;
-        return { kind: "ellipse", x: geo.cx - geo.halfWidth, y: geo.cy - geo.halfHeight, w, h, radii: [0, 0, 0, 0] };
+        return { kind: "ellipse", x: geo.cx - geo.halfWidth, y: geo.cy - geo.halfHeight, w, h, radii: [0, 0, 0, 0], turn };
     }
     if (shape instanceof RectGeometry) {
         const w = geo.right - geo.left, h = geo.bottom - geo.top;
@@ -225,7 +233,7 @@ function nativeOf(shape: ShapeGeometry<any, any>, full: Any, geo: Any): NativeSh
         const corners = [geo.tl, geo.tr, geo.br, geo.bl] as { radius: number; style: string }[];
         const limit = Math.min(w, h) / 2;
         if (corners.some((c) => !(c.radius >= 0 && c.radius <= limit) || (c.radius > 0 && c.style === "angled"))) return undefined;
-        return { kind: "rect", x: geo.left, y: geo.top, w, h, radii: corners.map((c) => c.radius) as NativeShape["radii"] };
+        return { kind: "rect", x: geo.left, y: geo.top, w, h, radii: corners.map((c) => c.radius) as NativeShape["radii"], turn };
     }
     return undefined;
 }

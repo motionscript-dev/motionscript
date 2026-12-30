@@ -827,9 +827,12 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
      * align·weight/2, which stays exact while no rounded corner shrinks away. The
      * renderer keeps a square corner sharp, which is a miter join.
      */
-    private strokeNative(st: ReturnType<typeof strokeOps.resolve>[number], weight: number, intWidth: number, dev: Xform): boolean {
+    private strokeNative(st: ReturnType<typeof strokeOps.resolve>[number], thin: number, scale: number, dev: Xform): boolean {
         const shape = this.shapes.length === 1 ? this.shapes[0] : null;
         const native = shape?.native;
+        // Only an outline along the pixels sits on their edges.
+        const intWidth = native?.turn ? -1 : thin;
+        const weight = intWidth > 0 ? intWidth / scale : st.weight;
         if (!shape || !native || weight <= 0 || (st.dash?.length ?? 0) > 0 || !st.fill.every(isSolid)) return false;
         if (native.kind === "ellipse" && Math.abs(native.w - native.h) > 1e-3) return false;
         if (native.kind === "rect" && native.radii.some((r) => r === 0) && (st.join !== "miter" || !(st.miterLimit >= Math.SQRT2))) return false;
@@ -851,7 +854,9 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     }
 
     private native(parent: Node, box: NativeShape, props: LeafProps): Node {
-        const at = { ...props, transform: [1, 0, 0, 1, box.x, box.y] as Mat, w: box.w, h: box.h, radii: box.radii };
+        const { turn: t, x, y } = box;
+        const transform: Mat = t ? [t[0], t[1], t[2], t[3], t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]] : [1, 0, 0, 1, x, y];
+        const at = { ...props, transform, w: box.w, h: box.h, radii: box.radii };
         return box.kind === "rect" ? this.doc.rect(parent, at) : this.doc.ellipse(parent, at);
     }
 
@@ -1276,7 +1281,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         const read = this.readsDevice;
         const dev = this.device();
         // Only a brush, and an outline that is set on pixel edges while it is thin, are drawn by it.
-        if (this.keeps) this.readsDevice = read || strokes.some(isBrushed) || this.shapes.some((s) => !!s.native || !s.stroke || isAxisAligned(s.stroke));
+        if (this.keeps) this.readsDevice = read || strokes.some(isBrushed) || this.shapes.some((s) => (s.native && !s.native.turn) || !s.stroke || isAxisAligned(s.stroke));
         const scale = Math.sqrt(Math.abs(dev[0] * dev[3] - dev[1] * dev[2]));
         // Stretched counts too: one whole number of px can't be both widths.
         const rotated = isProjective(dev) || Math.abs(dev[1]) > 1e-6 || Math.abs(dev[2]) > 1e-6
@@ -1285,7 +1290,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             // Under 2.5 device px (unturned), a whole number of device px.
             const thin = !rotated && st.weight > 0 && scale > 0 && st.weight * scale < 2.5 ? Math.max(1, Math.round(st.weight * scale)) : -1;
             const brushed = isBrushed(st);
-            if (!brushed && this.strokeNative(st, thin > 0 ? thin / scale : st.weight, thin, dev)) continue;
+            if (!brushed && this.strokeNative(st, thin, scale, dev)) continue;
             for (const shape of brushed ? this.brushShapes() : this.strokeShapes()) {
                 if (brushed && !shape.members) {
                     this.strokeBrush(st, shape, surfaceFill(), scale);

@@ -509,6 +509,63 @@ fn cov(d: f32, px: f32) -> f32 {
     return clamp(0.5 - d / px, 0.0, 1.0);
 }
 
+// Turned shapes: how much of a pixel lies inside an edge it is `d` local units outside of, `n` that edge's outward normal.
+fn edge_area(pr: Prim, d: f32, n: vec2f) -> f32 {
+    let g = vec2f(pr.m.w * n.x - pr.m.y * n.y, pr.m.x * n.y - pr.m.z * n.x) / (pr.m.x * pr.m.w - pr.m.y * pr.m.z);
+    let len = max(length(g), 1e-12);
+    let away = d / len;
+    let slant = abs(g) / len;
+    let a = max(slant.x, slant.y);
+    let b = min(slant.x, slant.y);
+    let past = abs(away);
+    if (past <= 0.5 * (a - b)) {
+        return 0.5 - away / a;
+    }
+    let left = max(0.5 * (a + b) - past, 0.0);
+    let small = left * left / max(2.0 * a * b, 1e-20);
+    return select(1.0 - small, small, away > 0.0);
+}
+
+fn turned_rrect(pr: Prim, q: vec2f, half: vec2f, r4: vec4f) -> f32 {
+    let r = corner_radius(q, r4);
+    let d = abs(q) - half;
+    let in_corner = d + r;
+    if (r > 0.0 && in_corner.x > 0.0 && in_corner.y > 0.0) {
+        let far = max(length(in_corner), 1e-6);
+        return edge_area(pr, far - r, in_corner / far * sign(q));
+    }
+    let nx = vec2f(select(1.0, -1.0, q.x < 0.0), 0.0);
+    let ny = vec2f(0.0, select(1.0, -1.0, q.y < 0.0));
+    // Between both sides, so one thinner than a pixel fills no more than it covers.
+    let across = edge_area(pr, d.x, nx) + edge_area(pr, d.x - 2.0 * abs(q.x), -nx) - 1.0;
+    let down = edge_area(pr, d.y, ny) + edge_area(pr, d.y - 2.0 * abs(q.y), -ny) - 1.0;
+    return max(across, 0.0) * max(down, 0.0);
+}
+
+fn turned_ellipse(pr: Prim, q: vec2f, ab: vec2f) -> f32 {
+    let g = q / (ab * ab);
+    return edge_area(pr, sd_ellipse(q, ab), g / max(length(g), 1e-12));
+}
+
+/// Turned against the pixels, and flat.
+fn is_turned(pr: Prim) -> bool {
+    return any(pr.m.yz != vec2f(0.0)) && any(pr.m.xw != vec2f(0.0)) && (pr.info.x & PROJECTIVE) == 0u;
+}
+
+fn rrect_cov(pr: Prim, q: vec2f, half: vec2f, r4: vec4f, px: f32) -> f32 {
+    if (is_turned(pr)) {
+        return turned_rrect(pr, q, half, r4);
+    }
+    return cov(sd_rrect(q, half, r4), px);
+}
+
+fn ellipse_cov(pr: Prim, q: vec2f, ab: vec2f, px: f32) -> f32 {
+    if (is_turned(pr)) {
+        return turned_ellipse(pr, q, ab);
+    }
+    return cov(sd_ellipse(q, ab), px);
+}
+
 fn grow(r: vec4f, w: f32) -> vec4f {
     return select(r + vec4f(w), vec4f(0.0), r <= vec4f(0.0));
 }
@@ -633,28 +690,28 @@ fn shape_coverage(pr: Prim, local: vec2f, px: f32, fw: vec2f) -> f32 {
     let q = local - c;
     switch kind {
         case K_FILL_RRECT: {
-            return cov(sd_rrect(q, half, pr.radii), px);
+            return rrect_cov(pr, q, half, pr.radii, px);
         }
         case K_FILL_ELLIPSE: {
-            return cov(sd_ellipse(q, half), px);
+            return ellipse_cov(pr, q, half, px);
         }
         case K_STROKE_RRECT: {
             let w = pr.t.w * 0.5;
-            let outer = cov(sd_rrect(q, half + w, grow(pr.radii, w)), px);
+            let outer = rrect_cov(pr, q, half + w, grow(pr.radii, w), px);
             let ih = half - w;
             var inner = 0.0;
             if (ih.x > 0.0 && ih.y > 0.0) {
-                inner = cov(sd_rrect(q, ih, max(pr.radii - vec4f(w), vec4f(0.0))), px);
+                inner = rrect_cov(pr, q, ih, max(pr.radii - vec4f(w), vec4f(0.0)), px);
             }
             return clamp(outer - inner, 0.0, 1.0);
         }
         case K_STROKE_ELLIPSE: {
             let w = pr.t.w * 0.5;
-            let outer = cov(sd_ellipse(q, half + w), px);
+            let outer = ellipse_cov(pr, q, half + w, px);
             let ih = half - w;
             var inner = 0.0;
             if (ih.x > 0.0 && ih.y > 0.0) {
-                inner = cov(sd_ellipse(q, ih), px);
+                inner = ellipse_cov(pr, q, ih, px);
             }
             return clamp(outer - inner, 0.0, 1.0);
         }
