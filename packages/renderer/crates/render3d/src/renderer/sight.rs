@@ -33,6 +33,9 @@ impl View {
     }
 }
 
+/// How many copies of a draw are looked at to tell how much of the picture they cover.
+const TELLING: u32 = 4096;
+
 /// How many views a frame with so many maps has at most.
 fn views(maps: usize) -> usize {
     View::Shadow(maps).index()
@@ -322,8 +325,10 @@ impl Renderer3D {
             if let Some(f) = it.field.map(|f| &draws.fields[f]) {
                 self.set_of(f).into_iter().flat_map(|set| f.covers(set, runs)).for_each(|(b, copies, size)| add(b, copies as f32, size));
             } else if let Some(boxes) = &p.boxes {
-                for k in runs.iter().flat_map(|r| r.first..r.first + r.count).map(|k| k as usize) {
-                    add(boxes[k], 1.0, Mat3::from_mat4(p.instances[k]).determinant().abs().cbrt().powi(2));
+                // Of very many, some tell enough.
+                let every = (runs.iter().map(|r| r.count).sum::<u32>() / TELLING).max(1);
+                for k in runs.iter().flat_map(|r| r.first..r.first + r.count).step_by(every as usize).map(|k| k as usize) {
+                    add(boxes[k], every as f32, Mat3::from_mat4(p.instances[k]).determinant().abs().cbrt().powi(2));
                 }
             }
             drawn += triangles * runs.iter().map(|r| r.count).sum::<u32>() as f32;
@@ -349,7 +354,7 @@ impl Renderer3D {
         for f in &mut draws.fields {
             self.cull_field(f, &sights, count);
         }
-        draws.culled = Culled::new(placed.iter().map(|p| (p.boxes.as_deref(), self.geoms[&p.geom].count / 3)), &sights, count);
+        draws.culled = Culled::new(placed.iter().map(|p| (p.boxes.as_ref().map(|b| &b[..]), self.geoms[&p.geom].count / 3)), &sights, count);
     }
 }
 

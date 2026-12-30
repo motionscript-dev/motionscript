@@ -109,7 +109,7 @@ impl Renderer3D {
                         pass.set_bind_group(3, &d.group, &[d.params, engine + k as u32 * UNIFORM_STRIDE as u32]);
                         pass.set_vertex_buffer(0, vbuf.slice(..));
                         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
-                        pass.set_vertex_buffer(2, copies.unwrap_or(&self.inst_buf).slice(inst..));
+                        pass.set_vertex_buffer(2, copies.unwrap_or_else(|| self.copies_buf(c.list)).slice(inst..));
                         pass.set_vertex_buffer(3, c.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
                         pass.set_vertex_buffer(4, c.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
                     }
@@ -123,7 +123,7 @@ impl Renderer3D {
                         pass.set_bind_group(3, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
                         pass.set_vertex_buffer(0, vbuf.slice(..));
                         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
-                        pass.set_vertex_buffer(2, copies.unwrap_or(&self.inst_buf).slice(inst..));
+                        pass.set_vertex_buffer(2, copies.unwrap_or_else(|| self.copies_buf(c.list)).slice(inst..));
                         pass.set_vertex_buffer(3, c.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
                         pass.set_vertex_buffer(4, c.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
                     }
@@ -132,7 +132,7 @@ impl Renderer3D {
                         pass.set_pipeline(&pipeline);
                         pass.set_bind_group(0, &self.shadow_group, &[(k as u64 * UNIFORM_STRIDE) as u32]);
                         pass.set_vertex_buffer(0, vbuf.slice(..));
-                        pass.set_vertex_buffer(1, self.inst_buf.slice(inst..));
+                        pass.set_vertex_buffer(1, self.copies_buf(c.list).slice(inst..));
                     }
                 }
                 let first = if c.shape.shared_instance || c.field.is_some() { 0 } else { c.first_instance };
@@ -358,7 +358,7 @@ impl Renderer3D {
         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
         let copies = it.field.and_then(|i| self.set_of(&f.draws.fields[i])).map(|s| &s.buf);
         let shared = it.pipe.shape.shared_instance;
-        pass.set_vertex_buffer(2, copies.unwrap_or(&self.inst_buf).slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
+        pass.set_vertex_buffer(2, copies.unwrap_or_else(|| self.copies_buf(it.list)).slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
         pass.set_vertex_buffer(3, it.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
         pass.set_vertex_buffer(4, it.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
         let first = if shared || it.field.is_some() { 0 } else { it.first_instance };

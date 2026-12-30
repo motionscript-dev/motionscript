@@ -4,6 +4,7 @@
 //! three.js's `Object3D` rules (`applyTransform`, `lookAt`, Euler orders,
 //! inherited visibility), so the GPU side never sees a tree.
 
+use crate::gather::Gather;
 use crate::geometry::Group;
 pub use crate::material::*;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
@@ -11,7 +12,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 26;
+pub const VERSION: u32 = 27;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -304,6 +305,10 @@ pub struct Draw {
     pub instances: Vec<Mat4>,
     /// Per-instance linear colours.
     pub instance_colors: Vec<Vec3>,
+    /// The list its copies are in, in place of the two above, where the renderer keeps it (v27).
+    pub list: Option<u32>,
+    /// Its `instances` were draws of their own (`gather.rs`), each a body by itself.
+    pub gathered: bool,
     pub cast_shadow: Casts,
     pub receive_shadow: bool,
     pub render_order: f32,
@@ -321,6 +326,13 @@ pub struct Draw {
     pub model: Option<u32>,
     /// It is drawn once for each copy of a set.
     pub copies: Option<CopiesDesc>,
+}
+
+/// A list of copies as an author gives it: where each stands, and its linear colour where they have one.
+#[derive(Clone, Debug, Default)]
+pub struct ListDesc {
+    pub copies: Vec<Mat4>,
+    pub colors: Vec<Vec3>,
 }
 
 /// Scattered copies: twelve numbers each (position, size, a quaternion, a linear colour, a rank from 0 to 1), those that
@@ -432,7 +444,7 @@ impl Light {
 }
 
 /// Whether a light or a mesh casts a shadow, and who says so.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Casts {
     No,
     /// Nobody said: a sky's sun, and most meshes.
@@ -579,6 +591,9 @@ pub struct Scene {
     /// The same for sets of copies (v18).
     pub copy_sets: Vec<(u32, CopySetDesc)>,
     pub copy_refs: Vec<u32>,
+    /// And for lists of copies (v27).
+    pub lists: Vec<(u32, ListDesc)>,
+    pub list_refs: Vec<u32>,
     /// Textures the host will not draw with again.
     pub dropped_textures: Vec<u32>,
     /// What the scene's GPU programs keep (v5).
@@ -1078,6 +1093,8 @@ fn read_program(r: &mut Reader) -> Result<GpuProgramDesc, String> {
 struct Frame {
     world: Mat4,
     visible: bool,
+    /// Which push of the stream it is, from 1.
+    scope: u32,
 }
 
 /// Decodes a scene stream (see `docs-3d-renderer.md`).
@@ -1163,7 +1180,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     })?;
 
     let count = r.u()? as usize;
-    let mut stack = vec![Frame { world: Mat4::IDENTITY, visible: true }];
+    let mut stack = vec![Frame { world: Mat4::IDENTITY, visible: true, scope: 0 }];
+    let mut scopes = 0;
+    let mut gather = Gather::default();
     // Shadow flags ride on each drawable's own transform (core copies the
     // scope's onto ops that state none), so groups don't pass them down.
     let mut order = 0u32;
@@ -1174,7 +1193,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             1 => {
                 let t = Transform::read(&mut r)?;
                 let world = top.0 * t.local(&top.0, false);
-                stack.push(Frame { world, visible: top.1 && !t.hidden });
+                scopes += 1;
+                stack.push(Frame { world, visible: top.1 && !t.hidden, scope: scopes });
             }
             2 => {
                 if stack.len() > 1 {
@@ -1268,7 +1288,18 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             }
             5..=9 => {
                 let geometry = if op == 9 { GeometryDesc::SpriteQuad } else { read_geometry(&mut r)? };
-                let mut materials = vec![read_material(&mut r)?];
+                let (which, material) = match gather.material(&words[r.i..]) {
+                    Some((which, len, m)) => {
+                        r.i += len;
+                        (which, m.clone())
+                    }
+                    None => {
+                        let from = r.i;
+                        let m = read_material(&mut r)?;
+                        (gather.learn(&words[from..r.i], &m), m)
+                    }
+                };
+                let mut materials = vec![material];
                 let mut parts = Vec::new();
                 if matches!(op, 5 | 6) {
                     for _ in 0..r.u()? {
@@ -1280,19 +1311,25 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 // A GPU geometry's own draw arguments (v5).
                 let indirect = if matches!(geometry, GeometryDesc::Gpu { .. }) { r.resource()? } else { None };
                 let t = Transform::read(&mut r)?;
-                let mut instances = Vec::new();
-                let mut instance_colors = Vec::new();
+                let mut copies = ListDesc::default();
+                let mut list = None;
                 if op == 6 {
-                    let n = r.u()?;
-                    for _ in 0..n {
-                        let it = Transform::read(&mut r)?;
-                        instances.push(it.local(&Mat4::IDENTITY, false));
-                    }
-                    let nc = r.u()?;
-                    for _ in 0..nc {
-                        instance_colors.push(linear_rgb(r.v4()?));
+                    // 0 is a list for this frame alone.
+                    list = Some(r.u()?).filter(|id| *id != 0);
+                    scene.list_refs.extend(list);
+                    if r.flag()? {
+                        for _ in 0..r.u()? {
+                            copies.copies.push(Transform::read(&mut r)?.local(&Mat4::IDENTITY, false));
+                        }
+                        for _ in 0..r.u()? {
+                            copies.colors.push(linear_rgb(r.v4()?));
+                        }
+                        if let Some(id) = list {
+                            scene.lists.push((id, std::mem::take(&mut copies)));
+                        }
                     }
                 }
+                let ListDesc { copies: instances, colors: instance_colors } = copies;
                 if !(top.1 && !t.hidden) {
                     continue;
                 }
@@ -1317,6 +1354,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     unit: Vec3::ONE,
                     instances,
                     instance_colors,
+                    list,
+                    gathered: false,
                     cast_shadow: cast,
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),
@@ -1329,6 +1368,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     model: None,
                     copies: None,
                 });
+                let (at, scope) = (scene.draws.len() - 1, stack.last().map_or(0, |f| f.scope));
+                gather.note(at, &scene.draws[at], scope, which);
                 order += 1;
             }
             11 => {
@@ -1356,6 +1397,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     unit: Vec3::ONE,
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
+                    list: None,
+                    gathered: false,
                     cast_shadow: cast,
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),
@@ -1386,6 +1429,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     unit: Vec3::ONE,
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
+                    list: None,
+                    gathered: false,
                     cast_shadow: Casts::No,
                     receive_shadow: false,
                     render_order: t.render_order.unwrap_or(0.0),
@@ -1445,6 +1490,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         unit: if unit.is_finite() && unit.min_element() > 0.0 { unit } else { Vec3::ONE },
                         instances: if places.len() == 1 { Vec::new() } else { places },
                         instance_colors: Vec::new(),
+                    list: None,
+                    gathered: false,
                         cast_shadow: cast,
                         receive_shadow: receive,
                         render_order: t.render_order.unwrap_or(0.0),
@@ -1512,6 +1559,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     unit: if unit.is_finite() && unit.min_element() > 0.0 { unit } else { Vec3::ONE },
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
+                    list: None,
+                    gathered: false,
                     cast_shadow: cast,
                     receive_shadow: receive,
                     render_order: t.render_order.unwrap_or(0.0),
@@ -1540,5 +1589,6 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         scene.settings.under = r.color()?;
     }
     scene.geometry_refs = r.refs;
+    gather.gather(&mut scene.draws);
     Ok(scene)
 }

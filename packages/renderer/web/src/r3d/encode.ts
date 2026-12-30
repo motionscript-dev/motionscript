@@ -17,6 +17,7 @@ import {
     type Matrix4, type ScatterOp3D,
     resolveTexture3D, studioData3D, studioPanel3D, type StudioData3D, type Transform3D,
 } from "@motionscript/core";
+import { CopyTable } from "./copies";
 import type { ModelFile, ModelGeometry } from "./gltf";
 import { lowestAtRest } from "./ground";
 import { materialIssue, uvsOf, writeMaterial, type MaterialContext } from "./materials";
@@ -29,7 +30,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 26;
+export const VERSION = 27;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -101,6 +102,8 @@ export class Writer {
     result(): Uint32Array { return this.u32.slice(0, this.n); }
     /** Words `from..n` as a map key. */
     key(from: number): string { return Array.prototype.join.call(this.u32.subarray(from, this.n), ","); }
+    /** A copy of the words from `from` on. */
+    slice(from: number): Uint32Array { return this.u32.slice(from, this.n); }
     set(i: number, v: number): void { this.u32[i] = v >>> 0; }
     setF(i: number, v: number): void { this.f32[i] = v; }
     append(other: Writer): void {
@@ -296,6 +299,8 @@ export class GeometryTable {
     private count = 0;
     /** What is scattered, which the renderer keeps as it does these. */
     readonly scatters = new ScatterTable();
+    /** The lists of copies, which it keeps too. */
+    readonly copies = new CopyTable();
 
     /** How many defs the last frame sent. */
     get sent(): number { return this.count; }
@@ -303,6 +308,7 @@ export class GeometryTable {
     /** Starts a frame. */
     begin(): void {
         this.scatters.begin();
+        this.copies.begin();
         this.live.clear();
         this.nodes.clear();
         this.nth.clear();
@@ -324,6 +330,7 @@ export class GeometryTable {
     /** Ends a frame: writes its new defs and forgets what it didn't draw. */
     end(w: Writer): void {
         this.scatters.end();
+        this.copies.end();
         w.u(this.count);
         w.append(this.defs);
         for (const [k, id] of this.byKey) if (!this.live.has(id)) this.byKey.delete(k);
@@ -885,7 +892,7 @@ export function encodeScene3D(
         op.things.forEach(({ misfits }) => misfit({ misfits }));
         return draws;
     };
-    let nthScatter = 0;
+    let nthScatter = 0, nthCopies = 0;
     const counted = w.n;
     let count = ops.length;
     w.u(count);
@@ -931,14 +938,19 @@ export function encodeScene3D(
                 named(g, op.parts);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
-                w.u(op.instances.length);
-                for (const t of op.instances) writeTransform(w, t, report);
-                const colors = op.colors ?? [];
-                w.u(colors.length);
-                for (const c of colors) {
-                    const [r, g, b, a] = typeof c === "string" ? parseColor(c) : (c as readonly number[]);
-                    w.f(r); w.f(g); w.f(b); w.f(a ?? 1);
-                }
+                const list = () => {
+                    w.u(op.instances.length);
+                    for (const t of op.instances) writeTransform(w, t, report);
+                    const colors = op.colors ?? [];
+                    w.u(colors.length);
+                    for (const c of colors) {
+                        const [r, g, b, a] = typeof c === "string" ? parseColor(c) : (c as readonly number[]);
+                        w.f(r); w.f(g); w.f(b); w.f(a ?? 1);
+                    }
+                };
+                // Id 0 is a list for this frame alone.
+                if (geometries) geometries.copies.write(w, `${scopes[scopes.length - 1]}|${nthCopies++}`, op, report, list);
+                else { w.u(0); w.u(1); list(); }
                 break;
             }
             case "points":

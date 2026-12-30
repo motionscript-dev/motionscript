@@ -3,6 +3,8 @@
 use super::felt::felt_key;
 use super::*;
 use copies::Field;
+use lists::{Box3, Standing, instance};
+use std::sync::Arc;
 
 pub(super) struct Item {
     pub(super) maps: MapKey,
@@ -29,6 +31,8 @@ pub(super) struct Item {
     pub(super) user: Option<usize>,
     /// The scattered copies it is drawn for, by place in the frame's list.
     pub(super) field: Option<usize>,
+    /// The kept list its copies are in.
+    pub(super) list: Option<u32>,
     /// A GPU program's mesh, by place in the frame's list.
     pub(super) mesh: Option<usize>,
     /// Draw arguments from a buffer (particles).
@@ -72,6 +76,7 @@ pub(super) struct ShadowCaster {
     pub(super) dressed: Option<(u32, MapKey, bool)>,
     pub(super) shape: VertexShape,
     pub(super) field: Option<usize>,
+    pub(super) list: Option<u32>,
     pub(super) indirect: Option<wgpu::Buffer>,
     pub(super) mesh: Option<usize>,
     /// Light gets into it: it is on the second of each map's layers, too.
@@ -145,13 +150,13 @@ pub(super) struct Placed {
     pub(super) geom: u64,
     laid: Option<u64>,
     folds: Option<FoldsKey>,
-    pub(super) instances: Vec<Mat4>,
+    pub(super) instances: Arc<Vec<Mat4>>,
     /// The box one copy is inside, in its own space, and the one all are inside.
     pub(super) own: Option<(Vec3, Vec3)>,
     pub(super) within: Option<(Vec3, Vec3)>,
     /// The box each copy stays in as it stands, for telling which views see it. `None` where that isn't certain, and for scattered
     /// copies, whose sets know.
-    pub(super) boxes: Option<Vec<(Vec3, Vec3)>>,
+    pub(super) boxes: Option<Arc<Vec<Box3>>>,
     /// Something is drawn, and nothing says where.
     pub(super) lost: bool,
     /// Per material, and the copies that let lamps inside them through (`ShadowCaster::spares`); see `casters.rs`.
@@ -287,8 +292,6 @@ impl Renderer3D {
             {
                 self.shape_errors.push((*id, flaw));
             }
-            let instances: Vec<Mat4> =
-                if d.instances.is_empty() { vec![d.world] } else { d.instances.iter().map(|l| d.world * *l).collect() };
             // An author's is in the mesh's own units, a height in metres.
             let reach = d.materials.iter().map(|m| if m.surface.is_some() { Vec3::splat(m.reach()) } else { m.reach() / d.unit }).fold(Vec3::ZERO, Vec3::max);
             let sure = matches!(d.kind, DrawKind::Mesh | DrawKind::Line(_)) && d.deform.is_none() && d.indirect.is_none() && self.geoms[&geom].bounds.is_some()
@@ -309,18 +312,11 @@ impl Renderer3D {
                 _ => d.deform.is_none() || moved.is_some(),
             };
             loose |= mesh && !stays;
-            let mut boxes = (mode == Mode::Tri && mesh && d.copies.is_none() && stays && own.is_some()).then(|| Vec::with_capacity(instances.len()));
-            let mut within: Option<(Vec3, Vec3)> = None;
-            if let Some(own) = own {
-                for m in &instances {
-                    let (lo, hi) = boxed(own, m);
-                    boxes.iter_mut().for_each(|b| b.push((lo, hi)));
-                    if lo.is_finite() && hi.is_finite() {
-                        within = Some(within.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
-                    } else {
-                        self.issues.push("a mesh has a position, a scale or vertices that aren't finite numbers: it is left out of the shadows".into());
-                    }
-                }
+            let boxed = mode == Mode::Tri && mesh && d.copies.is_none() && stays;
+            let stands = d.list.and_then(|id| self.standing_list(id, d.world, own, boxed)).unwrap_or_else(|| Standing::new(d.world, &d.instances, own, boxed));
+            let Standing { copies: instances, boxes, within, astray, .. } = stands;
+            if astray {
+                self.issues.push("a mesh has a position, a scale or vertices that aren't finite numbers: it is left out of the shadows".into());
             }
             if let Some((lo, hi)) = within {
                 bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
@@ -339,7 +335,7 @@ impl Renderer3D {
         let own = (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0));
         let (lo, hi) = boxed(own, &d.world);
         extent.inside = extent.inside.map(|(x, y)| (x.min(lo), y.max(hi)));
-        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, folds, instances: vec![d.world], own: Some(own), within: Some((lo, hi)), boxes: Some(vec![(lo, hi)]), lost: false, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0, inside: false });
+        placed.push(Placed { draw: scene.draws.len() - 1, geom, laid, folds, instances: Arc::new(vec![d.world]), own: Some(own), within: Some((lo, hi)), boxes: Some(Arc::new(vec![(lo, hi)])), lost: false, stops: Vec::new(), sky: false, spares: Vec::new(), lamp_off: 0.0, inside: false });
         shadows::Body { lo, hi, casts: false, receives: true, spares: 0, solid: false, scatters: false }
     }
 
@@ -378,6 +374,7 @@ impl Renderer3D {
                 made: (u32::MAX, 0),
                 user: None,
                 field: None,
+                list: None,
                 mesh: None,
                 indirect: None,
                 uses: 0,
@@ -395,26 +392,22 @@ impl Renderer3D {
             });
         }
 
+        scene.draws.iter().filter_map(|d| d.list).for_each(|id| self.upload_list(id));
         let mut models: HashMap<u32, u32> = HashMap::new();
         for (at, r) in placed.iter().enumerate() {
             let d = &scene.draws[r.draw];
             let g = &self.geoms[&r.geom];
-            let first = instances.len() as u32;
+            let list = d.list.filter(|id| self.lists.contains_key(id));
+            let first = if list.is_some() { 0 } else { instances.len() as u32 };
             // A model's parts are one object: its first part's place in the frame, from 1.
             let object = d.model.map_or(if d.copies.is_some() { first + 1 } else { 0 }, |m| *models.entry(m).or_insert(first + 1));
-            let colored = !d.instance_colors.is_empty() || d.copies.is_some();
-            for (k, m) in r.instances.iter().enumerate() {
-                let nm = Mat3::from_mat4(*m).inverse().transpose();
-                let c = d.instance_colors.get(k).copied().unwrap_or(Vec3::ONE);
-                instances.push(InstanceU {
-                    model: mat(*m),
-                    normal: [v4(nm.x_axis, k as f32), v4(nm.y_axis, 0.0), v4(nm.z_axis, 0.0)],
-                    color: v4(c, 1.0),
-                });
+            let colored = !d.instance_colors.is_empty() || d.copies.is_some() || list.is_some_and(|id| self.lists[&id].colored());
+            if list.is_none() {
+                instances.extend(r.instances.iter().enumerate().map(|(k, m)| instance(k, m, d.instance_colors.get(k).copied().unwrap_or(Vec3::ONE))));
             }
             let n_inst = r.instances.len() as u32;
             stats.instances += n_inst;
-            let center = d.world.transform_point3(r.own.filter(|_| d.copies.is_some()).map_or(g.sphere.0, |(lo, hi)| (lo + hi) * 0.5));
+            let center = if d.gathered { r.instances[0] } else { d.world }.transform_point3(r.own.filter(|_| d.copies.is_some()).map_or(g.sphere.0, |(lo, hi)| (lo + hi) * 0.5));
             let clip = eye.proj * eye.view * center.extend(1.0);
             // Standard-Z NDC depth (reversed flipped back), the key three sorts by.
             let z = if clip.w != 0.0 { 1.0 - clip.z / clip.w } else { 0.0 };
@@ -643,6 +636,7 @@ impl Renderer3D {
                         made: (d.made.0, d.made.1 + mi as u32),
                         user,
                         field,
+                        list,
                         mesh,
                         indirect: indirect.clone(),
                         uses: item_uses,
@@ -684,6 +678,7 @@ impl Renderer3D {
                         dressed: (moves.is_none() && (cut || field.is_some() || d.kind == DrawKind::Mesh && m.moves(lines))).then(|| (uniforms.len() as u32 - 1, dressed.keys, cut)),
                         shape,
                         field,
+                        list,
                         indirect: indirect.clone(),
                         mesh,
                         scatters: m.scatters(lines),
@@ -743,7 +738,7 @@ fn what_no_part_covers_is_drawn_with_the_meshs_own_material() {
 
 #[test]
 fn a_lamp_gets_past_the_copies_that_let_it_out() {
-    let caster = |spares: &[(u32, u32)]| ShadowCaster { geom: 0, placed: 0, laid: None, inner: None, first_instance: 0, instances: 9, range: (0, 3), user: None, dressed: None, shape: MESH_SHAPE, field: None, indirect: None, mesh: None, scatters: false, spares: spares.to_vec() };
+    let caster = |spares: &[(u32, u32)]| ShadowCaster { geom: 0, placed: 0, laid: None, inner: None, first_instance: 0, instances: 9, range: (0, 3), user: None, dressed: None, shape: MESH_SHAPE, field: None, list: None, indirect: None, mesh: None, scatters: false, spares: spares.to_vec() };
     let runs = |c: &ShadowCaster, light: usize, seen: Option<&[Run]>| c.copies(light, seen).iter().map(|r| (r.first, r.count)).collect::<Vec<_>>();
     let seen = [Run { first: 0, count: 3 }, Run { first: 5, count: 4 }];
     assert_eq!(runs(&caster(&[]), 0, None), [(0, 9)]);

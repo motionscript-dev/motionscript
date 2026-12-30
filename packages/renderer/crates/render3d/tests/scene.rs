@@ -468,3 +468,56 @@ fn copies_come_with_the_first_draw_of_their_set() {
     assert_eq!((c.simpler, c.base, c.height, c.wind.gust, c.wind.time), (0.02, -0.5, 1.0, 6.0, 1.5));
     assert_eq!((c.tall, c.blades), (true, 0.25));
 }
+
+#[test]
+fn a_list_of_copies_comes_with_the_draw_that_brings_it() {
+    let mut w = W(Vec::new());
+    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
+    let copies = |w: &mut W, list: u32, brings: bool| {
+        w.u(6).cube();
+        w.material(0, [1.0; 4]).u(0).u(0);
+        w.u(list).u(brings as u32);
+        if brings {
+            w.u(2).u(0).u(1).f(4.0).f(0.0).f(0.0);
+            w.u(1).f(1.0).f(0.0).f(0.0).f(1.0);
+        }
+    };
+    w.u(3);
+    copies(&mut w, 7, true);
+    copies(&mut w, 7, false);
+    copies(&mut w, 0, true);
+    w.u(0).u(0).u(0);
+    let s = scene::decode(&w.0).expect("decodes");
+    assert_eq!(s.list_refs, [7, 7]);
+    let [(7, list)] = &s.lists[..] else { panic!("{} lists", s.lists.len()) };
+    assert_eq!((list.copies[1].w_axis.x, list.colors.as_slice()), (4.0, &[Vec3::X][..]));
+    let of = |k: usize| (s.draws[k].list, s.draws[k].instances.len(), s.draws[k].instance_colors.len());
+    assert_eq!([of(0), of(1), of(2)], [(Some(7), 0, 0), (Some(7), 0, 0), (None, 2, 1)]);
+}
+
+#[test]
+fn many_equal_objects_are_one_draw_with_a_copy_for_each() {
+    let stream = |n: u32, odd: fn(u32) -> bool| {
+        let mut w = W(Vec::new());
+        w.u(scene::MAGIC).u(scene::VERSION);
+        w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
+        w.u(n);
+        for k in 0..n {
+            w.u(5).u(16).u(9);
+            w.material(0, [if odd(k) { 0.5 } else { 1.0 }, 1.0, 1.0, 1.0]).u(0);
+            w.u(1).f(k as f32).f(0.0).f(0.0);
+        }
+        w.u(0).u(0).u(0);
+        scene::decode(&w.0).expect("decodes")
+    };
+    // One in four is of another colour: with 40 of the rest, they alone are gathered.
+    let s = stream(53, |k| k % 4 == 1);
+    let kinds: Vec<(bool, usize)> = s.draws.iter().map(|d| (d.gathered, d.instances.len())).collect();
+    assert_eq!((kinds[0], kinds.len()), ((true, 40), 14));
+    assert!(kinds[1..].iter().all(|k| *k == (false, 0)));
+    assert_eq!(s.draws[0].instances[..3].iter().map(|m| m.w_axis.x).collect::<Vec<_>>(), [0.0, 2.0, 3.0]);
+    assert_eq!((s.draws[0].made, s.draws[1].world.w_axis.x), ((0, 0), 1.0));
+    // A few stay as they are.
+    assert!(stream(31, |_| false).draws.iter().all(|d| !d.gathered));
+}

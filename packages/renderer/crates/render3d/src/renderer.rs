@@ -42,6 +42,7 @@ mod felt;
 mod ground;
 mod indirect;
 mod lights;
+mod lists;
 mod looks;
 mod materials;
 mod meshes;
@@ -206,6 +207,8 @@ pub struct Renderer3D {
     defs: HashMap<u32, GeometryDesc>,
     /// Scattered copies by id (stream v18), as the defs.
     sets: HashMap<u32, copies::GpuSet>,
+    /// Lists of copies by id (stream v27), as the defs.
+    lists: HashMap<u32, lists::KeptList>,
     frame_no: u64,
     /// What of a mesh light gets into hangs on its triangles alone.
     nets: crate::within::Nets,
@@ -245,6 +248,7 @@ impl Drop for Renderer3D {
         }
         self.orders.values().for_each(wgpu::Buffer::destroy);
         self.sets.values().for_each(|s| s.buf.destroy());
+        self.lists.values().for_each(lists::KeptList::destroy);
         self.target.iter().for_each(SceneTarget::destroy);
         self.layers.iter().for_each(Layers::destroy);
         self.prepass.iter().for_each(Prepass::destroy);
@@ -368,6 +372,7 @@ impl Renderer3D {
             spare_laid: Vec::new(),
             defs: HashMap::new(),
             sets: HashMap::new(),
+            lists: HashMap::new(),
             frame_no: 0,
             nets: Default::default(),
             lamps_off: Default::default(),
@@ -391,6 +396,7 @@ impl Renderer3D {
         let live: std::collections::HashSet<u32> = scene.geometry_refs.iter().copied().collect();
         self.defs.retain(|id, _| live.contains(id));
         self.take_sets(&mut scene);
+        self.take_lists(&mut scene);
         for id in std::mem::take(&mut scene.dropped_textures) {
             self.remove_texture(id);
         }
@@ -459,7 +465,7 @@ impl Renderer3D {
         let near = scene.settings.indirect.as_ref().and_then(|i| Indirect::reach(i, &shot, far(extent.span))).map(|r| r.0);
         let standing = if scene.settings.shadows || near.is_none() { Vec::new() } else { self.standing(&scene, &placed) };
         let on_ground = if scene.settings.shadows { &bodies } else { &standing };
-        if let Some(ground) = ground::draw(&scene, extent.span, &placed, on_ground, &lights::casting(&scene, &studio), near, drawn as u32) {
+        if let Some(ground) = ground::draw(&scene, extent.span, &placed, on_ground, &lights::casting(&scene, &studio), near, scene.draws.last().map_or(0, |d| d.order + 1)) {
             scene.draws.push(ground);
             bodies.push(self.place_ground(&scene, &mut placed, &mut extent));
         }

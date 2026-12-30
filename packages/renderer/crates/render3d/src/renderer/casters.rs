@@ -296,6 +296,10 @@ impl Renderer3D {
                     }
                 }
             }
+            if d.gathered {
+                out.extend(self.each_body(d, r, r.stops[0] == Stops::All).map(|(lo, hi, solid)| Body { lo, hi, casts, receives, spares: 0, solid, scatters: false }));
+                continue;
+            }
             if r.spares.is_empty() || r.stops.contains(&Stops::All) {
                 let solid = r.instances.len() == 1 && r.stops.iter().zip(&d.materials).all(|(s, m)| match s {
                     Stops::All => true,
@@ -329,12 +333,25 @@ impl Renderer3D {
         placed
             .iter()
             .filter(|p| scene.draws[p.draw].materials.iter().any(stands))
-            .filter_map(|p| {
+            .flat_map(|p| {
                 let d = &scene.draws[p.draw];
+                let body = |(lo, hi, solid)| Body { lo, hi, casts: true, receives: true, spares: 0, solid, scatters: false };
+                if d.gathered {
+                    return self.each_body(d, p, true).map(body).collect::<Vec<_>>();
+                }
                 let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && !m.glassy()) && self.fills(d, p.geom, &p.instances[0]);
-                p.within.map(|(lo, hi)| Body { lo, hi, casts: true, receives: true, spares: 0, solid, scatters: false })
+                p.within.map(|(lo, hi)| body((lo, hi, solid))).into_iter().collect()
             })
             .collect()
+    }
+
+    /// The box around each of what was gathered into `d`, and whether it fills it.
+    fn each_body<'a>(&'a self, d: &'a Draw, r: &'a Placed, stops: bool) -> impl Iterator<Item = (Vec3, Vec3, bool)> + 'a {
+        let own = r.own;
+        r.instances.iter().filter_map(move |w| {
+            let (lo, hi) = boxed(own?, w);
+            (lo.is_finite() && hi.is_finite()).then(|| (lo, hi, stops && self.fills(d, r.geom, w)))
+        })
     }
 
     /// Whether it is a box that stands straight, or a level or upright sheet: all of the box around it.
