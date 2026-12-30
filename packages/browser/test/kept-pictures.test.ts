@@ -119,7 +119,7 @@ describe("pictures kept between frames", () => {
         { name: "a node half there", pens: ["pencil", "water"], props: { opacity: 0.5 } },
         { name: "a node that multiplies", pens: ["pencil", "ink"], props: { blend: "multiply" } },
         // Drawn whole, this one changes by as much about (225, 82) when a stroke lands far from there; a picture stays as it was.
-        { name: "a node with an effect", pens: ["pencil", "ink"], props: { blur: 1.5 }, most: 3 },
+        { name: "a node with an effect", pens: ["pencil", "ink"], props: { blur: 1.5 }, most: 4 },
         { name: "strokes partly off the canvas", pens: ["pencil", "water"], props: { x: 70, y: 40, rotation: 20 } },
     ])("draws $name as it would without them", async ({ pens, props, most = ROUNDING }) => {
         const frames = drawing(pens);

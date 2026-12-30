@@ -55,8 +55,8 @@ describe("a frame as SVG", () => {
 
     it("writes a gradient in the shape's own space", () => {
         const { svg } = svgOf((ctx) => node(ctx, "g", new Graphics2D().rect({ width: 100, height: 50 }).fill(Fills.linearGradient(["#ff0000", "#0000ff"]))));
-        expect(svg).toMatch(/<linearGradient id="paint\d+" x1="-50" y1="-25" x2="50" y2="25" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff0000"\/><stop offset="1" stop-color="#0000ff"\/><\/linearGradient>/);
-        expect(svg).toMatch(/fill="url\(#paint\d+\)"/);
+        expect(svg).toMatch(/<linearGradient id="paint\d+" x1="0" y1="0" x2="100" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff0000"\/><stop offset="1" stop-color="#0000ff"\/><\/linearGradient>/);
+        expect(svg).toMatch(/<g transform="matrix\(1 0 0 1 -50 -25\)"><rect width="100" height="50" fill="url\(#paint\d+\)"/);
     });
 
     it("writes a union as one path and a cut through a mask", () => {

@@ -32,6 +32,7 @@ pub mod ribbon;
 #[cfg(feature = "native")]
 pub mod replay;
 mod scene;
+mod strokes;
 mod union;
 pub mod user_shader;
 pub mod user_shader3d;

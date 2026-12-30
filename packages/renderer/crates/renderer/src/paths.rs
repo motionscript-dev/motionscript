@@ -5,20 +5,21 @@
 //! bands. The fragment shader computes exact area coverage of each pixel from
 //! the segments of its band (see `path_coverage` in prim.wgsl), so edges get
 //! analytic anti-aliasing under any transform and an animated transform reuses
-//! the cached outline. Strokes and dashes are turned into outlines by kurbo.
+//! the cached outline. Strokes and dashes are turned into segments in strokes.rs.
 //! Segments and bands are cached apart: a zoom bucket change builds new bands
 //! (their margin is one device pixel) over cached segments where it can, and
 //! only a change of path data or stroke style, or a finer tolerance than any
 //! cached flattening of a curved outline, flattens again.
 
 
-use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Stroke as KStroke, StrokeOpts};
+use kurbo::{Affine, BezPath, Cap, CubicBez, Join, ParamCurve, PathEl, Point, Stroke as KStroke};
 
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::float::single::SingleFloatOverlay;
 
 use crate::scene::{Dash, Member, Stroke};
+use crate::strokes::{bow, turned, MOST_HALVINGS, MOST_TURN};
 use crate::union::{merge, Contours, Unions};
 
 pub const VERB_MOVE: u8 = 0;
@@ -176,11 +177,6 @@ pub fn kurbo_stroke(st: &Stroke, dash: Option<&Dash>) -> KStroke {
     k
 }
 
-/// Outline of `path` stroked with `style` (dashes included).
-pub fn stroke_outline(path: &BezPath, style: &KStroke, tolerance: f64) -> BezPath {
-    kurbo::stroke(path.iter(), style, &StrokeOpts::default(), tolerance)
-}
-
 /// Appends the line segments of `path`, flattened, to `out`. Every contour is
 /// closed (fills treat open contours as closed). Horizontal segments carry no
 /// coverage and are dropped. `flip` reverses direction (for unions, so every
@@ -188,36 +184,55 @@ pub fn stroke_outline(path: &BezPath, style: &KStroke, tolerance: f64) -> BezPat
 pub fn push_segments(path: &BezPath, tolerance: f64, flip: bool, out: &mut Vec<[f32; 4]>) {
     let mut start = Point::ZERO;
     let mut cur = Point::ZERO;
-    let push = |a: Point, b: Point, out: &mut Vec<[f32; 4]>| {
+    let mut to = |a: Point, b: Point| {
         if (a.y - b.y).abs() < 1e-9 {
             return;
         }
         let (a, b) = if flip { (b, a) } else { (a, b) };
         out.push([a.x as f32, a.y as f32, b.x as f32, b.y as f32]);
     };
-    kurbo::flatten(path.iter(), tolerance, |el| match el {
-        PathEl::MoveTo(p) => {
-            if cur != start {
-                push(cur, start, out);
+    for el in path.elements() {
+        match *el {
+            PathEl::MoveTo(p) => {
+                to(cur, start);
+                (start, cur) = (p, p);
             }
-            start = p;
-            cur = p;
-        }
-        PathEl::LineTo(p) => {
-            push(cur, p, out);
-            cur = p;
-        }
-        PathEl::ClosePath => {
-            if cur != start {
-                push(cur, start, out);
+            PathEl::LineTo(p) => {
+                to(cur, p);
+                cur = p;
             }
-            cur = start;
+            PathEl::QuadTo(a, b) => cur = step_curve(CubicBez::new(cur, cur.lerp(a, 2.0 / 3.0), b.lerp(a, 2.0 / 3.0), b), tolerance, 0, &mut to),
+            PathEl::CurveTo(a, b, c) => cur = step_curve(CubicBez::new(cur, a, b, c), tolerance, 0, &mut to),
+            PathEl::ClosePath => {
+                to(cur, start);
+                cur = start;
+            }
         }
-        _ => {}
-    });
-    if cur != start {
-        push(cur, start, out);
     }
+    to(cur, start);
+}
+
+/// A curve as lines within `tolerance`: even steps along a piece that turns little, else its halves. Returns its end.
+fn step_curve(c: CubicBez, tolerance: f64, halved: u32, line: &mut impl FnMut(Point, Point)) -> Point {
+    let turned = turned(&c);
+    if halved < MOST_HALVINGS && turned > MOST_TURN {
+        let (l, r) = c.subdivide();
+        step_curve(l, tolerance, halved + 1, line);
+        return step_curve(r, tolerance, halved + 1, line);
+    }
+    let steps = (0.75 * bow(&c, turned) / tolerance).sqrt().ceil().max(1.0);
+    // As a polynomial, and in `f64`: its ends meet the next curve's.
+    let (p0, p1, p2, p3) = (c.p0.to_vec2(), c.p1.to_vec2(), c.p2.to_vec2(), c.p3.to_vec2());
+    let (k1, k2, k3) = (3.0 * (p1 - p0), 3.0 * (p0 - 2.0 * p1 + p2), p3 - p0 + 3.0 * (p1 - p2));
+    let (dt, mut from) = (1.0 / steps, c.p0);
+    for i in 1..steps as u32 {
+        let t = i as f64 * dt;
+        let p = (p0 + t * (k1 + t * (k2 + t * k3))).to_point();
+        line(from, p);
+        from = p;
+    }
+    line(from, c.p3);
+    c.p3
 }
 
 /// Flattened closed contours of a path.
@@ -366,10 +381,9 @@ pub struct Outline {
     pub even_odd: bool,
 }
 
-/// What a builder hands the cache: segments to add and (for a cut) subtract.
+/// What a builder says of the segments it added: how many of them, from the end, a cut subtracts.
 pub struct Segments {
-    pub add: Vec<[f32; 4]>,
-    pub sub: Vec<[f32; 4]>,
+    pub sub: usize,
     pub even_odd: bool,
 }
 
@@ -396,6 +410,7 @@ struct SegEntry {
     sub: u32,
     even_odd: bool,
     bounds: [f32; 4],
+    built: u64,
     last_used: u64,
 }
 
@@ -460,39 +475,24 @@ impl Default for GeomCache {
     }
 }
 
-/// Bands whose range (widened by `margin`) a segment's y-range overlaps:
-/// band i covers (y0 + i·h − margin, y0 + (i+1)·h + margin).
-fn band_span(s: &[f32; 4], y0: f32, band_h: f32, n: u32, margin: f32) -> std::ops::Range<usize> {
-    let (lo, hi) = (s[1].min(s[3]), s[1].max(s[3]));
-    // Candidates by arithmetic, then the exact test of the old per-band loop
-    // at both ends (keeps membership identical under rounding).
-    let first = (((lo - margin - y0) / band_h).floor() as i64 - 1).clamp(0, n as i64 - 1) as usize;
-    let last = (((hi + margin - y0) / band_h).floor() as i64 + 1).clamp(0, n as i64 - 1) as usize;
-    let inside = |i: usize| {
-        let blo = y0 + i as f32 * band_h - margin;
-        let bhi = y0 + (i + 1) as f32 * band_h + margin;
-        lo < bhi && hi > blo
-    };
-    let mut a = first;
-    while a <= last && !inside(a) {
-        a += 1;
-    }
-    let mut b = last + 1;
-    while b > a && !inside(b - 1) {
-        b -= 1;
-    }
-    a..b
-}
-
-/// Each segment's `band_span` into `out`; returns how many band entries they make.
+/// The bands each segment's y-range overlaps, into `out`, band i covering (y0 + i·h − margin, y0 + (i+1)·h + margin); returns
+/// how many band entries they make. A segment that only comes near a band may count in it, where it covers nothing.
 fn band_spans(segs: &[[f32; 4]], y0: f32, band_h: f32, n: u32, margin: f32, out: &mut Vec<(u32, u32)>) -> usize {
+    /// Of a band: more than rounding takes from where a range ends.
+    const SLACK: f32 = 1.0 / 64.0;
     out.clear();
+    let per_px = 1.0 / band_h;
+    let (from, to) = (-margin - y0, margin - y0);
+    let last = n - 1;
     let mut entries = 0;
-    for s in segs {
-        let r = band_span(s, y0, band_h, n, margin);
-        entries += r.len();
-        out.push((r.start as u32, r.end as u32));
-    }
+    out.extend(segs.iter().map(|s| {
+        let (lo, hi) = if s[1] < s[3] { (s[1], s[3]) } else { (s[3], s[1]) };
+        // Below zero, `as` gives zero.
+        let a = (((lo + from) * per_px - SLACK) as u32).min(last);
+        let b = (((hi + to) * per_px + SLACK) as u32).min(last) + 1;
+        entries += (b - a) as usize;
+        (a, b)
+    }));
     entries
 }
 
@@ -502,26 +502,27 @@ fn push_bands(bands: &mut Vec<u32>, spans: &[(u32, u32)], base: u32, n: u32) -> 
     let headers = bands.len();
     bands.resize(headers + 2 * n as usize, 0);
     // Counting sort by band; each band keeps segment order.
-    let mut counts = vec![0u32; n as usize];
     for &(a, b) in spans {
         for i in a..b {
-            counts[i as usize] += 1;
+            bands[headers + 2 * i as usize + 1] += 1;
         }
     }
-    let mut at = Vec::with_capacity(n as usize);
-    let mut start = bands.len() as u32;
-    for (i, &c) in counts.iter().enumerate() {
-        bands[headers + 2 * i] = start;
-        bands[headers + 2 * i + 1] = c;
-        at.push(start as usize);
-        start += c;
+    let mut start = bands.len();
+    for h in bands[headers..].chunks_exact_mut(2) {
+        h[0] = start as u32;
+        start += h[1] as usize;
     }
-    bands.resize(start as usize, 0);
+    bands.resize(start, 0);
+    // Each header's start walks its list as that fills, and is put back.
     for (k, &(a, b)) in spans.iter().enumerate() {
         for i in a as usize..b as usize {
-            bands[at[i]] = base + k as u32;
-            at[i] += 1;
+            let at = bands[headers + 2 * i] as usize;
+            bands[at] = base + k as u32;
+            bands[headers + 2 * i] += 1;
         }
+    }
+    for h in bands[headers..headers + 2 * n as usize].chunks_exact_mut(2) {
+        h[0] -= h[1];
     }
     headers as u32
 }
@@ -583,12 +584,12 @@ impl GeomCache {
     }
 
     /// The outline for `key`, building its segments with `build` (given the
-    /// flattening tolerance) when no cached flattening serves. `exact`: lines
-    /// only, built at the finest tolerance (kurbo leaves out a join that turns
+    /// flattening tolerance and the list to add them to) when no cached flattening serves. `exact`: lines
+    /// only, built at the finest tolerance (a stroke leaves out a join that turns
     /// less than 2·tolerance/width), so one build serves every zoom. Otherwise
     /// a flattening up to `MAX_FINER` buckets finer serves too, so scaling down
     /// builds bands only.
-    pub fn get_or_build(&mut self, key: GeomKey, exact: bool, frame: u64, build: impl FnOnce(f64) -> Option<Segments>) -> Option<Outline> {
+    pub fn get_or_build(&mut self, key: GeomKey, exact: bool, frame: u64, build: impl FnOnce(f64, &mut Vec<[f32; 4]>) -> Option<Segments>) -> Option<Outline> {
         if let Some(b) = self.band_map.get_mut(&key) {
             b.last_used = frame;
             let (seg, outline) = (b.seg, b.outline);
@@ -606,24 +607,24 @@ impl GeomCache {
         let seg_key = match found {
             Some(k) => k,
             None => {
-                let s = build(tolerance(if exact { MAX_ZOOM } else { key.zoom }))?;
-                if s.add.is_empty() {
+                let start = self.segs.len();
+                let built = build(tolerance(if exact { MAX_ZOOM } else { key.zoom }), &mut self.segs);
+                let sub = built.as_ref().map_or(0, |s| s.sub);
+                let add = self.segs.len() - start - sub;
+                let Some(Segments { even_odd, .. }) = built.filter(|_| add > 0) else {
+                    self.segs.truncate(start);
                     return None;
-                }
+                };
                 self.built_this_frame += 1;
                 let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-                for g in &s.add {
+                for g in &self.segs[start..start + add] {
                     b[0] = b[0].min(g[0]).min(g[2]);
                     b[1] = b[1].min(g[1]).min(g[3]);
                     b[2] = b[2].max(g[0]).max(g[2]);
                     b[3] = b[3].max(g[1]).max(g[3]);
                 }
                 let k = at(if exact { EXACT } else { key.zoom });
-                let start = self.segs.len() as u32;
-                self.segs.extend_from_slice(&s.add);
-                self.segs.extend_from_slice(&s.sub);
-                let e = SegEntry { start, add: s.add.len() as u32, sub: s.sub.len() as u32, even_odd: s.even_odd, bounds: b, last_used: frame };
-                self.seg_map.insert(k, e);
+                self.seg_map.insert(k, SegEntry { start: start as u32, add: add as u32, sub: sub as u32, even_odd, bounds: b, built: frame, last_used: frame });
                 k
             }
         };
@@ -675,24 +676,30 @@ impl GeomCache {
         self.built_this_frame += 1;
         let start = self.segs.len() as u32;
         self.segs.extend_from_slice(&records);
-        self.seg_map.insert(key, SegEntry { start, add: records.len() as u32, sub: 0, even_odd: false, bounds: [0.0; 4], last_used: frame });
+        self.seg_map.insert(key, SegEntry { start, add: records.len() as u32, sub: 0, even_odd: false, bounds: [0.0; 4], built: frame, last_used: frame });
         start
     }
 
-    /// Drops the least recently used outlines until the arenas are half their
-    /// limits, sparing what the last `PROTECT_BUILDS` builds used. A dropped
+    /// Drops the outlines only one build used (one that changes makes a new one each frame), then the least recently used
+    /// until the arenas are half their limits, sparing what the last `PROTECT_BUILDS` builds used. A dropped
     /// flattening takes its bands with it. False when nothing could go.
     fn evict(&mut self, frame: u64) -> bool {
         let stale_before = frame.saturating_sub(PROTECT_BUILDS);
         let mut live = self.segs.len();
+        let mut dropped: crate::fxhash::FxHashSet<SegKey> = Default::default();
+        for (k, e) in &self.seg_map {
+            if e.last_used == e.built && e.built + 1 < frame {
+                dropped.insert(*k);
+                live -= (e.add + e.sub) as usize;
+            }
+        }
         let mut stale: Vec<(u64, SegKey, usize)> = self
             .seg_map
             .iter()
-            .filter(|(_, e)| e.last_used < stale_before)
+            .filter(|(k, e)| e.last_used < stale_before && !dropped.contains(k))
             .map(|(k, e)| (e.last_used, *k, (e.add + e.sub) as usize))
             .collect();
         stale.sort_unstable_by_key(|s| s.0);
-        let mut dropped = std::collections::HashSet::new();
         for (_, k, n) in stale {
             if live <= self.limits.0 / 2 {
                 break;
@@ -729,28 +736,37 @@ impl GeomCache {
     /// so the next upload is whole and `epoch` tells builders their records
     /// point into the old arenas.
     fn compact(&mut self) {
-        let mut segs = Vec::with_capacity(self.seg_map.values().map(|e| (e.add + e.sub) as usize).sum());
+        // In the order they lie, so each moves down over what went before it.
         let mut moved: crate::fxhash::FxHashMap<SegKey, i64> = Default::default();
-        for (k, e) in self.seg_map.iter_mut() {
-            let at = segs.len() as u32;
-            segs.extend_from_slice(&self.segs[e.start as usize..(e.start + e.add + e.sub) as usize]);
-            moved.insert(*k, at as i64 - e.start as i64);
-            e.start = at;
+        let mut entries: Vec<_> = self.seg_map.iter_mut().collect();
+        entries.sort_unstable_by_key(|(_, e)| e.start);
+        let mut at = 0;
+        for (k, e) in entries {
+            let from = e.start as usize;
+            let len = (e.add + e.sub) as usize;
+            self.segs.copy_within(from..from + len, at);
+            moved.insert(*k, at as i64 - from as i64);
+            e.start = at as u32;
+            at += len;
         }
-        let mut bands = Vec::with_capacity(self.band_map.values().map(|b| b.words as usize).sum());
-        for b in self.band_map.values_mut() {
-            let at = bands.len();
-            bands.extend_from_slice(&self.bands[b.start as usize..(b.start + b.words) as usize]);
-            let db = at as i64 - b.start as i64;
-            relocate(&mut bands[at..], &b.outline, b.start, db, moved[&b.seg]);
+        self.segs.truncate(at);
+        let mut entries: Vec<_> = self.band_map.values_mut().collect();
+        entries.sort_unstable_by_key(|b| b.start);
+        let mut at = 0;
+        for b in entries {
+            let from = b.start as usize;
+            let len = b.words as usize;
+            self.bands.copy_within(from..from + len, at);
+            let db = at as i64 - from as i64;
+            relocate(&mut self.bands[at..at + len], &b.outline, b.start, db, moved[&b.seg]);
             b.start = at as u32;
             b.outline.band_add = (b.outline.band_add as i64 + db) as u32;
             if b.outline.band_sub != u32::MAX {
                 b.outline.band_sub = (b.outline.band_sub as i64 + db) as u32;
             }
+            at += len;
         }
-        self.segs = segs;
-        self.bands = bands;
+        self.bands.truncate(at);
         self.uploaded_segs = 0;
         self.uploaded_bands = 0;
         self.reset = true;

@@ -449,8 +449,8 @@ impl<'a> Digest<'a> {
         for (k, op) in ops.iter().enumerate() {
             let next = Cut { op: k + 1, prim: 0 };
             match *op {
-                Op::Prims { start, count, image } => {
-                    let image = self.image(image);
+                Op::Prims { start, count, image, blend } => {
+                    let image = self.image(image) ^ mix(blend as u64);
                     for i in 0..count {
                         let p = &frame.prims[(start + i) as usize];
                         add(self.prim(p) ^ image, heavy(p) as u32, if i + 1 < count { Cut { op: k, prim: i + 1 } } else { next });
