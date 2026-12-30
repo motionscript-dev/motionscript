@@ -30,6 +30,8 @@ pub(super) struct Item {
     /// A user shader, by place in the frame's list; `own`: it is what it is made of, and not only how that takes light.
     pub(super) user: Option<usize>,
     pub(super) own: bool,
+    /// A light it takes is an author's, so what it sends back of it in the wide view is by that too.
+    pub(super) shone: bool,
     /// The scattered copies it is drawn for, by place in the frame's list.
     pub(super) field: Option<usize>,
     /// The kept list its copies are in.
@@ -109,7 +111,7 @@ impl ShadowCaster {
 impl Item {
     /// The user shader it is drawn with in a pass.
     pub(super) fn shader(&self, into: Into) -> Option<usize> {
-        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked))
+        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked) || self.shone && into == Into::WideLit)
     }
 
     /// Depth alone keeps it in front of what it was drawn over, and what covers it in front of it.
@@ -361,7 +363,7 @@ impl Renderer3D {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn collect<'a>(&mut self, encoder: &mut Recorder, scene: &'a Scene, programs: &Programs3D, placed: &[Placed], eye: &Eye, lighting: &Lighting, background: bool, stats: &mut Stats) -> Draws<'a> {
+    pub(super) fn collect<'a>(&mut self, encoder: &mut Recorder, scene: &'a Scene, programs: &Programs3D, placed: &[Placed], eye: &Eye, lighting: &Lighting, lights: &'a Uses, background: bool, stats: &mut Stats) -> Draws<'a> {
         let mut instances: Vec<InstanceU> = Vec::new();
         let mut uniforms: Vec<DrawU> = Vec::new();
         let mut opaque: Vec<Item> = Vec::new();
@@ -396,6 +398,7 @@ impl Renderer3D {
                 made: (u32::MAX, 0),
                 user: None,
                 own: false,
+                shone: false,
                 field: None,
                 list: None,
                 mesh: None,
@@ -508,7 +511,7 @@ impl Renderer3D {
                 let mut item_uses = 0;
                 let mut user = None;
                 let mut mirror = None;
-                let Ok(scripts) = Scripts::of(&self.device, m, lines, programs) else { continue };
+                let Ok(scripts) = Scripts::of(&self.device, m, lines, programs, lights) else { continue };
                 if let Some(Scripts { program, uses: given }) = scripts {
                     let surface = m.surface.as_ref();
                     let soft = d.particles.as_ref().filter(|_| surface.is_some()).map_or(0.0, |p| p.soft);
@@ -526,13 +529,13 @@ impl Renderer3D {
                         shadow_vp: mat(Mat4::IDENTITY),
                         model: mat(d.world),
                         inv_model: mat(d.world.inverse()),
-                        time: given.iter().map(|g| g.time).fold(0.0, f32::max),
+                        time: given[0].time,
                         soft,
                         first_instance: if shape.shared_instance || shape.copies { 0 } else { first },
                         steps: surface.map_or(0, |s| s.steps),
                         size: [d.size.x, d.size.y, d.size.z, if sorted.is_some() { 1.0 } else { 0.0 }],
                     };
-                    let sizes = std::iter::once(program.source.params_size.max(16) as u64).chain(program.parts.iter().map(|p| p.size));
+                    let sizes = std::iter::once(program.source.given()).chain(program.parts.iter().map(|p| p.size));
                     let uses = given.into_iter().zip(sizes).map(|(shader, size)| (shader, shared.push(&mut staged, shader, size))).collect();
                     let at = staged.push(engine_bytes(&engine), ENGINE_SIZE);
                     // One block per shadow layer follows, with that layer's projection.
@@ -659,6 +662,7 @@ impl Renderer3D {
                         made: (d.made.0, d.made.1 + mi as u32),
                         user,
                         own,
+                        shone: item_uses & user_programs::SHINES != 0,
                         field,
                         list,
                         mesh,

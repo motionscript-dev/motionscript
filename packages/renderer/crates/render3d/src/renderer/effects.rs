@@ -19,7 +19,7 @@ impl Renderer3D {
     /// The lit scene on its canvas: through air and the effects in document order where it has any, then the tone curve.
     /// `area`: all the scene drew into, where that is known.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D) {
+    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D, lights: &Uses) {
         let t = self.target.as_ref().unwrap();
         let marks = t.marks.as_ref().filter(|_| plan.marks);
         let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog], area };
@@ -51,8 +51,9 @@ impl Renderer3D {
                 steps,
                 size: [reach, 0.0, 0.0, 0.0],
             };
-            let (buf, at) = self.full_uniforms(program, shader, engine_bytes(&engine));
-            let Some(group) = self.user_group(program, &[(shader, 0)], &buf, ENGINE_SIZE, &self.no_order) else { return };
+            let program = &if program.uses(user_programs::READS_LIGHTS) { program.with(&self.device, lights.0.iter().map(|l| l.1.clone()).collect()) } else { program.clone() };
+            let (buf, at, uses) = self.full_uniforms(program, shader, lights, engine_bytes(&engine));
+            let Some(group) = self.user_group(program, &uses, &buf, ENGINE_SIZE, &self.no_order) else { return };
             let Some(pipeline) = self.user_pipe(program, Stage::Post) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, &self.shared.no_layers);
             let mut pass = enc.over(label, &p.views[1 - *cur], false);

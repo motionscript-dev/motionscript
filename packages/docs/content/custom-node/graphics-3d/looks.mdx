@@ -65,10 +65,62 @@ Shadows, pictures, noise, layers, relief, glass, emission, fog and tone mapping 
 
 Only what is written is replaced, and only where it is used: a scene without a script draws as it always did.
 
+## Lights
+
+`Light.shader` is a light in a stage's `lights`, beside the others. It stands and aims as a `spot` does, with the same fields, and its script says what comes out of it:
+
+```ts
+import { Canvas3D, Light } from '@motionscript/sdk/v1';
+
+const BLINDS = `
+struct Params { slats: f32, open: f32 }
+
+fn light(in: LightIn) -> Light {
+  var l = new_light(in);
+  let across = fract(in.local.y / in.local.z * u.slats);
+  l.color *= smoothstep(0.0, 0.05, u.open - across);
+  return l;
+}`;
+
+Canvas3D({ lights: [
+  Light.shader(BLINDS, { position: [4, 3, 2], intensity: 1.5, temperature: 3500, uniforms: { slats: 8, open: 0.5 } }),
+] });
+```
+
+| Write | What it answers |
+|---|---|
+| `fn light(in: LightIn) -> Light` | What gets to a point: its shape, colour and falloff |
+| `fn shadow(in: ShadowIn) -> vec3f` | What is left of it there, once what stands in the way is known |
+
+Write either, or both. **`new_light(in)`** is what a spot like it gives, so begin there and change what is yours.
+
+- **`LightIn`** has `world` (the point it lights), `direction` and `distance` (from there to the light), `color` (what that spot gives there, `1` the white of the page), `time`, and `local`: the point as the light sees it, `x` to its right, `y` up and `z` along where it is aimed. `in.local.xy / in.local.z` is a place in its beam, whatever the distance, which is where a slide, a gobo or a pattern goes: `sample_slide(in.local.xy / in.local.z + 0.5)`.
+- **`Light`** has `direction`, `color` and `shadow`. A `color` of your own needs no falloff, and one that is `0` gives nothing.
+- **`angle`** is the cone, as a spot's. `180` lights every way, with nothing cut: a lamp, that is still as strong as it says at its `target`.
+- **`orbit`** and **`elevation`** in place of `position` make it parallel, as a `sun` is. `in.local` is then measured from the middle of the stage, and `in.distance` is `0`. The light of leaves, of water, or of clouds that go by.
+
+A shadow is `in.lit` until you say otherwise: `0` where the light is hidden, `1` where nothing is in its way. A script with only a `fn shadow` is also what another light's shadow looks like:
+
+```ts
+const INK = `
+struct Params { ink: vec3f }
+
+fn shadow(in: ShadowIn) -> vec3f {
+  let dots = length(fract(in.pixel / 6.0) - 0.5) * 1.6;
+  return mix(u.ink, vec3f(1.0), smoothstep(-0.1, 0.1, in.lit - dots));
+}`;
+
+Canvas3D({ lights: [{ type: 'sun', shadow: Light.shader(INK, { uniforms: { ink: [0.2, 0.1, 0.5] } }) }] });
+```
+
+`ShadowIn` has `lit`, `world`, `direction`, `distance`, `local`, `screen`, `pixel` and `time`. What you return is multiplied into the light, so it is the colour of what is left of it.
+
+A light's script lights everything a light does: realistic, toon and written surfaces, and the air. A light is worked out before what it lights, so it can't ask for the other lights or the picture behind.
+
 ### Animate it
 
-Put what changes in `uniforms`. They blend from one value to the next in a tween, and nothing is compiled again. Two lightings of different source change at the end of a tween.
+Put what changes in `uniforms`. They blend from one value to the next in a tween, and nothing is compiled again. Two scripts of different source change at the end of a tween.
 
 ### When it is wrong
 
-A lighting that does not compile is reported with its line and what to do, and the scene is lit as real light would light it. While one compiles, the frame waits: no other look is ever shown in its place.
+A script that does not compile is reported with its line and what to do. The scene is then lit as real light would light it without that lighting, and without that light. While one compiles, the frame waits: no other look is ever shown in its place.

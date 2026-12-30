@@ -35,7 +35,7 @@ describe("a 3D stage as other engines have it", () => {
         ["an area light", { lights: [{ type: "area", width: 2, height: 2 }] }, /is a `softBox` now/],
         ["a lamp's decay", { lights: [{ type: "lamp", decay: 0 }] }, /no `decay` \(light falls off/],
         ["a light's params", { lights: [{ type: "spot", params: {} }] }, /no `params`/],
-        ["a sun's shadow options", { lights: [{ type: "sun", shadow: { softness: 2 } }] }, /true or false, not options/],
+        ["a sun's shadow options", { lights: [{ type: "sun", shadow: { softness: 2 } }] }, /true, false or a `Light\.shader.*not options/],
         ["depth of field as a pass", { post: [{ type: "bloom" }, { type: "dof", focus: 4 }] }, /^`post\[1\]`: depth of field is the camera's: set `fStop`/],
         ["depth of field alone", { post: { type: "dof" } }, /depth of field is the camera's/],
         ["a pass's params", { post: { type: "bloom", params: {} } }, /^`post\.params`/],

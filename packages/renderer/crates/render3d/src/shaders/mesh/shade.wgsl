@@ -229,7 +229,13 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     }
                     // @end
                 }
-                let color = light.color.rgb * seen;
+                var color = light.color.rgb * seen;
+                if (SHADES && SHADOWS && shadows_on && light.info.y >= 0.0) {
+                    if (!RESPONDS) {
+                        color = light.color.rgb * shaded(light, in.world_pos, in.clip.xy, seen);
+                    }
+                    color = color * shade_hue(i32(light.info.y));
+                }
                 if (shows && COATED && coat > 0.0) {
                     coat_direct = coat_direct + color * (shares_of(light, in.world_pos, coat_n, coat_lobe.space).shown * coat_lobe.sent.y);
                 }
@@ -280,6 +286,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             var seen = 1.0;
             if (SHADOWS && shadows_on && slot >= 0) {
                 seen = seen_by[slot];
+                if (SHADES) {
+                    incident.color = incident.color * shade_hue(slot);
+                }
             }
             let color = incident.color * seen;
             let dot_nl = saturate(dot(n, l));
@@ -600,7 +609,10 @@ fn find_shadows(in: VsOut, n: vec3<f32>, ground: bool) {
             lit_pixel = kept_pixel;
         }
         // @end
-        let seen = light_shadow(light, place, faces, in.clip.xy, bands, wanted);
+        var seen = light_shadow(light, place, faces, in.clip.xy, bands, wanted);
+        if (SHADES) {
+            seen = shaded(light, in.world_pos, in.clip.xy, seen);
+        }
         seen_by = at_slot(seen_by, slot, seen);
     }
     // @maps

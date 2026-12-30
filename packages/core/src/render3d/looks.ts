@@ -1,5 +1,6 @@
 /** What a renderer has to compile before it can draw a scene, told apart from the values that only feed it: a {@link Look3D} is the same for every frame of a tween but the one where a coat or a picture first appears, so it can be loaded ahead like a picture. */
 
+import { lightScripts3D } from "./light";
 import { lightingOf, type LightingData3D } from "./lighting";
 import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
@@ -12,20 +13,27 @@ import type { Scene3D } from "./scene3d";
 import type { ShaderSource3D } from "./shader";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
 
-export type Look3D =
+/** What the scene lights it by of an author's (`Light.shader`), in the order a frame has them. */
+interface LitBy3D {
+    readonly lights?: readonly ShaderSource3D[];
+}
+
+export type Look3D = LitBy3D & (
     /** A drawable, with a material that has every group and picture the real one has, and none of their values. */
     | { readonly kind: "mesh" | "points" | "line" | "sprite" | "particles" | "copies"; readonly material: Material3D }
     /** A model's own materials, with what is different in them; `copies` of it, for `scatter`. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D; readonly copies?: true; readonly lighting?: LightingData3D }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean };
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean }
+);
 
 const PICTURE = "picture";
 
 /** The distinct looks of a drawable list or a scene. */
 export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     const looks = new Map<string, Look3D>();
-    const add = (look: Look3D) => looks.set(JSON.stringify(look), look);
+    const lights = bareLights(g3);
+    const add = (look: Look3D) => looks.set(JSON.stringify(look), lights.length > 0 && look.kind !== "frame" ? { ...look, lights } : look);
     const meshes = new Set<Material3D>();
     const lighting = "lightingDescriptor" in g3 ? g3.lightingDescriptor() : null;
     const lit = bareLighting(lighting);
@@ -127,6 +135,25 @@ function bareInputs({ language, contract, source, textures, buffers }: ShaderSou
         ...(textures && { textures: Object.fromEntries(Object.entries(textures).map(([name, t]) => [name, isGpuTextureRef3D(t) ? bareRef(t) : PICTURE])) }),
         ...(buffers && { buffers: Object.fromEntries(Object.entries(buffers).map(([name, b]) => [name, bareRef(b)])) }),
     };
+}
+
+/** The scripts of a scene's lights without their values, each once however many lights have it: as the renderer counts them. */
+function bareLights(g3: Graphics3D | Scene3D): ShaderSource3D[] {
+    const out: ShaderSource3D[] = [];
+    const seen: ShaderSource3D[] = [];
+    const same = (a: object | undefined, b: object | undefined) => {
+        const [x, y] = [Object.values(a ?? {}), Object.values(b ?? {})];
+        return x.length === y.length && x.every((v, i) => v === y[i] || isGpuTextureRef3D(v) && JSON.stringify(v) === JSON.stringify(y[i]));
+    };
+    for (const op of g3.ops()) {
+        if (op.kind !== "light" || typeof op.light !== "object" || op.light === null) continue;
+        for (const script of Object.values(lightScripts3D(op.light))) {
+            if (seen.some((s) => s.source === script.source && same(s.textures, script.textures) && same(s.buffers, script.buffers))) continue;
+            seen.push(script);
+            out.push(bareInputs(script));
+        }
+    }
+    return out;
 }
 
 /** A lighting without its values; nothing for real light, which is what there is without one. */

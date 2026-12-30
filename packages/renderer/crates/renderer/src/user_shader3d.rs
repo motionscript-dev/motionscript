@@ -229,14 +229,30 @@ const INSTANCES: &str = "fn ms_user_instance_of(ii: u32) -> u32 {
 
 /// Where a fragment is, for a `source` that asks for no more than it names: what a vertex hands on for nothing takes a place from
 /// what the material needs.
-fn surface_in(source: &str) -> String {
+fn surface_in(source: &str, time: &str) -> String {
     let matrix = if mentions(source, "world_normal") { "    ms_normal_matrix = mat3x3f(in.user_n0, in.user_n1, in.user_n2);\n" } else { "" };
     let local = if mentions(source, "local") { "in.user_local" } else { "vec3f(0.0)" };
     let instance = if mentions(source, "instance") { "in.user_instance" } else { "0u" };
     format!(
         "fn ms_surface_in(in: ms_VsOut, n: vec3f, front: bool) -> SurfaceIn {{\n{matrix}    \
          let view = select(normalize(ms_frame.camera.xyz - in.world_pos), ms_frame.camera_dir.xyz, ms_frame.camera.w > 0.5);\n    \
-         return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.depth_and_off.x, ms_engine.time, {instance}, front);\n}}\n"
+         return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.depth_and_off.x, {time}, {instance}, front);\n}}\n"
+    )
+}
+
+/// The values and the clock of a script that answers for a thing of the scene, or for many (`uses_at_once`).
+fn given(kind: u32) -> String {
+    format!(
+        "struct ms_Given {{ time: f32, @align(16) values: Params }}
+@group(3) @binding(0) var<uniform> ms_given: array<ms_Given, {}>;
+var<private> u: Params;
+var<private> ms_time: f32;
+fn ms_take(i: u32) {{
+    u = ms_given[i].values;
+    ms_time = ms_given[i].time;
+}}
+",
+        uses_at_once(kind)
     )
 }
 
@@ -244,6 +260,7 @@ fn surface_in(source: &str) -> String {
 const LIGHTING_BRIDGE: &str = "var<private> ms_own_in: SurfaceIn;
 var<private> ms_own_surface: Surface;
 fn ms_own_here(in: ms_VsOut, face: vec3f, n: vec3f, diffuse: vec4f, roughness: f32, metalness: f32, emission: vec3f, front: bool) {
+    ms_take(0u);
     ms_own_in = ms_surface_in(in, face, front);
     ms_own_surface = Surface(diffuse.rgb, diffuse.a, n, roughness, metalness, emission);
 }
@@ -283,6 +300,74 @@ const LIGHTS_HERE: [(&str, &str); 2] = [("light_count", "fn light_count() -> u32
     return Light(incident.direction, incident.color * select(0.31830988, 1.0, light.info.x == 6.0), seen);
 }
 ")];
+
+/// Where a light's script is asked about.
+const LIGHT_BRIDGE: &str = "struct LightIn {
+    // the point it lights
+    world: vec3f,
+    // from there towards the light
+    direction: vec3f,
+    // how far off that is, 0 for a parallel light
+    distance: f32,
+    // the point as the light sees it: x right, y up, z along where it is aimed
+    local: vec3f,
+    // what a spot like it gives there
+    color: vec3f,
+    time: f32,
+}
+struct ShadowIn {
+    // how much of the light nothing is in the way of, 0 to 1
+    lit: f32,
+    world: vec3f,
+    direction: vec3f,
+    distance: f32,
+    local: vec3f,
+    screen: vec2f,
+    pixel: vec2f,
+    time: f32,
+}
+fn new_light(in: LightIn) -> Light {
+    return Light(in.direction, in.color, 1.0);
+}
+fn ms_light_in(lamp: ms_LightU, p: vec3f, color: vec3f) -> LightIn {
+    var to = lamp.position.xyz;
+    var off = 0.0;
+    var from_it = p;
+    if (lamp.info.x != 2.0) {
+        to = lamp.position.xyz - p;
+        off = length(to);
+        to = to / max(off, 1e-5);
+        from_it = p - lamp.position.xyz;
+    }
+    var up = lamp.ground.xyz;
+    var right = cross(up, lamp.direction.xyz);
+    if (lamp.info.x == 5.0) {
+        up = normalize(up);
+        right = normalize(lamp.direction.xyz);
+    }
+    return LightIn(p, to, off, vec3f(dot(from_it, right), dot(from_it, up), dot(from_it, cross(up, right))), color, ms_time);
+}
+";
+
+/// By the function a light has for it.
+const LIGHT_STEPS: [(&str, u32, &str, &str); 2] = [
+    ("light", SHINES, "(in: LightIn) -> Light", "fn ms_own_light(lamp: ms_LightU, p: vec3f, ours: ms_Incident) -> ms_Incident {
+    ms_take(u32(lamp.color.w));
+    let share = max(lamp.direction.w, 1e-6);
+    let own = light(ms_light_in(lamp, p, ours.color * (0.31830988 / share)));
+    return ms_Incident(own.direction, max(own.color, vec3f(0.0)) * (own.shadow * share * 3.14159265));
+}
+"),
+    ("shadow", SHADES, "(in: ShadowIn) -> vec3f", "fn ms_own_shadow(lamp: ms_LightU, p: vec3f, frag: vec2f, seen: f32) -> vec3f {
+    ms_take(u32(lamp.ground.w));
+    let at = ms_light_in(lamp, p, vec3f(0.0));
+    return shadow(ShadowIn(seen, p, at.direction, at.distance, at.local, frag * ms_frame.viewport.zw, frag, ms_time));
+}
+"),
+];
+
+/// What a light's script can't ask: that is worked out from it, or after it.
+const BEFORE_LIGHT: [&str; 8] = ["main_light", "light_at", "shadow_at", "light_here", "scene_color", "scene_color_level", "scene_depth", "reflection"];
 
 const SURFACE_BRIDGE: &str = "fn ms_user_vertex(raw: ms_VsIn, ii: u32, vi: u32) -> ms_VsIn {
     var v = raw;
@@ -468,6 +553,8 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
     flag(mentions(source, "scene_color") || mentions(source, "scene_color_level"), USES_COLOR);
     flag(mentions(source, "scene_depth") || matches!(kind, KIND_VOLUME | KIND_AIR), USES_DEPTH);
     flag(mentions(source, "reflection"), USES_MIRROR);
+    let lights = ["main_light", "light_at", "shadow_at"].iter().any(|name| mentions(source, name));
+    flag(lights || matches!(kind, KIND_VOLUME | KIND_AIR), READS_LIGHTS);
     flag(mentions(source, "time") || mentions(source, "clock"), USES_TIME);
     flag(mentions(source, "discard") || kind == KIND_VOLUME, DISCARDS);
 
@@ -504,7 +591,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             inputs(3, 2, &mut out)?;
             out.push_str(&prefixed(&hooks::hooked(fragment), &hooks::HOOK_NAMES));
             out.push_str(INSTANCES);
-            out.push_str(&surface_in(source));
+            out.push_str(&surface_in(source, "ms_engine.time"));
             out.push_str(&SURFACE_BRIDGE.replace("MS_VERTEX", if has("vertex") { "vertex" } else { "new_vertex" }));
             match (kind, fragment) {
                 (_, Fragment::Ours) => unreachable!(),
@@ -539,12 +626,32 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             out.push_str(INSTANCES);
             out.push_str(OWN);
             out.push_str(&called(&SPACES, source));
-            out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
+            out.push_str(&given(kind));
             inputs(3, 2, &mut out)?;
-            out.push_str(&surface_in(source));
+            out.push_str(&surface_in(source, "ms_time"));
             out.push_str(LIGHTING_BRIDGE);
             steps.iter().for_each(|s| out.push_str(s.3));
             out.push_str(&called(&LIGHTS_HERE, source));
+        }
+        KIND_LIGHT => {
+            let steps: Vec<_> = LIGHT_STEPS.iter().filter(|s| has(s.0)).collect();
+            if steps.is_empty() {
+                let [light, shadow] = LIGHT_STEPS.map(|(name, _, signature, _)| format!("`fn {name}{signature}`"));
+                return Err(format!("no {light} or {shadow}: a light defines what gets to a point, what is left of it in the shadow, or both"));
+            }
+            if let Some(name) = BEFORE_LIGHT.iter().find(|n| mentions(source, n) && !has(n)) {
+                return Err(format!("`{name}` is not known yet where a light is asked: what it gives goes into that. Write it from `in`, a uniform or a texture"));
+            }
+            steps.iter().for_each(|s| flag(true, s.1));
+            let own = steps.iter().fold(0, |all, s| all | s.1);
+            out.push_str(API);
+            out.push_str(&handed(&prefixed(&hooks::hooked(Fragment::Ours), &hooks::HOOK_NAMES), &[(own, "")]));
+            out.push_str(INSTANCES);
+            out.push_str(OWN);
+            out.push_str(&given(kind));
+            inputs(3, 2, &mut out)?;
+            out.push_str(LIGHT_BRIDGE);
+            steps.iter().for_each(|s| out.push_str(s.3));
         }
         KIND_POST | KIND_AIR => {
             if kind == KIND_POST {
@@ -647,7 +754,7 @@ fn surface(in: SurfaceIn) -> Surface {
     #[test]
     fn the_ocean_compiles_and_says_what_it_uses() {
         let c = ok(KIND_SURFACE, OCEAN);
-        assert_eq!(c.uses, USES_COLOR | USES_DEPTH | USES_MIRROR | USES_TIME | HAS_VERTEX);
+        assert_eq!(c.uses, USES_COLOR | USES_DEPTH | USES_MIRROR | USES_TIME | HAS_VERTEX | READS_LIGHTS);
     }
 
     #[test]
@@ -679,6 +786,33 @@ fn surface(in: SurfaceIn) -> Surface {
         assert_eq!(wrong(&one.replace("s.color", "s.colour")).line, 1);
     }
 
+    #[test]
+    fn a_light_says_what_it_gives_and_what_its_shadow_is() {
+        let gobo = "struct Params { bars: f32 }\nfn light(in: LightIn) -> Light { var l = new_light(in); l.color *= step(0.5, fract(in.local.x * u.bars + in.time)); return l; }";
+        let c = ok(KIND_LIGHT, gobo);
+        assert_eq!((c.uses, c.fields.len(), c.fields[0].offset, c.size), (SHINES | USES_TIME, 1, 0, 4));
+        let ink = "fn shadow(in: ShadowIn) -> vec3f { return mix(vec3f(0.1, 0.0, 0.3), vec3f(1.0), in.lit * noise(in.pixel)); }";
+        assert_eq!(ok(KIND_LIGHT, ink).uses, SHADES);
+
+        let wrong = |src: &str| compile(KIND_LIGHT, src).unwrap_err().remove(0);
+        assert!(wrong("fn shade() {}").message.contains("a light defines"));
+        assert!(wrong("fn light(in: LightIn) -> Light { return Light(in.direction, light_at(in.world), 1.0); }").message.contains("not known yet"));
+        assert_eq!(wrong(&gobo.replace("u.bars", "u.bar")).line, 2);
+
+        // Two of them, in what they light, each asked by its number.
+        let surface = ok(KIND_SURFACE, "fn light(p: vec3f) -> f32 { return p.x; }\nfn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color *= light(in.world); return s; }");
+        let (whole, parts) = ms_render3d::parts::joined(&surface.program(KIND_SURFACE), &[&c.program(KIND_LIGHT), &ok(KIND_LIGHT, ink).program(KIND_LIGHT)]);
+        assert_eq!((parts[0].size, whole.uses & (SHINES | SHADES)), (16 * 32, SHINES | SHADES));
+        assert!(whole.wgsl.contains("if (which == 1u) { return ms_1_ms_own_light(light, p, ours); }") && whole.wgsl.contains("if (which == 2u) { return ms_2_ms_own_shadow("));
+        checked(&whole.wgsl);
+    }
+
+    fn checked(wgsl: &str) {
+        let module = naga::front::wgsl::parse_str(wgsl).unwrap_or_else(|e| panic!("{}", e.emit_to_string(wgsl)));
+        let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
+        validator.validate(&module).unwrap_or_else(|e| panic!("{}", e.emit_to_string(wgsl)));
+    }
+
     /// The same names in both, and textures of their own.
     #[test]
     fn a_lighting_goes_into_a_surface() {
@@ -687,9 +821,7 @@ fn surface(in: SurfaceIn) -> Surface {
         let (whole, parts) = ms_render3d::parts::joined(&surface.program(KIND_SURFACE), &[&lighting.program(KIND_LIGHTING)]);
         assert_eq!((parts[0].params, parts[0].bindings.iter().map(|b| b.binding).collect::<Vec<_>>()), (4, vec![5, 6]));
         assert_eq!(whole.uses & (IS_LIT | BOUNCES), IS_LIT | BOUNCES);
-        let module = naga::front::wgsl::parse_str(&whole.wgsl).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&whole.wgsl)));
-        let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
-        validator.validate(&module).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&whole.wgsl)));
+        checked(&whole.wgsl);
     }
 
     #[test]

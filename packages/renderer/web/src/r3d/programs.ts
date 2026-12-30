@@ -25,7 +25,7 @@ export interface ProgramHost {
 export const NONE = 0xffffffff;
 
 /** What a picture lacks where a shader of this kind isn't drawn: without a sky, an air, a lighting or a last pass over it the objects are still there. */
-export const shaderLacks = (scope: string): RenderIssue["lacks"] => (["sky", "post", "air", "lighting"].includes(scope) ? "detail" : "object");
+export const shaderLacks = (scope: string): RenderIssue["lacks"] => (["sky", "post", "air", "lighting", "light"].includes(scope) ? "detail" : "object");
 
 type InputTexture = Texture3D | GpuTextureRef3D;
 
@@ -390,6 +390,11 @@ export class ShaderWriter {
 /** Whether it is a surface that leaves light to the renderer: one with a `fn surface` (`IS_LIT` in crates/render3d/src/programs.rs). */
 export function isLitSurface(p: UserProgram): boolean {
     return ((p.report.uses ?? 0) & 32) !== 0;
+}
+
+/** Whether a light's script says what a shadow looks like (`SHADES` there). */
+export function castsWritten(p: UserProgram): boolean {
+    return ((p.report.uses ?? 0) & 2048) !== 0;
 }
 
 /** `USES_TIME` (crates/render3d/src/programs.rs). */

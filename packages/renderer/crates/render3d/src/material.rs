@@ -621,7 +621,7 @@ fn read_lit(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
         m.subsurface = Subsurface { amount: r.f()?.clamp(0.0, 1.0), color: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE).clamp(Vec3::ZERO, Vec3::ONE), radius: r.f()? };
     }
     if has(11) {
-        m.lighting = Some(read_shader(r)?);
+        m.lighting = Some(read_shader(r)?.timed());
     }
     Ok(())
 }

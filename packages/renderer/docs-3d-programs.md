@@ -118,21 +118,25 @@ with a coat between two soft boxes, 640x360, the whole command (`motionscript st
 ## Where an author's light goes
 
 `shaders/mesh/author.wgsl` has a function for each step a script may take over, called from one place in the module, and a switch that turns
-it on (`RESPONDS`, `BOUNCES`, `RELIT`). In the renderer's own programs all are off and gone.
+it on (`RESPONDS`, `BOUNCES`, `RELIT`, `SHINES`, `SHADES`). In the renderer's own programs all are off and gone.
 
 - **A script is compiled alone first**, as a whole program: the module with the script's own part after it (`user_shader3d.rs`,
   `KIND_LIGHTING`). That is where its mistakes are found, once, whatever wears it.
 - **A material with several scripts**, a surface of its own and the scene's lighting, is joined from those (`parts.rs`): the first's module, with
   each other one's own part in it, its names and bindings changed so that none meets another's. `Program3D::with` keeps what was joined.
-- **What each is given** is a uniform of its own, staged once a frame for all that share it. A number that moves compiles nothing.
+- **The scene's lights** go into every program that is lit, after its own: two of one source are one script (`Uses`), and `LightU.info` says which
+  script a light has, `color.w` and `ground.w` where its values are. A light is then a number in a uniform, so lights that move, or trade
+  places, compile nothing.
+- **What each is given** is a uniform of its own, staged once a frame for all that share it: its clock and its `Params`, for a light's 16 times
+  over. A number that moves compiles nothing.
 - **Passes that ask nothing of light** (depth, shadows, what is under the pointer) draw with the renderer's own programs (`Item::shader`).
 - **Pictures** a material has take places of the 16 a stage is sure of: a program binds those its material reads and no more
   (`PipeKey::slots`), and one that would need more is refused with a word on it.
 
 | Hook | Place |
 |---|---|
-| `fn light` | `incident_light` (`light.wgsl`): which way a light comes from, and its colour there |
-| `fn shadow` | `light_shadow`, which `find_shadows` calls for every light before any of them is worked out; the material reads `seen_by`. On a lit surface a soft box's is `panel_shadow`, called where its light is |
+| `fn light` | `author_light`, in `incident_light` (`light.wgsl`): which way a light comes from, and its colour there |
+| `fn shadow` | `author_shadow`, in `shaded`: once a light, after `find_shadows` has its shadow. What is left goes to `seen_by`, its colour to `shade_hue` |
 | `fn respond` | `author_respond`, in the loop over lights of `shade_fragment`: soft boxes and a studio's panels are in it too then |
 | `fn bounce` | `author_bounce`, where `shade_fragment` has the light from around with what is near taken off and given back |
 | `fn lighting` | `author_lighting`, at the same place, with every light's shadow found before it |

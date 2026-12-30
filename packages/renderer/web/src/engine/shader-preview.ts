@@ -3,7 +3,7 @@
 // same compile path and draw as a session's, so what an author sees here is
 // what the canvas and an export show.
 
-import { Env, Fog, Graphics3D, Lighting, Mat, Post, resolveStroke, Scene3D } from "@motionscript/core";
+import { Env, Fog, Graphics3D, Light, Lighting, Mat, Post, resolveStroke, Scene3D } from "@motionscript/core";
 import { drawRibbon } from "../adapter/brush/ribbon";
 import { spines } from "../adapter/brush/spine";
 import { loadRendererWasm, WgpuBackend } from "../backend-wgpu";
@@ -128,6 +128,26 @@ fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f        // what goes bac
 fn bounce(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f    // of the light from all around, white where around is 1
 fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f  // of all of it
 `,
+    light: `// Provided to every light:
+struct LightIn {
+    world: vec3f,                       // the point it lights
+    direction: vec3f, distance: f32,    // from there to the light; 0 off for a parallel one
+    local: vec3f,                       // the point as the light sees it: x right, y up, z along where it is aimed
+    color: vec3f,                       // what a spot like it gives there
+    time: f32,
+}
+struct Light { direction: vec3f, color: vec3f, shadow: f32 }
+struct ShadowIn {
+    lit: f32,                           // 0 in full shadow, 1 in none
+    world: vec3f, direction: vec3f, distance: f32, local: vec3f,
+    screen: vec2f, pixel: vec2f, time: f32,
+}
+fn new_light(in: LightIn) -> Light      // that spot's
+
+// You write either, or both:
+fn light(in: LightIn) -> Light          // what gets to a point
+fn shadow(in: ShadowIn) -> vec3f        // what is left of it there
+`,
     volume: `// Provided to every volume:
 struct VolumeIn { world: vec3f, local: vec3f, uvw: vec3f, time: f32 }
 struct Medium { density: f32, albedo: vec3f, emission: vec3f, anisotropy: f32 }
@@ -186,7 +206,7 @@ fn main(@builtin(global_invocation_id) id: vec3u)
 };
 
 /** The scopes a preview draws: 2D's, and 3D's over a small scene of its own. */
-export type ShaderPreviewScope = "fill" | "effect" | "brush" | "surface" | "lighting" | "sky" | "air" | "post";
+export type ShaderPreviewScope = "fill" | "effect" | "brush" | "surface" | "lighting" | "light" | "sky" | "air" | "post";
 
 export interface ShaderPreviewInput {
     scope: ShaderPreviewScope;
@@ -205,7 +225,7 @@ export interface ShaderPreviewInput {
     frame?: "full" | "inset";
     /** The content underneath, cover-fitted, in place of the test pattern (or of nothing, under a fill). */
     image?: ImageBitmap | null;
-    /** Before/after: left of `split × width` shows the content without the shader (a fill, an effect, a lighting, fog, a post pass). */
+    /** Before/after: left of `split × width` shows the content without the shader (a fill, an effect, a lighting, a light, fog, a post pass). */
     split?: number | null;
     /** A fill's, a brush's or a 3D shader's texture (`sample_texture`). */
     texture?: ImageBitmap | null;
@@ -333,7 +353,7 @@ export class ShaderPreview {
             return doc;
         }
         if (input.scope !== "effect") {
-            const draws = ["lighting", "air", "post"].includes(input.scope) ? split : 0;
+            const draws = ["lighting", "light", "air", "post"].includes(input.scope) ? split : 0;
             if (draws > 0) this.scene(doc, root, input, w, h, false);
             this.scene(doc, draws > 0 ? doc.group(root, { clip: { x: draws, y: 0, w: w - draws, h, r: 0 } }) : root, input, w, h, true);
             return doc;
@@ -379,7 +399,7 @@ export class ShaderPreview {
         });
     }
 
-    /** A 3D shader's scene: a surface on a ball, a sky behind a mirror ball, a lighting, fog and a post pass over a still life. */
+    /** A 3D shader's scene: a surface on a ball, a sky behind a mirror ball, a lighting, a light, fog and a post pass over a still life. */
     private scene(doc: Doc, parent: Node, input: ShaderPreviewInput, w: number, h: number, applied: boolean): void {
         const scene = new Scene3D();
         scene.elapsed = input.time;
@@ -406,13 +426,14 @@ export class ShaderPreview {
             g3.sphere({ radius: 0.28, segments: [32, 24], fill: "#ffffff", emission: "#ffe9c4", emissionStrength: 3, position: [-0.2, 0.28, 1.5] });
             if (source !== null) {
                 if (input.scope === "lighting") scene.lighting(Lighting.shader(source, options));
+                else if (input.scope === "light") scene.light(Light.shader(source, { ...options, position: [-3, 5, 3.5], target: [0, 0.4, 0], angle: 40 }));
                 else if (input.scope === "air") scene.fog(Fog.volume(source, { ...options, reach: 24 }));
                 else scene.post([Post.shader(source, options)]);
             }
         }
         scene.draw(g3);
         scene.light({ type: "ambient", intensity: 0.1 });
-        scene.light({ type: "sun", temperature: 5600, intensity: 0.8, orbit: 39, elevation: 48 });
+        if (input.scope !== "light") scene.light({ type: "sun", temperature: 5600, intensity: 0.8, orbit: 39, elevation: 48 });
         scene.light({ type: "sun", color: "#b9ccff", intensity: 0.2, orbit: 219, elevation: 17, shadow: false });
         const images: Record<string, ImageAsset> = texture ? { texture } : {};
         const asset = doc.addScene3D(scene, w, h, { images, surfaces: new Map() });

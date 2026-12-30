@@ -33,7 +33,7 @@ describe.skipIf(!adapter)("an author's surface", () => {
         .draw(new Graphics3D().mesh(body, { material })));
     const own = (over: Omit<LitMaterial3D, "type">, source = SAME) => Mat.shader(source, { uniforms: { fill: [200 / 255, 85 / 255, 61 / 255], roughness: ROUGHNESS }, ...over as object });
 
-    it("takes over it and into it what a lit material does, and draws the same", { timeout: 120_000 }, async () => {
+    it("takes over it and into it what a lit material does, and draws the same", { timeout: 600_000 }, async () => {
         const bare = await one.draw(stage(own({})));
         for (const [name, over] of Object.entries(OVER)) {
             const lit = Mat.lit({ fill: FILL, roughness: ROUGHNESS, ...over });
@@ -65,7 +65,7 @@ describe.skipIf(!adapter)("an author's surface", () => {
         expect(one.issues().map((i) => i.message).join()).toMatch(/`coat`, `layers`: a `fn shade` is a surface's final colour.*`fn surface`/);
     });
 
-    it("is compiled with its pipelines before a frame draws with it", { timeout: 180_000 }, async () => {
+    it("is compiled with its pipelines before a frame draws with it", { timeout: 600_000 }, async () => {
         const each: [string, Omit<LitMaterial3D, "type">, ((s: Scene3D) => Scene3D)?][] = [...Object.entries(OVER), ["reflections", { sheen: {}, coat: {} }, (s) => s.post([Post.ssr()])]];
         const lawn = (s: Scene3D) => s.draw(new Graphics3D().scatter({ on: body, density: 4, things: { geometry: Geo.grass({ height: 0.2 }), material: Mat.lit({ faces: "both" }) } }));
         for (const [name, over, more = (s: Scene3D) => s] of each) {

@@ -3,6 +3,7 @@
 import type { Geometry3D } from "./geometry";
 import { isGpuBufferRef3D, isGpuTextureRef3D, type GpuBufferRef3D, type GpuProgram3D } from "./gpu";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
+import { lightScripts3D } from "./light";
 import type { ScatterMask3D } from "./scatter";
 import type { Scene3D } from "./scene3d";
 import type { Material3D, VolumeMaterial3D } from "./material";
@@ -134,7 +135,10 @@ function walk(
                     else if ("picture" in mask && typeof mask.picture === "string" && mask.picture !== "") texture(mask.picture);
                 });
                 break;
-            // light/camera reference neither.
+            case "light":
+                for (const script of Object.values(lightScripts3D(op.light))) inputs(script);
+                break;
+            // A camera references neither.
         }
     }
 

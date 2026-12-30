@@ -135,10 +135,10 @@ export type {
 
 export type {
     LightData3D, LightType3D,
-    AmbientLight3D, SunLight3D, SkyLight3D, LampLight3D, SpotLight3D, SoftBoxLight3D,
+    AmbientLight3D, SunLight3D, SkyLight3D, LampLight3D, SpotLight3D, SoftBoxLight3D, ShaderLight3D, ShaderShadow3D, StageShaderLight3D,
 } from "./light";
-export { kelvin3D } from "./light";
-/** @internal */ export { fitLight3D, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, sunPlace3D } from "./light";
+export { kelvin3D, Light } from "./light";
+/** @internal */ export { fitLight3D, isParallel3D, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, lightScripts3D, sunPlace3D, wholeLight3D } from "./light";
 
 export { fieldOfView3D, isOrbitCamera3D, lensOf3D, resolveCameraPlacement } from "./camera";
 /** @internal */ export { LENS_DEFAULTS, sensorHeight3D } from "./camera";

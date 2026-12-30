@@ -294,7 +294,8 @@ impl Ahead {
                 }
                 if look.prepass && on(does::INDIRECT) {
                     let lit = on(does::BOUNCE);
-                    out.extend(with(pipe).map(|pipe| plain(pipe.wide(lit))));
+                    let shone = lit && uses(program, user_programs::SHINES);
+                    out.extend(with(pipe).map(|pipe| if shone { draw(pipe.wide(lit)) } else { plain(pipe.wide(lit)) }));
                     if matches!(kind, DrawKind::Mesh) && !look.pipe.lines && *side != Side::Back {
                         out.push(plain(pipe.far_sides()));
                     }
@@ -318,9 +319,10 @@ impl Shared3D {
     pub fn prepare(&self, words: &[u32], programs: &Programs3D) -> Result<(), String> {
         let mut ahead = self.ahead.borrow_mut();
         ahead.user_looks.retain(|u| u.program.strong_count() > 0);
-        let does = read_looks(words, &mut |words, kind, m| {
+        let does = read_looks(words, &mut |given, words, kind, m| {
+            let lights = Uses(given.iter().filter_map(|l| Some((l.clone(), programs.get(&l.program)?.clone()))).collect());
             // Without its program it isn't drawn either.
-            let Ok(scripts) = Scripts::of(&self.device, &m, m.wireframe || matches!(kind, DrawKind::Line(_)), programs) else { return };
+            let Ok(scripts) = Scripts::of(&self.device, &m, m.wireframe || matches!(kind, DrawKind::Line(_)), programs, &lights) else { return };
             if let Some(program) = scripts.map(|s| s.program) {
                 if !ahead.user_looks.iter().any(|u| std::ptr::eq(u.program.as_ptr(), Rc::as_ptr(&program)) && u.words == words) {
                     ahead.user_looks.push(UserLook { words: words.to_vec(), kind, material: m, copies: words.first() == Some(&5), program: Rc::downgrade(&program) });

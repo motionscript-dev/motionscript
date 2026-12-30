@@ -17,7 +17,7 @@ use crate::dfg::{AREA_TABLES, DFG_LUT};
 use crate::geometry::{self, Group, MeshData};
 use crate::passes::{Passes, Present};
 use crate::record::{PassTime, Recorder, Timers};
-use crate::programs::{self as user_programs, GpuPrograms, Programs3D};
+use crate::programs::{self as user_programs, GpuPrograms, Programs3D, Uses};
 use crate::scene::*;
 use crate::scratch::Scratch;
 use crate::within::Within;
@@ -74,7 +74,7 @@ use draws::{Draws, Extent, Item, Redrawn};
 use effects::IdTarget;
 use environment::{EnvPasses, Environments, turned};
 use indirect::{Indirect, IndirectPasses, WideView};
-use lights::Lighting;
+use lights::{Lighting, Written};
 use looks::{BACKGROUND, Look, does};
 use materials::*;
 use meshes::*;
@@ -458,6 +458,7 @@ impl Renderer3D {
         let shot = Eye::of(shot.0, extent.span, shot.1);
         let studio = lights::studio(&scene);
         let lights = scene.lights.clone();
+        lights::keep_written(&mut scene.lights, programs);
         self.too_deep(&scene, &placed);
         self.let_out(&mut scene, programs, &mut placed, studio.len());
         let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
@@ -479,7 +480,8 @@ impl Renderer3D {
             _ if settings.shadow_map_size <= FEW_SAMPLES => shadows::Filter::Few,
             _ => shadows::Filter::Soft,
         };
-        let mut lighting = Lighting::new(&scene, &studio, &self.sample, &shadows::Stage {
+        let written = Written::new(&scene.lights, programs);
+        let mut lighting = Lighting::new(&scene, &written, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
             shot: &shot,
             all: scene.shot.is_some() || mirrors,
@@ -498,7 +500,7 @@ impl Renderer3D {
         self.ensure_shadow_maps(maps as u32 * (1 + twice as u32), if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
-        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);
+        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, &written.uses, background, &mut stats);
         self.sort_particles(encoder, &scene, programs, eye.world);
         let area = inside.filter(|_| !background).and_then(|b| eye.area(b, width, height));
         let users = self.user_draws(&mut draws);
@@ -587,7 +589,7 @@ impl Renderer3D {
             SceneGroups { before_capture: group(plan.capture.unwrap_or(plan.layers)), all: group(plan.layers) }
         };
         self.draw_scene(encoder, &f, &plan, &groups);
-        self.finish(encoder, target, &scene, &f, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs);
+        self.finish(encoder, target, &scene, &f, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs, &written.uses);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);

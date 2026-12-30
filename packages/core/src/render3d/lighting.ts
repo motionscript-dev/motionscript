@@ -1,5 +1,4 @@
-import { lerpUniformRecord, type ShaderUniformRecord } from "@/attributes/shape/shaders/uniforms";
-import { hasSource, shaderOptions, shaderSource3D, type ShaderOptions3D, type ShaderSource3D, type StageShader3D } from "./shader";
+import { lerpScript3D, SCRIPT_FIELDS, script3D, shaderSource3D, type ShaderOptions3D, type ShaderSource3D, type StageShader3D } from "./shader";
 import type { Texture3D } from "./texture";
 
 /** As the real thing: light, shadow, reflections and all a material says of them. */
@@ -54,7 +53,7 @@ export const Lighting = {
 
 /** What each kind takes besides its `type`. */
 const FIELDS: { readonly [K in LightingData3D["type"]]: readonly string[] } = {
-    realistic: [], toon: ["ramp"], unlit: [], shader: ["source", "language", "contract", "uniforms", "textures", "buffers", "shaderId"],
+    realistic: [], toon: ["ramp"], unlit: [], shader: SCRIPT_FIELDS,
 };
 export const LIGHTING_TYPES = Object.keys(FIELDS) as readonly LightingData3D["type"][];
 
@@ -74,13 +73,8 @@ export function lightingIssue3D(value: unknown): string | undefined {
 }
 
 function shaderIssue(value: StageShaderLighting3D): string | undefined {
-    if (!hasSource(value)) return "a shader lighting needs its WGSL `source`, a string.";
-    try {
-        built(value);
-        return undefined;
-    } catch (error) {
-        return (error as Error).message;
-    }
+    const made = script3D("Lighting.shader", value);
+    return typeof made === "string" ? made : undefined;
 }
 
 /** By what was written. */
@@ -88,7 +82,7 @@ const shaders = new WeakMap<object, ShaderLighting3D>();
 
 function built(value: StageShaderLighting3D): ShaderLighting3D {
     let out = shaders.get(value);
-    if (!out) shaders.set(value, (out = Lighting.shader(value.source, shaderOptions(value))));
+    if (!out) shaders.set(value, (out = { type: "shader", ...script3D("Lighting.shader", value) as ShaderSource3D }));
     return out;
 }
 
@@ -100,9 +94,8 @@ export function lightingOf(value: unknown): LightingData3D | undefined {
     return isKind(type) ? value as LightingData3D : undefined;
 }
 
-/** One program's uniforms blend; anything else changes at the end. */
+/** Two of one source blend; anything else changes at the end. */
 export function lerpLighting3D<T extends LightingData3D | undefined>(from: T, to: T, t: number): T {
     if (t >= 1 || from === to) return to;
-    if (from?.type !== "shader" || to?.type !== "shader" || from.source !== to.source) return from;
-    return { ...to, uniforms: lerpUniformRecord((from.uniforms ?? {}) as ShaderUniformRecord, (to.uniforms ?? {}) as ShaderUniformRecord, t) };
+    return from?.type === "shader" && to?.type === "shader" ? lerpScript3D(from, to, t) as T : from;
 }

@@ -36,19 +36,24 @@ pub(super) struct Scripts<'a> {
 
 impl<'a> Scripts<'a> {
     /// None for a material that is all the renderer's; an error where the program of what it is made of isn't there, without which
-    /// nothing is drawn. What else isn't there the renderer does by itself.
-    pub fn of(device: &wgpu::Device, m: &'a MaterialDesc, lines: bool, programs: &Programs3D) -> Result<Option<Scripts<'a>>, ()> {
+    /// nothing is drawn. What else isn't there the renderer does by itself. `lights`: the scripts of what may light it.
+    pub fn of(device: &wgpu::Device, m: &'a MaterialDesc, lines: bool, programs: &Programs3D, lights: &'a Uses) -> Result<Option<Scripts<'a>>, ()> {
         let mut found: Vec<(&'a ShaderUse, Rc<Program3D>)> = Vec::new();
         let mut lit = m.lit(lines);
+        let mut asks = lit || !lines && matches!(m.kind, MaterialKind::Toon | MaterialKind::Shadow);
         if let Some(surface) = &m.surface {
             let program = programs.get(&surface.shader.program).ok_or(())?;
             lit = program.uses(IS_LIT);
+            asks = program.uses(IS_LIT | READS_LIGHTS);
             found.push((&surface.shader, program.clone()));
         }
         if let Some(shader) = m.lighting.as_ref().filter(|_| lit)
             && let Some(program) = programs.get(&shader.program)
         {
             found.push((shader, program.clone()));
+        }
+        if asks {
+            found.extend(lights.0.iter().map(|(shader, program)| (shader, program.clone())));
         }
         let (uses, mut all): (Vec<_>, std::collections::VecDeque<_>) = found.into_iter().unzip();
         Ok(all.pop_front().map(|first| Scripts { program: first.with(device, all.into()), uses }))
@@ -195,11 +200,11 @@ impl Renderer3D {
         let uniform_at = |offset: u64, size: u64| wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: uniforms, offset, size: wgpu::BufferSize::new(size) });
         let uniform = |size: u64| uniform_at(0, size);
         let mut entries = vec![
-            wgpu::BindGroupEntry { binding: 0, resource: uniform(program.source.params_size.max(16) as u64) },
+            wgpu::BindGroupEntry { binding: 0, resource: uniform(program.source.given()) },
             wgpu::BindGroupEntry { binding: 1, resource: uniform(engine_size) },
         ];
         entries.extend(program.parts.iter().zip(&uses[1..]).map(|(part, (_, at))| wgpu::BindGroupEntry { binding: part.params, resource: uniform_at(*at as u64, part.size) }));
-        if matches!(program.source.kind, KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING) {
+        if matches!(program.source.kind, KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT) {
             entries.push(wgpu::BindGroupEntry { binding: 30, resource: order.as_entire_binding() });
         }
         for (binding, slot) in &slots {
@@ -322,13 +327,17 @@ impl Renderer3D {
         users
     }
 
-    /// The uniforms of a shader that runs over a whole target: the buffer, and where its parameters and `engine` lie.
-    pub(super) fn full_uniforms(&self, program: &Program3D, shader: &ShaderUse, engine: &[u8]) -> (wgpu::Buffer, [u32; 2]) {
+    /// The uniforms of a shader that runs over a whole target, with `lights` in it: the buffer, where its parameters and `engine` lie,
+    /// and where each script's do.
+    pub(super) fn full_uniforms<'a>(&self, program: &Program3D, shader: &'a ShaderUse, lights: &'a Uses, engine: &[u8]) -> (wgpu::Buffer, [u32; 2], Vec<(&'a ShaderUse, u32)>) {
         let mut u = UserUniforms::default();
-        let params = u.push(bytemuck::cast_slice(&shader.params), program.source.params_size.max(16) as u64);
+        let params = u.push(bytemuck::cast_slice(&shader.params), program.source.given());
         let at = u.push(engine, engine.len() as u64);
+        let theirs = program.parts.iter().zip(&lights.0).map(|(part, (s, _))| (s, u.push(bytemuck::cast_slice(&s.params), part.size)));
+        let mut uses: Vec<(&ShaderUse, u32)> = std::iter::once((shader, 0)).chain(theirs).collect();
         let slice = self.scratch.push(&u.data);
-        (slice.buffer, [slice.offset + params, slice.offset + at])
+        uses[1..].iter_mut().for_each(|(_, at)| *at += slice.offset);
+        (slice.buffer, [slice.offset + params, slice.offset + at], uses)
     }
 
     /// Orders what the scene's sorted particles draw, back to front, into each one's own buffer.

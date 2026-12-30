@@ -4,7 +4,7 @@
 
 use crate::parts::{self, joined, Part};
 use crate::trimmed::{trimmed, Modules};
-use crate::scene::{GpuProgramDesc, Over, PassDesc, PassInput, ResourceDesc, ResourceRef};
+use crate::scene::{GpuProgramDesc, Over, PassDesc, PassInput, ResourceDesc, ResourceRef, ShaderUse};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -22,6 +22,11 @@ pub const DISCARDS: u32 = 64;
 pub const RESPONDS: u32 = 128;
 pub const BOUNCES: u32 = 256;
 pub const RELIGHTS: u32 = 512;
+/// What a light gives, and what is left of it in its shadow.
+pub const SHINES: u32 = 1024;
+pub const SHADES: u32 = 2048;
+/// It asks about the scene's lights itself.
+pub const READS_LIGHTS: u32 = 4096;
 
 pub const KIND_SURFACE: u32 = 2;
 pub const KIND_SKY: u32 = 3;
@@ -34,6 +39,7 @@ pub const KIND_VOLUME: u32 = 9;
 pub const KIND_AIR: u32 = 10;
 // 11 is a brush.
 pub const KIND_LIGHTING: u32 = 12;
+pub const KIND_LIGHT: u32 = 13;
 
 pub const FORMATS: [&str; 4] = ["rgba16float", "r32float", "rgba32float", "rgba8unorm"];
 
@@ -103,8 +109,59 @@ pub struct ProgramSource {
 }
 
 impl ProgramSource {
+    /// What is bound as its uniforms: its `Params`, or for a script that has a clock of its own beside it, that and them as many
+    /// times over as it has uses at once (`Uses`).
+    pub(crate) fn given(&self) -> u64 {
+        match uses_at_once(self.kind) {
+            0 => self.params_size.max(16) as u64,
+            n => n as u64 * self.each(),
+        }
+    }
+
+    fn each(&self) -> u64 {
+        16 + self.params_size.max(16).next_multiple_of(16) as u64
+    }
+
     fn array(&self, name: &str) -> Option<&ArrayLayout> {
         self.arrays.iter().find(|a| a.name == name)
+    }
+}
+
+/// How many of its uses a script of this `kind` answers for in one draw, each with values and a clock of its own; 0 for one that is
+/// drawn with, whose clock is the draw's.
+pub fn uses_at_once(kind: u32) -> u32 {
+    match kind {
+        KIND_LIGHTING => 1,
+        KIND_LIGHT => 16,
+        _ => 0,
+    }
+}
+
+/// Scripts that answer for many things of a scene: each once, with the values of all that have it.
+#[derive(Default)]
+pub(crate) struct Uses(pub Vec<(ShaderUse, Rc<Program3D>)>);
+
+impl Uses {
+    /// Which script `shader` is, and where in it its values are.
+    pub fn add(&mut self, shader: &ShaderUse, program: &Rc<Program3D>) -> (usize, usize) {
+        let each = program.source.each() as usize / 4;
+        let mut words = shader.params.clone();
+        words.resize(each, 0);
+        let most = uses_at_once(program.source.kind) as usize * each;
+        for (i, (there, _)) in self.0.iter_mut().enumerate() {
+            if there.program != shader.program || there.textures != shader.textures || there.buffers != shader.buffers {
+                continue;
+            }
+            if let Some(at) = there.params.chunks(each).position(|given| given == words) {
+                return (i, at);
+            }
+            if there.params.len() < most {
+                there.params.extend(words);
+                return (i, there.params.len() / each - 1);
+            }
+        }
+        self.0.push((ShaderUse { params: words, ..shader.clone() }, program.clone()));
+        (self.0.len() - 1, 0)
     }
 }
 
@@ -179,7 +236,7 @@ impl Program3D {
             )),
             KIND_ELEMENT => entries.push(storage(2, false)),
             // Instances in sorted order (`g3.particles`).
-            KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING => entries.push(storage(30, true)),
+            KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT => entries.push(storage(30, true)),
             _ => {}
         }
         for part in &parts {
@@ -287,6 +344,7 @@ impl Program3D {
             KIND_VOLUME => "volume",
             KIND_AIR => "air",
             KIND_LIGHTING => "lighting",
+            KIND_LIGHT => "light",
             _ => "surface",
         };
         let why = why.split_whitespace().collect::<Vec<_>>().join(" ");

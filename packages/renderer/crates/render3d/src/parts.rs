@@ -1,36 +1,51 @@
 //! Programs made of several scripts. Each script compiles alone, as one whole program; where a material draws with more than one, the
 //! first's module takes in what is each other's own, renamed so that none meets another's names, with its bindings after theirs.
 
-use crate::programs::{BOUNCES, Binding, ProgramSource, RELIGHTS, RESPONDS};
+use crate::programs::{BOUNCES, Binding, ProgramSource, RELIGHTS, RESPONDS, SHADES, SHINES};
 use crate::trimmed::{Token, Tokens};
 
 /// Where a script's module goes over from what is the same in every one of its kind to what is its own.
 pub const OWN: &str = "// ── its own ──\n";
 
-/// Steps of the mesh module an author's script answers for (`shaders/mesh/author.wgsl`): in which scripts, what the step is given,
-/// and what of it is handed on. A script has it as `ms_own_<name>`.
-const STEPS: [(u32, &str, &str, &str); 4] = [
-    (
-        RESPONDS | BOUNCES | RELIGHTS,
-        "here",
-        "(in: ms_VsOut, face: vec3f, n: vec3f, diffuse: vec4f, roughness: f32, metalness: f32, emission: vec3f, front: bool)",
-        "(in, face, n, diffuse, roughness, metalness, emission, front)",
-    ),
-    (RESPONDS, "respond", "(light: ms_Incident, seen: f32) -> vec3f", "(light, seen)"),
-    (BOUNCES, "bounce", "(light: vec3f) -> vec3f", "(light)"),
-    (RELIGHTS, "lighting", "(around: vec3f) -> vec3f", "(around)"),
+/// A step of the mesh module an author's script answers for (`shaders/mesh/author.wgsl`), which has it as `ms_own_<name>`.
+struct Step {
+    /// The scripts that do.
+    of: u32,
+    name: &'static str,
+    /// What the step is given, and what of it is handed on.
+    given: &'static str,
+    on: &'static str,
+    /// Where many scripts may answer: which of them is asked, from 1 on, and what it is without one.
+    which: Option<(&'static str, &'static str)>,
+}
+
+const STEPS: [Step; 6] = [
+    Step {
+        of: RESPONDS | BOUNCES | RELIGHTS,
+        name: "here",
+        given: "(in: ms_VsOut, face: vec3f, n: vec3f, diffuse: vec4f, roughness: f32, metalness: f32, emission: vec3f, front: bool)",
+        on: "(in, face, n, diffuse, roughness, metalness, emission, front)",
+        which: None,
+    },
+    Step { of: RESPONDS, name: "respond", given: "(light: ms_Incident, seen: f32) -> vec3f", on: "(light, seen)", which: None },
+    Step { of: BOUNCES, name: "bounce", given: "(light: vec3f) -> vec3f", on: "(light)", which: None },
+    Step { of: RELIGHTS, name: "lighting", given: "(around: vec3f) -> vec3f", on: "(around)", which: None },
+    Step { of: SHINES, name: "light", given: "(light: ms_LightU, p: vec3f, ours: ms_Incident) -> ms_Incident", on: "(light, p, ours)", which: Some(("light.info.z", "ours")) },
+    Step { of: SHADES, name: "shadow", given: "(light: ms_LightU, p: vec3f, frag: vec2f, seen: f32) -> vec3f", on: "(light, p, frag, seen)", which: Some(("light.info.w", "vec3f(seen)")) },
 ];
+/// Those of one kind that are counted together.
+const COUNTED: [u32; 1] = [SHINES | SHADES];
 
 /// The mesh module's switches for what scripts of these `uses` answer for.
-pub(crate) fn told(uses: u32) -> [(&'static str, bool); 3] {
-    [("RESPONDS", RESPONDS | RELIGHTS), ("BOUNCES", BOUNCES | RELIGHTS), ("RELIT", RELIGHTS)].map(|(name, of)| (name, uses & of != 0))
+pub(crate) fn told(uses: u32) -> [(&'static str, bool); 5] {
+    [("RESPONDS", RESPONDS | RELIGHTS), ("BOUNCES", BOUNCES | RELIGHTS), ("RELIT", RELIGHTS), ("SHINES", SHINES), ("SHADES", SHADES)].map(|(name, of)| (name, uses & of != 0))
 }
 
 /// `base` with the steps `scripts` answer for (what each uses, and what its names begin with) handed to them.
 pub fn handed(base: &str, scripts: &[(u32, &str)]) -> String {
     let theirs = |of: u32| scripts.iter().find(move |s| s.0 & of != 0);
     let tokens = Tokens::of(base);
-    let names: Vec<String> = STEPS.iter().filter(|s| theirs(s.0).is_some()).map(|s| format!("ms_author_{}", s.1)).collect();
+    let names: Vec<String> = STEPS.iter().filter(|s| theirs(s.of).is_some()).map(|s| format!("ms_author_{}", s.name)).collect();
     // A step stands on lines of its own.
     let mut out = String::with_capacity(base.len());
     let mut from = 0;
@@ -44,11 +59,21 @@ pub fn handed(base: &str, scripts: &[(u32, &str)]) -> String {
     if !out.ends_with('\n') {
         out.push('\n');
     }
-    for (of, name, given, on) in STEPS {
-        if let Some((_, prefix)) = theirs(of) {
+    for Step { of, name, given, on, which } in STEPS {
+        let Some((_, prefix)) = theirs(of) else { continue };
+        let Some((which, without)) = which else {
             let back = if given.contains("->") { "return " } else { "" };
             out.push_str(&format!("fn ms_author_{name}{given} {{ {back}{prefix}ms_own_{name}{on}; }}\n"));
+            continue;
+        };
+        let counted = COUNTED.into_iter().find(|c| c & of != 0).unwrap_or(of);
+        out.push_str(&format!("fn ms_author_{name}{given} {{\n    let which = u32({which});\n"));
+        for (i, (uses, prefix)) in scripts.iter().filter(|s| s.0 & counted != 0).enumerate() {
+            if uses & of != 0 {
+                out.push_str(&format!("    if (which == {}u) {{ return {prefix}ms_own_{name}{on}; }}\n", i + 1));
+            }
         }
+        out.push_str(&format!("    return {without};\n}}\n"));
     }
     out
 }
@@ -87,7 +112,7 @@ pub fn joined(first: &ProgramSource, rest: &[&ProgramSource]) -> (ProgramSource,
             }
         }
         let bindings = source.bindings.iter().zip(&numbers[1..]).map(|(b, (_, at))| Binding { binding: *at, ..b.clone() }).collect();
-        parts.push(Part { params: numbers[0].1, size: source.params_size.max(16) as u64, bindings });
+        parts.push(Part { params: numbers[0].1, size: source.given(), bindings });
     }
     let uses = scripts.iter().fold(0, |all, s| all | s.0);
     (ProgramSource { wgsl: heads + &wgsl, uses, ..first.clone() }, parts)

@@ -14,3 +14,5 @@ a number that moves compiles nothing, and a scene without a script draws and cos
   `fn bounce` of the light from all around, and `fn lighting` of all of it.
 - `Mat.shader` with a `fn surface` takes `layers`, `sheen`, `brushed`, `film`, `subsurface`, `strength`, `environment` and a `mirror` with an `amount`
   beside its `coat` and `glass`, as a lit material does. Two of one source blend in a tween, their uniforms too.
+- `Light.shader(SOURCE, { position, intensity, … })` in a stage's `lights`: `fn light` is what gets to a point, `fn shadow` what is left of it in
+  the shadow. A light's `shadow` takes a script of the second kind too.

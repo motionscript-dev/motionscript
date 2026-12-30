@@ -78,6 +78,21 @@ describe("3D user shaders", () => {
         expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
     });
 
+    it("shine by themselves", async () => {
+        const plane = probe((g3) => g3.plane({ width: 4, height: 4, fill: "#ffffff", roughness: 1 }));
+        const source = "struct Params { tint: vec3f }\nfn light(in: LightIn) -> Light { var l = new_light(in); l.color = u.tint; return l; }";
+        const lit = (light: object) => open(plane, { environment: null, lights: [light] });
+        const red = await lit({ type: "shader", source, position: [0, 0, 4], uniforms: { tint: [1, 0, 0] } });
+        const [r, g, b] = middle(await red.frame(0));
+        expect(r).toBeGreaterThan(100);
+        expect(Math.max(g, b)).toBeLessThan(r / 2);
+        expect(red.issues).toEqual([]);
+        const wrong = await lit({ type: "shader", source: source.replace("u.tint", "u.tnt"), position: [0, 0, 4] });
+        const dark = middle(await wrong.frame(0));
+        expect(Math.max(...dark)).toBeLessThan(40);
+        expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
+    });
+
     it("move vertices", async () => {
         const moved = await open(probe((g3) => g3.plane({ width: 1, height: 1, material: Mat.shader("fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position.x += 50.0; return v; }\nfn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0); }", { reach: 50 }) })));
         expect(middle(await moved.frame(0))).toEqual([0x10, 0x14, 0x18]);

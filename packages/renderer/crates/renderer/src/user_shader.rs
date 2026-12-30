@@ -706,7 +706,7 @@ fn chain(e: &dyn std::error::Error) -> String {
 /// `struct Params`, as the uniform `u` lays it out.
 fn reflect(module: &naga::Module) -> Result<(Vec<Field>, u32), String> {
     let gctx = module.to_ctx();
-    let Some((_, var)) = module.global_variables.iter().find(|(_, v)| v.name.as_deref() == Some("u") && v.space == AddressSpace::Uniform) else {
+    let Some((_, var)) = module.global_variables.iter().find(|(_, v)| v.name.as_deref() == Some("u") && matches!(v.space, AddressSpace::Uniform | AddressSpace::Private)) else {
         return Ok((Vec::new(), 0));
     };
     let ty = &module.types[var.ty];
@@ -779,7 +779,7 @@ fn checkable(wgsl: &str) -> std::borrow::Cow<'_, str> {
     if !wgsl.contains("fn ms_fs_main(") || wgsl.contains("fn ms_fs_post(") {
         return wgsl.into();
     }
-    ms_render3d::trimmed::checkable(wgsl, AUTHORS, &["ms_vs_main", "ms_fs_main", "ms_own_here", "ms_own_respond", "ms_own_bounce", "ms_own_lighting"]).into()
+    ms_render3d::trimmed::checkable(wgsl, AUTHORS, &["ms_vs_main", "ms_fs_main", "ms_own_here", "ms_own_respond", "ms_own_bounce", "ms_own_lighting", "ms_own_light", "ms_own_shadow"]).into()
 }
 
 /// A compile result as the JSON `validate_shader` returns.

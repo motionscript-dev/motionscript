@@ -200,10 +200,11 @@ impl Renderer3D {
             let light = scene.lights[whole].clone();
             let mut before = 0.0;
             for level in &kept {
-                scene.lights.push(Light { color: light.color * (level - before), ..light.clone() });
+                scene.lights.push(Light { color: light.color * (level - before), share: level - before, ..light.clone() });
                 before = *level;
             }
             scene.lights[whole].color *= 1.0 - last;
+            scene.lights[whole].share = 1.0 - last;
             count += kept.len();
             casting += kept.len();
         }

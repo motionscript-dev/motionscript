@@ -9,14 +9,17 @@ const MAX_LIGHTS: u32 = 16u;
 
 struct LightU {
     // x kind (0 ambient, 1 hemisphere, 2 directional, 3 point, 4 spot, 5 area, 6 a studio's panel), y shadow slot or -1
-    // (area: position = centre, direction = half width, ground = half height)
+    // (area: position = centre, direction = half width, ground = half height), z and w by which of the scene's light scripts it is,
+    // and its shadow looks, from 1 on
     info: vec4<f32>,
+    // w: where that script has its values
     color: vec4<f32>,
+    // w: the same of its shadow's; of a sun, a lamp and a spot xyz is up where it is aimed
     ground: vec4<f32>,
     // world position (point, spot), or the direction towards the light (directional,
     // hemisphere; normalized)
     position: vec4<f32>,
-    // spot: normalized direction from target to light
+    // spot: normalized direction from target to light; w: how much of a light it is, where one was made two (`let_out`)
     direction: vec4<f32>,
     // distance, the nearest it gets brighter to (squared), coneCos, penumbraCos
     params: vec4<f32>,

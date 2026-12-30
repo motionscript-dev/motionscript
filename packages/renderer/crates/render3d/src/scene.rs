@@ -12,7 +12,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 29;
+pub const VERSION: u32 = 30;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -112,6 +112,14 @@ pub struct ShaderUse {
     pub params: Vec<u32>,
     pub textures: Vec<TextureUse>,
     pub buffers: Vec<Option<ResourceRef>>,
+}
+
+impl ShaderUse {
+    /// With its clock before its values, for a script that isn't the draw's own (`programs::uses_at_once`).
+    pub(crate) fn timed(mut self) -> ShaderUse {
+        self.params.splice(0..0, [self.time.to_bits(), 0, 0, 0]);
+        self
+    }
 }
 
 /// An environment, and how it is seen.
@@ -420,6 +428,11 @@ pub struct Light {
     /// `halfWidth`/`halfHeight`, rotation only).
     pub half_width: Vec3,
     pub half_height: Vec3,
+    /// An author's `fn light`, and `fn shadow` of its shadow.
+    pub script: Option<ShaderUse>,
+    pub shade: Option<ShaderUse>,
+    /// How much of the light that was written this is.
+    pub share: f32,
 }
 
 impl Light {
@@ -439,6 +452,9 @@ impl Light {
             size: 0.53,
             half_width: Vec3::ZERO,
             half_height: Vec3::ZERO,
+            script: None,
+            shade: None,
+            share: 1.0,
         }
     }
 }
@@ -1097,9 +1113,11 @@ struct Frame {
 
 /// Decodes a scene stream (see `docs-3d-renderer.md`).
 /// What is going to be drawn (`Shared3D::prepare`): each kind of drawable with a material, and what the frame does with them all.
-pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[u32], DrawKind, MaterialDesc)) -> Result<u32, String> {
+/// `lights`: the scripts of the scene's lights, in the order a frame has them.
+pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32], DrawKind, MaterialDesc)) -> Result<u32, String> {
     let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
     let does = r.u()?;
+    let lights = r.list(|r| Ok(read_shader(r)?.timed()))?;
     for _ in 0..r.u()? {
         let from = r.i;
         let kind = match r.u()? {
@@ -1113,7 +1131,7 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[u32], DrawKind, M
             k => return Err(format!("look {k}")),
         };
         let material = read_material(&mut r)?;
-        each(&words[from..r.i], kind, material);
+        each(&lights, &words[from..r.i], kind, material);
     }
     Ok(does)
 }
@@ -1204,6 +1222,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let (distance, angle, penumbra) = (r.f()?, r.f()?, r.f()?);
                 let casts = r.u()? != 0;
                 let (size, width, height) = (r.f()?, r.f()?, r.f()?);
+                let mut written = || Ok::<_, String>(if r.u()? != 0 { Some(read_shader(&mut r)?.timed()) } else { None });
+                let (script, shade) = (written()?, written()?);
                 if !top.1 {
                     continue;
                 }
@@ -1253,6 +1273,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     },
                     half_width: facing * Vec3::new(width * 0.5, 0.0, 0.0),
                     half_height: facing * Vec3::new(0.0, height * 0.5, 0.0),
+                    script,
+                    shade,
+                    share: 1.0,
                 });
             }
             4 => {
