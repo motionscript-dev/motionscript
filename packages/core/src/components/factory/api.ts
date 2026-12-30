@@ -321,7 +321,20 @@ export interface NodeView<out E extends Element = Element> {
     /** As its own fields read it: a reference entry of its own is a view of that node from where it stands. */
     readonly state: Values<StateOfElement<E>>;
     readonly size: Size2D;
-    /** Where it stands in the reader's own frame (y up from the reader's centre): offset, turn and scale. */
+    /**
+     * A point of yours, as a point on this node: `[x, y, z]` in 3D, `{ x, y }` in 2D (y up from the centre), and the answer
+     * in the same form. It counts where both stand now, their turn and scale and those of every group around them.
+     * `null` where there is no answer: the two are in different 3D scenes, or one is 2D and the other 3D, or this
+     * node is scaled to nothing. Read it in `render`: what places you (`x`, `position`) cannot ask, as the answer depends on it.
+     */
+    fromHere(point: readonly [number, number, number]): [number, number, number] | null;
+    fromHere(point: Vector3): Vector3 | null;
+    fromHere(point: Vector2): Vector2 | null;
+    /** A point on this node, as a point of yours: the way back from {@link fromHere}. Its centre is `[0, 0, 0]`, or `{ x: 0, y: 0 }`. `null` as there, and where you are scaled to nothing. */
+    toHere(point: readonly [number, number, number]): [number, number, number] | null;
+    toHere(point: Vector3): Vector3 | null;
+    toHere(point: Vector2): Vector2 | null;
+    /** @deprecated Use `toHere` and `fromHere`, which work in 3D too. Remove in 3.0.0. */
     readonly frame: NodeFrame;
 }
 

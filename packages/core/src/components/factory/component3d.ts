@@ -5,9 +5,10 @@ import type { Node } from "@/components/trees/node/node";
 import { didYouMean } from "@/util/nearest-word";
 import { propEvolutionOf } from "@/document/prop-evolution";
 import { extentAxisOf, Node3D, type Axis3D, type ChildSpace3D, type InsideBox3D } from "@/components/trees/three/node3d";
-import type { CameraData3D } from "@/render3d/camera";
+import { cameraMatrix4, type CameraData3D } from "@/render3d/camera";
 import type { Graphics3D } from "@/render3d/graphics3d";
 import type { LightData3D } from "@/render3d/light";
+import { identity4, type Matrix4 } from "@/render3d/matrix4";
 import type { Scene3D } from "@/render3d/scene3d";
 import type { RenderContext3D as SceneTarget } from "@/render3d/render-context3d";
 import type { EnvironmentData3D, FogData3D } from "@/render3d/scene-settings";
@@ -19,7 +20,7 @@ import type {
 } from "@/components/factory/api";
 import { componentBase, finishComponent, lowering, type CoreSpec } from "@/components/factory/factory";
 import type { TypeDef } from "@/components/factory/type-def";
-import { childView, setKeyLookup } from "@/components/factory/views";
+import { childView, reading, setKeyLookup } from "@/components/factory/views";
 
 setKeyLookup((n) => getNodeDescriptor(n.constructor as new () => object)?.key);
 
@@ -34,6 +35,8 @@ class RenderContext3DImpl implements RenderContext3D {
     target: SceneTarget | null = null;
     /** Set when `render` asks for a camera: such a node is no group, and stands its camera instead. */
     camera3D = false;
+    /** The camera the last `render` asked for. */
+    lastCamera: CameraData3D | null = null;
     environment3D: EnvironmentData3D | null = null;
     declaring = false;
 
@@ -53,7 +56,8 @@ class RenderContext3DImpl implements RenderContext3D {
 
     camera(camera: CameraData3D): void {
         this.camera3D = true;
-        this.target?.camera({ ...this.host._ownTransform(), ...camera } as CameraData3D);
+        this.lastCamera = { ...this.host._ownTransform(), ...camera } as CameraData3D;
+        this.target?.camera(this.lastCamera);
     }
 
     fog(fog: FogData3D | Color | null): void {
@@ -112,7 +116,7 @@ export function component3d<
             const c = this._ctx3d;
             c.target = ctx;
             try {
-                s.render(c, this._view as never);
+                reading(() => s.render!(c, this._view as never));
             } finally {
                 c.target = null;
             }
@@ -135,6 +139,28 @@ export function component3d<
                 this._isCamera = c.camera3D;
             }
             return this._isCamera;
+        }
+
+        declare _askedForCamera: boolean | undefined;
+
+        /** A camera stands where what it renders puts it (an orbit round its target), not where its node is. */
+        override _standsAt(): Matrix4 | null {
+            if (!this._rendersCamera()) return super._standsAt();
+            // Two cameras that each stand by the other stand nowhere.
+            if (this._askedForCamera) return null;
+            this._askedForCamera = true;
+            const c = this._ctx3d, target = c.target;
+            c.target = null;
+            c.lastCamera = null;
+            try {
+                reading(() => s.render?.(c, this._view as never));
+                return c.lastCamera && cameraMatrix4(c.lastCamera, this.parent instanceof Node3D ? this.parent._sceneMatrix() : identity4());
+            } catch {
+                return null; // Said where it draws.
+            } finally {
+                c.target = target;
+                this._askedForCamera = false;
+            }
         }
 
         _ownTransform(): Transform3D {

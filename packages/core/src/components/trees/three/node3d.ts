@@ -10,6 +10,7 @@ import type { RenderContext3D } from "@/render3d/render-context3d";
 import { Scene3D } from "@/render3d/scene3d";
 import { declare3DResources } from "@/render3d/tracking";
 import type { AssetScope } from "@/assets/scope";
+import { multiply4, transformMatrix4, type Matrix4 } from "@/render3d/matrix4";
 import type { Shadow3D, Transform3D } from "@/render3d/transform";
 import { Node, type NodeConfig, type NodeDimension, type NodeProps } from "@/components/trees/node/node";
 import type { Command, CommandArgs } from "@/tween/command";
@@ -296,6 +297,24 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
     /** The transform on this node's *group* (the scope its children nest in); defaults to its own placement. A camera answers identity and places itself instead: three aims a camera's -Z at `lookAt` but a plain group's +Z, so the group transform would point the shot backwards. */
     protected groupTransform(): Transform3D {
         return this.transform3D();
+    }
+
+    /** @internal From the space this node draws in to its scene's: every transform from the viewport down to it, read live. */
+    _sceneMatrix(): Matrix4 {
+        const above = this.parent instanceof Node3D ? this.parent._sceneMatrix() : null;
+        const own = transformMatrix4(this.groupTransform(), above);
+        return above ? multiply4(above, own) : own;
+    }
+
+    /** @internal From this node's own space to its scene's, for another node to find it by. A camera draws in its parent's space but stands somewhere of its own. `null` when that cannot be told. */
+    _standsAt(): Matrix4 | null {
+        return this._sceneMatrix();
+    }
+
+    /** @internal What holds the scene this node is in: two nodes with the same one can find each other. */
+    _sceneHolder(): Node {
+        const parent = this.parent;
+        return parent instanceof Node3D ? parent._sceneHolder() : parent ?? this;
     }
 
     /** Draws this node's own contribution (a `ctx.draw(...)` for geometry, `ctx.light(...)` for a light, nothing for a plain {@link Group3D}); children are recorded after it, nested inside its transform. */

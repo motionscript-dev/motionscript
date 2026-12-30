@@ -1,4 +1,5 @@
 import { fitting3D, misfit3D, numberFit, POINT, shown3D, type Fit3D, type Fits3D } from "./fits3d";
+import { applyMatrix4, lookAtRotation4, multiply4, transformMatrix4, translation4, type Matrix4 } from "./matrix4";
 import type { Transform3D } from "./transform";
 import { resolveVector3, type Vector3, type Vector3Input } from "./vector3";
 
@@ -147,4 +148,25 @@ export function resolveCameraPlacement(camera: CameraData3D): {
 
 function clamp(value: number, low: number, high: number): number {
     return value < low ? low : value > high ? high : value;
+}
+
+/**
+ * `lookAt` takes the camera branch of three's `Object3D.lookAt` (-Z at the target, where every other node aims
+ * +Z), resolved against the camera's world position so a camera in an animated rig points where the author
+ * said. See {@link lookAtRotation4}.
+ *
+ * The polar placement (`target`/`orbit`/`elevation`/`distance`) comes from {@link resolveCameraPlacement}, the
+ * same call the renderer makes: two derivations of "where is the camera" could disagree, and a gizmo drawn
+ * against a camera nobody renders is worse than none.
+ */
+/** @internal */
+export function cameraMatrix4(descriptor: CameraData3D, parent: Matrix4): Matrix4 {
+    const placement = resolveCameraPlacement(descriptor);
+
+    if (placement.lookAt === undefined) {
+        return multiply4(parent, transformMatrix4({ ...descriptor, position: placement.position }, parent));
+    }
+    const placed = applyMatrix4(parent, placement.position);
+    const origin: Vector3 = { x: placed.x, y: placed.y, z: placed.z };
+    return multiply4(translation4(origin), lookAtRotation4(origin, placement.lookAt));
 }

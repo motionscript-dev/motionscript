@@ -3,7 +3,7 @@ import { Node3D, parentPlacementOf } from "@/components/trees/three/node3d";
 import type { Node2D } from "@/components/trees/2d/node2d";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { applyToPoint, invert, type Matrix2D } from "@/attributes/layout/matrix2d";
-import { fieldOfView3D, resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
+import { cameraMatrix4, fieldOfView3D, type CameraData3D } from "@/render3d/camera";
 import type { Scene3D, Scene3DOp } from "@/render3d/scene3d";
 import type { Transform3D } from "@/render3d/transform";
 import {
@@ -501,26 +501,6 @@ function receivesShadowOnly(op: Scene3DOp): boolean {
     if (!("material" in op)) return false;
     const materials = [op.material, ...("parts" in op ? Object.values(op.parts ?? {}) : [])];
     return materials.length > 0 && materials.every((material) => material.type === "shadow");
-}
-
-/**
- * `lookAt` takes the camera branch of three's `Object3D.lookAt` (-Z at the target, where every other node aims
- * +Z), resolved against the camera's world position so a camera in an animated rig points where the author
- * said. See {@link lookAtRotation4}.
- *
- * The polar placement (`target`/`orbit`/`elevation`/`distance`) comes from {@link resolveCameraPlacement}, the
- * same call the renderer makes: two derivations of "where is the camera" could disagree, and a gizmo drawn
- * against a camera nobody renders is worse than none.
- */
-function cameraMatrix4(descriptor: CameraData3D, parent: Matrix4): Matrix4 {
-    const placement = resolveCameraPlacement(descriptor);
-
-    if (placement.lookAt === undefined) {
-        return multiply4(parent, transformMatrix4({ ...descriptor, position: placement.position }, parent));
-    }
-    const placed = applyMatrix4(parent, placement.position);
-    const origin: Vector3 = { x: placed.x, y: placed.y, z: placed.z };
-    return multiply4(translation4(origin), lookAtRotation4(origin, placement.lookAt));
 }
 
 /**

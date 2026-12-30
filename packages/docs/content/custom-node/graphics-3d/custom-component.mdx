@@ -157,6 +157,61 @@ export const Water = component3d({
 * **The built-in `Box3D` and `Plane3D`** take `'fill'` for their `width`, `height` and `depth`.
 * **Animating into it.** `to({ width: 'fill' })` moves from the current number to the live size and fills from there on; a number written later stops it filling.
 
+## Standing on another object
+
+A hill, a deck or a table is only as useful as what stands on it. There are two ways to put something there, and both keep it there while either one moves.
+
+**Inside it.** `space` says what coordinates a component's children are placed in. Here a child's `y` is counted from the ground under it, so a stone with `y: 0` lies on the hill wherever `x` and `z` put it:
+
+```ts
+// The ground at a point, for the mesh and for what stands on it.
+const height = (x: number, z: number) => 0.5 * Math.sin(x * 0.9) * Math.cos(z * 0.7);
+
+export const Land = component3d({
+  key: 'land',
+  space: () => ({ toLocal: (x, y, z) => ({ x, y: y + height(x, z), z }) }),
+  render: (ctx) => ctx.draw(new Graphics3D().mesh(LAND, { fill: '#7d9a5b' })),
+});
+
+const LAND = Geo.parametric({
+  segments: 96,
+  vertex: (u, v) => {
+    const x = (u - 0.5) * 10, z = (v - 0.5) * 10;
+    return [x, height(x, z), z];
+  },
+  changes: [],
+});
+```
+
+`space` sets a child's position only: it does not lean with the slope, and keeps its own turn and size. It is for the component's direct children, and it is read on every frame, so a `height` that uses an entry of the component moves them as that entry animates.
+
+**Beside it.** Something that is not a child of the land, such as a post in another group or a boat that sails from one place to the next, holds the land in a `Types.nodeRef()` entry and asks it:
+
+```ts
+export const Post = component3d({
+  key: 'post',
+  state: { on: Types.nodeRef() },
+  render: (ctx, s) => {
+    const at = s.on?.fromHere([0, 0, 0]);           // where I am, on the land
+    if (!s.on || !at) return;
+    const [x, , z] = at;
+    const foot = s.on.toHere([x, height(x, z), z]);  // the ground there, for me
+    if (foot) ctx.draw(new Graphics3D().cylinder({ radius: 0.06, height: 1, position: [foot[0], foot[1] + 0.5, foot[2]] }));
+  },
+});
+```
+
+```ts
+{ id: 'hill', type: 'land', parentId: 'view', layerOrder: 0, props: { rotationZ: 8 } },
+{ id: 'gate', type: 'post', parentId: 'view', layerOrder: 1, props: { x: 2, on: 'hill' } },
+```
+
+`height` is the land's own function. A project's component imports only its own files, so the post's file has a copy; components published together in a package can import one. If the land has entries that shape it, read them off `s.on.state` and pass them in.
+
+The land can be moved, turned, scaled or inside a group, and so can the post. `fromHere` and `toHere` answer `null` when there is no such place, as when the two are in different 3D canvases, so a component decides what it does then.
+
+Ask in `render`. What places a node, its `x` or `position`, cannot ask: the answer depends on where the node stands.
+
 ## Making it yours
 
 * **Give it only the entries someone will set.** A number nobody changes is a constant in the source.

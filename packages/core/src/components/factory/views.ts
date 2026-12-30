@@ -16,7 +16,10 @@ import type { MaskOptions } from "@/attributes/mask/mask";
 import type { ChildBoundsMode } from "@/components/trees/2d/group-bounds";
 import type { SpaceCamera } from "@/attributes/layout/space3d";
 import type { TextStyle } from "@/attributes/text/types";
-import { translation, type Matrix2D } from "@/attributes/layout/matrix2d";
+import type { Vector2 } from "@/attributes/layout/vector2";
+import { applyToPoint, translation, type Matrix2D } from "@/attributes/layout/matrix2d";
+import { applyMatrix4, invert4, multiply4, type Matrix4 } from "@/render3d/matrix4";
+import type { Vector3 } from "@/render3d/vector3";
 import { worldAnchors } from "@/components/trees/2d/node-transform";
 import type { MergePaint, RepeatCopy, ChildView, Clock, Component, Element, FontSpec, Max, Measurer, NodeFrame, NodeView, Piece, RenderContext2D, TileAxis } from "@/components/factory/api";
 import { clipOf } from "@/components/factory/clip-of";
@@ -178,6 +181,23 @@ const nodeViews = new WeakMap<Node, WeakMap<Node, NodeViewImpl>>();
 
 const NO_FRAME: NodeFrame = { x: 0, y: 0, rotation: 0, scale: 1 };
 
+/** Which 3D `render` is running, `0` for none: while one does nothing moves, so how two nodes stand to each other is worked out once in it. */
+let renderNow = 0;
+let renders = 0;
+
+/** Run a 3D component's `render`. */
+export function reading(render: () => void): void {
+    const outer = renderNow;
+    renderNow = ++renders;
+    try {
+        render();
+    } finally {
+        renderNow = outer;
+    }
+}
+
+type Point = Vector2 | Vector3 | readonly number[];
+
 /** A node outside a component's own children (an ancestor, a referenced node), as one reader's fields read it. */
 class NodeViewImpl implements NodeView {
     readonly [NODE]: Node;
@@ -210,11 +230,60 @@ class NodeViewImpl implements NodeView {
         return { width: box?.width ?? 0, height: box?.height ?? 0 };
     }
 
+    /** From this node's space to its reader's and back, as they stood in the render `render`. */
+    private _between: { render: number; toHere: Matrix4 | null; fromHere: Matrix4 | null } | null = null;
+
+    fromHere(point: Point): never {
+        return this._carry(point, "fromHere") as never;
+    }
+
+    toHere(point: Point): never {
+        return this._carry(point, "toHere") as never;
+    }
+
+    private _carry(point: Point, way: "fromHere" | "toHere"): Point | null {
+        const node = this[NODE], reader = this.reader;
+        const listed = Array.isArray(point) ? (point as readonly number[]) : null;
+        if (reader instanceof Node3D) {
+            const p = listed ? { x: listed[0], y: listed[1], z: listed[2] } : (point as Vector3);
+            if (![p.x, p.y, p.z].every(isNumber)) throw new TypeError(`In 3D, ${way} takes a point as [x, y, z].`);
+            const m = node instanceof Node3D ? this._matrices(node, reader)[way] : null;
+            if (!m) return null;
+            const { x, y, z } = applyMatrix4(m, p);
+            return listed ? [x, y, z] : { x, y, z };
+        }
+        const { x, y } = point as Vector2;
+        if (listed || !isNumber(x) || !isNumber(y)) throw new TypeError(`In 2D, ${way} takes a point as { x, y }.`);
+        if (!(node instanceof Node2DClass && reader instanceof Node2DClass)) return null;
+        const m = way === "toHere" ? reader._fromFrameOf(node) : node._fromFrameOf(reader);
+        if (!m) return null;
+        const at = applyToPoint(m, { x, y: -y });
+        return { x: at.x, y: -at.y };
+    }
+
+    private _matrices(node: Node3D, reader: Node3D): NonNullable<NodeViewImpl["_between"]> {
+        if (this._between && renderNow !== 0 && this._between.render === renderNow) return this._between;
+        const there = node._sceneHolder() === reader._sceneHolder() ? node._standsAt() : null;
+        const here = there && reader._sceneMatrix();
+        const fromHere = here && invert4(there), toHere = here && invert4(here);
+        return this._between = {
+            render: renderNow,
+            fromHere: fromHere && multiply4(fromHere, here),
+            toHere: toHere && multiply4(toHere, there),
+        };
+    }
+
     get frame(): NodeFrame {
         const node = this[NODE];
+        // It was always zero there.
+        if (node instanceof Node3D || this.reader instanceof Node3D) {
+            throw new TypeError("A 3D node has no `frame`: write `toHere([0, 0, 0])` for where it stands, and `fromHere` for a point of yours on it.");
+        }
         return node instanceof Node2DClass && this.reader instanceof Node2DClass ? frameIn(this.reader, node) : NO_FRAME;
     }
 }
+
+const isNumber = (n: unknown): n is number => typeof n === "number";
 
 /** `node` as `reader` sees it. One view per pair. */
 export function nodeView(node: Node, reader: Node): NodeView {

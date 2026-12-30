@@ -869,6 +869,12 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         };
     }
 
+    /** @internal From `node`'s own frame to this one's (both y down from the centre), or `null` where this one is scaled to nothing. */
+    _fromFrameOf(node: Node2D): Matrix2D | null {
+        const back = invert(this.worldMatrix());
+        return back && multiply(back, node.worldMatrix());
+    }
+
     /** The `x`/`y` that put this node on `anchor` of node `id`, or `null` if no such 2D node is here right now. */
     private _pointOnNode(id: string, anchor: Alignment | undefined): Vector2 | null {
         const target = findNode2D(this, id);

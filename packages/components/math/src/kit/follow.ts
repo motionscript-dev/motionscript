@@ -18,7 +18,6 @@ import { omit, PAINT, PAINT_COMMANDS } from "./component";
 import { LatexMatrix } from "../tex/matrix";
 import { Latex } from "../tex/node";
 import { isFormula, latexPartBounds } from "../tex/typeset";
-import { radians } from "./geometry";
 import { refId } from "./graph";
 
 /** A node with parts that can be pointed at by name: a formula's terms. */
@@ -168,18 +167,13 @@ function quadOf(node: NodeView | null, target: Omit<Target, "on">): Quad | null 
             ? partBoundsOf(node.state, target.part, target.occurrence || 1)
             : { x: 0, y: 0, width: node.size.width, height: node.size.height };
     if (!box) return null;
-    const frame = node.frame;
-    const turn = radians(frame.rotation);
-    const cos = Math.cos(turn);
-    const sin = Math.sin(turn);
-    // The engine's turn is clockwise, in a y-up frame.
-    const place = (x: number, y: number): Vector2 => ({
-        x: frame.x + (cos * x + sin * y) * frame.scale,
-        y: frame.y + (-sin * x + cos * y) * frame.scale,
-    });
     const w = box.width / 2;
     const h = box.height / 2;
-    return [place(box.x - w, box.y + h), place(box.x + w, box.y + h), place(box.x + w, box.y - h), place(box.x - w, box.y - h)];
+    const tl = node.toHere({ x: box.x - w, y: box.y + h });
+    const tr = node.toHere({ x: box.x + w, y: box.y + h });
+    const br = node.toHere({ x: box.x + w, y: box.y - h });
+    const bl = node.toHere({ x: box.x - w, y: box.y - h });
+    return tl && tr && br && bl && [tl, tr, br, bl];
 }
 
 function lerpQuad(a: Quad, b: Quad, t: number): Quad {

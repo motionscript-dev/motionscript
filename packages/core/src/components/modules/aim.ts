@@ -28,8 +28,8 @@ export function aim(ctx: RenderContext2D, s: AimState): Vector2 {
     if (!target) return s.lookAt;
     const node = nodeOfNodeView(target);
     if (!(node instanceof Node2D) || !within(node, internalsOf(ctx).host)) return s.lookAt;
-    const at = target.frame;
-    return { x: at.x + s.lookAt.x, y: at.y + s.lookAt.y };
+    const at = target.toHere({ x: 0, y: 0 });
+    return at ? { x: at.x + s.lookAt.x, y: at.y + s.lookAt.y } : s.lookAt;
 }
 
 /** The children, through this camera. */
