@@ -82,7 +82,20 @@ export class Writer {
     }
     u(v: number): void { this.room(1); this.u32[this.n++] = v >>> 0; }
     f(v: number | undefined): void { this.room(1); this.f32[this.n++] = v === undefined ? NaN : v; }
-    v3(v: Vec): void { this.f(v.x); this.f(v.y); this.f(v.z); }
+    v3(v: Vec): void {
+        this.room(3);
+        const { f32, n } = this;
+        f32[n] = v.x; f32[n + 1] = v.y; f32[n + 2] = v.z;
+        this.n = n + 3;
+    }
+    vec(v: VecIn): void {
+        this.room(3);
+        const { f32, n } = this;
+        if (v === undefined || typeof v === "number") f32[n] = f32[n + 1] = f32[n + 2] = v ?? 0;
+        else if (Array.isArray(v)) { f32[n] = v[0] ?? 0; f32[n + 1] = v[1] ?? 0; f32[n + 2] = v[2] ?? 0; }
+        else { const o = v as Vec; f32[n] = o.x ?? 0; f32[n + 1] = o.y ?? 0; f32[n + 2] = o.z ?? 0; }
+        this.n = n + 3;
+    }
     floats(a: ArrayLike<number>, n = a.length): void {
         this.room(n);
         if (n === a.length) this.f32.set(a, this.n);
@@ -100,8 +113,20 @@ export class Writer {
         this.u(1); this.f(r); this.f(g); this.f(b); this.f(a ?? 1);
     }
     result(): Uint32Array { return this.u32.slice(0, this.n); }
-    /** Words `from..n` as a map key. */
-    key(from: number): string { return Array.prototype.join.call(this.u32.subarray(from, this.n), ","); }
+    /** The words themselves, until more are written. */
+    view(): Uint32Array { return this.u32.subarray(0, this.n); }
+    /** The words from `from` on as one number, mostly another for others. */
+    hash(from: number): number {
+        let h = 0x811c9dc5;
+        for (let i = from; i < this.n; i++) h = Math.imul(h ^ this.u32[i], 0x01000193) ^ (h >>> 15);
+        return h;
+    }
+    /** Whether the words from `from` on are `those`. */
+    holds(from: number, those: Uint32Array): boolean {
+        if (this.n - from !== those.length) return false;
+        for (let i = 0; i < those.length; i++) if (this.u32[from + i] !== those[i]) return false;
+        return true;
+    }
     /** A copy of the words from `from` on. */
     slice(from: number): Uint32Array { return this.u32.slice(from, this.n); }
     set(i: number, v: number): void { this.u32[i] = v >>> 0; }
@@ -129,14 +154,14 @@ function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeRe
     else if (t.shadow != null) wrongShadow(report, `A mesh's \`shadow\` is true, false, "cast" or "receive", not ${JSON.stringify(t.shadow)}: it casts and receives as if there were none.`);
     if (t.renderOrder !== undefined) flags |= 128;
     w.u(flags);
-    if (flags & 1) w.v3(vec(t.position as VecIn));
+    if (flags & 1) w.vec(t.position as VecIn);
     if (flags & 2) {
-        w.v3(vec(t.rotation as VecIn));
+        w.vec(t.rotation as VecIn);
         w.u(EULER[(t.rotation as { order?: string }).order ?? "XYZ"] ?? 0);
     }
     if (flags & 4) { const q = t.quaternion!; w.f(q.x); w.f(q.y); w.f(q.z); w.f(q.w); }
-    if (flags & 8) w.v3(vec(t.scale as VecIn));
-    if (flags & 16) w.v3(vec(t.lookAt as VecIn));
+    if (flags & 8) w.vec(t.scale as VecIn);
+    if (flags & 16) w.vec(t.lookAt as VecIn);
     if (flags & 64) w.u(shadow!);
     if (flags & 128) w.f(t.renderOrder);
 }
@@ -283,7 +308,8 @@ function holdTheSame(a: readonly unknown[], b: readonly unknown[]): boolean {
  */
 export class GeometryTable {
     private next = 1;
-    private byKey = new Map<string, number>();
+    /** Those written out whole, by a hash of their words. */
+    private byWords = new Map<number, { id: number; words: Uint32Array }[]>();
     private slots = new Map<string, Slot>();
     /** What is drawn of solids and models: themselves, and the lines over them. */
     private kept = new Map<BufferGeometry3D, Map<string, number>>();
@@ -296,6 +322,8 @@ export class GeometryTable {
     private nodes = new Map<number, string>();
     private nth = new Map<string, number>();
     private defs = new Writer();
+    /** What the scenes that draw these are written with, one after another. */
+    readonly words = new Writer();
     private count = 0;
     /** What is scattered, which the renderer keeps as it does these. */
     readonly scatters = new ScatterTable();
@@ -333,7 +361,12 @@ export class GeometryTable {
         this.copies.end();
         w.u(this.count);
         w.append(this.defs);
-        for (const [k, id] of this.byKey) if (!this.live.has(id)) this.byKey.delete(k);
+        for (const [k, defs] of this.byWords) {
+            if (defs.every((d) => this.live.has(d.id))) continue;
+            const left = defs.filter((d) => this.live.has(d.id));
+            if (left.length > 0) this.byWords.set(k, left);
+            else this.byWords.delete(k);
+        }
         for (const [k, s] of this.slots) if (!this.live.has(s.id)) this.slots.delete(k);
         for (const [k, s] of this.buffers) if (!this.live.has(s.id)) this.buffers.delete(k);
         for (const [k, ids] of this.kept) {
@@ -355,14 +388,15 @@ export class GeometryTable {
             const start = d.n;
             d.u(0);
             writeGeometry(d, g, report);
-            const key = d.key(start + 1);
-            const known = this.byKey.get(key);
-            if (known !== undefined) {
+            const hash = d.hash(start + 1), alike = this.byWords.get(hash);
+            const known = alike?.find((of) => d.holds(start + 1, of.words));
+            if (known) {
                 d.n = start;
-                return this.use(known);
+                return this.use(known.id);
             }
-            const id = this.add(start);
-            this.byKey.set(key, id);
+            const words = d.slice(start + 1), id = this.add(start);
+            if (alike) alike.push({ id, words });
+            else this.byWords.set(hash, [{ id, words }]);
             if (g.type === "solid") this.solids.set(id, solidOf(g));
             return id;
         }
@@ -442,7 +476,7 @@ function writeLight(w: Writer, written: LightData3D): void {
     colour(l.type === "sky" ? "sky" : "color");
     colour("ground");
     w.v3(l.type === "sun" ? sunPlace3D(num("orbit"), num("elevation")) : vec(all.position as VecIn));
-    w.v3(vec(all.target as VecIn));
+    w.vec(all.target as VecIn);
     w.f(num("distance"));
     w.f(num("angle"));
     w.f(num("penumbra"));
@@ -536,7 +570,7 @@ function writeStudio(w: Writer, { floor, backdrop, panels }: StudioData3D): void
     w.u(panels.length);
     for (const given of panels) {
         const p = studioPanel3D(given);
-        w.v3(vec(p.position as VecIn));
+        w.vec(p.position as VecIn);
         w.f(p.width);
         w.f(p.height);
         w.f(p.softness);
@@ -545,9 +579,25 @@ function writeStudio(w: Writer, { floor, backdrop, panels }: StudioData3D): void
     }
 }
 
+const hasNoUvs = (g: Geometry3D) => g.type === "gpu" || (g.type === "buffer" && !g.uv);
+const NO_PARTS: MaterialParts3D = {};
+
+/** All there is to a material that has only numbers, words and switches, as a key; null of any other. */
+function plainKey(material: Material3D): string | null {
+    if (typeof material !== "object" || material === null) return null;
+    let key = "";
+    for (const name in material) {
+        const value: unknown = (material as Record<string, unknown>)[name];
+        if (typeof value === "string") key += `${name}="${value}"`;
+        else if (typeof value === "number" || typeof value === "boolean") key += `${name}=${value} `;
+        else if (value !== undefined) return null;
+    }
+    return key;
+}
+
 /** Pictures on a mesh with nothing that says where they lie. */
 function missingUvs(g: Geometry3D, materials: readonly Material3D[], node: string, report: EncodeReport): void {
-    if (g.type !== "gpu" && !(g.type === "buffer" && !g.uv)) return;
+    if (!hasNoUvs(g)) return;
     const uvs = materials.map(uvsOf);
     const say = (at: string, message: string) => materialIssue(report, node, at, message);
     if (g.type === "buffer" && uvs.some((m) => m.read)) {
@@ -598,7 +648,8 @@ function unknownGeometry(type: string, node: string): RenderIssue {
 /**
  * Encodes a recorded scene. `report` collects what will not draw. With
  * `geometries`, geometry goes by reference to defs the renderer keeps (pass
- * the same table every frame of one renderer scene); without, inline.
+ * the same table every frame of one renderer scene), and the words are good until the next
+ * scene is encoded with it; without, inline.
  */
 export function encodeScene3D(
     scene: Scene3D,
@@ -608,7 +659,8 @@ export function encodeScene3D(
     programs?: { host: ProgramHost; table: ProgramTable },
     host?: SceneHost,
 ): Uint32Array {
-    const w = new Writer();
+    const w = geometries?.words ?? new Writer();
+    w.n = 0;
     geometries?.begin();
     textures?.begin();
     programs?.table.begin();
@@ -685,7 +737,7 @@ export function encodeScene3D(
             shaders.ref(g.indices, ctx().at);
             w.u(g.count ?? 0);
             w.u(g.bounds ? 1 : 0);
-            if (g.bounds) { w.v3(vec(g.bounds.min)); w.v3(vec(g.bounds.max)); }
+            if (g.bounds) { w.vec(g.bounds.min); w.vec(g.bounds.max); }
         } else if (geometries) {
             w.u(REF);
             w.u(geometries.drawn(geometries.ref(g, scopes[scopes.length - 1], kind, report), ctx().at.node));
@@ -694,9 +746,24 @@ export function encodeScene3D(
     };
     let opAt = 0;
     const drawnWith = (materials: DrawnMaterials["materials"]) => report.drawn?.set(opAt, { node: ctx().at.node, materials });
+    /** The words of this frame's plain materials: of many meshes few differ in what they are made of. */
+    const plain = new Map<string, Uint32Array>();
     /** What a mesh of `g` is made of, and each part of it that is something else. */
-    const surface = (g: Geometry3D, material: Material3D, parts: MaterialParts3D = {}) => {
-        writeMaterial(w, material, ctx());
+    const surface = (g: Geometry3D, material: Material3D, parts: MaterialParts3D = NO_PARTS) => {
+        const key = plainKey(material), known = key === null ? undefined : plain.get(key);
+        if (known) w.words(known);
+        else {
+            const from = w.n, said = report.issues?.length ?? 0;
+            writeMaterial(w, material, ctx());
+            // What is wrong with it is said of each that has it.
+            if (key !== null && (report.issues?.length ?? 0) === said) plain.set(key, w.slice(from));
+        }
+        if (parts === NO_PARTS) {
+            if (report.drawn) drawnWith([{ material }]);
+            if (hasNoUvs(g)) missingUvs(g, [material], ctx().at.node, report);
+            w.u(0);
+            return;
+        }
         const list = Object.entries(parts);
         drawnWith([{ material }, ...list.map(([part, own]) => ({ part, material: partMaterial3D(material, own) }))]);
         missingUvs(g, [material, ...list.map(([, part]) => partMaterial3D(material, part))], ctx().at.node, report);
@@ -706,7 +773,9 @@ export function encodeScene3D(
             writeMaterial(w, partMaterial3D(material, part), ctx(), { name, mesh: material });
         }
     };
-    const misfit = ({ misfits: parts = {}, strays = {} }: { misfits?: Readonly<Record<string, unknown>>; strays?: Readonly<Record<string, string>> }) => {
+    const misfit = (of: { misfits?: Readonly<Record<string, unknown>>; strays?: Readonly<Record<string, string>> }) => {
+        if (!of.misfits && !of.strays) return;
+        const { misfits: parts = {}, strays = {} } = of;
         for (const [name, message] of Object.entries(strays)) materialIssue(report, ctx().at.node, name, `${message} It is left out.`);
         for (const [name, given] of Object.entries(parts)) {
             const instead = typeof given === "string" ? ` Write \`{ fill: ${JSON.stringify(given)} }\` for a colour.` : given === false ? " Leave it `undefined` where there is none." : "";
@@ -740,7 +809,7 @@ export function encodeScene3D(
         w.u(of.shader ? 2 : picture ? 1 : 0);
         w.f(of.intensity);
         w.f(weight);
-        w.v3(vec(of.rotation as VecIn));
+        w.vec(of.rotation as VecIn);
         w.f(of.shadow);
         if (of.shader) shaders.shader("sky", of.shader, root);
         else if (picture) {
@@ -1042,5 +1111,5 @@ export function encodeScene3D(
             materialIssue(report, glass.tinted, "glass.tint", "Glass colours what the scene has behind it, and a canvas's `fill` where that is a plain colour. This `fill` is a picture or a pattern: where only that is behind, it shows darker and without the glass's colour. Put it into the scene, on a wide `plane3d` far back, or as the environment's background.");
         }
     }
-    return w.result();
+    return w.view();
 }
