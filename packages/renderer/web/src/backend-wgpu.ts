@@ -129,11 +129,21 @@ function auxSource(aux: AuxTexture): OffscreenCanvas | RgbaImage {
     return { width: aux.width, height: aux.height, data };
 }
 
-/** Syncs an unused path or paint is kept before its id is freed for reuse. */
+/** Syncs an unused path or paint is kept before its id is freed for reuse; a path only one sync ever used, as a moving outline's are, `KEEP_ONCE`. */
 const KEEP_UNUSED = 120;
+const KEEP_ONCE = 8;
 
 /** A path or paint definition and the sync that last used it; `program`: the shader a paint is of. */
 interface Interned { id: number; used: number; live: boolean; program?: UserProgram }
+
+/** `since`: the sync it was defined in; the rest is what `pathKey` has of it. */
+interface InternedPath extends Interned { since: number; verbs: number; floats: number; hash: number }
+
+type ImagePaint = Extract<Paint, { kind: "image" }>;
+
+const sameNumbers = (a: readonly number[] | undefined, b: readonly number[] | undefined) => a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
+
+const sameImagePaint = (a: ImagePaint, b: ImagePaint) => a.fit === b.fit && a.tile === b.tile && sameNumbers(a.box, b.box) && sameNumbers(a.matrix, b.matrix);
 
 // After each multiply, the shift folds the high bits down. A multiply alone carries a word's bit 31 (a float's
 // sign) only to bit 31, so flipping every sign of an even count of words (a path or gradient mirrored through the
@@ -147,8 +157,11 @@ function hashWords(words: ArrayLike<number>): number {
     return h >>> 0;
 }
 
+/** Where `hashPath` leaves its two hashes. */
+let pathHashA = 0, pathHashB = 0;
+
 /** FNV-1a over a path's verbs and point bits, twice with different seeds. */
-export function pathKey(d: PathData): string {
+function hashPath(d: PathData): void {
     const bits = new Uint32Array(d.points.buffer, d.points.byteOffset, d.points.length);
     let a = 0x811c9dc5, b = 0x01000193 ^ d.points.length;
     for (let i = 0; i < d.verbs.length; i++) {
@@ -161,7 +174,14 @@ export function pathKey(d: PathData): string {
         b = Math.imul(b ^ bits[i], 0x5bd1e995);
         b ^= b >>> 13;
     }
-    return `${d.verbs.length}:${bits.length}:${a >>> 0}:${b >>> 0}`;
+    pathHashA = a >>> 0;
+    pathHashB = b >>> 0;
+}
+
+/** A path by its content. */
+export function pathKey(d: PathData): string {
+    hashPath(d);
+    return `${d.verbs.length}:${d.points.length}:${pathHashA}:${pathHashB}`;
 }
 
 export class WgpuBackend {
@@ -170,17 +190,19 @@ export class WgpuBackend {
     private w!: DeltaWriter;
     private paintIds = new WeakMap<Paint | BrushProgram, Interned>();
     private paintByKey = new Map<string, Interned>();
+    /** The paint each image was last drawn with: a wall of equal tiles asks for it again and again. */
+    private readonly imagePaints = new Map<number, { p: ImagePaint; entry: Interned }>();
     private freePaints: number[] = [];
-    private pathIds = new WeakMap<PathData, Interned>();
-    private pathByKey = new Map<string, Interned>();
+    private pathIds = new WeakMap<PathData, InternedPath>();
+    /** By as much of its hashes as a number holds, or the next free one. */
+    private pathByKey = new Map<number, InternedPath>();
     private freePaths: number[] = [];
     /** Counts syncs; what a definition's `used` is measured against. */
     private generation = 0;
     /**
      * Free paths and reuse paint ids nothing has used for a while. Only for a
-     * caller that hands over a new document every frame (every node rewritten,
-     * so every live definition is marked used); a retained document's
-     * untouched nodes would lose theirs.
+     * caller that syncs a whole document every frame: a definition is used
+     * where a node is written or, on the sweep itself, where one is left as it was.
      */
     collectUnused = false;
     private dashIds = new Map<string, number>();
@@ -188,6 +210,8 @@ export class WgpuBackend {
     private nextPath = 0;
     private nextDash = 0;
     private synced = false;
+    /** The node last written under each id. */
+    private readonly written: Node[] = [];
     private viewport = { w: 0, h: 0 };
     lastDeltaWords = 0;
 
@@ -323,6 +347,14 @@ export class WgpuBackend {
         if (known !== null) return known;
         const program = p.kind === "shader" ? this.userProgram("fill", p.source) : undefined;
         if (p.kind === "shader" && p.fallback && program!.state === "failed") return this.paint(p.fallback);
+        if (p.kind === "image") {
+            const same = this.imagePaints.get(p.image.id);
+            if (same?.entry.live && sameImagePaint(same.p, p)) {
+                same.entry.used = this.generation;
+                this.paintIds.set(p, same.entry);
+                return same.entry.id;
+            }
+        }
         // Image paints key on the asset id, not its bytes or source.
         const key = p.kind === "image" ? `image:${p.image.id}:${p.fit ?? "fill"}:${p.box.join(",")}:${p.matrix?.join(",") ?? ""}:${p.tile ?? ""}`
             : p.kind === "shader" ? `shader:${program!.id}:${p.box.join(",")}:${p.time}:${p.texture?.id ?? ""}:${p.more?.map((t) => t.id).join(",") ?? ""}:${JSON.stringify(p.uniforms)}`
@@ -382,6 +414,7 @@ export class WgpuBackend {
             }
         }
         this.paintIds.set(p, entry);
+        if (p.kind === "image") this.imagePaints.set(p.image.id, { p, entry });
         return entry.id;
     }
 
@@ -494,14 +527,16 @@ export class WgpuBackend {
         }
         // By content, so a shape rebuilt unchanged keeps its id, and with it
         // every cache keyed on the path (outline, bands, distance field).
-        const key = pathKey(d);
-        const same = this.pathByKey.get(key);
+        hashPath(d);
+        const hash = pathHashB, verbs = d.verbs.length, floats = d.points.length;
+        let key = pathHashA * 0x200000 + (hash & 0x1fffff), same = this.pathByKey.get(key);
+        while (same && !(same.hash === hash && same.verbs === verbs && same.floats === floats)) same = this.pathByKey.get(++key);
         if (same) {
             same.used = this.generation;
             this.pathIds.set(d, same);
             return same.id;
         }
-        const entry: Interned = { id: this.freePaths.pop() ?? this.nextPath++, used: this.generation, live: true };
+        const entry: InternedPath = { id: this.freePaths.pop() ?? this.nextPath++, used: this.generation, live: true, since: this.generation, verbs, floats, hash };
         this.pathByKey.set(key, entry);
         const id = entry.id;
         const w = this.w;
@@ -516,7 +551,7 @@ export class WgpuBackend {
             const b = i * 4;
             w.u((v[b] ?? 0) | ((v[b + 1] ?? 0) << 8) | ((v[b + 2] ?? 0) << 16) | ((v[b + 3] ?? 0) << 24));
         }
-        for (let i = 0; i < d.points.length; i++) w.f(d.points[i]);
+        w.floats(d.points);
         this.pathIds.set(d, entry);
         return id;
     }
@@ -525,7 +560,7 @@ export class WgpuBackend {
     private sweep() {
         const before = this.generation - KEEP_UNUSED;
         for (const [key, e] of this.pathByKey) {
-            if (e.used >= before) continue;
+            if (e.used >= (e.used === e.since ? this.generation - KEEP_ONCE : before)) continue;
             e.live = false;
             this.pathByKey.delete(key);
             this.w.begin(2);
@@ -538,6 +573,18 @@ export class WgpuBackend {
             this.paintByKey.delete(key);
             this.freePaints.push(e.id);
         }
+    }
+
+    /** Marks what a node that isn't written again names as used. */
+    private useAgain(n: Node) {
+        if (n.path) this.pathId(n.path);
+        if (n.clip?.path) this.pathId(n.clip.path);
+        if (n.members) for (const m of n.members) if (m.path) this.pathId(m.path);
+        if (n.text?.path) this.pathId(n.text.path);
+        if (n.text) for (const r of n.text.runs) this.paint(r.paint);
+        if (n.ribbon) this.brush(n.ribbon.brush);
+        this.paint(n.fill);
+        this.paint(n.stroke?.paint);
     }
 
     private dash(intervals: number[] | undefined, phase = 0): number {
@@ -682,7 +729,7 @@ export class WgpuBackend {
             w.u(r.spines.length);
             for (const s of r.spines) {
                 w.u(s.closed ? 1 : 0); w.f(s.length); w.u(s.points.length / 8);
-                for (let k = 0; k < s.points.length; k++) w.f(s.points[k]);
+                w.floats(s.points);
             }
         }
         if (bits & D.PATH && n.path) {
@@ -997,22 +1044,27 @@ export class WgpuBackend {
             }
             this.uploaded.set(img.id, img.version);
         }
-        const w = this.w;
+        const w = this.w, written = this.written;
+        const sweeps = this.collectUnused && this.generation % 30 === 0;
+        if (!this.synced) written.length = 0;
+        for (const n of doc.nodes) {
+            const bits = written[n.id] === n ? n.dirty : D.ALL;
+            if (bits) this.writeNode(n, bits);
+            else if (sweeps) this.useAgain(n);
+            written[n.id] = n;
+            n.dirty = 0;
+        }
+        // A node left out may name a path that is freed before it is drawn again.
+        written.length = doc.nodes.length;
         if (!this.synced) {
-            // Full upload: create every node first so CHILDREN can refer to them.
-            for (const n of doc.nodes) this.writeNode(n, D.ALL);
             w.begin(2);
             w.u(OP.ROOT); w.u(doc.root.id);
             w.begin(8);
             w.u(OP.VIEWPORT); w.u(this.viewport.w); w.u(this.viewport.h); w.f(this.viewport.w / doc.width);
             for (const c of doc.background) w.f(c);
             this.synced = true;
-        } else {
-            for (const n of doc.dirty) this.writeNode(n, n.dirty);
         }
-        for (const n of doc.dirty) n.dirty = 0;
-        doc.dirty.clear();
-        if (this.collectUnused && this.generation % 30 === 0) this.sweep();
+        if (sweeps) this.sweep();
         this.shaders.trim(this.drawnWith);
         w.flush();
         this.lastDeltaWords = w.takeCount();

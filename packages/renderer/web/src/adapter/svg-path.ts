@@ -2,7 +2,7 @@
 
 import type { PathCommand } from "@motionscript/core";
 
-import { type PathData, PathBuilder } from "../doc";
+import { type PathData, PathBuilder, VERB } from "../doc";
 
 /** Endpoint-parameterised arc → cubic segments (SVG implementation notes F.6). */
 export function arcTo(b: PathBuilder, x1: number, y1: number, rx: number, ry: number, phi: number, large: boolean, sweep: boolean, x2: number, y2: number) {
@@ -127,11 +127,48 @@ export function parseSvgPath(d: string): PathData {
     return pen.to.build();
 }
 
+/** `pathOfCommands` where every command says where its own points are, written straight down; undefined where one does not. */
+function plainPath(data: readonly PathCommand[]): PathData | null | undefined {
+    let n = 0;
+    for (const { type } of data) {
+        if (type === "C") n += 6;
+        else if (type === "L" || type === "M") n += 2;
+        else if (type === "Q") n += 4;
+        else if (type !== "Z" && type !== "z") return undefined;
+    }
+    const verbs = new Uint8Array(data.length), points = new Float32Array(n);
+    let k = 0, sum: number = 0;
+    for (let i = 0; i < data.length; i++) {
+        const c = data[i];
+        switch (c.type) {
+            case "C":
+                sum += c.x1 + c.y1 + c.x2 + c.y2 + c.x + c.y;
+                verbs[i] = VERB.cubic;
+                points[k++] = c.x1; points[k++] = -c.y1; points[k++] = c.x2; points[k++] = -c.y2; points[k++] = c.x; points[k++] = -c.y;
+                break;
+            case "Q":
+                sum += c.x1 + c.y1 + c.x + c.y;
+                verbs[i] = VERB.quad;
+                points[k++] = c.x1; points[k++] = -c.y1; points[k++] = c.x; points[k++] = -c.y;
+                break;
+            case "M": case "L":
+                sum += c.x + c.y;
+                verbs[i] = c.type === "M" ? VERB.move : VERB.line;
+                points[k++] = c.x; points[k++] = -c.y;
+                break;
+            default: verbs[i] = VERB.close;
+        }
+    }
+    return finite(sum) ? { verbs, points } : null;
+}
+
 /**
  * A list of commands as `parseSvgPath(toPathString(…))` reads it, without the string, turned y down. Null where a number in it is
  * none: a string says something else then.
  */
 export function pathOfCommands(data: readonly PathCommand[]): PathData | null {
+    const plain = plainPath(data);
+    if (plain !== undefined) return plain;
     const pen = new Pen();
     for (const c of data) {
         switch (c.type) {

@@ -47,6 +47,8 @@ pub(super) struct Shown {
     color: Option<u32>,
     data: Option<u32>,
     has: u32,
+    /// Whether its colour's sampler, and its data's, ends where the pictures do.
+    ends: [bool; 2],
 }
 
 /// What a draw binds, and which slices each of its layers reads.
@@ -78,7 +80,7 @@ fn slices(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> (Vec<
             if data[0].is_some_and(|n| n.flip_y) {
                 has |= C_NORMAL_DOWN;
             }
-            Shown { color: place(Slice { color: true, sources: [there(&maps.color), there(&maps.opacity), None] }), data: place(Slice { color: false, sources: data }), has }
+            Shown { color: place(Slice { color: true, sources: [there(&maps.color), there(&maps.opacity), None] }), data: place(Slice { color: false, sources: data }), has, ends: [false; 2] }
         })
         .collect();
     (all, shown)
@@ -86,12 +88,19 @@ fn slices(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> (Vec<
 
 impl Covers {
     pub(super) fn find(&self, m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> Option<Found> {
-        let (key, layers) = slices(m, textures);
+        let (key, mut layers) = slices(m, textures);
         let array = self.arrays.get(&key)?;
         let anisotropy = key.iter().flat_map(|s| s.sources.iter().flatten()).map(|s| s.anisotropy).max().unwrap_or(0);
-        // They repeat; one that ends at its edges is held there by the shader.
-        let sampler = 1 | 1 << 2 | anisotropy << 6;
-        Some(Found { color: (array.id, sampler), data: (array.id + 1, sampler), layers })
+        // Where they don't all go on alike past their edges they repeat, and the shader holds those that end. At a slant its
+        // samples still reach a little over an edge.
+        let [color, data] = [true, false].map(|color| {
+            let mut wraps = key.iter().filter(|s| s.color == color).flat_map(|s| s.sources.iter().flatten()).map(|s| s.wrap_s | s.wrap_t << 2);
+            let first = wraps.next();
+            first.filter(|w| wraps.all(|o| o == *w))
+        });
+        layers.iter_mut().for_each(|l| l.ends = [color.is_some(), data.is_some()]);
+        let sampler = |wrap: Option<u8>| wrap.unwrap_or(1 | 1 << 2) | anisotropy << 6;
+        Some(Found { color: (array.id, sampler(color)), data: (array.id + 1, sampler(data)), layers })
     }
 
     /// `texture` has other pixels now.
@@ -273,7 +282,8 @@ pub(super) fn cover_block(staged: &mut Vec<[f32; 4]>, l: &StackLayer, shown: Sho
     staged.push(v4(m.glass.tint, 0.0));
     staged.push(v4(m.subsurface.color, if m.subsurface.radius > 0.0 { m.subsurface.amount } else { 0.0 }));
     staged.push([slice(shown.color), slice(shown.data), projection, m.place.sharpness]);
-    staged.extend(rows(m.place.rows, edges(m.maps.color.as_ref().or(m.maps.opacity.as_ref())), edges(data)));
+    let [color, data] = [(m.maps.color.as_ref().or(m.maps.opacity.as_ref()), shown.ends[0]), (data, shown.ends[1])].map(|(s, ends)| if ends { 0.0 } else { edges(s) });
+    staged.extend(rows(m.place.rows, color, data));
     staged.extend(colour);
     staged.push([across as f32, up as f32, 0.0, 0.0]);
     staged.extend(m.noise.of[..3].iter().map(|n| n.unwrap_or([0.0; 4])));

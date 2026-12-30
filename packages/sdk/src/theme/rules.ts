@@ -291,7 +291,7 @@ const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
                 continue;
             }
             const own = { ...style.props, ...(node.type === undefined ? undefined : style.types?.[node.type]) };
-            const raw = LOOK_KEYS.filter((key) => node.props?.[key] !== undefined && JSON.stringify(node.props[key]) !== JSON.stringify(own[key]));
+            const raw = LOOK_KEYS.filter((key) => node.props?.[key] !== undefined && !(key === "cornerRadius" && node.type?.endsWith("3d")) && JSON.stringify(node.props[key]) !== JSON.stringify(own[key]));
             for (const weight of collectWeights(node.props?.stroke)) {
                 if (weight === 0 || weights.has(weight)) continue;
                 ctx.report(`${node.ref}\nweight`, {

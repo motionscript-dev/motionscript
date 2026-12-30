@@ -126,7 +126,10 @@ Two passes over the retained tree per changed frame:
 Layer rules: a group needs a layer for opacity < 1 (unless it holds exactly
 one single-paint leaf, where the opacity folds into the paint alpha), a
 non-normal blend, or a filter. A leaf with a non-normal blend is isolated in a
-layer, so the shape blends as a unit. Leaf opacity multiplies each paint's
+layer, so the shape blends as a unit; one that is a single primitive already is
+one, and draws straight with a fixed-function blend where there is one: plus,
+screen, and multiply over an opaque canvas (`s·d + d·(1 − sa)`, exact while
+what is under it has no transparency). Leaf opacity multiplies each paint's
 alpha.
 
 Cost today: 0.2 ms for 2k nodes.
@@ -164,22 +167,27 @@ world transform changes) nothing is reused.
   Kinds: rect/rrect (per-corner radii), ellipse, their strokes (outer minus
   inner coverage, so a 0-radius rect keeps miter corners), and rrect gaussian
   shadows (closed-form, after Evan Wallace, with spread). Coverage is analytic
-  (`fwidth` of the local position), so these are AA without help from MSAA.
+  (`fwidth` of the local position), so these are AA without help from MSAA. A
+  turned one takes the exact share of the pixel inside its nearest edge
+  (`edge_area`), and both sides of a thin one.
 - **Paths have analytic coverage.** Every path draw becomes a *filled
-  outline*: fills, strokes and dashes alike. Strokes and dashes turn into
-  outlines through kurbo (joins, caps, miter limit, dash phase). The outline is
+  outline*: fills, strokes and dashes alike. A stroke (`strokes.rs`) walks each
+  curve once and steps both edges of the band along its normals straight into
+  segments; kurbo only cuts the dashes. The outline is
   flattened in local space into line segments, grouped into horizontal bands
   that overlap by just over one device pixel. A path draws as one quad over its
   bounds. The fragment shader takes the segments of the pixel's band and
-  computes the exact signed area of the pixel footprint (`fwidth` box) covered
-  by the outline, then applies non-zero or even-odd. Result: 256-level edges
+  computes the exact signed area of the pixel footprint covered by the outline
+  (a box along the path's own axes, as long on each as the pixel is, whichever
+  way it is turned; `fwidth`'s box round a turned pixel is up to twice its area
+  and blurs), then applies non-zero or even-odd. Result: 256-level edges
   under any transform, with no tessellation. An animated transform reuses the
   cached outline.
   - **Outline cache** (2026-11-15): segments and bands are cached apart.
     Segments are keyed by source (path id + version, compound hash, glyph) and
     style. An outline of lines only (the fill of a curve-free path, compound or
     square-cornered rect, and its stroke when no join or cap is round) is built
-    once, at the finest tolerance, and serves every scale: kurbo leaves out a
+    once, at the finest tolerance, and serves every scale: a stroke leaves out a
     join that turns less than 2·tolerance/width, so a stroke built coarser
     would show the gaps at a larger scale. That costs a polyline map's stroke
     ~20% more segments than one built for a 0.5 scale (~15% more GPU time on
@@ -189,8 +197,9 @@ world transform changes) nothing is reused.
     keyed by zoom bucket, since their margin is one device pixel, so reaching
     a new power of two builds bands over cached segments instead of flattening
     and stroking again. Past 4M segments or 16M band words, a main build
-    evicts the least recently used outlines (sparing the last 8 builds') down
-    to half and compacts both arenas, which moves every outline (`epoch`).
+    drops the outlines only one build used, which is what curves that change
+    leave behind every frame, then the least recently used (sparing the last 8
+    builds') down to half, and compacts both arenas in place, which moves every outline (`epoch`).
     Surface builds never sweep, since the main frame may still draw from the
     arenas as they are. Measured with the thin-stroke rule and parse cache of
     §8.0, on a synthetic 120k-point map (three paths, fill plus a 2 px stroke)
@@ -273,10 +282,12 @@ level 0):
    a per-region viewport, scissor and viewport uniform.
 3. **Filter passes.** For blur/drop shadow: 2x downsample steps while σ > 4,
    then horizontal, then vertical. Each step is one pass for all filtered
-   layers of the level. The compositor's bilinear sample upsamples.
+   layers of the level, effects' blurs among them. The compositor's bilinear
+   sample upsamples; a plain blur that ends an effect chain is composited so
+   too, without a pass to bring it back to size.
 4. **Canvas.** Its backdrops, then a single pass replaying target 0, with
    composites drawing atlas regions in place (fixed-function blend for
-   normal/plus/screen, a shader blend reading the backdrop region for the other
+   normal/plus/screen and multiply over an opaque canvas, a shader blend reading the backdrop region for the other
    13 W3C modes).
 5. **Blit** to the canvas texture (or an RGBA8 readback texture): sRGB encode
    in linear mode, triangular dither of one 8-bit step.
@@ -358,8 +369,8 @@ surface keeps what a target begins with as a texture, copies it back and draws o
   or dithered.
 - **Redrawn whole:** a pan or zoom, anything that changes under the drawing, taking back several strokes at once, the
   first frame of an eraser, and a sweep of the outline cache.
-- **A blend that reads what is under it** (multiply) has that drawn again in half floats, pictures or not, so a multiply
-  stroke over a full drawing stays slow.
+- **A blend that reads what is under it** has that drawn again in half floats, pictures or not, so a group that
+  multiplies over a full drawing, or a stroke of a mode with no fixed-function blend, stays slow.
 
 300 pencil and ink strokes at 1600×900 (Apple M4, Chrome, GPU included): 85–91 ms a frame before; 5–8 ms held still,
 6–9 ms with a stroke growing on top, 31–35 ms when that stroke multiplies, 75–97 ms in a pan or zoom.
@@ -620,7 +631,7 @@ retained scene:
   `wght`) goes through the analytic-coverage pipeline and is cached per
   (font, glyph, size, weight, zoom bucket). Each glyph is one instance placed
   by a translation, so a whole paragraph is one instanced draw alongside
-  other shapes. Stroked text strokes each glyph outline with kurbo. Shadows
+  other shapes. Stroked text strokes each glyph outline. Shadows
   use the shadow-layer path, with silhouette = glyph fills plus a 2×spread
   stroke.
 - **Paint space.** Paths carry an offset (`radii.xy`) added before paint
@@ -1007,10 +1018,13 @@ Pieces, all under `web/src/adapter/`:
   ellipse may never need one: `ShapeOut.native` describes it as the renderer's
   own rect or ellipse node, the SDF primitives of §4.2. `context.ts` draws one
   natively when:
-  - the fill is solid and casts no shadow;
+  - the fill casts no shadow and is solid, or an image or gradient on an
+    unturned shape (measured from its corner, so equal boxes share a paint);
   - or the stroke is solid and undashed, round a rect (a square corner only
     with a miter join) or a circle;
-  - and it is the only shape in its paint.
+  - and it is the only shape in its paint, or (one solid paint, normal blend) they are all unturned and at least 2
+    device px apart, strokes included: one outline of shapes far apart costs every pixel between them. That hangs on the
+    scale, so a kept drawing holds for the scales at which the answer is the same (`atScales`).
 
   A biased stroke draws as a centred one round the offset box. Everything else
   is a path. The edge pixels this changes are in
@@ -1195,7 +1209,8 @@ crates/renderer/src/
   user_shader.rs  user WGSL: assembly, name prefixing, naga validation, Params reflection (§6.3)
   protocol.rs   delta opcodes and decoder
   scene.rs      typed columns, paint table
-  paths.rs      path store, outline cache (kurbo strokes/dashes, i_overlay booleans, bands)
+  paths.rs      path store, outline cache (i_overlay booleans, bands)
+  strokes.rs    strokes and dashes as segments
   coverage_test.rs  CPU port of the shader's path coverage (native tests)
   frame.rs      measure/emit: instances, per-target op lists, layers
   field.rs      inside distance field of a node outline, for glass (§6.2)

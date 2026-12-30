@@ -90,8 +90,8 @@ export const place = lit(held([
 
 /** One kilogram of each: `[name, edge in centimetres, style, props]`. */
 const KILOGRAMS = [
-    ['Beeswax', 10.1, 'wax', { fill: { noise: 'fbm', scale: 4, octaves: 5, colors: ['#B98A3C', '#D9B266'] } }], ['Concrete', 7.5, 'concrete'], ['Steel', 5, 'steel'],
-    ['Gold', 3.7, 'brass', { fill: '#E2B04C' }],
+    ['Wax', 10.1, 'wax'], ['Concrete', 7.5, 'concrete'], ['Steel', 5, 'steel'],
+    ['Gold', 3.7, 'gold'],
 ];
 const row = { target: [0, 0.62, 0], orbit: 90, elevation: 11, distance: 11, lens: 85 };
 const cubes = KILOGRAMS.reduce(({ list, x }, [name, cm, variant, props], i) => {
@@ -100,7 +100,7 @@ const cubes = KILOGRAMS.reduce(({ list, x }, [name, cm, variant, props], i) => {
 }, { list: [], x: -1.93 }).list;
 
 export const data = lit(held([
-    stage('studio', { ...row, fStop: 5.6, environment: { type: 'studio', intensity: 1 } }, cubes.map(({ name, variant, props, edge, x, turn }) =>
+    stage('studio', { ...row, fStop: 5.6 }, cubes.map(({ name, variant, props, edge, x, turn }) =>
         solid(name.toLowerCase(), 'box3d', { variant, width: edge, height: edge, depth: edge, cornerRadius: 0.018, segments: 4, x, y: edge / 2, rotationY: turn, ...props }))),
     ...heading('One kilogram of each', 'The denser the material, the smaller the cube.'),
     ...cubes.map(({ name, cm, x }) => label(`${name.toLowerCase()}-size`, seen(row)([x, 0, 0])[0], -410, `${name}\n${cm} cm`, { textAlign: 'center', fill: 'ink' })),
@@ -124,7 +124,7 @@ const PARTS = [['Outer ring', -1.62], ['Balls', -0.56], ['Cage', 0.5], ['Inner r
 const onAxis = (at) => ({ x: at, y: 0.72, rotationZ: 90 });
 
 export const diagram = lit(held([
-    stage('studio', { ...apart, fStop: 8, environment: { type: 'studio', intensity: 1 } }, [
+    stage('studio', { ...apart, fStop: 8 }, [
         lathe('outer-race', 'steel', outerRing, onAxis(PARTS[0][1])),
         ...around.map(([a, b], i) => solid(`ball-${i + 1}`, 'sphere3d', { variant: 'chrome', radius: 0.065, x: PARTS[1][1], y: 0.72 + a, z: b })),
         solid('cage-band', 'mesh3d', { variant: 'brass', geometry: cage, ...onAxis(PARTS[2][1]) }),
@@ -152,7 +152,7 @@ export const motion = dark(moving(7, [
         lathe('candle', 'wax', candle, { y: 0.021 }),
         solid('table', 'box3d', { variant: 'concrete', width: 300, height: 0.2, depth: 300, y: -0.101, fill: { noise: 'fbm', scale: 3, octaves: 6, colors: ['#3E3A36', '#57514B'] } }),
         solid('wick', 'tube3d', { variant: 'plastic', radius: 0.006, points: points([[0, 0.7, 0], [0.002, 0.76, 0], [0.012, 0.8, 0]]) }),
-        lathe('flame', 'none', flame, { x: 0.008, y: WICK, scaleX: 0.01, scaleY: 0.01, scaleZ: 0.01, fill: '#FFC987', emission: '#FF9A3C', emissionStrength: 1.9 }),
+        lathe('flame', null, flame, { x: 0.008, y: WICK, scaleX: 0.01, scaleY: 0.01, scaleZ: 0.01, fill: '#FFC987', emission: '#FF9A3C', emissionStrength: 1.9 }),
     ]),
     ...words.nodes,
 ], [
