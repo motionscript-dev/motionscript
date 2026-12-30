@@ -319,7 +319,7 @@ function keptOf(material: Material3D, photo: number): { look: Omit<Parameters<ty
     if (pictured) for (const key of PICTURED) if (typeof maps[key] === "object" && ("data" in maps[key] || "source" in maps[key])) computed.push(key);
     if (computed.length > 0) delete said.maps;
     const lost: string[] = LOST.filter((key) => (Array.isArray(own[key]) ? own[key].length > 0 : Boolean(own[key])));
-    if (own.shading !== undefined && own.shading !== "lit") lost.push(`shading: "${own.shading}"`);
+    if (own.lighting !== undefined && own.lighting.type !== "realistic") lost.push(`lighting: Lighting.${own.lighting.type}()`);
     if (opacity) lost.push("maps.opacity");
     if (height) lost.push("maps.height");
     return { look, said, computed, lost };

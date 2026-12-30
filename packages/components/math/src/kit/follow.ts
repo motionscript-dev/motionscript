@@ -15,7 +15,6 @@ import {
     type StrokeResolved as _StrokeResolved,
 } from "@motionscript/sdk";
 import { omit, PAINT, PAINT_COMMANDS } from "./component";
-import { LatexMatrix } from "../tex/matrix";
 import { Latex } from "../tex/node";
 import { isFormula, latexPartBounds } from "../tex/typeset";
 import { refId } from "./graph";
@@ -137,7 +136,7 @@ const containers = new WeakMap<object, NodeView | null>();
 /** The formula a follow mark sits in, as its render last found it: its bounds and handles read it where there is no context to ask. */
 export function container(ctx: RenderContext | null, s: object): NodeView | null {
     if (!ctx) return containers.get(s) ?? null;
-    const found = ctx.ancestor(Latex) ?? ctx.ancestor(LatexMatrix);
+    const found = ctx.ancestor(Latex);
     const parted = found && isParted(found.state) ? found : null;
     containers.set(s, parted);
     return parted;

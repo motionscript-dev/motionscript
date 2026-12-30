@@ -5,7 +5,7 @@ import type { Node2D } from "@/components/trees/2d/node2d";
 import { recorded } from "@/components/trees/tests/recording-context.fixtures";
 import { attachScope } from "@/components/trees/node/node.fixtures";
 
-import { Hexagon, Octagon, Pentagon, RightTriangle, Star, Triangle, PathShape } from "@/components/builtins/geometry/geometry";
+import { RightTriangle, Star, Triangle, PathShape } from "@/components/builtins/geometry/geometry";
 import { pathOps } from "@/attributes/shape/path/ops";
 
 /**
@@ -29,9 +29,6 @@ type Shape = new (props: { fill: string; width: number; height: number }) => Nod
 const SHAPES: readonly { name: string; Class: Shape }[] = [
   { name: "Triangle", Class: Triangle },
   { name: "RightTriangle", Class: RightTriangle },
-  { name: "Pentagon", Class: Pentagon },
-  { name: "Hexagon", Class: Hexagon },
-  { name: "Octagon", Class: Octagon },
   { name: "Star", Class: Star },
 ]
 
@@ -102,14 +99,14 @@ describe("the bounds-filling shapes", () => {
   })
 
   it("takes the corner controls every one of them shares", () => {
-    const hexagon = new Hexagon({
+    const triangle = new Triangle({
       width: 100,
       height: 100,
       cornerRadius: 8,
       cornerStyle: "angled",
     })
-    expect(hexagon.cornerRadius).toBe(8)
-    expect(hexagon.cornerStyle).toBe("angled")
+    expect(triangle.cornerRadius).toBe(8)
+    expect(triangle.cornerStyle).toBe("angled")
   })
 })
 

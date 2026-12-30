@@ -135,6 +135,8 @@ function walk(
     // Only a whole scene has an air, a sky and a post chain. The environment's panorama isn't visited: the backend's HDR/EXR loader handles it, declared by `declareEnvironment`.
     if (!scene) return;
     scope = root;
+    const lighting = scene.lightingDescriptor();
+    if (lighting?.type === "toon" && lighting.ramp !== undefined) texture(lighting.ramp);
     const air = scene.fogDescriptor()?.shader;
     if (air) inputs(air);
     const sky = scene.environmentDescriptor()?.shader;

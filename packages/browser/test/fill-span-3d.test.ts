@@ -19,7 +19,7 @@ const sunset = [{ type: "linear-gradient", colors: ["#ff0000", "#0000ff"], start
 const quarters = { width: 2, height: 2, data: [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255], magFilter: "nearest", minFilter: "nearest" };
 const stacked = { type: "solid", v: 1, root: "a", nodes: { a: { op: "union", of: ["b", "c"] }, b: { op: "box", width: 2, height: 0.8, depth: 2, position: [0, -0.6, 0], part: "lower" }, c: { op: "box", width: 2, height: 0.8, depth: 2, position: [0, 0.6, 0], part: "upper" } } };
 
-const unlit = { shading: "unlit" };
+const unlit = { lighting: { type: "unlit" } };
 
 /** Two meshes side by side, their middles 1.6 m to each side of the picture's. */
 function scene(elevation: number, left: object, right: object): CompositionDocument {

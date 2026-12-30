@@ -341,7 +341,7 @@ async function readMaterial(m: Json, texture: Picture, unread: string[]): Promis
     else if (m.alphaMode === "MASK") Object.assign(out, { alphaTest: m.alphaCutoff ?? 0.5 });
     if (m.doubleSided) out.faces = "both";
     await map("color", pbr.baseColorTexture, "srgb");
-    if (ext.KHR_materials_unlit) return { shading: "unlit", ...out };
+    if (ext.KHR_materials_unlit) return { lighting: { type: "unlit" }, ...out };
 
     out.roughness = pbr.roughnessFactor ?? 1;
     out.metalness = pbr.metallicFactor ?? 1;

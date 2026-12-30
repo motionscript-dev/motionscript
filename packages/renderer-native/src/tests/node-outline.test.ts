@@ -103,3 +103,28 @@ describe.runIf(adapter)("what is near a point", () => {
         one.free();
     });
 });
+
+/** So many equal boxes are one draw for the GPU: each is still a node of its own to a host. */
+describe.runIf(adapter)("one of many equal nodes", () => {
+    const wall = () => drawn(...Array.from({ length: 49 }, (_, i) => box(`n${i}`, "#0000ff", 0.2, [((i % 7) - 3) * 0.4, (Math.floor(i / 7) - 3) * 0.4, 0])));
+
+    it("is found by itself, and a line goes round it alone", { timeout: 60_000 }, async () => {
+        const one = lab(SIZE);
+        const plain = await one.draw(wall());
+        expect(one.stats().draws3d).toBeLessThan(5);
+        // 12.8 px from one to the next, the first at the bottom left.
+        const id = async (column: number, row: number) => (await one.at((48 + (column - 3) * 12.8) / SIZE, (48 - (row - 3) * 12.8) / SIZE))?.nodeId;
+        expect([await id(0, 0), await id(3, 3), await id(4, 3), await id(6, 6)]).toEqual(["n0", "n24", "n25", "n48"]);
+        for (const [round, column] of [["n24", 3], ["n0", 0]] as const) {
+            one.outline([around([round], { width: 2 })]);
+            const px = await one.draw(wall());
+            const middle = [48 + (column - 3) * 12.8, 48 - (column - 3) * 12.8] as const;
+            const changed = [...Array(SIZE * SIZE).keys()].map((i) => [i % SIZE, Math.floor(i / SIZE)] as Point).filter((at) => pixel(px, ...at).some((v, k) => v !== pixel(plain, ...at)[k]));
+            expect(changed.length).toBeGreaterThan(30);
+            expect(changed.every(([x, y]) => Math.abs(x + 0.5 - middle[0]) < 8 && Math.abs(y + 0.5 - middle[1]) < 8)).toBe(true);
+        }
+        one.outline([]);
+        expect(await one.draw(wall())).toEqual(plain);
+        one.free();
+    });
+});

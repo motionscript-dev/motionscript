@@ -91,7 +91,7 @@ describe.skipIf(!adapter)("scattered copies", () => {
 
     it("cast a shadow each, and no shadow is without one, however many are left out far off", async () => {
         const wide = 320, one = lab(wide), field = Solid.box({ width: 60, height: 0.2, depth: 60 });
-        const things: ScatterThing3D = { geometry: Geo.grass({ height: 1, width: 0.05 }), fill: "#ff00ff", material: { shading: "unlit" } };
+        const things: ScatterThing3D = { geometry: Geo.grass({ height: 1, width: 0.05 }), fill: "#ff00ff", material: { lighting: { type: "unlit" } } };
         // From above the sun, so that a shadow lies straight below its tuft in the picture.
         const picture = (size: number, shadows: boolean) => one.draw(Object.assign(new Scene3D(), { elapsed: 0 })
             .perspective({ position: [0, 30, 30], target: [0, 0, 0], fov: 34 }).tone({ mapping: "none" }).ground(false)
@@ -157,7 +157,7 @@ describe.skipIf(!adapter)("scattered copies", () => {
     it("can be of a model's parts and have a surface written in WGSL", async () => {
         const one = lab(SIZE), model = await boards({ name: "a", stored: 100 }, { name: "b" });
         const bare = await one.draw(lawn());
-        const red = await one.draw(lawn({ options: { count: 200, size: 0.1, upright: 1 }, things: { src: "x.glb", parts: { a: { fill: "#ff0000", shading: "unlit" }, b: { fill: "#0000ff", shading: "unlit" } } } }), {}, model);
+        const red = await one.draw(lawn({ options: { count: 200, size: 0.1, upright: 1 }, things: { src: "x.glb", parts: { a: { fill: "#ff0000", lighting: { type: "unlit" } }, b: { fill: "#0000ff", lighting: { type: "unlit" } } } } }), {}, model);
         const count = (px: Uint8Array, is: (r: number, g: number, b: number) => boolean) => { let n = 0; for (let i = 0; i < px.length; i += 4) if (is(px[i]!, px[i + 1]!, px[i + 2]!)) n++; return n; };
         const reds = count(red, (r, g, b) => r > 200 && g < 60 && b < 60), blues = count(red, (r, g, b) => b > 200 && g < 60 && r < 60);
         expect(reds).toBeGreaterThan(100);

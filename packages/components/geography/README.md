@@ -27,8 +27,7 @@ npm install @motionscript/geography @motionscript/sdk
 | Entry | What |
 | --- | --- |
 | `@motionscript/geography` | The public surface: the two nodes, `NODES` and the outlines' data-source setup (`geoRegistry`, `geoUrlSource`, `geoLoaderSource`, `GeoSource`, `GeoDefinition`, `GeoShape`). A name leaves it only after a deprecation, in the next major (the next minor while on 0.x). |
-| `@motionscript/geography/v2` | The v2 public surface, the same names as the root today. A custom component imports this path, so a later major keeps it linking; the bare path follows the latest API. |
-| `@motionscript/geography/v1` | The same, for components written for engine 1. |
+| `@motionscript/geography/v1` | The same names as the root. A custom component imports this path, so a later major keeps it linking; the bare path follows the latest API. |
 | `@motionscript/geography/kit` | Everything (`src/unstable.ts`): the region and globe modules, the file cache, the geometry and the globe's scene, which a copied node imports. **Unstable**: any release may change it. |
 | `@motionscript/geography/data/*` | The data files (see [The data](#the-data)). |
 

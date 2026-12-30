@@ -145,9 +145,9 @@ describe('Node3D → Scene3D', () => {
         });
     });
 
-    it('unlit is a shading of the one material', () => {
-        const [, mesh] = record(new Box3D({ material: { shading: 'unlit' } }));
-        expect(mesh).toMatchObject({ material: { type: 'lit', shading: 'unlit' } });
+    it('unlit is a lighting of the one material', () => {
+        const [, mesh] = record(new Box3D({ material: { lighting: { type: 'unlit' } } }));
+        expect(mesh).toMatchObject({ material: { type: 'lit', lighting: { type: 'unlit' } } });
     });
 });
 

@@ -19,16 +19,16 @@ const attach = <T extends { attach(to: never): unknown }>(node: T): T => {
 
 describe("a globe's finish", () => {
     const surface = (props: Record<string, unknown>) =>
-        globeSurface(attach(new GeoGlobe.node(props as never)) as never, { radius: 1, unit: 0.01, gap: 0.002, stage: 500 }, {} as never) as { type?: string; shading?: string }
+        globeSurface(attach(new GeoGlobe.node(props as never)) as never, { radius: 1, unit: 0.01, gap: 0.002, stage: 500 }, {} as never) as { type?: string; lighting?: { type: string } }
 
     it("is laid on its map, and none leaves the globe as it was", () => {
         expect(JSON.stringify(surface({ finish }))).toContain("fn finish(")
-        expect(surface({}).shading).toBe("unlit")
-        expect(surface({ shading: "lit" }).shading).not.toBe("unlit")
+        expect(surface({}).lighting?.type).toBe("unlit")
+        expect(surface({ shading: "lit" }).lighting?.type).not.toBe("unlit")
     })
 
     it("is not laid over a picture", () => {
-        expect(surface({ finish, land: { type: "image", src: "earth.jpg" } }).shading).toBe("unlit")
+        expect(surface({ finish, land: { type: "image", src: "earth.jpg" } }).lighting?.type).toBe("unlit")
     })
 })
 

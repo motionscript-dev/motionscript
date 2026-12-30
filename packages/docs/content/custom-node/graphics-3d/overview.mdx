@@ -7,7 +7,7 @@ sidebar_position: 1
 MotionScript draws 3D with the same split it uses for everything else. You describe a scene as plain data, and the renderer turns it into pixels. Nothing in your project imports a 3D engine.
 
 ```ts
-import { Canvas3D, Box3D } from '@motionscript/sdk/v2';
+import { Canvas3D, Box3D } from '@motionscript/sdk/v1';
 
 Canvas3D({
   width: 1600, height: 900, fill: '#e9ebee',
@@ -131,7 +131,7 @@ Three names come up constantly, and they divide cleanly:
 You rarely touch any of them directly. They matter when you write a custom 3D node, which is the same shape as a custom 2D node, with `component3d`:
 
 ```ts
-import { component3d, Graphics3D } from '@motionscript/sdk/v2';
+import { component3d, Graphics3D } from '@motionscript/sdk/v1';
 
 export const Blob3D = component3d({
   key: 'blob3d',

@@ -22,7 +22,6 @@ Box3D({ width: 2, height: 2, depth: 2, fill: 'tomato', roughness: 0.3, position:
 | `Cylinder3D` | `radius` (a number, or `[top, bottom]` for a taper), `height`, `segments` (`[radial, height]`), `capped`, `startAngle`, `sweep` |
 | `Cone3D` | `radius`, `height`, `segments` (`[radial, height]`), `capped`, `startAngle`, `sweep` |
 | `Torus3D` | `radius`, `thickness`, `segments` (`[radial, tubular]`), `sweep` |
-| `TorusKnot3D` | `radius`, `thickness`, `segments` (`[tubular, radial]`), `windings` (`[p, q]`) |
 | `Circle3D` | `radius`, `segments`, `startAngle`, `sweep` |
 | `Ring3D` | `radius` (the outer edge), `innerRadius`, `segments` (`[around, radial]`), `startAngle`, `sweep` |
 | `Capsule3D` | `radius`, `height` (the straight mid-section), `segments` (`[radial, cap]`) |
@@ -90,7 +89,7 @@ Every mesh node takes what its surface is made of itself, or in a `material`:
 Sphere3D({ radius: 1, fill: 'cyan', roughness: 0.2, metalness: 0.8 })
 Plane3D({ width: 10, height: 10, fill: '#11141c', roughness: 0.85, rotation: [-90, 0, 0] })
 Sphere3D({ radius: 1, fill: '#b3202a', roughness: 0.6, coat: { roughness: 0.05 } })
-Torus3D({ radius: 1.4, thickness: 0.08, fill: 'white', shading: 'unlit' })
+Torus3D({ radius: 1.4, thickness: 0.08, fill: 'white', lighting: { type: 'unlit' } })
 ```
 
 | Prop | Description |
@@ -99,7 +98,7 @@ Torus3D({ radius: 1.4, thickness: 0.08, fill: 'white', shading: 'unlit' })
 | `opacity` | Fades the whole surface. Needs nothing else |
 | `roughness`, `metalness` | `0` mirror-smooth to `1` matt, and `1` for bare metal |
 | `emission`, `emissionStrength` | Light of its own. Bloom is what would make it glow |
-| `material` | Everything else, a group for each idea: `maps`, `relief`, `coat`, `sheen`, `glass`, `brushed`, `film`, `mirror`, `layers`, with `ior`, `shading`, `faces`, `blend` and more. See [Materials and textures](./materials) |
+| `material` | Everything else, a group for each idea: `maps`, `relief`, `coat`, `sheen`, `glass`, `brushed`, `film`, `mirror`, `layers`, with `ior`, `lighting`, `faces`, `blend` and more. See [Materials and textures](./materials) |
 | `parts` | A material for each named part: `{ top: { fill: 'gold' } }`. See [A material for each part](./materials#a-material-for-each-part) |
 | `surface` | A surface written in WGSL: `{ source, uniforms, textures }`. Wins over everything here but a `material` of another kind. See [Shaders](./shaders#surfaces) |
 
@@ -156,7 +155,7 @@ Only the axes named in `args` move, so `y: 2` lifts the rig without restating `x
 `Mesh3D` takes a geometry and a material as separate values, built with [`Solid`](./solids) (or `Geo`) and `Mat`. Hoist them and share them across meshes, since the renderer uploads a shared geometry to the GPU once no matter how many meshes reference it:
 
 ```ts
-import { Mesh3D, Mat, Solid } from '@motionscript/sdk/v2';
+import { Mesh3D, Mat, Solid } from '@motionscript/sdk/v1';
 
 const brick = Solid.box({ width: 1, height: 0.5, depth: 0.5 });
 const red = Mat.lit({ fill: 'tomato', roughness: 0.4 });
@@ -275,7 +274,7 @@ A GL line has no outline to cap or join, so `cap` and `join` do not exist here. 
 A custom 3D node takes `fill` and `stroke` exactly as a 2D shape does, so a host edits them with the same panels and a look saved off one component carries over. Spread `Paint3D` for the entries and their `fillTo` and `strokeTo` commands, then paint with its two helpers:
 
 ```ts
-import { component3d, Graphics3D, Paint3D, Types } from '@motionscript/sdk/v2';
+import { component3d, Graphics3D, Paint3D, Types } from '@motionscript/sdk/v1';
 
 export const Crate3D = component3d({
   key: 'crate3d',
@@ -295,7 +294,7 @@ export const Crate3D = component3d({
 });
 ```
 
-`Paint3D.material(fill)` is an unlit material; pass `{ shading: 'lit', roughness: 0.6 }` to light it. A plain colour stays a colour and tweens, and its alpha is the opacity. A gradient, a pattern, a shader, an image or a video becomes a texture, and its pictures load before the frame.
+`Paint3D.material(fill)` is an unlit material; pass `{ lighting: { type: 'realistic' }, roughness: 0.6 }` to light it. A plain colour stays a colour and tweens, and its alpha is the opacity. A gradient, a pattern, a shader, an image or a video becomes a texture, and its pictures load before the frame.
 
 `Paint3D.lines(g3, stroke, segments)` draws each `[from, to]` segment as a thin square bar, one batch per stroke layer:
 

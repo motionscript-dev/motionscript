@@ -1,7 +1,7 @@
 // What a clip is going to draw in 3D, for the renderer to compile before it does: core's looks, which carry a material's
 // structure and none of its values, in the words `Shared3D::prepare` reads.
 
-import { bareMaterial3D, partMaterial3D, type Look3D, type Material3D } from "@motionscript/core";
+import { bareMaterial3D, partMaterial3D, type LightingData3D, type Look3D, type Material3D } from "@motionscript/core";
 import type { Renderer } from "../../pkg/ms_renderer.js";
 import { Compiler } from "../compiler";
 import { Writer } from "./encode";
@@ -19,7 +19,7 @@ export interface Drawn {
 }
 
 /** What drawing `file` takes, with `parts` different. */
-function drawnOf(file: ModelFile, parts: Extract<Look3D, { kind: "model" }>["parts"] = {}, copies = false): Drawn[] {
+function drawnOf(file: ModelFile, parts: Extract<Look3D, { kind: "model" }>["parts"] = {}, copies = false, lighting?: LightingData3D): Drawn[] {
     const out = new Map<string, Drawn>();
     for (const node of file.nodes) {
         if (node.mesh === undefined) continue;
@@ -27,7 +27,7 @@ function drawnOf(file: ModelFile, parts: Extract<Look3D, { kind: "model" }>["par
         for (const primitive of mesh.primitives) {
             const { name, material } = file.materials[primitive.material];
             const own = ownMaterial(parts, node.name, mesh.name, name);
-            const bare = bareMaterial3D(own ? partMaterial3D(material, own) : material);
+            const bare = bareMaterial3D(own ? partMaterial3D(material, own) : material, lighting);
             if (copies && primitive.kind !== "mesh") continue;
             const kind = copies ? "copies" : primitive.kind === "segments" ? "line" : primitive.kind;
             if (bare) out.set(`${kind}${JSON.stringify(bare)}`, { kind, material: bare });
@@ -45,7 +45,7 @@ export interface ReadLook3D {
 /** `look` as it is drawn; a model's is its file's, or nothing while there is none. */
 export function readLook3D(look: Look3D, file?: ModelFile | null): ReadLook3D {
     const does = look.kind === "frame" ? (look.fog ? 1 : 0) | (look.indirect ? 2 : 0) | (look.reflections ? 4 : 0) | (look.background ? 8 : 0) | (look.shadows ? 16 : look.shadows === false ? 128 : 0) | (look.lensBlur ? 256 : 0) | (look.bloom ? 512 : 0) | (look.softBoxes ? 1024 : look.softBoxes === false ? 2048 : 0) | (look.bounce ? 4096 : 0) : 0;
-    const drawn = look.kind === "frame" ? [] : look.kind === "model" ? (file ? drawnOf(file, look.parts, look.copies) : []) : [look];
+    const drawn = look.kind === "frame" ? [] : look.kind === "model" ? (file ? drawnOf(file, look.parts, look.copies, look.lighting) : []) : [look];
     return { does, drawn };
 }
 

@@ -214,7 +214,7 @@ describe('ModelView3D', () => {
     });
 
     it('passes the parts through', () => {
-        const parts = { body: Mat.lit({ shading: 'unlit' }) };
+        const parts = { body: Mat.lit({ lighting: { type: 'unlit' } }) };
         const op = model({ src: '/a.glb', parts });
         expect(op.kind === 'model' && op.parts).toBe(parts);
     });
@@ -224,7 +224,7 @@ describe('ModelView3D', () => {
         expect(op).toMatchObject({
             kind: 'mesh',
             geometry: Solid.box({ width: 1, height: 1, depth: 1 }),
-            material: { type: 'lit', shading: 'unlit', wireframe: true, opacity: 0.7 },
+            material: { type: 'lit', lighting: { type: 'unlit' }, wireframe: true, opacity: 0.7 },
         });
     });
 

@@ -88,7 +88,7 @@ A looping clip repeats until its `endAt` — here, for 10 seconds:
 Automation is a **ramp**, not a tween. `volume`, `speed` and every [audio effect](../audio-effects/gain) param take one in place of a number. A ramp is plain JSON, a list of keys each placed `at` seconds after the clip's start or `before` seconds before its end, so it round-trips through a document:
 
 ```ts
-import { SoundNode, ramp } from '@motionscript/sdk/v2';
+import { SoundNode, ramp } from '@motionscript/sdk/v1';
 
 // Duck to 30% from 3s to 6s
 SoundNode({ src: './music.mp3', volume: { keys: [
@@ -148,7 +148,7 @@ Nothing links the two, so moving one leaves two ordinary fades rather than a bro
 An `audioBus` groups clips: everything under it feeds through its `volume`, `mute`, `effects` and transitions. A `sound` joins one through its `parentId`:
 
 ```tsx
-import { AudioEffects } from '@motionscript/sdk/v2';
+import { AudioEffects } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',
@@ -185,7 +185,7 @@ An id matching no bus routes straight to the master, the same as no bus at all.
 The `AudioEffects` builder chains effects fluently. Effects apply in order from index 0 (closest to the source):
 
 ```ts
-import { AudioEffects, SoundNode } from '@motionscript/sdk/v2';
+import { AudioEffects, SoundNode } from '@motionscript/sdk/v1';
 
 SoundNode({
   src: './voice.mp3',
@@ -243,7 +243,7 @@ SoundNode({ src: './beat.mp3', speed: 1.5 })
 The clip's scene-time duration shrinks proportionally: a 10-second source at `speed: 2` occupies 5 seconds of scene time. For a rate that changes over the clip, give `speed` a ramp over seconds of the source — a tape winding up:
 
 ```ts
-import { SoundNode, ramp, easeOut } from '@motionscript/sdk/v2';
+import { SoundNode, ramp, easeOut } from '@motionscript/sdk/v1';
 
 // Spin up from slow to normal over the first 2 seconds of the source, then hold
 SoundNode({ src: './vinyl.mp3', speed: ramp(0.1, 1, 2, { ease: easeOut() }).hold() })

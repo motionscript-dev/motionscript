@@ -1,3 +1,4 @@
+import { Lighting } from "@/render3d/lighting";
 import type { NormalizedColor } from "@/attributes/shape/fill/color/parser";
 import type { FillResolved } from "@/attributes/shape/fill/union";
 import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
@@ -56,7 +57,7 @@ function solidOf(layer: FillResolved | undefined): { color: NormalizedColor; alp
 }
 
 /**
- * The material a surface painted with `fill` wears. Unlit unless `shading: "lit"` lights it.
+ * The material a surface painted with `fill` wears. Unlit unless `lighting: Lighting.realistic()` lights it.
  *
  * - **One solid layer** is a colour with its alpha as `opacity`, so `fillTo` between colours allocates nothing.
  * - **Anything else** (a gradient, an image, a stack of layers) becomes a picture.
@@ -66,7 +67,7 @@ function solidOf(layer: FillResolved | undefined): { color: NormalizedColor; alp
  */
 export function material(fill: readonly FillResolved[], options: MaterialOptions = {}): Material3D {
     const { opacity: scale = 1, ...rest } = options;
-    const out: LitMaterial3D = { type: "lit", shading: "unlit", ...rest };
+    const out: LitMaterial3D = { type: "lit", lighting: Lighting.unlit(), ...rest };
     if (fill.length === 0) return { ...out, visible: false };
     const solid = fill.length === 1 ? solidOf(fill[0]) : null;
     if (solid !== null) {
@@ -194,7 +195,7 @@ function strokeMaterial(stroke: StrokeResolved, through: boolean, fade: number):
     const blended = alpha < 1 || through;
     return {
         type: "lit",
-        shading: "unlit",
+        lighting: Lighting.unlit(),
         fill: [r, g, b, 1],
         opacity: alpha,
         ...(blended ? { transparent: true, depthWrite: false } : {}),

@@ -7,7 +7,7 @@ sidebar_position: 8
 `Tex.surface` renders 2D MotionScript content into an offscreen buffer and binds it to a surface. It is how you put a chart on a monitor, a label on a sign, or a whole layout on a curved panel.
 
 ```ts
-import { Graphics2D, Tex, Canvas3D, Plane3D } from '@motionscript/sdk/v2';
+import { Graphics2D, Tex, Canvas3D, Plane3D } from '@motionscript/sdk/v1';
 
 const panel = new Graphics2D()
   .rect({ width: 512, height: 512 })
@@ -16,7 +16,7 @@ const panel = new Graphics2D()
   .fill('#4f8ef7');
 
 Canvas3D({ orbit: 90, elevation: 0, ground: false, children: [
-  Plane3D({ width: 3, height: 3, material: { shading: 'unlit' }, fill: Tex.surface(panel, { width: 512, height: 512 }) }),
+  Plane3D({ width: 3, height: 3, material: { lighting: { type: 'unlit' } }, fill: Tex.surface(panel, { width: 512, height: 512 }) }),
 ] })
 ```
 
@@ -79,7 +79,7 @@ screens.map(screen => (
   Plane3D({
     width: 4,
     height: 4 * (screen.height / screen.width),
-    material: { shading: 'unlit' },
+    material: { lighting: { type: 'unlit' } },
     fill: Tex.surface(screen.source, { width: screen.width, height: screen.height }),
   })
 ))
@@ -101,7 +101,7 @@ What you must not do is create a new source for the same content each frame, whi
 A screen should read as its own light source. A lit material tints the texture with the scene's lighting and looks muddy:
 
 ```ts
-Plane3D({ width, height, position: [0, 0, 0.095], material: { shading: 'unlit' }, fill: Tex.surface(source, { width: w, height: h }) })
+Plane3D({ width, height, position: [0, 0, 0.095], material: { lighting: { type: 'unlit' } }, fill: Tex.surface(source, { width: w, height: h }) })
 ```
 
 ## Cost
@@ -138,7 +138,7 @@ function monitor(screen: Screen, x: number) {
     Plane3D({
       width, height,
       position: [0, 0, 0.095],
-      material: { shading: 'unlit' },
+      material: { lighting: { type: 'unlit' } },
       fill: Tex.surface(screen.source, { width: screen.width, height: screen.height }),
     }),
   ] });

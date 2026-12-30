@@ -1,4 +1,4 @@
-import { Solid } from '../../dist/v2.js';
+import { Solid } from '../../dist/v1.js';
 import { command, heading, held, label, lowered, moving, points, rise, solid, stage, wordsIn } from '../plates.mjs';
 
 /** Lights are written on the scale of format 4, where 1 is a well lit white card. */

@@ -1,4 +1,4 @@
-import { Axes2d, DropLines, FunctionPlot } from '@motionscript/math';
+import { Axes2d, FunctionPlot } from '@motionscript/math';
 import { Text } from '@motionscript/sdk';
 import { createRef, easeInOut, el, scene } from '../doc';
 import { holdTail } from './_lib';
@@ -9,7 +9,7 @@ import { holdTail } from './_lib';
  */
 const sine = createRef<FunctionPlot>();
 const cosine = createRef<FunctionPlot>();
-const guide = createRef<DropLines>();
+const guide = createRef<FunctionPlot>();
 const TAU = Math.PI * 2;
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
@@ -37,13 +37,12 @@ export default scene((stage) => {
                     end: 0,
                     stroke: { weight: 3, fill: 'accent', align: 'center', join: 'round' },
                 }),
-                el(DropLines, {
+                el(FunctionPlot, {
                     ref: guide,
-                    on: 'functionPlot1',
-                    x: TAU,
-                    axis: 'x',
+                    expression: '(2pi, 1 - t)',
+                    domain: [0, 1],
                     end: 0,
-                    stroke: { weight: 3, fill: '#facc15', align: 'center' },
+                    stroke: { weight: 3, fill: '#facc15', align: 'center', dash: [8, 6] },
                 }),
                 el(Text, { x: -9.2, y: 1.15, text: 'sin(x)', fontSize: 24, fontFamily: 'Inter', fill: 'primary' }),
                 el(Text, { x: -9.2, y: -1.15, text: 'cos(x)', fontSize: 24, fontFamily: 'Inter', fill: 'accent' }),

@@ -228,7 +228,7 @@ describe("createBrowserEngine — dynamic nodes", () => {
         const engine = await createBrowserEngine({ compilerWasmUrl });
         cleanup.push(() => engine.dispose());
 
-        for (const specifier of ["@motionscript/sdk", "motionscript", "motion-script"]) {
+        for (const specifier of ["@motionscript/sdk", "@motionscript/sdk/v1"]) {
             const Linked = await engine.registerNode(bare("dynamic-spelling", specifier), { replace: true });
             expect(new (Linked as unknown as new () => object)()).toBeInstanceOf(Node2D);
         }

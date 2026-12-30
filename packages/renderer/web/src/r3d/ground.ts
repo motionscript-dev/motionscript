@@ -2,7 +2,7 @@
 
 import {
     drawnBox3D, evaluateParametric, forEachPlaced3D, geometryBounds3D, invert4, isLitMaterial3D, multiply4, resolveLitMaterial3D, transformBox3, transformMatrix4, unionBox3,
-    type Box3, type Geometry3D, type Material3D, type Matrix4, type Scene3D, type ScatterOp3D, type VolumeMaterial3D,
+    type Box3, type Geometry3D, type LightingData3D, type Material3D, type Matrix4, type Scene3D, type ScatterOp3D, type VolumeMaterial3D,
 } from "@motionscript/core";
 import type { ModelFile } from "./gltf";
 import { poseModel } from "./model";
@@ -28,7 +28,7 @@ const known = new WeakMap<Scene3D, number | undefined>();
 /** The lowest of what `rest` draws, less a sky around it; undefined where it draws nothing. */
 export function lowestAtRest(rest: Scene3D, measuring: Measuring): number | undefined {
     if (known.has(rest)) return known.get(rest);
-    const things: Thing[] = [];
+    const things: Thing[] = [], lighting = rest.lightingDescriptor();
     let whole = true;
     const measure = (given: Geometry3D): Box3 | null => {
         const g = measuring.geometry(given);
@@ -66,7 +66,7 @@ export function lowestAtRest(rest: Scene3D, measuring: Measuring): number | unde
                 }
             }
         } else {
-            const looks = looksOf("material" in op ? op.material : undefined);
+            const looks = looksOf("material" in op ? op.material : undefined, lighting);
             // Ink and labels hang in the air: with no light on them and no shadow, nothing says they stand on anything.
             const box = looks.glows && "transform" in op && op.transform?.shadow === false ? null : drawnBox3D(op, world, measure);
             if (box) things.push({ box, ...looks });
@@ -86,10 +86,10 @@ export function lowestAtRest(rest: Scene3D, measuring: Measuring): number | unde
     return lowest;
 }
 
-function looksOf(material: Material3D | VolumeMaterial3D | undefined): Pick<Thing, "glows" | "inwards"> {
+function looksOf(material: Material3D | VolumeMaterial3D | undefined, scene: LightingData3D | null): Pick<Thing, "glows" | "inwards"> {
     if (!material || material.type === "volume" || !isLitMaterial3D(material)) return { glows: false, inwards: false };
-    const { shading, emission, emissionStrength } = resolveLitMaterial3D(material);
-    return { glows: shading === "unlit" || (emission !== undefined && emissionStrength > 0), inwards: material.faces === "back" };
+    const { lighting, emission, emissionStrength } = resolveLitMaterial3D(material, scene);
+    return { glows: lighting.type === "unlit" || (emission !== undefined && emissionStrength > 0), inwards: material.faces === "back" };
 }
 
 /** Whether the middle of `inner` is inside `outer`. */

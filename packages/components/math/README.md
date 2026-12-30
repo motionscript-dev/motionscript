@@ -19,8 +19,7 @@ export const nodes = NODES;
 | Entry | Holds |
 | --- | --- |
 | `@motionscript/math` | The public surface: every component, `NODES` and `loadMathJax`. A name leaves it only after a deprecation, in the next major (the next minor while on 0.x) |
-| `@motionscript/math/v2` | The v2 public surface, the same names as the root today. A custom component imports this path, so a later major keeps it linking; the bare path follows the latest API. |
-| `@motionscript/math/v1` | The same, for components written for engine 1. |
+| `@motionscript/math/v1` | The same names as the root. A custom component imports this path, so a later major keeps it linking; the bare path follows the latest API. |
 | `@motionscript/math/kit` | Everything (`src/unstable.ts`): every component's module and what the nodes share and a copied node imports rather than copies (`src/engine.ts`): the systems' and marks' helpers (`systemLayout`, `traced`, `drawMark`, the plane a system hands its marks), the coordinate map, the equation language, the sampler, and the LaTeX helpers. **Unstable**: any release may change it |
 | `@motionscript/math/tex` | The typeset-math half alone: `Latex`, `TEX_NODES` and its helpers |
 
@@ -51,10 +50,6 @@ Every node also has the shape commands (`moveTo`, `fadeTo`, `fillTo`,
 | `vectorArrow3d` | An arrow from `tail` to `head` | an `axes3d` | `endpointsTo({ tail, head })` |
 | `vectorField` | A grid of arrows showing a field, `(P, Q)` in x and y | a system | `morphTo({ expression })`, `paramsTo({ params })` |
 | `streamLines` | The lines a field carries a point along | a system | `flowTo({ phase })`, `morphTo`, `paramsTo` |
-
-`numberPlane`, `latexMatrix`, `tracedPath`, `dropLines`, `angleMark`, `networkGraph` and
-`sampleSpace` are deprecated and go in 3.0.0. They stay registered, so a document with one
-draws as it did; each one's `@deprecated` comment says what to write instead.
 
 A system is a `numberLine`, an `axes2d` or a `polarPlane`. The
 Goes in column is where each node is made to go; offering it only there is the
@@ -353,8 +348,8 @@ than the major), which one theme colour cannot keep.
 - **MathJax loads only for a scene that typesets.** It and its default font,
   including the `\mathbb`, `\mathcal`, `\mathfrak`, `\mathscr`, `\mathsf` and
   `\mathtt` ranges, are bundled in a module of their own that `loadMathJax()`
-  imports once. A `latex` or `latexMatrix`, and a graph, a point, a brace or an
-  angle whose label is written between dollar signs, declares the
+  imports once. A `latex`, and a point or a brace
+  whose label is written between dollar signs, declares the
   `math:mathjax` loader (`MATHJAX_LOADER`), which the host waits for before
   layout; a scene with no formula never loads it. Until it is there a formula
   draws nothing and is asked again. Code that typesets outside a scene (a tool, a

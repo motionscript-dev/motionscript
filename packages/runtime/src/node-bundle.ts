@@ -1,7 +1,7 @@
 /**
  * One script from a component's files: the format a host registers with `registerNode`. A component is a folder,
  * `node.tsx` plus any `.ts`, `.tsx`, `.js`, `.jsx` or `.json` files beside it; its relative imports are inlined and
- * its bare ones (`@motionscript/sdk/v2`, a kit's `/v2`) are left as `require` calls the registry answers from the
+ * its bare ones (`@motionscript/sdk/v1`, a kit's `/v1`) are left as `require` calls the registry answers from the
  * sdk and its `modules`, so a component never carries a second copy of core. esbuild is the host's, injected:
  * native in Node, esbuild-wasm in a page.
  */

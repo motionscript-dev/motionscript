@@ -9,7 +9,7 @@ Attenuates frequencies below the cutoff, letting the highs through. Useful for r
 ## Usage
 
 ```ts
-import { AudioEffects, SoundNode } from '@motionscript/sdk/v2';
+import { AudioEffects, SoundNode } from '@motionscript/sdk/v1';
 
 // Via AudioEffects builder — remove everything below 200 Hz
 SoundNode({ src: './voice.mp3', effects: AudioEffects.highpass(200) })
@@ -34,7 +34,7 @@ SoundNode({ src: './voice.mp3', effects: [{ type: 'highpass', frequency: 200 }] 
 Sweep the cutoff frequency to create a filter-open effect:
 
 ```ts
-import { AudioEffects, SoundNode, ramp } from '@motionscript/sdk/v2';
+import { AudioEffects, SoundNode, ramp } from '@motionscript/sdk/v1';
 
 // Sweep cutoff from 2000 Hz down to 80 Hz over the first 3 seconds, then hold
 SoundNode({ src: './music.mp3', effects: AudioEffects.highpass(ramp(2000, 80, 3).hold()) })

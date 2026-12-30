@@ -153,7 +153,7 @@ export type {
     Merge, BuiltNode,
     // What `render` is handed; `RenderContext2D` is the renderer's.
     RenderContext2D as RenderContext,
-    CallProps3D, Placement3DProps, Transform3DState, Handle, LayoutBox, NodeFrame, Inside3D,
+    CallProps3D, Placement3DProps, Transform3DState, Handle, LayoutBox, Inside3D,
     // What a 3D `render` is handed; `RenderContext3D` is the renderer's.
     RenderContext3D as SceneContext,
 } from '../components/factory/api';
@@ -196,9 +196,6 @@ export {
     Polygram,
     Triangle,
     RightTriangle,
-    Pentagon,
-    Hexagon,
-    Octagon,
     Star,
 } from '../components/builtins/geometry/geometry';
 export { BooleanGroup, MaskGroup } from '../components/builtins/geometry/composite';
@@ -315,7 +312,7 @@ export { Sketch3D, type Sketch3DProps } from '../components/builtins/three/sketc
 export {
     Group3D,
     Mesh3D,
-    Box3D, Sphere3D, Plane3D, Cylinder3D, Cone3D, Torus3D, TorusKnot3D,
+    Box3D, Sphere3D, Plane3D, Cylinder3D, Cone3D, Torus3D,
     Circle3D, Ring3D, Capsule3D, Polyhedron3D, Extrude3D, Lathe3D, Tube3D,
     Instances3D, Scatter3D, Points3D, Line3D, Sprite3D, Model3D,
 } from '../components/builtins/three/three';
@@ -325,6 +322,7 @@ export {
     RenderContext3D,
     Geo,
     Mat,
+    Lighting,
     Tex,
     Env,
     Fog,
@@ -371,7 +369,7 @@ export type {
 export type {
     Group3DProps, Mesh3DProps, Material3DProps,
     Box3DProps, Sphere3DProps, Plane3DProps, Cylinder3DProps, Cone3DProps,
-    Torus3DProps, TorusKnot3DProps, Circle3DProps, Ring3DProps, Capsule3DProps,
+    Torus3DProps, Circle3DProps, Ring3DProps, Capsule3DProps,
     Polyhedron3DProps, Extrude3DProps, Lathe3DProps, Tube3DProps,
     Instances3DProps, Scatter3DProps, Points3DProps, Line3DProps, Sprite3DProps, Model3DProps,
 } from '../components/builtins/three/three';
@@ -388,7 +386,10 @@ export type {
     Shadow3D,
     Faces3D,
     Blend3D,
-    Shading3D,
+    LightingData3D,
+    RealisticLighting3D,
+    ToonLighting3D,
+    UnlitLighting3D,
     Segments3D,
     Sweep3D,
     Bevel3D,

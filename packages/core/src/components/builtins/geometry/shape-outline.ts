@@ -3,7 +3,7 @@
  * every frame in pixels, and the path editor converts a shape to an editable Path node (in the unit box that node
  * stores) the moment a point moves. One definition keeps a converted triangle the same triangle, rounding included.
  *
- * Named shapes (triangle, pentagon, ...) are stretched to fill their box, whereas the parametric `polygon`/`polygram`
+ * Named shapes (triangle, star) are stretched to fill their box, whereas the parametric `polygon`/`polygram`
  * stay inscribed in the box's ellipse: that is what keeps a `sides` tween smooth, but a triangle then doesn't touch
  * the bottom of its bounds (its base vertices sit 30° below horizontal). Figma's polygon does the same.
  *
@@ -26,9 +26,6 @@ export type ShapeOutlineKind =
   | "polygram"
   | "triangle"
   | "rightTriangle"
-  | "pentagon"
-  | "hexagon"
-  | "octagon"
   | "star"
 
 /** Everything an outline can depend on. Unstated fields take the schema's default. */
@@ -46,13 +43,6 @@ export interface ShapeOutlineOptions {
   /** The ellipse's arc, in degrees. */
   startAngle?: number
   sweep?: number
-}
-
-/** The named shapes' vertex counts and turn from "a vertex at the top". The octagon is half a step off: with a vertex on top it reads as a rotated stop sign, which has a flat top. */
-const NAMED_POLYGONS: Record<string, { sides: number; turn: number }> = {
-  pentagon: { sides: 5, turn: 0 },
-  hexagon: { sides: 6, turn: 0 },
-  octagon: { sides: 8, turn: Math.PI / 8 },
 }
 
 /** A star's default point depth: the classic five-pointed star, inner vertices where a pentagram's extended edges cross. Not the polygram's round 50%, which is a control you move; this opens on the star people picture. */
@@ -132,16 +122,8 @@ export function shapeOutlinePixels(
           options
         ),
       ]
-    default: {
-      const named = NAMED_POLYGONS[kind]
-      if (!named) return []
-      return [
-        polygonOutline(
-          fillBox(regularVertices(named.sides, named.turn, 1, 1), width, height),
-          options
-        ),
-      ]
-    }
+    default:
+      return []
   }
 }
 
@@ -168,9 +150,6 @@ const OUTLINE_KINDS: ReadonlySet<string> = new Set<ShapeOutlineKind>([
   "polygram",
   "triangle",
   "rightTriangle",
-  "pentagon",
-  "hexagon",
-  "octagon",
   "star",
 ])
 

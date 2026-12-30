@@ -285,7 +285,7 @@ A custom 3D node whose `render` calls `ctx.camera`, `ctx.light`, `ctx.fog` or `c
 * **Fog and an environment** have no position: the last one set wins, and `ctx.fog(null)` or `ctx.environment(null)` clears it.
 
 ```ts
-import { component3d } from '@motionscript/sdk/v2';
+import { component3d } from '@motionscript/sdk/v1';
 
 export const Studio = component3d({
   key: 'studio',
@@ -382,6 +382,16 @@ A [surface written in WGSL](./shaders) runs once more for it, over about a quart
 
 It sees what the picture shows and a little past its edges. What is hidden behind something else, or far outside, neither darkens nor tints. Light comes back once: it doesn't bounce on from there.
 
+## Lighting
+
+`lighting` on the stage is how every surface answers light that says nothing of it itself, so a whole scene turns into a drawing in one place:
+
+```ts
+Canvas3D({ lighting: Lighting.toon({ ramp: 'bands.png' }) })
+```
+
+`Lighting.realistic()` is the default and `Lighting.unlit()` draws every colour as it is. A [material's own `lighting`](./materials#drawn-surfaces) wins.
+
 ## Tone mapping
 
 How bright colour is mapped into displayable range. Set it on the viewport:
@@ -406,7 +416,7 @@ Canvas3D({ tone: 'agx', exposure: 0.5 })
 
 A chart, a map or a diagram in 3D needs the colours it was given, the same as in 2D. Two ways:
 
-* **`material: { shading: 'unlit' }`** on a node draws [its own colour](./materials#drawn-surfaces) whatever the light, the exposure and the tone mapping are: `Box3D({ fill: '#3b82f6', material: { shading: 'unlit' } })`. Mix it with lit things in one scene.
+* **`material: { lighting: { type: 'unlit' } }`** on a node draws [its own colour](./materials#drawn-surfaces) whatever the light, the exposure and the tone mapping are: `Box3D({ fill: '#3b82f6', material: { lighting: { type: 'unlit' } } })`. Mix it with lit things in one scene.
 * **`tone: 'none'`** on the stage leaves the lit colours alone too, so light only shades them. Add an even light to keep that shading slight:
 
 ```ts

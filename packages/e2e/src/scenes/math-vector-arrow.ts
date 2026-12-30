@@ -1,4 +1,4 @@
-import { NumberPlane, PlotPoint, VectorArrow } from '@motionscript/math';
+import { Axes2d, PlotPoint, VectorArrow } from '@motionscript/math';
 import { createRef, easeInOut, el, scene } from '../doc';
 import { holdTail } from './_lib';
 
@@ -10,7 +10,10 @@ const arrow = createRef<VectorArrow>();
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(
-        el(NumberPlane, {
+        el(Axes2d, {
+            squareUnits: true,
+            stroke: { weight: 2, fill: '#9ca3af', align: 'center' },
+            gridStroke: { weight: 1.5, fill: '#2a3140', align: 'center' },
             width: 900,
             height: 500,
             fontFamily: 'Inter',

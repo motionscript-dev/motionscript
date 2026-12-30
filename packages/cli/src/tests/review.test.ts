@@ -368,7 +368,7 @@ describe('form', () => {
         if (!canRender) context.skip();
         photos();
         fs.mkdirSync(path.join(dir, 'components', 'brick'), { recursive: true });
-        fs.writeFileSync(path.join(dir, 'components', 'brick', 'node.tsx'), `import { component3d, Graphics3D, Mat, Solid } from "@motionscript/sdk/v2";
+        fs.writeFileSync(path.join(dir, 'components', 'brick', 'node.tsx'), `import { component3d, Graphics3D, Mat, Solid } from "@motionscript/sdk/v1";
 const brick = Solid.box({ width: 2.1, height: 2.1, depth: 1.1 });
 export default component3d({ key: "brick", render: (ctx) => { ctx.draw(new Graphics3D().mesh(brick, { material: Mat.lit({ fill: "#ffffff" }) })); } });
 `);
@@ -398,7 +398,7 @@ describe('wrap', () => {
     });
     const component = (material: string) => {
         fs.mkdirSync(path.join(dir, 'components', 'slab'), { recursive: true });
-        fs.writeFileSync(path.join(dir, 'components', 'slab', 'node.tsx'), `import { component3d, Graphics3D, Mat, Solid } from "@motionscript/sdk/v2";
+        fs.writeFileSync(path.join(dir, 'components', 'slab', 'node.tsx'), `import { component3d, Graphics3D, Mat, Solid } from "@motionscript/sdk/v1";
 const slab = Solid.box({ width: 3, height: 2, depth: 1 });
 ${material}
 export default component3d({ key: "slab", render: (ctx) => { ctx.draw(new Graphics3D().mesh(slab, look)); } });

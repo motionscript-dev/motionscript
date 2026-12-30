@@ -26,8 +26,8 @@ describe.skipIf(!installed)('the packed command', () => {
             expect(motionscript(['init', '.', '--name', 'Packed'], dir).code).toBe(0);
             fs.mkdirSync(path.join(dir, 'components', 'one-slice'), { recursive: true });
             fs.writeFileSync(path.join(dir, 'components', 'one-slice', 'node.tsx'), [
-                'import { component2d } from "@motionscript/sdk/v2";',
-                'import { PieChart } from "@motionscript/charts/v2";',
+                'import { component2d } from "@motionscript/sdk/v1";',
+                'import { PieChart } from "@motionscript/charts/v1";',
                 'export default component2d({',
                 '    key: "oneSlice",',
                 '    children: () => [PieChart({ width: "fill", height: "fill", data: [{ label: "All", value: 1 }], categoryField: "label", valueField: "value", style: { seriesFills: ["#ff0000"] } })],',

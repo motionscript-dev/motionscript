@@ -6,7 +6,7 @@ import { createBrowserEngine } from "../src/engine";
 const VIEWPORT = { width: 96, height: 72 };
 const FPS = 10;
 const solid = (op: string, more: object) => ({ type: "solid", v: 1, root: "a", nodes: { a: { op, ...more } } });
-const glow = (fill: string) => ({ fill, material: { shading: "unlit" } });
+const glow = (fill: string) => ({ fill, material: { lighting: { type: "unlit" } } });
 
 describe("scattered copies in a page", () => {
     it("stand in the places the renderer's own test pins in Node", async () => {

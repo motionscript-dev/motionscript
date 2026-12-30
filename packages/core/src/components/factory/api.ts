@@ -334,15 +334,6 @@ export interface NodeView<out E extends Element = Element> {
     toHere(point: readonly [number, number, number]): [number, number, number] | null;
     toHere(point: Vector3): Vector3 | null;
     toHere(point: Vector2): Vector2 | null;
-    /** @deprecated Use `toHere` and `fromHere`, which work in 3D too. Remove in 3.0.0. */
-    readonly frame: NodeFrame;
-}
-
-export interface NodeFrame {
-    readonly x: number;
-    readonly y: number;
-    readonly rotation: number;
-    readonly scale: number;
 }
 
 /** What a merged shape is painted with: a shape's resolved paint entries. */

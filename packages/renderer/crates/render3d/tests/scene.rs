@@ -513,11 +513,12 @@ fn many_equal_objects_are_one_draw_with_a_copy_for_each() {
     };
     // One in four is of another colour: with 40 of the rest, they alone are gathered.
     let s = stream(53, |k| k % 4 == 1);
-    let kinds: Vec<(bool, usize)> = s.draws.iter().map(|d| (d.gathered, d.instances.len())).collect();
+    let kinds: Vec<(bool, usize)> = s.draws.iter().map(|d| (!d.members.is_empty(), d.instances.len())).collect();
     assert_eq!((kinds[0], kinds.len()), ((true, 40), 14));
     assert!(kinds[1..].iter().all(|k| *k == (false, 0)));
     assert_eq!(s.draws[0].instances[..3].iter().map(|m| m.w_axis.x).collect::<Vec<_>>(), [0.0, 2.0, 3.0]);
+    assert_eq!(s.draws[0].members[..3], [(0, 0), (2, 2), (3, 3)]);
     assert_eq!((s.draws[0].made, s.draws[1].world.w_axis.x), ((0, 0), 1.0));
     // A few stay as they are.
-    assert!(stream(31, |_| false).draws.iter().all(|d| !d.gathered));
+    assert!(stream(31, |_| false).draws.iter().all(|d| d.members.is_empty()));
 }

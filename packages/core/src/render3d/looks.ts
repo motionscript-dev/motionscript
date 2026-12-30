@@ -1,5 +1,6 @@
 /** What a renderer has to compile before it can draw a scene, told apart from the values that only feed it: a {@link Look3D} is the same for every frame of a tween but the one where a coat or a picture first appears, so it can be loaded ahead like a picture. */
 
+import type { LightingData3D } from "./lighting";
 import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import { isGpuTextureRef3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
@@ -13,7 +14,7 @@ export type Look3D =
     /** A drawable, with a material that has every group and picture the real one has, and none of their values. */
     | { readonly kind: "mesh" | "points" | "line" | "sprite" | "particles" | "copies"; readonly material: Material3D }
     /** A model's own materials, with what is different in them; `copies` of it, for `scatter`. */
-    | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D; readonly copies?: true }
+    | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D; readonly copies?: true; readonly lighting?: LightingData3D }
     /** What a scene does with all it draws. */
     | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean };
 
@@ -24,6 +25,8 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     const looks = new Map<string, Look3D>();
     const add = (look: Look3D) => looks.set(JSON.stringify(look), look);
     const meshes = new Set<Material3D>();
+    const lighting = "lightingDescriptor" in g3 ? g3.lightingDescriptor() : null;
+    const lit = lighting && lighting.type !== "realistic" ? { lighting: { type: lighting.type } } : {};
     for (const op of g3.ops()) {
         switch (op.kind) {
             case "mesh":
@@ -31,7 +34,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
                 const all = [op.material, ...Object.values(op.parts ?? {}).map((part) => partMaterial3D(op.material, part))];
                 for (const m of all) {
                     // How the vertices of a program's mesh come in is only known once it runs.
-                    const material = m?.type === "surface" && op.geometry.type === "gpu" ? null : bareMaterial3D(m);
+                    const material = m?.type === "surface" && op.geometry.type === "gpu" ? null : bareMaterial3D(m, lighting);
                     if (material && !meshes.has(material)) add({ kind: "mesh", material });
                     if (material) meshes.add(material);
                 }
@@ -41,22 +44,22 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             case "line":
             case "sprite":
             case "particles": {
-                const material = bareMaterial3D(op.material);
+                const material = bareMaterial3D(op.material, lighting);
                 const blended = op.kind === "particles" && (op.sort !== undefined || (op.soft ?? 0) > 0);
                 if (material) add({ kind: op.kind, material: blended ? { ...material, transparent: true } : material });
                 break;
             }
             case "scatter":
                 for (const { src, material, parts } of op.things) {
-                    if (src !== undefined) add({ kind: "model", src, ...(parts && { parts: bareParts(parts) }), copies: true });
+                    if (src !== undefined) add({ kind: "model", src, ...(parts && { parts: bareParts(parts) }), copies: true, ...lit });
                     else for (const m of [material, ...Object.values(parts ?? {}).map((part) => partMaterial3D(material, part))]) {
-                        const bare = bareMaterial3D(m);
+                        const bare = bareMaterial3D(m, lighting);
                         if (bare) add({ kind: "copies", material: bare });
                     }
                 }
                 break;
             case "model":
-                add({ kind: "model", src: op.src, ...(op.parts && { parts: bareParts(op.parts) }) });
+                add({ kind: "model", src: op.src, ...(op.parts && { parts: bareParts(op.parts) }), ...lit });
                 break;
         }
     }
@@ -88,10 +91,10 @@ function lensBlurs(scene: Scene3D): boolean {
     return camera !== null && camera.type !== "orthographic" && (camera.fStop ?? 0) > 0;
 }
 
-/** `material` without its values, or `null` for one that is hidden. */
-export function bareMaterial3D(material: Material3D): Material3D | null {
+/** `material` in a scene of this `lighting`, without its values; `null` for one that is hidden. */
+export function bareMaterial3D(material: Material3D, lighting: LightingData3D | null = null): Material3D | null {
     if (material === null || typeof material !== "object" || material.visible === false) return null;
-    if (isLitMaterial3D(material)) return bareLit(material);
+    if (isLitMaterial3D(material)) return bareLit(material, lighting);
     const { type } = material;
     if (type === "surface") return bareSurface(material);
     const seeThrough = below1(material.opacity) || ("color" in material && seesThrough(material.color));
@@ -143,14 +146,14 @@ const ROUGHEST_MIRRORING = 0.7;
 const SMOOTH = { roughness: 0 };
 const SOLID: LitMaterial3D = {}, FADED: LitMaterial3D = { opacity: 0.5 };
 const SMOOTH_SOLID: LitMaterial3D = SMOOTH, SMOOTH_FADED: LitMaterial3D = { ...SMOOTH, ...FADED };
-function bareLit(material: LitMaterial3D): LitMaterial3D {
+function bareLit(material: LitMaterial3D, scene: LightingData3D | null): LitMaterial3D {
     // Every frame of a clip is asked about every shape in it, and most say no more than this.
-    if (isBasicLit(material)) {
+    if (isBasicLit(material) && (scene === null || scene.type === "realistic")) {
         const faded = below1(material.opacity) || seesThrough(material.fill as Color | undefined);
         if (material.roughness !== undefined && material.roughness < ROUGHEST_MIRRORING) return faded ? SMOOTH_FADED : SMOOTH_SOLID;
         return faded ? FADED : SOLID;
     }
-    const m = resolveLitMaterial3D(material);
+    const m = resolveLitMaterial3D(material, scene);
     const maps: Record<string, unknown> = {};
     const { tint, ...laid } = m.maps;
     for (const [key, map] of Object.entries(laid)) if (map !== undefined) maps[key] = bareTexture(map);
@@ -164,7 +167,7 @@ function bareLit(material: LitMaterial3D): LitMaterial3D {
     return {
         ...common(material),
         ...(m.roughness < ROUGHEST_MIRRORING && SMOOTH),
-        ...(m.shading !== "lit" && { shading: m.shading }),
+        ...(m.lighting.type !== "realistic" && { lighting: { type: m.lighting.type } }),
         ...((below1(m.opacity) || seesThrough(m.color)) && { opacity: 0.5 }),
         ...(m.strength < 1 && { strength: 0.5 }),
         ...(tint && { fill: bareTexture(tint) }),

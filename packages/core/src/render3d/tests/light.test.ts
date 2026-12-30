@@ -31,7 +31,7 @@ describe("what is wrong with a light", () => {
         expect(lightIssues3D({ type: "sun", temperature: 5600, size: undefined })).toEqual([]);
     });
 
-    it("names what each kind of engine 1 is now", () => {
+    it("names what each light of another engine is here", () => {
         const now = { directional: "sun", hemisphere: "sky", point: "lamp", area: "softBox" };
         for (const [old, type] of Object.entries(now)) {
             expect(lightIssues3D({ type: old, intensity: 2 }), old).toEqual([expect.stringContaining(`A light of type "${old}" is a \`${type}\` now`)]);

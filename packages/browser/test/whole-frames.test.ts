@@ -65,7 +65,7 @@ const SHADER = (color: string) => ({ type: "shader", language: "wgsl", source: `
 const SCENE = [
     node("back", "rect", { width: "fill", height: "fill", fill: "#0000ff" }),
     node("view", "canvas3d", { width: "fill", height: "fill", distance: 3, fov: 45, ground: false }, null, 1),
-    node("box", "box3d", { width: 1.5, height: 1.5, depth: 1.5, fill: "#ff0000", material: { shading: "unlit" } }, "view"),
+    node("box", "box3d", { width: 1.5, height: 1.5, depth: 1.5, fill: "#ff0000", material: { lighting: { type: "unlit" } } }, "view"),
 ];
 
 describe("a frame", { timeout: 60_000 }, () => {
@@ -90,7 +90,7 @@ describe("a frame", { timeout: 60_000 }, () => {
         await controller.seek(0);
         pipelines.close();
         const before = [painted.length, puts()];
-        controller.beginEdit().set("1.0", { fill: "#00ff00", material: { shading: "unlit", opacity: 0.5 } });
+        controller.beginEdit().set("1.0", { fill: "#00ff00", material: { lighting: { type: "unlit" }, opacity: 0.5 } });
         await vi.waitFor(() => expect(pipelines.asked()).toBeGreaterThan(0), COMPILED);
         await later();
         expect([painted.length, puts()]).toEqual(before);
@@ -105,7 +105,7 @@ describe("a frame", { timeout: 60_000 }, () => {
         const { session, canvas, controller, painted } = await mount(SCENE);
         await controller.seek(0);
         pipelines.close();
-        controller.beginEdit().set("1.0", { fill: "#00ff00", material: { shading: "unlit", opacity: 0.4 } });
+        controller.beginEdit().set("1.0", { fill: "#00ff00", material: { lighting: { type: "unlit" }, opacity: 0.4 } });
         const taken = vi.fn(() => [canvas.width, canvas.height]);
         await vi.waitFor(() => expect(pipelines.asked()).toBeGreaterThan(0), COMPILED);
         session.surface.mount(canvas, { width: 48, height: 80, taken });

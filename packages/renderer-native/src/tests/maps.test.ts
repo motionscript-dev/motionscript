@@ -5,7 +5,7 @@ import { adapter, boards, lab, loaded, most, picture, SIZE, type Rgb } from "./l
 /** Pictures laid on a mesh by the size of a tile, however the mesh is made. */
 
 const checker = picture(64, (x, y) => ((x < 32) !== (y < 32) ? [30, 60, 160] : [240, 200, 60]));
-const plain = (maps: MaterialMaps3D) => Mat.lit({ shading: "unlit", maps: { color: checker, ...maps } });
+const plain = (maps: MaterialMaps3D) => Mat.lit({ lighting: { type: "unlit" }, maps: { color: checker, ...maps } });
 
 /** Where the colour changes along the row `y`. */
 const edges = (px: Uint8Array, y: number): number[] => {
@@ -78,7 +78,7 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
 
     it("goes a whole number of times around a closed shape", { timeout: 120_000 }, async () => {
         const one = lab();
-        const ramp = Mat.lit({ shading: "unlit", maps: { color: { ...picture(256, (x) => [x, x, x], { magFilter: "nearest", minFilter: "nearest" }), colorSpace: "linear" }, size: 0.47 } });
+        const ramp = Mat.lit({ lighting: { type: "unlit" }, maps: { color: { ...picture(256, (x) => [x, x, x], { magFilter: "nearest", minFilter: "nearest" }), colorSpace: "linear" }, size: 0.47 } });
         const solids = {
             cylinder: Solid.cylinder({ radius: 0.8, height: 1.6, segments: 64 }),
             cone: Solid.cone({ radius: 0.9, height: 1.6, segments: [64, 4] }),
@@ -136,7 +136,7 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
         expect(edges(still, 40).filter((x) => x > 49)).toHaveLength(7);
         expect(most(still, await one.draw(one.front(g), {}, await boards({ name: "left", morph: true }, { name: "right", morph: true })))).toBe(0);
         // Beside one that is laid by its uvs alone.
-        const mixed = new Graphics3D().model({ src: "boards.glb", parts: { left: Mat.lit({ shading: "unlit" }), right: plain({ size: 0.5 }) }, scale: 0.5 });
+        const mixed = new Graphics3D().model({ src: "boards.glb", parts: { left: Mat.lit({ lighting: { type: "unlit" } }), right: plain({ size: 0.5 }) }, scale: 0.5 });
         expect(edges(await one.draw(one.front(mixed), {}, await boards({ name: "left", morph: true }, { name: "right", morph: true })), 40).filter((x) => x > 49)).toHaveLength(7);
         one.free();
     });
@@ -144,7 +144,7 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
     it("leaves a layer's picture as it is", { timeout: 60_000 }, async () => {
         const one = lab();
         const spots = picture(32, (x, y) => (Math.hypot(x - 16, y - 16) < 8 ? [255, 255, 255] : [0, 0, 0])), white = picture(4, () => [255, 255, 255]);
-        const spotted = (maps: MaterialMaps3D) => one.draw(one.front(new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ shading: "lit", maps, layers: [{ pattern: "picture", picture: spots, scale: 2, material: { fill: "#ff0000" } }] }) })).light({ type: "ambient", intensity: 0.64 }));
+        const spotted = (maps: MaterialMaps3D) => one.draw(one.front(new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ lighting: { type: "realistic" }, maps, layers: [{ pattern: "picture", picture: spots, scale: 2, material: { fill: "#ff0000" } }] }) })).light({ type: "ambient", intensity: 0.64 }));
         expect(most(await spotted({ color: white }), await spotted({ color: white, size: 0.25 }))).toBeLessThanOrEqual(1);
         one.free();
     });
@@ -177,7 +177,7 @@ describe.skipIf(!adapter)("a tile of half a metre", () => {
 describe.skipIf(!adapter)("a picture file", () => {
     const COLORS: Rgb[] = [[255, 0, 0], [0, 0, 255], [0, 255, 0]];
     const mid = (px: Uint8Array) => [...px.subarray((SIZE / 2 * SIZE + SIZE / 2) * 4).subarray(0, 3)];
-    const card = (one: ReturnType<typeof lab>, src: string) => one.front(new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ shading: "unlit", maps: { color: { src } } }) }));
+    const card = (one: ReturnType<typeof lab>, src: string) => one.front(new Graphics3D().plane({ width: 2, height: 2, material: Mat.lit({ lighting: { type: "unlit" }, maps: { color: { src } } }) }));
 
     // Image ids start over with each scene, so the next one's picture is uploaded as the last one's was.
     it("is the scene's own, not the one a scene before it had, whatever their sizes", { timeout: 60_000 }, async () => {

@@ -45,11 +45,9 @@ export const CHART_FOREGROUND = themeColor("ink", MIDNIGHT_FOREGROUND)
 export const CHART_MUTED = themeColor("muted", MIDNIGHT_MUTED)
 /** The default paint of grid lines, rings and spokes: the theme's `rule`. */
 export const CHART_RULE = themeColor("rule", "white/15")
-/** The default paint of a radial chart's track under each ring: the theme's `rule`. */
-export const CHART_TRACK = themeColor("rule", "white/10")
 
 export const CHART_SERIES = {
-  /** A fill per series (a pie's or radial's per row), cycled; each may stack several paints. */
+  /** A fill per series (a pie's per row), cycled; each may stack several paints. */
   seriesFills: Types.palette(CHART_PALETTE_DEFAULT),
 }
 
@@ -163,7 +161,7 @@ function inks(foreground: string, muted: string) {
   } satisfies ChartStylePreset
 }
 
-/** Every rule a chart draws, and a radial's track, in one paint. */
+/** Every rule a chart draws in one paint. */
 function rules(fill: string) {
   return {
     horizontalGrid: { weight: 2, fill },

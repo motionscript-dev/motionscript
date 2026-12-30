@@ -265,7 +265,7 @@ class Glb {
     private lit(given: LitMaterial3D, left: Set<string>, hasUvs: boolean): { json: Json; place: MaterialPlacement3D | null; colorPlace?: MaterialPlacement3D } {
         const m = resolveLitMaterial3D(given);
         const { coat, sheen, glass, brushed, film } = m;
-        const lit = m.shading !== "unlit";
+        const lit = m.lighting.type !== "unlit";
         const extensions: Json = {};
         const [r, g, b, a] = linear(m.color);
         const opacity = a * (m.opacity ?? 1);
@@ -301,7 +301,7 @@ class Glb {
                 extensions.KHR_materials_anisotropy = { anisotropyStrength: share(Math.abs(brushed.amount)), anisotropyRotation: ((brushed.angle - turn + (brushed.amount < 0 ? 90 : 0)) * Math.PI) / 180, ...(maps.brushed && { anisotropyTexture: maps.brushed }) };
             }
             if (film.amount > 0) extensions.KHR_materials_iridescence = { iridescenceFactor: share(film.amount), iridescenceIor: Math.max(film.ior, 1), iridescenceThicknessMinimum: Math.max(film.thickness[0], 0), iridescenceThicknessMaximum: Math.max(film.thickness[1], 0), ...(maps.film && { iridescenceThicknessTexture: maps.film }) };
-            if (m.shading === "toon") left.add("the bands of toon shading");
+            if (m.lighting.type === "toon") left.add("the bands of toon shading");
             if (m.mirror.amount > 0) left.add("mirrors");
             if (m.layers.length > 0) left.add("the layers of its materials");
             if (m.environment !== 1) left.add("how much of the surroundings its materials take");
@@ -312,7 +312,7 @@ class Glb {
 
     /** The pictures of a material that glTF has a place for, and where they all lie. */
     private maps(m: ResolvedLitMaterial3D, left: Set<string>, hasUvs: boolean): Pictures {
-        const lit = m.shading !== "unlit";
+        const lit = m.lighting.type !== "unlit";
         const all: Record<string, Texture3D | undefined> = lit ? { ...m.maps, brushed: m.brushed.amount !== 0 ? m.brushed.map : undefined, film: m.film.amount > 0 ? m.film.map : undefined } : { color: m.maps.color, tint: m.maps.tint, opacity: m.maps.opacity };
         const given = Object.entries(all).filter((e): e is [string, Texture3D] => e[1] !== undefined);
         const none = { place: null };

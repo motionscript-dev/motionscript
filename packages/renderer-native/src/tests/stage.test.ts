@@ -67,8 +67,8 @@ describe.skipIf(!adapter)("a camera's lens", { timeout: 180_000 }, () => {
     const edge = (camera: Partial<PerspectiveCameraData3D>, far: number) => new Scene3D()
         .perspective({ position: [0, 0, 0], target: [0, 0, -1], ...camera })
         .draw(new Graphics3D()
-            .plane({ width: far * 4, height: far * 4, position: [-far * 2, 0, -far], material: Mat.lit({ fill: "#000000", shading: "unlit" }) })
-            .plane({ width: far * 4, height: far * 4, position: [far * 2, 0, -far], material: Mat.lit({ fill: "#ffffff", shading: "unlit" }) }));
+            .plane({ width: far * 4, height: far * 4, position: [-far * 2, 0, -far], material: Mat.lit({ fill: "#000000", lighting: { type: "unlit" } }) })
+            .plane({ width: far * 4, height: far * 4, position: [far * 2, 0, -far], material: Mat.lit({ fill: "#ffffff", lighting: { type: "unlit" } }) }));
 
     /** How wide the edge in the middle of a picture is blurred, in pixels: the disk whose blur has its variance. */
     const wide = (light: (i: number) => number) => {
@@ -124,7 +124,7 @@ describe.skipIf(!adapter)("a camera's lens", { timeout: 180_000 }, () => {
         };
         const drawn = async (of: (g: Graphics3D, z: number) => Graphics3D, z: number, focus: number, fStop?: number) => one.draw(new Scene3D()
             .perspective({ position: [0, 0, 0], target: [0, 0, -1], lens: 50, focus, ...(fStop && { fStop }) }).environment(Env.studio())
-            .draw(of(new Graphics3D().plane({ width: 90, height: 90, position: [0, 0, -30], material: Mat.lit({ fill: "#e8e8e8", shading: "unlit" }) }), z)));
+            .draw(of(new Graphics3D().plane({ width: 90, height: 90, position: [0, 0, -30], material: Mat.lit({ fill: "#e8e8e8", lighting: { type: "unlit" } }) }), z)));
         for (const [name, of] of Object.entries(things)) {
             const sharp = edgeOf(await drawn(of, -2, 2));
             expect(sharp, name).toBeGreaterThan(20);
@@ -243,7 +243,7 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
         const one = lab();
         const shown = async (sky: object, ground = true) => {
             const g = new Graphics3D().box({ width: 1, height: 1, depth: 1, position: [0, 0.5, 0], material: white });
-            g.sphere({ radius: 60, material: Mat.lit({ fill: "#ffffff", shading: "unlit", faces: "back" }), ...sky });
+            g.sphere({ radius: 60, material: Mat.lit({ fill: "#ffffff", lighting: { type: "unlit" }, faces: "back" }), ...sky });
             return Uint8Array.from(await one.draw(new Scene3D().perspective({ position: [3, 4, 4], target: [0.3, 0, 0], fov: 30 }).tone({ mapping: "none" })
                 .environment(Env.studio()).shadows("medium").ground(ground).draw(g)));
         };
@@ -303,7 +303,7 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
         const shown = async (floor: boolean, sun: object, things: Graphics3D) => {
             const scene = new Scene3D().perspective({ position: [4, 6, 8], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).environment(null)
                 .light({ type: "ambient", intensity: 0.4 }).light({ type: "sun", intensity: 0.6, ...sun }).shadows("medium").ground(!floor).draw(things)
-                .draw(new Graphics3D().sphere({ radius: 60, material: Mat.lit({ fill: "#ffffff", shading: "unlit", faces: "back" }) }));
+                .draw(new Graphics3D().sphere({ radius: 60, material: Mat.lit({ fill: "#ffffff", lighting: { type: "unlit" }, faces: "back" }) }));
             if (floor) scene.draw(new Graphics3D().plane({ width: 60, height: 60, rotation: [-90, 0, 0], position: [0, -2e-3, 0], material: white }));
             const px = await one.draw(scene);
             let dark = 0;
@@ -333,7 +333,7 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
             ["in miniature", 0.01, { distance: 0.08 }],
             ["a hundred times as large", 100, { distance: 800 }],
         ] as const) {
-            const box = (id: string, at: typeof aside, fill: string) => Box3D({ id, width: 0.6 * k, height: 0.4 * k, depth: 0.5 * k, x: at.x * k, y: at.y * k, z: at.z * k, material: { shading: "unlit" }, fill });
+            const box = (id: string, at: typeof aside, fill: string) => Box3D({ id, width: 0.6 * k, height: 0.4 * k, depth: 0.5 * k, x: at.x * k, y: at.y * k, z: at.z * k, material: { lighting: { type: "unlit" } }, fill });
             const stage = Canvas3D({ width: N, height: N, ...props, children: [box("aside", aside, "#ff0000"), box("ahead", ahead, "#00ff00")] } as never);
             (stage as unknown as { layout(box: object, scope: object): void }).layout({ x: 0, y: 0, width: N, height: N }, {});
             const boxes: NodeBox[] = [];

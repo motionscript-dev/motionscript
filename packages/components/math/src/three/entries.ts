@@ -16,7 +16,7 @@ import {
     type FinishResolved as _FinishResolved,
     type Material3D as _Material3D,
     type NormalizedColor as _NormalizedColor,
-    type Shading3D as _Shading3D,
+    type LightingData3D as _LightingData3D,
     type Texture3D as _Texture3D,
 } from "@motionscript/sdk";
 import type { Interval } from "../kit/coords";

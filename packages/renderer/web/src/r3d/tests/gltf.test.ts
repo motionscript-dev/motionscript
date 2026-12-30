@@ -126,7 +126,7 @@ describe("readGltf", () => {
         expect(m).not.toHaveProperty("opacity");
         expect(m.maps.metalness).toBe(m.maps.roughness);
         // No normals: flat, but not where nothing is lit.
-        expect(materials[meshes[0].primitives[1].material].material).toMatchObject({ shading: "unlit", transparent: true, opacity: 0.5 });
+        expect(materials[meshes[0].primitives[1].material].material).toMatchObject({ lighting: { type: "unlit" }, transparent: true, opacity: 0.5 });
         expect(decoded).toEqual([0]);
         // One transform places them all: the first, which is the colour's.
         expect(unread).toEqual(["KHR_materials_dispersion", "texture transforms that differ between the pictures of a material"]);

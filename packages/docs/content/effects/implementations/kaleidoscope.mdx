@@ -13,7 +13,7 @@ Only the wedge starting at `angle` is ever read; every other segment is that sam
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // The familiar six-fold snowflake
 Rect({ fill: Fills.image('photo.jpg'), effects: Effects.kaleidoscope(6) })
@@ -41,7 +41,7 @@ Mirroring rather than merely repeating is what makes the seams continuous — a 
 **`segments` is discrete and snaps** at the midpoint of a tween: a fractional wedge cannot tile the circle, so it would tear at the seam. Use `amount` to ramp the effect on, and `angle` to animate it once it is on.
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

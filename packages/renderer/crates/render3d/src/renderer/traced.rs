@@ -2,6 +2,7 @@
 //! nobody asks about.
 
 use super::*;
+use crate::gather;
 
 /// A material whose place is marked, for a host.
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +121,14 @@ fn depth(view: &wgpu::TextureView) -> Option<wgpu::RenderPassDepthStencilAttachm
 }
 
 impl Renderer3D {
+    /// What a host marks or goes around is drawn by itself, not with all that is like it.
+    pub(super) fn stand_out(&self, scene: &mut Scene) {
+        let ops: std::collections::HashSet<u32> = self.mark.iter().map(|m| &m.made).chain(self.outlines.iter().map(|o| &o.made)).flatten().map(|m| m.0).collect();
+        if !ops.is_empty() {
+            gather::part(&mut scene.draws, Some(&ops));
+        }
+    }
+
     /// Draws `it` as what is `asked` of it.
     pub(super) fn draw_told(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told) {
         match it.user {
@@ -231,6 +240,7 @@ impl Renderer3D {
         self.scratch.begin();
         self.stacks.staged.clear();
         let mut scene = std::mem::take(&mut self.scene);
+        gather::part(&mut scene.draws, None);
         // No light is needed to tell what is there.
         let lights = std::mem::take(&mut scene.lights);
         let (placed, extent) = self.place(&scene, programs);

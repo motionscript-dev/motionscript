@@ -14,7 +14,7 @@ const arch = component3d({
     render: (ctx) => {
         const door = Solid.box({ width: 1, height: 3, depth: 2, part: 'reveal' }).named('door');
         const wall = Solid.box({ width: 3, height: 2, depth: 0.5, part: 'wall' }).subtract(Solid.box({ width: 9, height: 1, depth: 9, position: [0, 1, 0] }), door);
-        ctx.draw(new Graphics3D().mesh(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', shading: 'unlit' } } }));
+        ctx.draw(new Graphics3D().mesh(wall, { fill: '#ff0000', parts: { reveal: { fill: '#0000ff', lighting: { type: 'unlit' } } } }));
         ctx.draw(new Graphics3D().mesh(wall.subtract(Solid.torus({ radius: 1, segments: 'many' as never }).named('knob')), { parts: { handle: { fill: 'red' } } }));
     },
 });
@@ -213,7 +213,7 @@ describe('withStage3D', () => {
     });
 
     it('fills an outline that crosses itself, and a stored shape that leaves out its sizes', async () => {
-        const nodes = (step: object) => ({ type: 'mesh3d', props: { material: { shading: 'unlit' }, fill: '#ffffff', position: [0, 1, 0], geometry: { type: 'solid', v: 1, root: 'a', nodes: { a: step } } } });
+        const nodes = (step: object) => ({ type: 'mesh3d', props: { material: { lighting: { type: 'unlit' } }, fill: '#ffffff', position: [0, 1, 0], geometry: { type: 'solid', v: 1, root: 'a', nodes: { a: step } } } });
         const white = async (step: object) => {
             const doc = document(['view'], nodes(step));
             expect((await engine.layout({ document: doc, frames: [0] }))[0].issues).toEqual([]);
@@ -228,7 +228,7 @@ describe('withStage3D', () => {
     it('paints what no part covers, and the parts of copies', async () => {
         const square = { type: 'buffer', position: [-1, 0, 0, 1, 0, 0, 1, 2, 0, -1, 2, 0], index: [0, 1, 2, 0, 2, 3], parts: [{ name: 'half', start: 0, count: 3 }] };
         const colours = async (type: string, props: object) => {
-            const seen = pixels((await engine.renderImage({ document: document(['view'], { type, props: { material: { shading: 'unlit' }, fill: '#ff0000', geometry: square, parts: { half: { fill: '#0000ff' } }, ...props } }) })).bytes);
+            const seen = pixels((await engine.renderImage({ document: document(['view'], { type, props: { material: { lighting: { type: 'unlit' } }, fill: '#ff0000', geometry: square, parts: { half: { fill: '#0000ff' } }, ...props } }) })).bytes);
             return { red: seen.filter(([r, , b]) => r > 80 && r > 2 * b).length, blue: seen.filter(([r, , b]) => b > 80 && b > 2 * r).length };
         };
         const one = await colours('mesh3d', {});
@@ -246,7 +246,7 @@ describe('withStage3D', () => {
             const issues = (await engine.layout({ document: drawn as never, frames: [0] }))[0]!.issues;
             return { colour: decodePng((await engine.renderImage({ document: drawn })).bytes).pixel(100, 50), issues: issues.map((i) => i.message) };
         };
-        const wall = { id: 'wall', type: 'plane3d', parentId: 'view', layerOrder: 1, props: { width: 40, height: 40, position: [0, 0, -3], fill: '#d9d6d0', material: { shading: 'unlit', toneMapped: false } } };
+        const wall = { id: 'wall', type: 'plane3d', parentId: 'view', layerOrder: 1, props: { width: 40, height: 40, position: [0, 0, -3], fill: '#d9d6d0', material: { lighting: { type: 'unlit' }, toneMapped: false } } };
         for (const tone of [undefined, 'neutral', 'none']) {
             for (const glass of [{ tint: '#e0a050' }, { tint: '#e0a050', thickness: 0.4 }, { tint: '#808080' }]) {
                 const { colour, issues } = await at(glass, { tone, fill: ['#000000', '#d9d6d0'] });

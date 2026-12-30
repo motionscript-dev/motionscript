@@ -2,6 +2,7 @@ import { isColorString, type Color } from "@/attributes/shape/fill/color/parser"
 import { colorOps } from "@/attributes/shape/fill/lerp";
 import { didYouMean } from "@/util/nearest-word";
 import { isGradientFill3D, lerpFill3D, resolveFill3D, type Fill3D, type ResolvedFill3D } from "./fill3d";
+import { lightingIssue3D, lightingOf, REALISTIC, type LightingData3D } from "./lighting";
 import type { FillSpan3D, LayerMaterial3D, LitMaterial3D, Material3D, MaterialOptions3D } from "./material";
 import { checkLayers, lerpLayers, liesOnFolds, type CheckedMaterialLayers3D, type LayerMaterials, type MaterialLayer3D, type ResolvedMaterialLayer3D } from "./material-layers";
 import { BASIC_FIELDS, COMMON_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, movedOption, MOVED_KINDS, OWN_FIELDS, unknownOfKind, type MaterialField, type MaterialGroup } from "./material-table";
@@ -15,8 +16,8 @@ export function isLitMaterial3D(material: Material3D): material is LitMaterial3D
 }
 
 /** Whether the scene's tone mapping and exposure change `material`'s colour: what takes no light is the very colour it says. */
-export function toneMapped3D(material: { readonly type?: string; readonly shading?: string; readonly toneMapped?: boolean }): boolean {
-    return material.toneMapped ?? !(material.shading === "unlit" || ["lineBasic", "lineDashed", "points", "sprite"].includes(material.type ?? "lit"));
+export function toneMapped3D(material: { readonly type?: string; readonly toneMapped?: boolean }, lighting: LightingData3D = REALISTIC): boolean {
+    return material.toneMapped ?? !(lighting.type === "unlit" || ["lineBasic", "lineDashed", "points", "sprite"].includes(material.type ?? "lit"));
 }
 
 // ─── Over one another ────────────────────────────────────────────────────────
@@ -214,7 +215,7 @@ export interface FillPlacement3D extends Pick<MaterialPlacement3D, "repeat" | "o
 
 /** A {@link LitMaterial3D} with everything it leaves out filled in, checked: what a backend draws. */
 export interface ResolvedLitMaterial3D {
-    readonly shading: "lit" | "toon" | "unlit";
+    readonly lighting: LightingData3D;
     readonly color: Color | undefined;
     readonly roughness: number;
     readonly metalness: number;
@@ -253,15 +254,23 @@ export interface ResolvedLitMaterial3D {
     readonly mirror: { readonly amount: number; readonly fade: number };
     /** Bottom first. */
     readonly layers: readonly ResolvedMaterialLayer3D[];
-    readonly ramp?: Texture3D;
     readonly flat: boolean;
     readonly issues: readonly MaterialIssue3D[];
 }
 
 const resolved = new WeakMap<LitMaterial3D, ResolvedLitMaterial3D>();
+const resolvedIn = new WeakMap<LitMaterial3D, { readonly scene: LightingData3D; readonly out: ResolvedLitMaterial3D }>();
 
-/** `material` as a backend draws it. The same object gives the same answer: a material is a value, never changed in place. */
-export function resolveLitMaterial3D(material: LitMaterial3D): ResolvedLitMaterial3D {
+/** `material` as a backend draws it, in a scene of this `lighting`. The same objects give the same answer: a material is a value, never changed in place. */
+export function resolveLitMaterial3D(material: LitMaterial3D, lighting?: LightingData3D | null): ResolvedLitMaterial3D {
+    if (lighting && isObject(material) && lightingOf(material.lighting) === undefined) {
+        const last = resolvedIn.get(material);
+        if (last?.scene === lighting) return last.out;
+        // What the scene's lighting doesn't draw of a material is no mistake of the material's.
+        const out = { ...resolveLitMaterial3D(material), lighting };
+        resolvedIn.set(material, { scene: lighting, out });
+        return out;
+    }
     if (!isObject(material)) {
         const issues = [{ at: "material", message: `A material is a group of values, not ${JSON.stringify(material)}: write \`material: { … }\`, or leave it out.` }];
         return { ...resolve({}), issues };
@@ -354,16 +363,18 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
 
     const { layers, issues: painted } = checkMaterialLayers3D(m.layers);
     painted.forEach((message) => issue("layers", message));
-    const shading = own("shading") as ResolvedLitMaterial3D["shading"];
+    const wrong = lightingIssue3D(m.lighting);
+    if (wrong) issue("lighting", `\`lighting\`: ${wrong}`);
+    const lighting = lightingOf(m.lighting) ?? REALISTIC;
     const mapped = (key: string) => maps[key] !== undefined && maps[key] !== null && maps[key] !== "";
-    if (shading !== "lit") {
-        const unused = UNDRAWN[shading].filter((path) => {
+    if (lighting.type !== "realistic") {
+        const unused = UNDRAWN[lighting.type].filter((path) => {
             const [key, inside] = path.split(".");
             return inside === undefined ? m[key] !== undefined : isObject(m[key]) && m[key][inside] !== undefined;
         });
-        if (unused.length) issue("shading", `A surface with \`shading: "${shading}"\` draws no ${list(unused, "or")}: leave ${unused.length > 1 ? "them" : "it"} out, or leave \`shading\` out for real light.`);
+        if (unused.length) issue("lighting", `A surface with \`Lighting.${lighting.type}()\` draws no ${list(unused, "or")}: leave ${unused.length > 1 ? "them" : "it"} out, or leave \`lighting\` out for real light.`);
     }
-    if (shading !== "unlit") {
+    if (lighting.type !== "unlit") {
         if (mapped("emission") && !isNoiseTexture3D(maps.emission as Texture3D) && m.emission === undefined) issue("maps.emission", "`maps.emission` is multiplied by `emission`, which is black unless you say so, so it gives no light: add `emission: \"#ffffff\"`.");
         if (m.emissionStrength !== undefined && m.emission === undefined && !mapped("emission")) issue("emissionStrength", "`emissionStrength` multiplies `emission`, and there is none: add `emission`, the colour of the light.");
         if (reliefs?.normal !== undefined && !mapped("normal")) issue("relief.normal", "`relief.normal` is how strongly `maps.normal` tilts the surface, and there is none: add `maps: { normal: … }`, or leave it out.");
@@ -373,15 +384,14 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
     const pictures = [color, ...Object.values(packed), height, normal, emission];
     if (maps.breakup === true && !pictures.some((p) => p !== undefined && !isNoiseTexture3D(p))) issue("maps.breakup", "`maps.breakup` hides that a picture repeats, and there is none: add one, or leave it out.");
     if (mapped("height") && reliefs?.height === undefined) issue("maps.height", "`maps.height` moves nothing until `relief` says how far: add `relief: { height: … }` in the mesh's units, or leave the picture out.");
-    const ramp = picture("ramp", m.ramp, "data");
-    if (ramp && shading !== "toon") issue("ramp", "`ramp` is the light of a toon surface: add `shading: \"toon\"`.");
+    const ramp = lighting.type === "toon" ? picture("lighting.ramp", lighting.ramp, "data") : undefined;
     const others = (Object.keys(MATERIAL_GROUPS.maps) as (keyof typeof MATERIAL_GROUPS.maps)[]).some((key) => key !== "color" && MATERIAL_GROUPS.maps[key].kind === "texture" && mapped(key));
     if (fillPlace && shared && !others && brushes?.map === undefined && films?.map === undefined) {
         issue(`maps.${shared}`, `\`maps.${shared}\` places the pictures of \`maps\`, and there are none: a picture in \`fill\` lies once a side, or over the object (\`fillSpan\`). To tile it, give it as \`maps: { color }\`.`);
     }
 
     return {
-        shading,
+        lighting: lighting.type === "toon" && lighting.ramp !== ramp ? { type: "toon" } : lighting,
         color: fill.color,
         roughness: own("roughness") as number,
         metalness: m.metalness === undefined ? unsaidMetalness(maps) : own("metalness") as number,
@@ -413,7 +423,6 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
         },
         mirror: { amount: mirrors ? number("mirror", mirrors, "amount") : 0, fade: mirrors ? number("mirror", mirrors, "fade") : 0 },
         layers,
-        ramp,
         flat: own("flat") === true,
         issues,
     };
@@ -507,7 +516,7 @@ function textureOf(at: string, value: unknown, holds: "color" | "data", issue: (
         issue(at, `\`${at}\` holds measurements, not colours, and \`colorSpace: "srgb"\` would bend them: leave \`colorSpace\` out. It is read as measurements.`);
     }
     const placed = OWN_PLACE.filter((key) => value[key] !== undefined);
-    if (placed.length && at !== "ramp") {
+    if (placed.length && at !== "lighting.ramp") {
         issue(at, `\`${at}\` has ${list(placed)} of its own, and all pictures of a material are placed together: write \`maps: { size, offset, rotation, projection }\` once.`);
     }
     return texture;
@@ -554,9 +563,8 @@ function checked(at: string, field: MaterialField, value: unknown, issue: (at: s
         return fallback;
     }
     if (field.kind === "enum" && !field.options.includes(value as string)) {
-        const facets = at === "shading" && (value === "flat" || value === "smooth") ? " Facets are `flat: true`." : "";
         const drawn = field.default ? ` It is drawn as "${field.default}".` : "";
-        issue(at, `\`${at}\` is ${JSON.stringify(value)}, not ${list(field.options.map((o) => `"${o}"`), "or", "")}: write one of those.${drawn}${facets}`);
+        issue(at, `\`${at}\` is ${JSON.stringify(value)}, not ${list(field.options.map((o) => `"${o}"`), "or", "")}: write one of those.${drawn}`);
         return fallback;
     }
     return value;
@@ -620,7 +628,7 @@ export function isBasicLit(material: LitMaterial3D): boolean {
 export function texturesOfLit3D(material: LitMaterial3D): Texture3D[] {
     if (isBasicLit(material)) return [];
     const m = resolveLitMaterial3D(material);
-    const out: (Texture3D | undefined)[] = [...Object.values(m.maps), m.brushed.map, m.film.map, m.ramp, ...m.layers.flatMap(({ picture, material }) => [picture, ...Object.values(material.maps)])];
+    const out: (Texture3D | undefined)[] = [...Object.values(m.maps), m.brushed.map, m.film.map, m.lighting.type === "toon" ? m.lighting.ramp : undefined, ...m.layers.flatMap(({ picture, material }) => [picture, ...Object.values(material.maps)])];
     // Hidden layers' too, so showing one draws at once.
     if (Array.isArray(material.layers)) for (const layer of material.layers) {
         if (!layer?.hidden) continue;

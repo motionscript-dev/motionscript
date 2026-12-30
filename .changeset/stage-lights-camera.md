@@ -31,4 +31,4 @@ Migration:
 - `exposure: 2` is `exposure: 1`; `exposure: 0.5` is `exposure: -1`.
 - `Post.dof({ focus, aperture })` is the camera's `focus` and `fStop`.
 - `fog: '#80a0c0', fogNear: 8, fogFar: 30` is `fog: { type: 'distance', color: '#80a0c0', near: 8, far: 30 }`; an environment's image fill is `{ type: 'image', src }`.
-- For the look before: `environment: { type: 'none' }, shadows: 'off', ground: false, tone: 'aces'` and lights of your own. For exact colours: `tone: 'none'`, or `material: { shading: 'unlit' }`.
+- For the look before: `environment: { type: 'none' }, shadows: 'off', ground: false, tone: 'aces'` and lights of your own. For exact colours: `tone: 'none'`, or `material: { lighting: { type: 'unlit' } }`.

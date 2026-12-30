@@ -11,7 +11,7 @@ Cuts the content to two tones at a luminance level — the stencil / high-contra
 ## Usage
 
 ```ts
-import { Rect, Fills, Effects } from '@motionscript/sdk/v2';
+import { Rect, Fills, Effects } from '@motionscript/sdk/v1';
 
 // Default: cut at the midpoint, just enough ramp to antialias
 Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.threshold() })
@@ -39,7 +39,7 @@ Rect({ fill: Fills.image('./photo.jpg'), effects: Effects.threshold({ level: 0.5
 Sweeping `level` wipes the image between black and white, which makes a good reveal:
 
 ```tsx
-import { Effects, Fills } from '@motionscript/sdk/v2';
+import { Effects, Fills } from '@motionscript/sdk/v1';
 
 export default {
   kind: 'composition',

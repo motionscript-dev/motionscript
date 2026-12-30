@@ -109,8 +109,9 @@ describe("a number line", () => {
     });
 });
 
-describe("a number plane", () => {
-    const PLANE: Row = { id: "axes", type: "numberPlane", props: { width: 800, height: 400, xRange: [-4, 4], yRange: [-10, 10], fontFamily: "Inter" } };
+describe("a plane with a grid", () => {
+    const GRID = { weight: 1, fill: "#3b4658", align: "center" };
+    const PLANE: Row = { id: "axes", type: "axes2d", props: { squareUnits: true, gridStroke: GRID, minorStroke: GRID, width: 800, height: 400, xRange: [-4, 4], yRange: [-10, 10], fontFamily: "Inter" } };
 
     it("keeps its units square, around the middle of the y range it was given", () => {
         const played = play(scene([PLANE, dot({ x: 1, y: 1 })]));
@@ -127,7 +128,7 @@ describe("a number plane", () => {
     });
 
     it("draws no grid when told not to", () => {
-        const played = play(scene([{ ...PLANE, props: { ...PLANE.props, grid: false, ticks: false, labels: false } }]));
+        const played = play(scene([{ ...PLANE, props: { ...PLANE.props, gridStroke: [], minorStroke: [], ticks: false, labels: false } }]));
         expect(count(played.at(0).ops(), "line")).toBe(2);
     });
 });
@@ -140,12 +141,12 @@ describe("a plane's backdrop outline", () => {
     });
     const RED = { weight: 3, fill: "#ff0000" };
 
-    it.each(["numberPlane", "polarPlane"])("draws none by default on a %s", (type) => {
+    it.each(["axes2d", "polarPlane"])("draws none by default on a %s", (type) => {
         const ops = play(scene([plane(type)])).at(0).ops();
         expect(count(ops, "rect")).toBe(1);
     });
 
-    it.each(["numberPlane", "polarPlane"])("strokes the box on a %s, over the grid and inside the edge", (type) => {
+    it.each(["axes2d", "polarPlane"])("strokes the box on a %s, over the grid and inside the edge", (type) => {
         const ops = play(scene([plane(type, { backdropStroke: RED })])).at(0).ops();
         const at = ops.findIndex((op, i) => op.kind === "rect" && i > 0);
         expect((ops[at] as { state: unknown }).state).toMatchObject({ x: 0, y: 0, width: 400, height: 200 });

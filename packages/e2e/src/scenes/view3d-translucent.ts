@@ -41,12 +41,12 @@ export default scene((stage) => {
                     width: 1.6,
                     height: 2.4,
                     position: [-2.2, 0, 0],
-                    material: Mat.lit({ shading: 'unlit', fill: TINT, opacity: ALPHA }),
+                    material: Mat.lit({ lighting: { type: 'unlit' }, fill: TINT, opacity: ALPHA }),
                 }),
 
                 /* The same through the node props, which is what a scene writes —
                     and the path where `transparent` is derived from the opacity. */
-                el(Plane3D, { width: 1.6, height: 2.4, material: { shading: 'unlit' }, fill: TINT, opacity: ALPHA }),
+                el(Plane3D, { width: 1.6, height: 2.4, material: { lighting: { type: 'unlit' } }, fill: TINT, opacity: ALPHA }),
 
                 /* A back-faced, non-depth-writing shell: the shape a translucent
                     enclosure takes, and where the additive composite was loudest. */
@@ -56,7 +56,7 @@ export default scene((stage) => {
                     depth: 1.6,
                     position: [2.2, 0, 0],
                     material: Mat.lit({
-                        shading: 'unlit', fill: TINT, opacity: ALPHA, faces: 'back', depthWrite: false }),
+                        lighting: { type: 'unlit' }, fill: TINT, opacity: ALPHA, faces: 'back', depthWrite: false }),
                 }),
             ],
         }),

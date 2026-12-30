@@ -1,3 +1,4 @@
+import type { LightingData3D } from "@/render3d/lighting";
 import type { NodeOf } from "@/components/factory/api";
 import { component2d } from "@/components/factory/component2d";
 import * as Corners from "@/components/modules/corners";
@@ -43,6 +44,8 @@ export interface Canvas3DProps extends RectProps {
     shadows: Shadows3D;
     /** What stands near takes from the light all around, so that corners and creases darken, and what comes back off it in its own colour: a switch, or its `strength`, `reach` in metres and `bounce`. On by default, but off with `tone: "none"` and where nothing is drawn in real light. */
     indirect: Indirect3D;
+    /** How surfaces answer light where a material says no `lighting` of its own: `Lighting.toon({ ramp })`, `Lighting.unlit()`. As the real thing while unset. */
+    lighting: LightingData3D;
     /** How light brighter than a screen is brought onto one. Default `"neutral"`; `"none"` shows colours as they are written and lit. */
     tone: ToneMapping3D;
     /** In stops: +1 is twice as bright, −1 half. Default 0. */

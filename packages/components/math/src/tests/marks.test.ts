@@ -190,19 +190,6 @@ describe("a tangent and drop lines", () => {
         expect(played.node<TangentLine>("mark").slope).toBeCloseTo(1, 9);
     });
 
-    it("drops guide lines from a point to both axes", () => {
-        const played = play(scene([AXES, mark("dropLines", { x: 2, y: 1 })]));
-        const ops = played.at(0).ops();
-        expect(contours(ops)).toBe(2);
-        expect(inkOf(played.node("mark"))).toEqual({ x: 100, y: 50, width: 200, height: 100 });
-    });
-
-    it("takes the point's height from a plot, and can drop to one axis", () => {
-        const played = play(scene([AXES, plot("x / 2"), mark("dropLines", { on: "plot", x: 2, axis: "x" })]));
-        const ops = played.at(0).ops();
-        expect(contours(ops) - 1).toBe(1);
-        expect(inkOf(played.node("mark"))).toEqual({ x: 200, y: 50, width: 0, height: 100 });
-    });
 });
 
 describe("a finish", () => {
@@ -214,8 +201,6 @@ describe("a finish", () => {
         ["riemannSum", [AXES, plot("x"), mark("riemannSum", { on: "plot", domain: [0, 1] })]],
         ["plotPoint", [AXES, mark("plotPoint", {})]],
         ["pointsPlot", [AXES, mark("pointsPlot", { closed: true, fill: "red", points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }] })]],
-        ["sampleSpace", [{ id: "mark", type: "sampleSpace", props: { width: 100, height: 100 } }]],
-        ["networkGraph", [{ id: "mark", type: "networkGraph", props: { width: 100, height: 100, vertices: ["a"] } }]],
         ["axes2d", [{ id: "mark", type: "axes2d", props: { width: 100, height: 100, fill: "red" } }]],
     ])("is laid on what %s fills, and on nothing without one", (_, rows) => {
         expect(fills(rows)).toBe(0);

@@ -7,26 +7,19 @@ const registry = new Registry({ nodes: NODES });
 /** The kit's own keys and the commands each adds to what a shape already has. */
 const OWN: Record<string, string[]> = {
     latex: ["morphTo", "partFillTo", "writeTo"],
-    latexMatrix: ["entriesTo", "morphTo", "partFillTo", "writeTo"],
     numberLine: ["rangeTo"],
     axes2d: ["rangeTo", "transformTo", "warpTo"],
-    numberPlane: ["rangeTo", "transformTo", "warpTo"],
     polarPlane: ["rangeTo"],
     functionPlot: ["domainTo", "morphTo", "paramsTo"],
     pointsPlot: ["pointsTo"],
     vectorField: ["morphTo", "paramsTo"],
     streamLines: ["flowTo", "morphTo", "paramsTo"],
-    tracedPath: ["domainTo", "morphTo", "paramsTo", "traceTo"],
-    networkGraph: ["arrangeTo", "partFillTo"],
-    sampleSpace: ["divideTo"],
     plotPoint: [],
     vectorArrow: ["endpointsTo"],
     curveArea: ["domainTo"],
     riemannSum: ["domainTo", "refineTo"],
     tangentLine: [],
-    dropLines: [],
     curlyBrace: ["retargetTo"],
-    angleMark: ["radiusTo"],
     emphasisMark: ["retargetTo"],
 };
 
@@ -36,26 +29,19 @@ const OWN: Record<string, string[]> = {
  */
 const PAINTS: Record<string, string[]> = {
     latex: ["fill", "stroke"],
-    latexMatrix: ["fill", "stroke"],
     numberLine: ["fill", "stroke", "trim"],
     axes2d: ["fill", "stroke", "trim"],
-    numberPlane: ["fill", "stroke", "trim"],
     polarPlane: ["fill", "stroke", "trim"],
     functionPlot: ["stroke", "trim"],
     pointsPlot: ["fill", "stroke", "trim"],
     vectorField: ["stroke"],
     streamLines: ["stroke"],
-    tracedPath: ["stroke"],
-    networkGraph: ["fill", "stroke", "trim"],
-    sampleSpace: ["stroke"],
     plotPoint: ["fill", "stroke"],
     vectorArrow: ["stroke", "trim"],
     curveArea: ["fill"],
     riemannSum: ["fill", "stroke"],
     tangentLine: ["stroke", "trim"],
-    dropLines: ["stroke", "trim"],
     curlyBrace: ["stroke", "trim"],
-    angleMark: ["stroke", "trim"],
     emphasisMark: ["stroke", "trim"],
 };
 
@@ -109,7 +95,7 @@ describe("the math kit's node types", () => {
         check("fill", ["fill"], ["fillTo"]);
         check("stroke", ["stroke"], ["strokeTo"]);
         // Only a node that fills something has what a finish is laid on.
-        expect("finish" in properties, "finish").toBe(paints.includes("fill") || key === "sampleSpace");
+        expect("finish" in properties, "finish").toBe(paints.includes("fill"));
         check("trim", ["start", "end"], ["progressTo"]);
         expect(properties).toHaveProperty("shadow");
     });
@@ -176,7 +162,7 @@ describe("the math kit's node types", () => {
     });
 
     it("declares a plot reference as one, so a host can offer the plots", () => {
-        for (const key of ["plotPoint", "curveArea", "riemannSum", "tangentLine", "dropLines"]) {
+        for (const key of ["plotPoint", "curveArea", "riemannSum", "tangentLine"]) {
             expect(registry.describe(key)!.properties?.on, key).toMatchObject({ kind: "nodeRef", nodeTypes: ["functionPlot"] });
         }
     });

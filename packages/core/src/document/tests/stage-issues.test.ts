@@ -27,7 +27,7 @@ function opened(props: Record<string, unknown>, commands: Array<Omit<CommandSpec
 
 const panel = { position: [0, 3, 1], width: 1, height: 1 };
 
-describe("a 3D stage as engine 1 took it", () => {
+describe("a 3D stage as other engines have it", () => {
     const gone: Array<[string, Record<string, unknown>, RegExp]> = [
         ["a directional light", { lights: [{ type: "ambient" }, { type: "directional", intensity: 2 }] }, /^`lights\[1\]`: .*is a `sun` now/],
         ["a sky's light", { lights: [{ type: "hemisphere" }] }, /is a `sky` now/],
@@ -39,15 +39,9 @@ describe("a 3D stage as engine 1 took it", () => {
         ["depth of field as a pass", { post: [{ type: "bloom" }, { type: "dof", focus: 4 }] }, /^`post\[1\]`: depth of field is the camera's: set `fStop`/],
         ["depth of field alone", { post: { type: "dof" } }, /depth of field is the camera's/],
         ["a pass's params", { post: { type: "bloom", params: {} } }, /^`post\.params`/],
-        ["the studio preset", { environment: { preset: "studio" } }, /^`environment`: .*write `\{ type: "studio" \}`/],
         ["a picture as a fill", { environment: [{ type: "image", src: "sky.hdr" }] }, /^`environment`: it is an object with a `type`/],
         ["a colour as air", { fog: "#abc" }, /^`fog`: it is an object with a `type`.*what a colour did/],
         ["linear fog", { fog: { type: "linear", near: 1 } }, /^`fog`: its `type` is one of distance, thick, volume, none, not "linear"/],
-        ["zoom", { zoom: 5 }, /^`zoom`: how far off the camera is/],
-        ["fogNear", { fogNear: 5 }, /^`fogNear`/],
-        ["fogFar", { fogFar: 5 }, /^`fogFar`/],
-        ["the ambient light of a rig", { ambientIntensity: 0.4 }, /^`ambientIntensity`: .*`ambient` light in `lights`/],
-        ["the key light of a rig", { keyIntensity: 2 }, /^`keyIntensity`: .*`sun` in `lights`/],
         ["a spot's softness", { lights: [{ type: "spot", softness: 0.4 }] }, /no `softness`.*penumbra/],
         ["a spot's decay", { lights: [{ type: "spot", decay: 2 }] }, /no `decay`/],
         ["fog without a type", { fog: { color: "#ffffff", near: 1, far: 9 } }, /^`fog`: it is an object with a `type`/],
@@ -61,10 +55,8 @@ describe("a 3D stage as engine 1 took it", () => {
 
     it.each(gone)("opens with %s, and is told what to write", (_name, props, message) => {
         expect(opened(props).said).toEqual([expect.stringMatching(message)]);
-        const { zoom, ...rest } = props;
-        void zoom;
-        const moved = opened({}, [{ type: "to", targetId: "stage", args: rest }]);
-        if (Object.keys(rest).length > 0) expect(moved.said).toEqual([expect.stringMatching(message)]);
+        const moved = opened({}, [{ type: "to", targetId: "stage", args: props }]);
+        expect(moved.said).toEqual([expect.stringMatching(message)]);
     });
 
     it("opens with all of it at once", () => {

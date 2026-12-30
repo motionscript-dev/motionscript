@@ -598,7 +598,7 @@ describe("the built-in vocabulary", () => {
         "clip root and structural": ["canvas2d", "provider", "theme-provider", "default-text-style"],
         geometry: [
             "rect", "ellipse", "path", "sketch", "polygon", "polygram", "boolean", "mask",
-            "triangle", "rightTriangle", "pentagon", "hexagon", "octagon", "star",
+            "triangle", "rightTriangle", "star",
         ],
         layout: ["camera", "orbitCamera", "rotated-box", "repeater", "parallax"],
         text: ["text", "number"],
@@ -607,15 +607,15 @@ describe("the built-in vocabulary", () => {
         "3D scene": ["canvas3d", "group3d", "mesh3d"],
         "3D geometry": [
             "box3d", "sphere3d", "plane3d", "circle3d", "cylinder3d", "cone3d", "capsule3d",
-            "torus3d", "torus-knot3d", "tube3d", "lathe3d", "extrude3d", "ring3d", "polyhedron3d",
+            "torus3d", "tube3d", "lathe3d", "extrude3d", "ring3d", "polyhedron3d",
         ],
         "3D drawables": ["points3d", "line3d", "sprite3d", "callout3d", "sketch3d", "instances3d", "scatter3d", "model3d"],
     };
     const keys = Object.values(CONTRACT).flat();
     const registry = new Registry();
 
-    it("is exactly the contract's 53 keys", () => {
-        expect(keys).toHaveLength(53);
+    it("is exactly the contract's 50 keys", () => {
+        expect(keys).toHaveLength(49);
         expect(registry.nodeKeys()).toEqual([...keys].sort());
     });
 

@@ -9,7 +9,7 @@ import type { Node2D } from "@/components/trees/2d/node2d";
 
 import { BooleanGroup, MaskGroup } from "@/components/builtins/geometry/composite";
 import {
-    Ellipse, Hexagon, Octagon, PathShape, Pentagon, Polygon, Polygram, Rect, RightTriangle, Star, Triangle,
+    Ellipse, PathShape, Polygon, Polygram, Rect, RightTriangle, Star, Triangle,
 } from "@/components/builtins/geometry/geometry";
 import { Sketch } from "@/components/builtins/geometry/sketch";
 import { Camera, OrbitCamera, RotatedBox } from "@/components/builtins/layout/layout";
@@ -25,7 +25,7 @@ import { Sketch3D } from "@/components/builtins/three/sketch3d";
 import { Canvas3D } from "@/components/builtins/three/canvas3d";
 import {
     Box3D, Capsule3D, Circle3D, Cone3D, Cylinder3D, Extrude3D, Group3D, Instances3D, Lathe3D, Line3D, Mesh3D, Model3D, Scatter3D,
-    Plane3D, Points3D, Polyhedron3D, Ring3D, Sphere3D, Sprite3D, Torus3D, TorusKnot3D, Tube3D,
+    Plane3D, Points3D, Polyhedron3D, Ring3D, Sphere3D, Sprite3D, Torus3D, Tube3D,
 } from "@/components/builtins/three/three";
 
 import { lerpVector2 } from "@/attributes/layout/vector2";
@@ -62,9 +62,6 @@ const NODE_TYPES: Record<string, NodeConstructor> = {
     polygram: Polygram as unknown as NodeConstructor,
     triangle: Triangle as unknown as NodeConstructor,
     rightTriangle: RightTriangle as unknown as NodeConstructor,
-    pentagon: Pentagon as unknown as NodeConstructor,
-    hexagon: Hexagon as unknown as NodeConstructor,
-    octagon: Octagon as unknown as NodeConstructor,
     star: Star as unknown as NodeConstructor,
     boolean: BooleanGroup as unknown as NodeConstructor,
     mask: MaskGroup as unknown as NodeConstructor,
@@ -95,7 +92,6 @@ const NODE_TYPES: Record<string, NodeConstructor> = {
     cone3d: Cone3D as unknown as NodeConstructor,
     capsule3d: Capsule3D as unknown as NodeConstructor,
     torus3d: Torus3D as unknown as NodeConstructor,
-    "torus-knot3d": TorusKnot3D as unknown as NodeConstructor,
     tube3d: Tube3D as unknown as NodeConstructor,
     lathe3d: Lathe3D as unknown as NodeConstructor,
     extrude3d: Extrude3D as unknown as NodeConstructor,

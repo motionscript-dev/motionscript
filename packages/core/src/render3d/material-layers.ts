@@ -155,7 +155,7 @@ const OF_THE_MESH = "it is the mesh's own, and the same all over: write it in th
 const NOT_OF_A_LAYER: Readonly<Record<string, string>> = {
     opacity: "write the layer's `strength`.",
     layers: "a layer has none of its own: put them all in one list, topmost first.",
-    ...Object.fromEntries(["mirror", "shading", "ramp", "flat", "environment", "faces", "blend", "strength", "alphaTest", "transparent", "wireframe", "toneMapped", "depthWrite", "depthTest"].map((key) => [key, OF_THE_MESH])),
+    ...Object.fromEntries(["mirror", "lighting", "flat", "environment", "faces", "blend", "strength", "alphaTest", "transparent", "wireframe", "toneMapped", "depthWrite", "depthTest"].map((key) => [key, OF_THE_MESH])),
 };
 /** What of a group only the mesh's own material draws, and why. */
 const NOT_IN_A_GROUP: Readonly<Record<string, string>> = {

@@ -38,7 +38,7 @@ Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, sheen: { color: '#ff9ab8'
 | [`mirror`](#reflections) | A polished floor that reflects the scene | `amount`, `fade` |
 | [`layers`](#layers) | Other materials over it: moss, chipped paint, dirt, scratches | a list |
 
-Beside the groups it takes `ior` (how much the surface reflects head on: `1.33` water, `1.5` glass and most of what isn't metal, `2.42` diamond), `environment` (multiplies the light it takes from the [environment](./scene#environment)), and [`shading`](#drawn-surfaces).
+Beside the groups it takes `ior` (how much the surface reflects head on: `1.33` water, `1.5` glass and most of what isn't metal, `2.42` diamond), `environment` (multiplies the light it takes from the [environment](./scene#environment)), and [`lighting`](#drawn-surfaces).
 
 The groups can also stand in a `material`, a value to share between meshes: `material: { coat: { roughness: 0.05 } }` is the same. When both say the same field, `material` wins, a group as a whole. Another kind of material, such as `Mat.normal()`, wins over everything beside it.
 
@@ -49,7 +49,7 @@ A value that is out of range, a group that needs something it wasn't given, or a
 In a `Graphics3D`, a mesh takes the same values, or a whole material from `Mat.lit`:
 
 ```tsx
-import { Graphics3D, Mat, Solid } from '@motionscript/sdk/v2';
+import { Graphics3D, Mat, Solid } from '@motionscript/sdk/v1';
 
 const steel = Mat.lit({ fill: '#c9ccd4', roughness: 0.35, metalness: 1, brushed: { amount: 0.9 } });
 
@@ -238,17 +238,19 @@ Sphere3D({ radius: 1, fill: '#15161a', roughness: 0.12, film: { thickness: 450, 
 
 ## Drawn surfaces
 
-`shading` says how a surface answers light:
+`lighting` says how a surface answers light. It is a value with settings of its own, which `Lighting` builds:
 
-| `shading` | |
+| `lighting` | |
 |---|---|
-| `'lit'` | As the real thing. The default |
-| `'toon'` | In flat bands: two, or the ones in `ramp`, a picture from dark on the left to bright on the right |
-| `'unlit'` | Its own colour, whatever the light. Screens, overlays, anything that is its own light source |
+| `Lighting.realistic()` | As the real thing. The default |
+| `Lighting.toon({ ramp })` | In flat bands: two, or the ones in `ramp`, a picture from dark on the left to bright on the right |
+| `Lighting.unlit()` | Its own colour, whatever the light. Screens, overlays, anything that is its own light source |
 
 ```ts
-Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', shading: 'unlit' })
+Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', lighting: Lighting.unlit() })
 ```
+
+On the stage it is [the whole scene's](./scene#lighting), and a material that says its own keeps it. In a document it is `{ "type": "toon", "ramp": "bands.png" }`.
 
 `flat: true` shades each triangle by itself, as facets.
 
@@ -339,7 +341,7 @@ In `fill` beside a picture in `maps.color` it tints the picture, as a colour doe
 A surface with high `metalness` shows what is around it, and without an environment it is black. A stage has the [photo studio](./scene#the-studio) unless you give it something else; beside `lights` of your own it is dim, and lights alone, soft boxes too, leave metal black around their highlights, so give it an `intensity`:
 
 ```ts
-import { Canvas3D, Sphere3D } from '@motionscript/sdk/v2';
+import { Canvas3D, Sphere3D } from '@motionscript/sdk/v1';
 
 Canvas3D({ environment: { type: 'studio', intensity: 1 }, lights: [{ type: 'sun', intensity: 0.6 }], children: [
   Sphere3D({ radius: 1, fill: '#c9ccd4', metalness: 1, roughness: 0.15 }),
@@ -403,7 +405,7 @@ const wall = { maps: { color: 'brick.jpg', normal: 'brick-n.jpg', orm: 'brick-or
 { name: 'Scratches', pattern: 'picture', picture: 'scratches.png', material: { roughness: 0.8 } }
 ```
 
-A layer takes `fill`, `roughness`, `metalness`, `ior`, `emission`, `coat`, `sheen`, `subsurface`, `glass`, `brushed`, `film` and `maps`, each with a place and size of its own. What there is one of on a mesh stays with the mesh's material: `mirror`, `environment`, `shading`, `opacity`, `maps.height`, `maps.occlusion` and `maps.emission`. The scene says so when a layer has one of them.
+A layer takes `fill`, `roughness`, `metalness`, `ior`, `emission`, `coat`, `sheen`, `subsurface`, `glass`, `brushed`, `film` and `maps`, each with a place and size of its own. What there is one of on a mesh stays with the mesh's material: `mirror`, `environment`, `lighting`, `opacity`, `maps.height`, `maps.occlusion` and `maps.emission`. The scene says so when a layer has one of them.
 
 - **See-through at the bottom.** `strength` beside `layers` says how solid the mesh's own material is where nothing lies on it: at `0` only the layers are there, as frost on nothing. `opacity` fades all of it together.
 - **Glass under something solid.** Give the mesh's material `glass` and a layer a `fill`: a label on a bottle. The other way around, a layer of `glass` is a window in the wall.

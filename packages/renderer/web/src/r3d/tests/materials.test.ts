@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Mat, Scene3D, type Color, type Material3D, type RenderIssue, type Texture3D } from "@motionscript/core";
+import { Graphics3D, Mat, Scene3D, type Color, type LightingData3D, type Material3D, type RenderIssue, type Texture3D } from "@motionscript/core";
 
 import { encodeScene3D } from "../encode";
 import { writeMaterial } from "../materials";
@@ -114,9 +114,33 @@ describe("a lit material", () => {
             1 | (2 << 4), 1, 0.5, 2, 0, 1, 1, REPEAT, 1, 0, 0, -0, 1, 0, 0, 0, 0, 0, 4 | 32, null, ...plain(1, 1),
         ]);
         expect(textures.pending.map((r) => r.kind)).toEqual([TEXELS.data]);
-        const unlit = written({ shading: "unlit", layers: [dirt] });
-        expect(unlit.report.issues).toMatchObject([{ feature: "material:shading", message: expect.stringContaining("draws no `layers`") }]);
+        const unlit = written({ lighting: { type: "unlit" }, layers: [dirt] });
+        expect(unlit.report.issues).toMatchObject([{ feature: "material:lighting", message: expect.stringContaining("draws no `layers`") }]);
         expect(unlit.out.slice(GROUPS)).toEqual([0]);
+    });
+});
+
+describe("a scene's lighting", () => {
+    const encoded = (scene: LightingData3D | null, own?: LightingData3D) => {
+        const drawn = new Scene3D().draw(new Graphics3D().box({ fill: "#ff0000", ...(own && { lighting: own }) }).sphere({ fill: "#00ff00", metalness: 1, ...(own && { lighting: own }) }));
+        drawn.lighting(scene);
+        return [...encodeScene3D(drawn, { unsupported: new Set() })];
+    };
+
+    it("draws what says none of its own as if it had said it", () => {
+        for (const lighting of [{ type: "unlit" }, { type: "toon" }] as const) {
+            expect(encoded(lighting)).toEqual(encoded(null, lighting));
+            expect(encoded(lighting)).not.toEqual(encoded(null));
+            expect(encoded(lighting, { type: "realistic" })).toEqual(encoded(null));
+        }
+    });
+
+    it("says nothing of what a material has that it doesn't draw", () => {
+        const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+        const scene = new Scene3D().draw(new Graphics3D().box({ metalness: 1, coat: {} }));
+        scene.lighting({ type: "unlit" });
+        encodeScene3D(scene, report);
+        expect(report.issues).toEqual([]);
     });
 });
 
@@ -124,8 +148,8 @@ describe("what is wrong with a mesh's material", () => {
     it("is said once, though each of its parts has it", () => {
         const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
         const parts = { left: { fill: "#00ff00" }, right: { fill: "#0000ff" }, top: { fill: "#ff0000" } } as never;
-        encodeScene3D(new Scene3D().draw(new Graphics3D().box({ material: Mat.lit({ shading: "unlit", layers: [{ material: { fill: "#fff" } }] }), parts } as never)), report);
-        expect(report.issues.filter((i) => i.feature === "material:shading")).toHaveLength(1);
+        encodeScene3D(new Scene3D().draw(new Graphics3D().box({ material: Mat.lit({ lighting: { type: "unlit" }, layers: [{ material: { fill: "#fff" } }] }), parts } as never)), report);
+        expect(report.issues.filter((i) => i.feature === "material:lighting")).toHaveLength(1);
     });
 });
 

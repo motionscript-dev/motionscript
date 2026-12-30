@@ -296,7 +296,7 @@ impl Renderer3D {
                     }
                 }
             }
-            if d.gathered {
+            if d.gathered() {
                 out.extend(self.each_body(d, r, r.stops[0] == Stops::All).map(|(lo, hi, solid)| Body { lo, hi, casts, receives, spares: 0, solid, scatters: false }));
                 continue;
             }
@@ -336,7 +336,7 @@ impl Renderer3D {
             .flat_map(|p| {
                 let d = &scene.draws[p.draw];
                 let body = |(lo, hi, solid)| Body { lo, hi, casts: true, receives: true, spares: 0, solid, scatters: false };
-                if d.gathered {
+                if d.gathered() {
                     return self.each_body(d, p, true).map(body).collect::<Vec<_>>();
                 }
                 let solid = p.instances.len() == 1 && d.copies.is_none() && d.materials.iter().all(|m| stands(m) && !m.wireframe && !m.glassy()) && self.fills(d, p.geom, &p.instances[0]);

@@ -53,7 +53,7 @@ function hidden(boxes: readonly Box[], view: View, size: number, x: number, y: n
     return { all, red, at };
 }
 
-const matt = (fill: string) => Mat.lit({ fill, shading: "toon" });
+const matt = (fill: string) => Mat.lit({ fill, lighting: { type: "toon" } });
 const drawn = (boxes: readonly Box[], material = matt) => boxes.reduce((g, { lo, hi, red }) => g.box({
     width: hi[0] - lo[0], height: hi[1] - lo[1], depth: hi[2] - lo[2], position: add(lo, add(hi, lo, -1), 0.5), material: material(red ? "#ff0000" : "#ffffff"),
 }), new Graphics3D());
@@ -221,7 +221,7 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
             .draw(new Graphics3D().box({ width: 1.6, height: 0.5, depth: 0.06, position: [0, 1.2, -1.4], material }));
         for (const [name, bright, material] of [
             ["glowing", 3, Mat.lit({ fill: "#000000", emission: "#ffffff", emissionStrength: 3 })],
-            ["unlit", 1, Mat.lit({ fill: "#ffffff", shading: "unlit" })],
+            ["unlit", 1, Mat.lit({ fill: "#ffffff", lighting: { type: "unlit" } })],
             ["shaded in WGSL", 1, Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0); }")],
         ] as const) {
             const off = await one.draw(scene(material)), on = await one.draw(scene(material).indirect({ reach: 0.58 }));
@@ -384,7 +384,7 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         const scene = (indirect: boolean, occlusion?: typeof hides) => all(new Scene3D().perspective({ position: [0.6, 0.4, 5], target: [0, 0, 0], fov: 30 }).tone({ mapping: "none" }))
             .indirect(indirect)
             .draw(new Graphics3D().box({ width: 6, height: 4, depth: 0.2, position: [0, 0, -0.1], material: Mat.lit({ fill: "#d9b36a", metalness: 1, roughness: 0.6, maps: { occlusion } }) })
-                .box({ width: 4, height: 0.1, depth: 1, position: [0, 0, 0.5], material: Mat.lit({ fill: "#ffffff", shading: "unlit" }) }));
+                .box({ width: 4, height: 0.1, depth: 1, position: [0, 0, 0.5], material: Mat.lit({ fill: "#ffffff", lighting: { type: "unlit" } }) }));
         const above = (100 * 240 + 120) * 4;
         const added = async (occlusion?: typeof hides) => (await one.draw(scene(true, occlusion)))[above]! - (await one.draw(scene(false, occlusion)))[above]!;
         expect(await added()).toBeGreaterThan(20);

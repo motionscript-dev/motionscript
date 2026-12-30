@@ -60,13 +60,6 @@ export function lerpMorph<T>(from: Morphing<T>, to: Morphing<T>, t: number): Mor
     return new Morph(settled(from), settled(to), t);
 }
 
-/** `parts` combined into one value at each end, when any of them is on its way: a matrix's source from its entries and brackets. */
-export function morphOf<T>(parts: readonly Morphing<unknown>[], combine: (ends: readonly unknown[]) => T): Morphing<T> {
-    const moving = parts.find((part): part is Morph<unknown> => part instanceof Morph);
-    const end = (which: "from" | "to") => combine(parts.map((part) => (part instanceof Morph ? part[which] : part)));
-    return moving ? new Morph(end("from"), end("to"), moving.t) : end("to");
-}
-
 const { start: _start, end: _end, ...glyphPaint } = Paint.state;
 
 export const TYPESET = {
