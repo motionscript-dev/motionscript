@@ -12,7 +12,7 @@ mod native;
 
 use crate::checked;
 use crate::effect_programs::{EffectProgram, EffectPrograms};
-use crate::frame::{hardware_blend, DevFilter, Frame, Op};
+use crate::frame::{hardware_blend, DevEffect, DevFilter, Frame, Op};
 use crate::paths::GeomCache;
 use crate::keep::{Canvas, Cut, Keep, Plan, Sources};
 use crate::scene::{GpuPaint, GpuStop, BRUSH_UNION, NONE, USER_FILL};
@@ -349,14 +349,14 @@ impl std::ops::Deref for Pipe {
 
 #[derive(Clone)]
 struct Pipelines {
-    prim: [Pipe; 3],
+    prim: [Pipe; 4],
     clip_mask: Pipe,
     mip: Pipe,
     mip_srgb: Pipe,
     unpremul: Pipe,
     normal: Pipe,
     normal_mip: Pipe,
-    comp: [Pipe; 3],
+    comp: [Pipe; 4],
     comp_advanced: Pipe,
     blur: Pipe,
     blit_surface: Pipe,
@@ -364,8 +364,8 @@ struct Pipelines {
     /// A kept picture's texels as they are, by target format.
     copy: Vec<(wgpu::TextureFormat, Pipe)>,
     /// The canvas pass drawn straight into an 8-bit output (surface or
-    /// readback), by output format: prim ×3, comp ×3, comp-advanced.
-    direct: Vec<(wgpu::TextureFormat, [Pipe; 7])>,
+    /// readback), by output format: prim ×4, comp ×4, comp-advanced.
+    direct: Vec<(wgpu::TextureFormat, [Pipe; 9])>,
     effects: std::rc::Rc<EffectPrograms>,
 }
 
@@ -377,7 +377,7 @@ fn blend_state(i: usize) -> wgpu::BlendState {
             color: C { src_factor: F::One, dst_factor: F::One, operation: O::Add },
             alpha: C { src_factor: F::One, dst_factor: F::One, operation: O::Add },
         },
-        3 => {
+        4 => {
             let max = C { src_factor: F::One, dst_factor: F::One, operation: O::Max };
             wgpu::BlendState { color: max, alpha: max }
         }
@@ -385,6 +385,8 @@ fn blend_state(i: usize) -> wgpu::BlendState {
             color: C { src_factor: F::One, dst_factor: F::OneMinusSrc, operation: O::Add },
             alpha: over,
         },
+        // Multiply over an opaque target: s·d + d·(1 − sa).
+        3 => wgpu::BlendState { color: C { src_factor: F::Dst, dst_factor: F::OneMinusSrcAlpha, operation: O::Add }, alpha: over },
         _ => wgpu::BlendState { color: over, alpha: over },
     }
 }
@@ -725,14 +727,14 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         write_mask: wgpu::ColorWrites::ALL,
     };
 
-    let prim = [0, 1, 2].map(|i| {
+    let prim = [0, 1, 2, 3].map(|i| {
         make("prim", &prim_layout, &prim_mod, "vs_quad", "fs_prim", work_target(Some(blend_state(i))))
     });
     let clip_mask = make(
         "clip-mask", &prim_layout, &prim_mod, "vs_clipmask", "fs_clipmask",
         wgpu::ColorTargetState { format: CLIP_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL },
     );
-    let comp = [0, 1, 2].map(|i| {
+    let comp = [0, 1, 2, 3].map(|i| {
         make("comp", &comp_pl, &comp_mod, "vs_comp", "fs_comp", work_target(Some(blend_state(i))))
     });
     let comp_advanced = make("comp-adv", &comp_pl, &comp_mod, "vs_comp", "fs_comp_advanced", work_target(None));
@@ -748,7 +750,7 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
         .chain(direct_formats.iter().copied())
         .map(|f| (f, make("copy", &comp_pl, &comp_mod, "vs_full", "fs_copy", out_target(f))))
         .collect();
-    let direct: Vec<(wgpu::TextureFormat, [Pipe; 7])> = direct_formats
+    let direct: Vec<(wgpu::TextureFormat, [Pipe; 9])> = direct_formats
         .into_iter()
         .filter(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
         .map(|f| {
@@ -757,9 +759,11 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
                 make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", t(Some(blend_state(0)))),
                 make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", t(Some(blend_state(1)))),
                 make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", t(Some(blend_state(2)))),
+                make("prim-direct", &prim_layout, &prim_mod, "vs_quad", "fs_prim", t(Some(blend_state(3)))),
                 make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", t(Some(blend_state(0)))),
                 make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", t(Some(blend_state(1)))),
                 make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", t(Some(blend_state(2)))),
+                make("comp-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp", t(Some(blend_state(3)))),
                 make("comp-adv-direct", &comp_pl, &comp_mod, "vs_comp", "fs_comp_advanced", t(None)),
             ];
             (f, set)
@@ -1274,7 +1278,7 @@ impl Gpu {
             KIND_BRUSH => std::iter::once(WORK_FORMAT)
                 .chain(self.direct_formats.iter().copied())
                 .map(|f| (f, 0))
-                .chain([(WORK_FORMAT, 3)])
+                .chain([(WORK_FORMAT, 4)])
                 .map(|(f, blend)| make(&self.user_fill_pl, "ms_vs_ribbon", "ms_fs_ribbon", f, Some(blend_state(blend))))
                 .collect(),
             KIND_EFFECT => vec![make(&self.user_effect_pl, "ms_vs_effect", "ms_fs_effect", WORK_FORMAT, None)],
@@ -2340,6 +2344,8 @@ struct Region {
 #[derive(Clone, Copy)]
 struct Ready {
     src: Region,
+    /// Device px a texel of `src` is wide: above 1 for a blur kept at the size it ran at.
+    scale: f32,
     shadow: Option<(Region, f32, f32, [f32; 4])>,
     /// Backdrop for an advanced blend and the device origin it starts at.
     backdrop: Option<(Region, [f32; 2])>,
@@ -2452,7 +2458,7 @@ impl OpGrid {
 
 const PIPE_PRIM: usize = 0;
 const PIPE_COMP: usize = 8;
-const PIPE_COMP_ADV: usize = 11;
+const PIPE_COMP_ADV: usize = 12;
 
 /// Gap kept transparent around every packed region, so bilinear samples at a
 /// region's edge (offset drop shadows) never pick up a neighbour.
@@ -2604,16 +2610,16 @@ impl Exec<'_> {
         if let Some(d) = self.direct {
             let set = &p.direct[d].1;
             let pipe = match id {
-                0..=2 => &set[id],
-                8..=10 => &set[3 + id - 8],
-                _ => &set[6],
+                0..=3 => &set[id],
+                PIPE_COMP..PIPE_COMP_ADV => &set[4 + id - PIPE_COMP],
+                _ => &set[8],
             };
             self.pass.as_mut().unwrap().set_pipeline(pipe);
             return;
         }
         let pipe = match id {
-            0..=2 => &p.prim[id],
-            8..=10 => &p.comp[id - 8],
+            0..=3 => &p.prim[id],
+            PIPE_COMP..PIPE_COMP_ADV => &p.comp[id - PIPE_COMP],
             _ => &p.comp_advanced,
         };
         self.pass.as_mut().unwrap().set_pipeline(pipe);
@@ -2856,11 +2862,11 @@ impl Exec<'_> {
     fn draw_between(&mut self, frame: &Frame, t: usize, from: Cut, to: Cut) {
         for (k, op) in frame.targets[t].ops.iter().enumerate().take(to.op + 1).skip(from.op) {
             match *op {
-                Op::Prims { start, count, image } => {
+                Op::Prims { start, count, image, blend } => {
                     let a = if k == from.op { from.prim } else { 0 };
                     let b = if k == to.op { to.prim } else { count };
                     if a < b {
-                        self.draw_op(frame, Op::Prims { start: start + a, count: b - a, image });
+                        self.draw_op(frame, Op::Prims { start: start + a, count: b - a, image, blend });
                     }
                 }
                 op if k < to.op => self.draw_op(frame, op),
@@ -2995,7 +3001,7 @@ impl Exec<'_> {
                 }
                 // Keep a backdrop that was attached before the content existed.
                 let backdrop = self.ready[l as usize].and_then(|r| r.backdrop);
-                self.ready[l as usize] = Some(Ready { src: region, shadow: None, backdrop });
+                self.ready[l as usize] = Some(Ready { src: region, scale: 1.0, shadow: None, backdrop });
             }
             self.end_pass();
         }
@@ -3033,19 +3039,32 @@ impl Exec<'_> {
                     feed[*k] = Some(r);
                 }
             }
-            let mut blurred: Vec<Option<(Region, f32)>> = vec![None; items.len()];
-            for k in 0..items.len() {
-                let b = frame.effects[items[k].1].blur;
-                if b[0] <= 0.0 && b[1] <= 0.0 {
-                    continue;
+            let mut blurs: Vec<Blur> = Vec::new();
+            let mut of: Vec<usize> = Vec::new();
+            for (k, &(l, e, src)) in items.iter().enumerate() {
+                let [along, across, angle] = frame.effects[e].blur;
+                if along > 0.0 || across > 0.0 {
+                    of.push(k);
+                    blurs.push(Blur::new(feed[k].unwrap_or(src), along, across, angle, frame.layers[l as usize].backdrop));
                 }
-                let input = feed[k].unwrap_or(items[k].2);
-                let mirror = frame.layers[items[k].0 as usize].backdrop;
-                blurred[k] = Some(self.blur_oriented(input, b[0], b[1], b[2], mirror));
             }
-            let all: Vec<usize> = (0..items.len()).collect();
+            self.blur(&mut blurs);
+            let mut blurred: Vec<Option<(Region, f32)>> = vec![None; items.len()];
+            for (&k, b) in of.iter().zip(&blurs) {
+                blurred[k] = Some((b.cur, (1u32 << b.steps) as f32));
+            }
+            // A plain blur that ends a chain is drawn from the blurred picture as it is; one over a backdrop has edges to hold to.
+            let (done, all): (Vec<usize>, Vec<usize>) = (0..items.len()).partition(|&k| {
+                let layer = &frame.layers[items[k].0 as usize];
+                blurred[k].is_some() && step + 1 == layer.effects.1 && !layer.backdrop && is_plain_blur(&frame.effects[items[k].1])
+            });
+            for k in done {
+                if let (Some(rd), Some((r, scale))) = (self.ready[items[k].0 as usize].as_mut(), blurred[k]) {
+                    (rd.src, rd.scale) = (r, scale);
+                }
+            }
             let outs = self.effect_batch(frame, &items, &all, &blurred, false);
-            for (k, r) in outs.into_iter().enumerate() {
+            for (&k, r) in all.iter().zip(outs) {
                 if let Some(rd) = self.ready[items[k].0 as usize].as_mut() {
                     rd.src = r;
                 }
@@ -3053,30 +3072,13 @@ impl Exec<'_> {
         }
     }
 
-    /// Blurs a region with sigma `sa` along `angle` and `sb` across it
-    /// (device px). Isotropic blurs run downsampled like the blur filter.
-    /// Returns the region and device px per texel. `mirror` as `blur_batch`'s.
-    fn blur_oriented(&mut self, src: Region, sa: f32, sb: f32, angle: f32, mirror: bool) -> (Region, f32) {
-        let iso = sa.min(sb);
-        let mut steps = 0u32;
-        if iso > 0.0 {
-            while iso / (1u32 << steps) as f32 > 4.0 && steps < 3 {
-                steps += 1;
-            }
+    /// Runs every blur at once: each halving, then the pass along, then the one across, packed into shared pages.
+    fn blur(&mut self, blurs: &mut [Blur]) {
+        for step in 0..blurs.iter().map(|b| b.steps).max().unwrap_or(0) {
+            self.blur_batch(blurs, |b| (b.steps > step).then_some(BlurStep::Halve));
         }
-        let mut cur = src;
-        for _ in 0..steps {
-            self.blur_batch(&mut [(&mut cur, 0.0, [0.0, 0.0])], &[0], true, mirror);
-        }
-        let f = (1u32 << steps) as f32;
-        let (sn, cs) = angle.sin_cos();
-        if sa > 0.0 {
-            self.blur_batch(&mut [(&mut cur, sa / f, [cs, sn])], &[0], false, mirror);
-        }
-        if sb > 0.0 {
-            self.blur_batch(&mut [(&mut cur, sb / f, [-sn, cs])], &[0], false, mirror);
-        }
-        (cur, f)
+        self.blur_batch(blurs, |b| b.taps(b.along, [b.dir[0], b.dir[1]]));
+        self.blur_batch(blurs, |b| b.taps(b.across, [-b.dir[1], b.dir[0]]));
     }
 
     fn effect_group(&mut self, src: usize, blur: usize, aux: Option<&wgpu::TextureView>, aux_id: u64, field: u64) -> wgpu::BindGroup {
@@ -3222,50 +3224,22 @@ impl Exec<'_> {
         outs
     }
 
-    /// Blur and drop-shadow filters for a level, one pass per step.
+    /// Blur and drop-shadow filters for a level.
     fn filters(&mut self, frame: &Frame, layers: &[u32]) {
-        struct Chain {
-            layer: u32,
-            sigma: f32,
-            steps: u32,
-            cur: Region,
-        }
-        let mut chains: Vec<Chain> = Vec::new();
+        let mut of: Vec<u32> = Vec::new();
+        let mut blurs: Vec<Blur> = Vec::new();
         for &l in layers {
             let sigma = match frame.layers[l as usize].filter {
                 DevFilter::None => continue,
                 DevFilter::Blur { sigma } | DevFilter::DropShadow { sigma, .. } | DevFilter::Shadow { sigma, .. } => sigma,
             };
             let Some(r) = self.ready[l as usize] else { continue };
-            // Large sigmas run at reduced resolution; each halving halves sigma
-            // and the compositor's bilinear sample upsamples.
-            let mut steps = 0;
-            while sigma / (1u32 << steps) as f32 > 4.0 && steps < 3 {
-                steps += 1;
-            }
-            chains.push(Chain { layer: l, sigma, steps, cur: r.src });
+            of.push(l);
+            blurs.push(Blur::new(r.src, sigma, sigma, 0.0, false));
         }
-        if chains.is_empty() {
-            return;
-        }
-        let max_steps = chains.iter().map(|c| c.steps).max().unwrap();
-        for step in 0..max_steps {
-            let idx: Vec<usize> = (0..chains.len()).filter(|&i| chains[i].steps > step).collect();
-            self.blur_batch(&mut chains.iter_mut().map(|c| (&mut c.cur, 0.0, [0.0, 0.0])).collect::<Vec<_>>(), &idx, true, false);
-        }
-        let all: Vec<usize> = (0..chains.len()).collect();
-        for dir in [[1.0, 0.0], [0.0, 1.0]] {
-            let mut items: Vec<(&mut Region, f32, [f32; 2])> = chains
-                .iter_mut()
-                .map(|c| {
-                    let s = c.sigma / (1u32 << c.steps) as f32;
-                    (&mut c.cur, s, dir)
-                })
-                .collect();
-            self.blur_batch(&mut items, &all, false, false);
-        }
-        for c in chains {
-            let l = c.layer as usize;
+        self.blur(&mut blurs);
+        for (l, c) in of.into_iter().zip(blurs) {
+            let l = l as usize;
             let Some(r) = self.ready[l].as_mut() else { continue };
             match frame.layers[l].filter {
                 DevFilter::Blur { .. } => r.src = c.cur,
@@ -3277,18 +3251,18 @@ impl Exec<'_> {
         }
     }
 
-    /// One blur step (or 2x downsample) for the selected items, packed into
-    /// fresh pages; each item's region is replaced by its output. Taps past a
-    /// region read transparent, or with `mirror` its own edge folded back.
-    fn blur_batch(&mut self, items: &mut [(&mut Region, f32, [f32; 2])], sel: &[usize], downsample: bool, mirror: bool) {
+    /// One step of the blurs `step` gives one, packed into fresh pages; each one's region is replaced by its output.
+    /// Taps past a region read transparent, or mirrored its own edge folded back.
+    fn blur_batch(&mut self, blurs: &mut [Blur], step: impl Fn(&Blur) -> Option<BlurStep>) {
+        let sel: Vec<(usize, BlurStep)> = blurs.iter().enumerate().filter_map(|(i, b)| step(b).map(|s| (i, s))).collect();
         if sel.is_empty() {
             return;
         }
         let sizes: Vec<[u32; 2]> = sel
             .iter()
-            .map(|&i| {
-                let r = &items[i].0;
-                if downsample { [r.w.div_ceil(2).max(1), r.h.div_ceil(2).max(1)] } else { [r.w, r.h] }
+            .map(|&(i, s)| {
+                let r = &blurs[i].cur;
+                if matches!(s, BlurStep::Halve) { [r.w.div_ceil(2).max(1), r.h.div_ceil(2).max(1)] } else { [r.w, r.h] }
             })
             .collect();
         let (place, pages) = pack(&sizes, self.gpu.device.limits().max_texture_dimension_2d);
@@ -3312,12 +3286,15 @@ impl Exec<'_> {
                 .forget_lifetime();
             self.passes += 1;
             pass.set_pipeline(&self.gpu.pipes.blur);
-            for (k, &i) in sel.iter().enumerate() {
+            for (k, &(i, step)) in sel.iter().enumerate() {
                 if place[k].0 != p {
                     continue;
                 }
-                let src = *items[i].0;
-                let (mut sigma, mut dir) = (items[i].1, items[i].2);
+                let src = blurs[i].cur;
+                let (downsample, mut sigma, mut dir) = match step {
+                    BlurStep::Halve => (true, 0.0, [0.0; 2]),
+                    BlurStep::Taps { sigma, dir } => (false, sigma, dir),
+                };
                 // Past 32 taps a side, space the taps out (bilinear fills in
                 // between) instead of truncating the kernel.
                 let stride = ((3.0 * sigma) / 32.0).ceil().max(1.0);
@@ -3330,7 +3307,7 @@ impl Exec<'_> {
                     dst: [if downsample { 2.0 } else { 1.0 }, 0.0, src.w as f32, src.h as f32],
                     uv: [dir[0], dir[1], sigma.max(1e-3), radius],
                     tint: [st[0], st[1], 0.0, 0.0],
-                    params: [mirror as u32 as f32, 0.0, 0.0, 0.0],
+                    params: [blurs[i].mirror as u32 as f32, 0.0, 0.0, 0.0],
                     back: [dst.x as f32, dst.y as f32, src.x as f32, src.y as f32],
                     mask: [0.0; 4],
                 });
@@ -3341,7 +3318,7 @@ impl Exec<'_> {
                 pass.set_bind_group(1, &bg, &[u]);
                 pass.draw(0..3, 0..1);
                 self.draws += 1;
-                *items[i].0 = dst;
+                blurs[i].cur = dst;
             }
         }
     }
@@ -3374,11 +3351,11 @@ impl Exec<'_> {
 
     fn draw_op(&mut self, frame: &Frame, op: Op) {
         match op {
-            Op::Prims { start, count, image } if image != NONE && image & USER_FILL != 0 => {
+            Op::Prims { start, count, image, .. } if image != NONE && image & USER_FILL != 0 => {
                 self.user_fill(frame, image & !USER_FILL, start, count);
             }
-            Op::Prims { start, count, image } => {
-                self.set_pipe(PIPE_PRIM);
+            Op::Prims { start, count, image, blend } => {
+                self.set_pipe(PIPE_PRIM + blend as usize);
                 if self.cur_image != image {
                     let group = self
                         .gpu
@@ -3438,16 +3415,16 @@ impl Exec<'_> {
         let rect = [layer.rect[0] as f32, layer.rect[1] as f32, layer.rect[2] as f32, layer.rect[3] as f32];
         if let Some((b, dx, dy, color)) = r.shadow {
             let dst = [rect[0] + dx, rect[1] + dy, rect[2] + dx, rect[3] + dy];
-            self.composite(b, dst, layer.opacity, 0, Some(color), None, None, layer.clip, None);
+            self.composite(b, dst, layer.opacity, 0, Some(color), None, None, layer.clip, None, 1.0);
         }
         if matches!(layer.filter, DevFilter::Shadow { .. }) {
             return;
         }
         let mask = layer.mask.and_then(|(ml, mode)| self.ready[ml as usize].map(|m| (m.src, mode)));
-        self.composite(r.src, rect, layer.opacity, layer.blend, None, r.backdrop, mask, layer.clip, Some(l));
+        self.composite(r.src, rect, layer.opacity, layer.blend, None, r.backdrop, mask, layer.clip, Some(l), r.scale);
     }
 
-    /// Draws region `src` over device rect `dst` in the open pass. Advanced
+    /// Draws region `src`, a texel of it `scale` px wide, over device rect `dst` in the open pass. Advanced
     /// blends read `backdrop`, which holds exactly what the target contains
     /// under `dst` at this point.
     #[allow(clippy::too_many_arguments)]
@@ -3462,6 +3439,7 @@ impl Exec<'_> {
         mask: Option<(Region, u8)>,
         clip: u32,
         cache: Option<u32>,
+        scale: f32,
     ) {
         let pipe = match (hardware_blend(blend), backdrop) {
             (Some(hw), _) => PIPE_COMP + hw,
@@ -3473,11 +3451,13 @@ impl Exec<'_> {
             Some(c) => c,
             None => {
                 let ts = self.tex_size(src.tex);
+                // A picture at a fraction of its size may hold a part of a texel more than `dst`.
+                let span = if scale == 1.0 { [src.w as f32, src.h as f32] } else { [(dst[2] - dst[0]) / scale, (dst[3] - dst[1]) / scale] };
                 let uv = [
                     src.x as f32 / ts[0],
                     src.y as f32 / ts[1],
-                    (src.x + src.w) as f32 / ts[0],
-                    (src.y + src.h) as f32 / ts[1],
+                    (src.x as f32 + span[0]) / ts[0],
+                    (src.y as f32 + span[1]) / ts[1],
                 ];
                 // Texel of the backdrop = device position − back.xy.
                 // back.xy: texel of the backdrop = device − back.xy; back.z: clip.
@@ -3517,6 +3497,43 @@ impl Exec<'_> {
         pass.draw(0..6, 0..1);
         self.draws += 1;
     }
+}
+
+/// A blur of `cur`, sigma `along` its direction and `across` it, at a size halved `steps` times. All in px of that size.
+struct Blur {
+    cur: Region,
+    along: f32,
+    across: f32,
+    dir: [f32; 2],
+    steps: u32,
+    mirror: bool,
+}
+
+#[derive(Clone, Copy)]
+enum BlurStep {
+    Halve,
+    Taps { sigma: f32, dir: [f32; 2] },
+}
+
+impl Blur {
+    /// Sigmas in px of `src`. Large ones run at reduced resolution; bilinear sampling scales back up.
+    fn new(src: Region, along: f32, across: f32, angle: f32, mirror: bool) -> Blur {
+        let least = along.min(across);
+        let mut steps = 0u32;
+        while least / (1u32 << steps) as f32 > 4.0 && steps < 3 {
+            steps += 1;
+        }
+        let (f, (sin, cos)) = ((1u32 << steps) as f32, angle.sin_cos());
+        Blur { cur: src, along: along / f, across: across / f, dir: [cos, sin], steps, mirror }
+    }
+
+    fn taps(&self, sigma: f32, dir: [f32; 2]) -> Option<BlurStep> {
+        (sigma > 0.0).then_some(BlurStep::Taps { sigma, dir })
+    }
+}
+
+fn is_plain_blur(e: &DevEffect) -> bool {
+    e.flags & 1 == 0 && crate::effects::EFFECTS.get(e.index as usize).is_some_and(|(name, _)| *name == "blur")
 }
 
 /// A `Params` block: at least 16 bytes, so a binding is never empty.

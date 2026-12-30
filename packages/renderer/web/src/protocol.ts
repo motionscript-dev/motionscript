@@ -75,6 +75,12 @@ export class DeltaWriter {
         this.f32[this.pos++] = v;
     }
 
+    /** Numbers in a row, for a record `begin` made room for. */
+    floats(values: Float32Array) {
+        this.f32.set(values, this.pos);
+        this.pos += values.length;
+    }
+
     flush() {
         if (this.pos > 0) {
             this.written += this.pos;

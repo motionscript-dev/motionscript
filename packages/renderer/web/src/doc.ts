@@ -7,7 +7,7 @@ import type { SkySun } from "./r3d/sun";
 // paints, the Graphics2D op lists of component renders).
 //
 // Mutations go through `touch`, which records a per-node dirty mask. Only the
-// retained backend reads the masks.
+// retained backend reads the masks, and clears them.
 
 export type RGBA = [number, number, number, number];
 export type Mat = [number, number, number, number, number, number];
@@ -340,7 +340,6 @@ export class Doc {
     readonly root: Node;
     readonly nodes: Node[] = [];
     readonly images: ImageAsset[] = [];
-    readonly dirty = new Set<Node>();
     private nextId = 0;
 
     constructor(readonly width: number, readonly height: number, readonly background: RGBA) {
@@ -351,8 +350,17 @@ export class Doc {
         const n = new Node(this.nextId++, kind);
         Object.assign(n, props);
         this.nodes.push(n);
-        this.dirty.add(n);
         return n;
+    }
+
+    /** `nodes` of an earlier doc (a group and all in it, their ids in a row) as they were there; false where their ids are taken. */
+    again(parent: Node, nodes: readonly Node[]): boolean {
+        if (nodes[0].id !== this.nextId) return false;
+        this.nextId += nodes.length;
+        for (const n of nodes) this.nodes.push(n);
+        parent.children.push(nodes[0]);
+        this.touch(parent, D.CHILDREN);
+        return true;
     }
 
     add(parent: Node, kind: Kind, props: Props): Node {
@@ -409,7 +417,6 @@ export class Doc {
 
     touch(n: Node, bits: number) {
         n.dirty |= bits;
-        this.dirty.add(n);
     }
 
     /** Marks every node fully dirty (a backend attached after the fact). */

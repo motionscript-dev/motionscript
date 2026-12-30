@@ -5,6 +5,7 @@
 
 use crate::paths::*;
 use crate::scene::{Member, Stroke, NONE};
+use crate::strokes::push_stroke;
 
 fn seg_cov(xa: f32, xb: f32, x0: f32, w: f32) -> f32 {
     let (lo, hi) = (xa.min(xb), xa.max(xb));
@@ -76,9 +77,8 @@ fn union_stroke_is_empty_inside() {
     let tol = tolerance(0);
     let union = compound_outline(&tile1(), &store, tol);
     let st = Stroke { paint: 0, width: 3.0, join: 1, cap: 0, miter: 4.0, dash: NONE };
-    let outline = stroke_outline(&union, &kurbo_stroke(&st, None), tol);
     let mut segs = Vec::new();
-    push_segments(&outline, tol, false, &mut segs);
+    push_stroke(&union, &kurbo_stroke(&st, None), tol, &mut segs);
     let mut worst = (0.0f32, [0.0f32; 2]);
     for y in 0..40 {
         for x in 0..40 {
@@ -109,12 +109,10 @@ fn banded_union_stroke_is_empty_inside() {
     let st = Stroke { paint: 0, width: 3.0, join: 1, cap: 0, miter: 4.0, dash: NONE };
     let key = GeomKey { source: GeomSource::Compound { node: 1, hash: 1 }, style: GeomStyle::Fill { even_odd: false }, zoom: 0 };
     let o = cache
-        .get_or_build(key, false, 0, |tol| {
+        .get_or_build(key, false, 0, |tol, add| {
             let union = compound_outline(&tile1(), &store, tol);
-            let outline = stroke_outline(&union, &kurbo_stroke(&st, None), tol);
-            let mut add = Vec::new();
-            push_segments(&outline, tol, false, &mut add);
-            Some(Segments { add, sub: Vec::new(), even_odd: false })
+            push_stroke(&union, &kurbo_stroke(&st, None), tol, add);
+            Some(Segments { sub: 0, even_odd: false })
         })
         .unwrap();
     let mut worst = (0.0f32, [0.0f32; 2]);
@@ -169,11 +167,10 @@ fn path_key(id: u32, zoom: i8) -> GeomKey {
     GeomKey { source: GeomSource::Path { id, version: 1 }, style: GeomStyle::Fill { even_odd: false }, zoom }
 }
 
-fn fill_of(path: &kurbo::BezPath) -> impl Fn(f64) -> Option<Segments> + '_ {
-    move |tol| {
-        let mut add = Vec::new();
-        push_segments(path, tol, false, &mut add);
-        Some(Segments { add, sub: Vec::new(), even_odd: false })
+fn fill_of(path: &kurbo::BezPath) -> impl Fn(f64, &mut Vec<[f32; 4]>) -> Option<Segments> + '_ {
+    move |tol, add| {
+        push_segments(path, tol, false, add);
+        Some(Segments { sub: 0, even_odd: false })
     }
 }
 
@@ -268,22 +265,64 @@ fn polyline_strokes_without_round_parts_are_lines_only() {
             }
         }
     }
-    // Lines only at any tolerance; a coarse one leaves out joins that turn little.
-    let st = Stroke { paint: 0, width: 2.5, join: 0, cap: 0, miter: 4.0, dash: NONE };
-    let count = |tol: f64| stroke_outline(&path, &kurbo_stroke(&st, None), tol).elements().len();
-    assert!(count(tolerance(-4)) < count(tolerance(8)));
+    // No finer tolerance changes them; a coarse one leaves out joins that turn little.
+    let stroked = |p: &kurbo::BezPath, join: u8, cap: u8, dash: Option<&crate::scene::Dash>, tol: f64| {
+        let mut out = Vec::new();
+        push_stroke(p, &kurbo_stroke(&Stroke { paint: 0, width: 2.5, join, cap, miter: 4.0, dash: NONE }, dash), tol, &mut out);
+        out
+    };
+    assert!(stroked(&path, 0, 0, None, tolerance(-4)).len() < stroked(&path, 0, 0, None, tolerance(8)).len());
     for (join, cap) in [(0u8, 0u8), (2, 2), (0, 2), (2, 0)] {
         for dash in [None, Some(crate::scene::Dash { intervals: vec![7.0, 3.0], phase: 1.5 })] {
-            let st = Stroke { paint: 0, width: 2.5, join, cap, miter: 4.0, dash: NONE };
             for p in [&path, &open] {
-                for tol in [tolerance(-4), tolerance(6)] {
-                    let o = stroke_outline(p, &kurbo_stroke(&st, dash.as_ref()), tol);
-                    let curved = o.elements().iter().any(|e| matches!(e, kurbo::PathEl::QuadTo(..) | kurbo::PathEl::CurveTo(..)));
-                    assert!(!curved, "join {join} cap {cap} dashed {}: the outline has curves", dash.is_some());
+                let at = |zoom: i8| stroked(p, join, cap, dash.as_ref(), tolerance(zoom));
+                assert!(at(8) == at(12), "join {join} cap {cap} dashed {}: the tolerance shows", dash.is_some());
+            }
+        }
+    }
+}
+
+/// A stroke covers what kurbo's does, drawn very finely: curves, a loop, a cusp, a fold, every join, cap and dash.
+#[test]
+fn strokes_cover_what_kurbos_do() {
+    let shapes = [
+        "M10 40 C30 0 50 80 90 40 S130 90 150 20",
+        "M20 60 C120 0 40 0 140 60 Z",
+        "M20 20 C140 90 20 90 140 20",
+        "M20 50 C160 50 -20 50 120 50",
+        "M20 20 L90 25 L30 80 Q100 100 140 30 L150 90 Z",
+        "M40 40 C40 34 46 28 52 28 S64 34 64 40 S58 52 52 52 S40 46 40 40 Z",
+    ];
+    let (mut far, mut sum, mut seen) = (0u32, 0.0f64, 0u32);
+    for d in shapes {
+        let path = kurbo::BezPath::from_svg(d).unwrap();
+        for (join, cap) in [(0u8, 0u8), (1, 1), (2, 2)] {
+            for width in [1.0, 6.0, 22.0] {
+                for dash in [None, Some(crate::scene::Dash { intervals: vec![17.0, 9.0], phase: 4.0 })] {
+                    let style = kurbo_stroke(&Stroke { paint: 0, width, join, cap, miter: 4.0, dash: NONE }, dash.as_ref());
+                    let (mut ours, mut fine) = (Vec::new(), Vec::new());
+                    push_stroke(&path, &style, tolerance(0), &mut ours);
+                    push_segments(&kurbo::stroke(path.iter(), &style, &kurbo::StrokeOpts::default(), 1e-3), 1e-3, false, &mut fine);
+                    for y in 0..60 {
+                        for x in 0..85 {
+                            let p = [x as f32 * 2.0 + 0.5, y as f32 * 2.0 + 0.5];
+                            let c = |s: &[[f32; 4]]| area(s, p, [1.0, 1.0]).abs().min(1.0);
+                            let (a, b) = (c(&ours), c(&fine));
+                            if a > 0.0 || b > 0.0 {
+                                seen += 1;
+                                sum += (a - b).abs() as f64;
+                            }
+                            // Kurbo leaves holes in a wide band round a cusp, so a few may be far off.
+                            far += ((a - b).abs() > 0.3) as u32;
+                        }
+                    }
                 }
             }
         }
     }
+    let mean = sum / seen as f64;
+    assert!((far as f64) < 1e-3 * seen as f64, "{far} of {seen} pixels are far off");
+    assert!(mean < 0.02, "off by {mean} on average");
 }
 
 /// The subtracted set's coverage, as the shader reads it.
@@ -300,15 +339,18 @@ fn a_sweep_evicts_stale_outlines_and_compaction_keeps_the_rest() {
     let cut = circle(100.0, 100.0, 30.0);
     let mut cache = GeomCache::with_limits(2500, 1_000_000);
     let cut_key = GeomKey { source: GeomSource::Compound { node: 9, hash: 9 }, style: GeomStyle::Fill { even_odd: false }, zoom: 0 };
-    let build_cut = |tol: f64| {
-        let (mut add, mut sub) = (Vec::new(), Vec::new());
-        push_segments(&paths[0], tol, false, &mut add);
-        push_segments(&cut, tol, false, &mut sub);
-        Some(Segments { add, sub, even_odd: false })
+    let build_cut = |tol: f64, segs: &mut Vec<[f32; 4]>| {
+        push_segments(&paths[0], tol, false, segs);
+        let from = segs.len();
+        push_segments(&cut, tol, false, segs);
+        Some(Segments { sub: segs.len() - from, even_odd: false })
     };
     for (i, p) in paths.iter().enumerate() {
         cache.begin_frame(i as u64, true);
-        cache.get_or_build(path_key(i as u32, 0), true, i as u64, fill_of(p)).unwrap();
+        // Again in the next build: what one alone used goes at any sweep.
+        for frame in [i as u64, i as u64 + 1] {
+            cache.get_or_build(path_key(i as u32, 0), true, frame, fill_of(p)).unwrap();
+        }
     }
     cache.get_or_build(cut_key, false, 5, build_cut).unwrap();
     let probe = |cache: &mut GeomCache, frame: u64| {
@@ -335,4 +377,53 @@ fn a_sweep_evicts_stale_outlines_and_compaction_keeps_the_rest() {
     cache.begin_frame(22, false);
     cache.begin_frame(23, false);
     assert_eq!(cache.epoch, quiet, "surface builds never sweep");
+}
+
+#[test]
+fn a_sweep_drops_every_outline_only_one_build_used() {
+    let mut cache = GeomCache::with_limits(500, 1_000_000);
+    let draw = |cache: &mut GeomCache, id: u32, x: f32, frame: u64| {
+        let path = build_path(&[VERB_MOVE, VERB_LINE, VERB_LINE, VERB_CLOSE], &[[x, 0.0], [x + 9.0, 5.0], [x, 9.0]]);
+        let o = cache.get_or_build(path_key(id, 0), true, frame, fill_of(&path)).unwrap();
+        assert_eq!(banded(cache, &o, [x + 4.0, 4.0], [1.0, 1.0]), 1.0);
+    };
+    for frame in 0..400 {
+        cache.begin_frame(frame, true);
+        draw(&mut cache, 0, 0.0, frame);
+        draw(&mut cache, 1 + frame as u32, frame as f32, frame);
+        assert!(cache.segs.len() <= 506);
+    }
+    assert!((1..=3).contains(&cache.epoch), "a sweep takes every outline that is over: {} of them", cache.epoch);
+}
+
+#[test]
+fn a_fills_lines_stay_within_the_tolerance_of_its_curves() {
+    use kurbo::{ParamCurve, PathSeg, Point};
+    // A round, a bowl like a letter's, a hook, a cusp and a loop, big and small.
+    let shapes = [
+        vec![[0.0, 0.0], [0.0, 5.52], [4.48, 10.0], [10.0, 10.0]],
+        vec![[0.0, 0.0], [7.0, -1.0], [9.0, 4.0], [3.0, 9.0]],
+        vec![[0.0, 0.0], [12.0, 1.0], [12.0, 2.0], [0.0, 4.0]],
+        vec![[0.0, 0.0], [10.0, 10.0], [0.0, 10.0], [10.0, 0.0]],
+        vec![[0.0, 0.0], [14.0, 9.0], [-4.0, 9.0], [10.0, 0.0]],
+        vec![[0.0, 0.0], [6.0, 9.0], [12.0, 1.0]],
+    ];
+    for shape in &shapes {
+        for scale in [0.4f32, 1.0, 7.0, 60.0] {
+            let pts: Vec<_> = shape.iter().map(|p| [p[0] * scale, p[1] * scale]).collect();
+            let path = build_path(&[VERB_MOVE, if pts.len() == 4 { VERB_CUBIC } else { VERB_QUAD }], &pts);
+            let (tol, mut segs) = (0.2, Vec::new());
+            push_segments(&path, tol, false, &mut segs);
+            let curve: PathSeg = path.segments().next().unwrap();
+            for i in 0..=300 {
+                let q = curve.eval(i as f64 / 300.0);
+                let off = segs.iter().map(|s| {
+                    let (a, b) = (Point::new(s[0] as f64, s[1] as f64), Point::new(s[2] as f64, s[3] as f64));
+                    a.lerp(b, ((q - a).dot(b - a) / (b - a).hypot2()).clamp(0.0, 1.0)).distance(q)
+                });
+                let off = off.fold(f64::MAX, f64::min);
+                assert!(off <= tol * 1.01, "{shape:?} at {scale}: off by {off}");
+            }
+        }
+    }
 }

@@ -40,14 +40,17 @@ function transformPath(p: PathData, m: [number, number, number, number, number, 
 /** Rotate/scale about the shape's (x, y) + pivot. */
 function shapeTransform(full: Any, p: PathData): PathData {
     const rotation = full.rotation ?? 0, scale = full.scale ?? 1;
-    if (rotation === 0 && scale === 1) return p;
+    return rotation === 0 && scale === 1 ? p : transformPath(p, turnOf(full, rotation, scale));
+}
+
+function turnOf(full: Any, rotation: number, scale: number): Mat {
     const pivot = full.pivot ?? { x: 0, y: 0 };
     const px = (full.x ?? 0) + pivot.x * ((full.width ?? 0) / 2);
     const py = (full.y ?? 0) - pivot.y * ((full.height ?? 0) / 2);
     const r = (rotation * Math.PI) / 180, c = Math.cos(r) * scale, s = Math.sin(r) * scale;
     // Row-major [a b e; c d f] = column form [a, c, b, d, e, f].
     const a = c, b = -s, cc = s, d = c;
-    return transformPath(p, [a, cc, b, d, px - a * px - b * py, py - cc * px - d * py]);
+    return [a, cc, b, d, px - a * px - b * py, py - cc * px - d * py];
 }
 
 /** A text op as a doc text node: its spec and placement (shapes/text.ts). */
@@ -141,6 +144,8 @@ export interface NativeShape {
     w: number;
     h: number;
     radii: [number, number, number, number];
+    /** The shape's own rotation about its pivot. */
+    turn?: Mat;
 }
 
 function parse(svg: string | null | undefined, full: Any): PathData | null {
@@ -148,87 +153,107 @@ function parse(svg: string | null | undefined, full: Any): PathData | null {
     return shapeTransform(full, parseSvgPath(svg));
 }
 
-// Each outline is built on first read: a shape drawn as a native one never needs it.
-function viaGeometry(Shape: new (state: Any) => ShapeGeometry<any, any>, state: Any): ShapeOut {
-    const shape = new Shape(state);
-    const full = shape.fullState as Any, geo = shape.geometry;
-    const range = shape.needsTrim() ? shape.getTrimRange() : null;
-    const base = once(() => {
-        const outline = shape.buildPathData(geo);
-        return outline && shapeTransform(full, outline);
-    });
-    const fill = once(() => {
-        const p = base();
-        return p && range ? trimPath(p, range.start, range.end) : p;
-    });
-    const ring = once(() => {
-        // A ratio-1 ellipse fills nothing; it strokes its bare outline or arc.
-        const svg = shape instanceof EllipseGeometry ? shape.ringOutline(geo) : null;
-        return svg == null ? null : { path: parse(svg, full) };
-    });
-    const stroke = once(() => {
-        const own = ring();
-        if (!own) return fill();
-        return own.path && range ? trimPath(own.path, range.start, range.end) : own.path;
-    });
-    const whole = once(() => {
-        const own = ring();
-        const path = own ? own.path : base();
-        return range && path ? { path, start: range.start, end: range.end } : undefined;
-    });
-    const interior = once(() => {
-        const svg = shape.buildSVGAlignInterior(geo);
-        return svg != null ? parse(svg, full) : range ? base() : fill();
-    });
-    const b = shape.computeBounds(geo);
-    const spread = shape.supportsSpread() ? (s: number) => parse(shape.buildSpreadSVGPath(geo, s), full) : undefined;
-    return {
-        get fill() { return fill(); },
-        get stroke() { return stroke(); },
-        get interior() { return interior(); },
-        get whole() { return whole(); },
-        bounds: b ? [b.left, b.top, b.right, b.bottom] : null,
-        spread,
-        trimmed: !!range,
-        native: range ? undefined : nativeOf(shape, full, geo),
-    };
-}
+/** A shape op's outlines, each built on first read: one drawn as the renderer's own shape never needs any. */
+class Outlines implements ShapeOut {
+    readonly bounds: [number, number, number, number] | null;
+    readonly trimmed: boolean;
+    readonly native: NativeShape | undefined;
+    opacity?: number;
+    private readonly geo: Any;
+    private readonly full: Any;
+    private readonly range: { start: number; end: number } | null;
+    private made: { base?: PathData | null; fill?: PathData | null; ring?: { path: PathData | null } | null; stroke?: PathData | null; interior?: PathData | null; whole?: ShapeOut["whole"] | null } = {};
 
-function once<T>(make: () => T): () => T {
-    let made = false;
-    let value: T;
-    return () => {
-        if (!made) {
-            value = make();
-            made = true;
+    constructor(private readonly shape: ShapeGeometry<any, any>) {
+        const full = (this.full = shape.fullState), geo = (this.geo = shape.geometry);
+        this.range = shape.needsTrim() ? shape.getTrimRange() : null;
+        const b = shape.computeBounds(geo);
+        this.bounds = b ? [b.left, b.top, b.right, b.bottom] : null;
+        this.trimmed = this.range !== null;
+        this.native = this.range ? undefined : nativeOf(shape, full, geo);
+    }
+
+    private get base(): PathData | null {
+        if (this.made.base === undefined) {
+            const outline = this.shape.buildPathData(this.geo);
+            this.made.base = outline && shapeTransform(this.full, outline);
         }
-        return value;
-    };
+        return this.made.base;
+    }
+
+    private trim(p: PathData): PathData {
+        return this.range ? trimPath(p, this.range.start, this.range.end) : p;
+    }
+
+    get fill(): PathData | null {
+        if (this.made.fill === undefined) this.made.fill = this.base && this.trim(this.base);
+        return this.made.fill;
+    }
+
+    /** A ratio-1 ellipse fills nothing; it strokes its bare outline or arc. */
+    private get ring(): { path: PathData | null } | null {
+        if (this.made.ring === undefined) {
+            const svg = this.shape instanceof EllipseGeometry ? this.shape.ringOutline(this.geo as never) : null;
+            this.made.ring = svg == null ? null : { path: parse(svg, this.full) };
+        }
+        return this.made.ring;
+    }
+
+    get stroke(): PathData | null {
+        const own = this.ring;
+        if (!own) return this.fill;
+        if (this.made.stroke === undefined) this.made.stroke = own.path && this.trim(own.path);
+        return this.made.stroke;
+    }
+
+    get whole(): ShapeOut["whole"] {
+        if (this.made.whole === undefined) {
+            const path = this.range && (this.ring ? this.ring.path : this.base);
+            this.made.whole = path ? { path, start: this.range!.start, end: this.range!.end } : null;
+        }
+        return this.made.whole ?? undefined;
+    }
+
+    get interior(): PathData | null {
+        if (this.made.interior === undefined) {
+            const svg = this.shape.buildSVGAlignInterior(this.geo);
+            this.made.interior = svg != null ? parse(svg, this.full) : this.range ? this.base : this.fill;
+        }
+        return this.made.interior;
+    }
+
+    get spread(): ShapeOut["spread"] {
+        return this.shape.supportsSpread() ? (by) => parse(this.shape.buildSpreadSVGPath(this.geo, by), this.full) : undefined;
+    }
 }
 
 /**
- * The shape the renderer draws itself: an unturned, unscaled rect whose corners
+ * The shape the renderer draws itself: an unscaled rect whose corners
  * are all rounded (or square) and within half its shorter side, as the renderer
  * clamps them, or a whole ellipse with no hole.
  */
 function nativeOf(shape: ShapeGeometry<any, any>, full: Any, geo: Any): NativeShape | undefined {
-    if ((full.rotation ?? 0) !== 0 || (full.scale ?? 1) !== 1) return undefined;
+    if ((full.scale ?? 1) !== 1) return undefined;
+    const rotation = full.rotation ?? 0;
+    const turn = rotation === 0 ? undefined : turnOf(full, rotation, 1);
+    if (turn && !turn.every(Number.isFinite)) return undefined;
     if (shape instanceof EllipseGeometry) {
         if (!geo.isFullShape || geo.ratio > 0) return undefined;
         const w = geo.halfWidth * 2, h = geo.halfHeight * 2;
         if (!(w > 0 && h > 0) || !Number.isFinite(w + h + geo.cx + geo.cy)) return undefined;
-        return { kind: "ellipse", x: geo.cx - geo.halfWidth, y: geo.cy - geo.halfHeight, w, h, radii: [0, 0, 0, 0] };
+        return { kind: "ellipse", x: geo.cx - geo.halfWidth, y: geo.cy - geo.halfHeight, w, h, radii: [0, 0, 0, 0], turn };
     }
     if (shape instanceof RectGeometry) {
         const w = geo.right - geo.left, h = geo.bottom - geo.top;
         if (!(w > 0 && h > 0) || !Number.isFinite(w + h + geo.left + geo.top)) return undefined;
-        const corners = [geo.tl, geo.tr, geo.br, geo.bl] as { radius: number; style: string }[];
-        const limit = Math.min(w, h) / 2;
-        if (corners.some((c) => !(c.radius >= 0 && c.radius <= limit) || (c.radius > 0 && c.style === "angled"))) return undefined;
-        return { kind: "rect", x: geo.left, y: geo.top, w, h, radii: corners.map((c) => c.radius) as NativeShape["radii"] };
+        const { tl, tr, br, bl } = geo, limit = Math.min(w, h) / 2;
+        if (!roundWithin(tl, limit) || !roundWithin(tr, limit) || !roundWithin(br, limit) || !roundWithin(bl, limit)) return undefined;
+        return { kind: "rect", x: geo.left, y: geo.top, w, h, radii: [tl.radius, tr.radius, br.radius, bl.radius], turn };
     }
     return undefined;
 }
+
+const roundWithin = (c: { radius: number; style: string }, limit: number) => c.radius >= 0 && c.radius <= limit && (c.radius === 0 || c.style !== "angled");
 
 /** A path: data centred on its control-point bounds (or centerBounds), turned about the origin. */
 function pathShape(authored: Any): ShapeOut {
@@ -243,7 +268,7 @@ function pathShape(authored: Any): ShapeOut {
     if (!base) {
         const [x0, y0, x1, y1] = full.centerBounds ?? pathBounds(kept.path);
         const ox = -(x0 + (x1 - x0) / 2), oy = -(y0 + (y1 - y0) / 2);
-        base = shapeTransform({ ...full, x: 0, y: 0 }, transformPath(kept.path, [1, 0, 0, 1, ox, oy]));
+        base = shapeTransform({ ...full, x: 0, y: 0 }, ox === 0 && oy === 0 ? kept.path : transformPath(kept.path, [1, 0, 0, 1, ox, oy]));
         keep(kept, place, base, place);
     }
     let fill = base;
@@ -367,18 +392,18 @@ const flippedCommands = (data: readonly PathCommand[]): PathCommand[] => data.ma
 export function shapeOf(op: { kind: string; state: Any }): ShapeOut | null {
     const s = op.state;
     switch (op.kind) {
-        case "rect": return viaGeometry(RectGeometry, flipPositionY(s, s.width ?? 0, s.height ?? 0));
+        case "rect": return new Outlines(new RectGeometry(flipPositionY(s, s.width ?? 0, s.height ?? 0)));
         case "ellipse": {
             const f = flipPositionY(s, s.width ?? 0, s.height ?? 0);
             if (s.startAngle != null) f.startAngle = -s.startAngle;
             if (s.sweep != null) f.sweep = -s.sweep;
-            return viaGeometry(EllipseGeometry, f);
+            return new Outlines(new EllipseGeometry(f));
         }
-        case "polygon": return viaGeometry(PolygonGeometry, flipPositionY(s, s.width ?? 0, s.height ?? 0));
-        case "polygram": return viaGeometry(PolygramGeometry, flipPositionY(s, s.width ?? 0, s.height ?? 0));
+        case "polygon": return new Outlines(new PolygonGeometry(flipPositionY(s, s.width ?? 0, s.height ?? 0)));
+        case "polygram": return new Outlines(new PolygramGeometry(flipPositionY(s, s.width ?? 0, s.height ?? 0)));
         case "line": {
             const points = s.points ? s.points.map((p: { x: number; y: number }) => ({ x: p.x, y: -p.y })) : s.points;
-            return viaGeometry(LineGeometry, { ...s, y: negY(s.y), points });
+            return new Outlines(new LineGeometry({ ...s, y: negY(s.y), points }));
         }
         case "path": return pathShape(s);
     }
