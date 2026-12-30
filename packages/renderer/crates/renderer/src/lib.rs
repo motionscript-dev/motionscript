@@ -271,11 +271,16 @@ mod api {
             self.core.unprepared3d().is_some()
         }
 
-        /// Asks the device for each 3D pipeline that is going to be needed, or that a frame lacked, and isn't asked for yet: one
-        /// `createRenderPipeline` and one ticket each, in the same order. What the device answers is dropped, so the caller can have it
-        /// compile them on its own time; then `take3d`.
-        pub fn ask3d(&self) -> Vec<u32> {
-            self.core.unprepared3d().map_or_else(Vec::new, |s| s.ask())
+        /// How many 3D pipelines are going to be needed, or were lacked by a frame, beside those told of before. Each is for
+        /// `begin3d`, once there is room to compile it.
+        pub fn ask3d(&self) -> usize {
+            self.core.unprepared3d().map_or(0, |s| s.ask())
+        }
+
+        /// Asks the device for the 3D pipeline that is wanted soonest: one `createRenderPipeline`, and its ticket. What the device
+        /// answers is dropped, so the caller can have it compile that on its own time; then `take3d`. Nothing where none is left.
+        pub fn begin3d(&self) -> Option<u32> {
+            self.core.gpu.known3d().and_then(|s| s.begin())
         }
 
         /// Asks the device for `ticket`'s pipeline again, which has it compiled now, and keeps it for every renderer on it. `refused`:

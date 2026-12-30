@@ -38,7 +38,7 @@ function fake(browser = true) {
         }),
     };
     let wanted: string[] = [], ticket = 0;
-    const asked = new Map<number, string>(), kept = new Map<string, unknown>();
+    const queued: string[] = [], asked = new Map<number, string>(), kept = new Map<string, unknown>();
     const renderer = () => {
         const lacks = new Set<string>();
         const r = {
@@ -47,10 +47,18 @@ function fake(browser = true) {
             draw: (label: string) => { if (!kept.has(label)) { lacks.add(label); wanted.push(label); } },
             unprepared3d: () => wanted.length > 0,
             ask3d: () => {
-                const missing = [...new Set(wanted)].filter((label) => !kept.has(label) && ![...asked.values()].includes(label));
+                const missing = [...new Set(wanted)].filter((label) => !kept.has(label) && ![...asked.values(), ...queued].includes(label));
                 wanted = [];
-                if (!browser) { log.push(`compiles ${missing.join()}`); return []; }
-                return missing.map((label) => { device.createRenderPipeline({ label }); asked.set(ticket, label); return ticket++; });
+                if (!browser) { log.push(`compiles ${missing.join()}`); return 0; }
+                queued.push(...missing);
+                return missing.length;
+            },
+            begin3d: () => {
+                const label = queued.shift();
+                if (label === undefined) return undefined;
+                device.createRenderPipeline({ label });
+                asked.set(ticket, label);
+                return ticket++;
             },
             take3d: (of: number, refused?: string) => {
                 const label = asked.get(of);

@@ -872,9 +872,10 @@ draws with is there, else a promise: a program is compiling, or a 3D scene
 lacked a pipeline. Those are kept in one table per device
 (`render3d/src/renderer/compiled.rs`). Natively a missing one is made where it
 is drawn with. A page leaves it to the host (`leave_to_host`): the scene is
-drawn again once it is there, `ask3d` hands out a ticket per pipeline while
-the device's `createRenderPipeline` gives up its descriptors, and `take3d`
-takes in what `createRenderPipelineAsync` made of each (`web/src/r3d/looks.ts`).
+drawn again once it is there, `ask3d` says how many there are to compile,
+`begin3d` hands out a ticket for the next while the device's
+`createRenderPipeline` gives up its descriptor, and `take3d` takes in what
+`createRenderPipelineAsync` made of it (`web/src/r3d/looks.ts`).
 A built-in effect's pipelines are had the same way (`effect_programs.rs`,
 `web/src/effects/_programs.ts`): when a clip that has it is loaded
 (`StorageAdapter.prepareEffect`), so it holds no frame the first time it comes

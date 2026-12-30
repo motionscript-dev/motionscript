@@ -91,9 +91,9 @@ export class NativeRenderer {
         return true;
     }
 
-    ask3d(): number[] {
+    ask3d(): number {
         this.r.compile3D();
-        return [];
+        return 0;
     }
 
     lacking3d(): number {

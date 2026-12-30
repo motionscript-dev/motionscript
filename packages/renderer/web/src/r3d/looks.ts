@@ -100,14 +100,10 @@ export class Pipelines3D {
             this.r.ask3d();
             return;
         }
-        const { result: tickets, descriptors } = compiler.asked(() => this.r.ask3d());
-        tickets.forEach((ticket, i) => {
-            const run = compiler.run(() => compiler.make(descriptors[i])).then(
-                (made) => compiler.given([made], () => take(compiler, ticket)),
-                (e) => take(compiler, ticket, String((e as Error)?.message ?? e)),
-            ).finally(() => compiler.compiling.delete(run));
+        for (let left = this.r.ask3d(); left > 0; left--) {
+            const run = compiler.run(() => next(compiler)).finally(() => compiler.compiling.delete(run));
             compiler.compiling.add(run);
-        });
+        }
     }
 
     /** Settles once there is all that the last frame lacked, or that telling what is at a point did. */
@@ -125,6 +121,24 @@ export class Pipelines3D {
     stop(): void {
         this.stopped = true;
         this.compiler?.renderers.delete(this.r);
+    }
+}
+
+/**
+ * Compiles the pipeline that is wanted soonest. Its module is made only now: the browser reads one after the other, and all
+ * at once would hold up the first compile until the last is read.
+ */
+async function next(compiler: Compiler): Promise<void> {
+    for (const r of compiler.renderers) {
+        const { result: ticket, descriptors } = compiler.asked(() => r.begin3d());
+        if (ticket === undefined) continue;
+        try {
+            const made = await compiler.make(descriptors[0]);
+            compiler.given([made], () => take(compiler, ticket));
+        } catch (e) {
+            take(compiler, ticket, String((e as Error)?.message ?? e));
+        }
+        return;
     }
 }
 

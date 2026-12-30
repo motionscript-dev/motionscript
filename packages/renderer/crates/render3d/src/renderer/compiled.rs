@@ -91,8 +91,10 @@ pub(super) struct Compiled {
     lacking: RefCell<HashSet<Program>>,
     /// What the host has drawn, for one that keeps it.
     pub(super) drawn: RefCell<Drawn>,
-    /// What frames lacked, or are known to be drawn with, that the host has yet to be asked for.
-    wanted: RefCell<Vec<Program>>,
+    /// What frames lacked, or are known to be drawn with, that the host has yet to be asked for; whether a frame waits for it.
+    wanted: RefCell<Vec<(Program, bool)>>,
+    /// What the host is told of and has yet to begin, last what it begins next; and whether a frame waits for it.
+    queued: RefCell<Vec<(Program, bool)>>,
     /// What the host is compiling, by ticket.
     asked: RefCell<HashMap<u32, Program>>,
 }
@@ -123,8 +125,8 @@ impl Lacking {
 }
 
 /// Compiling several at once is over soonest when the longest is begun first.
-fn dearest_first(mut programs: Vec<Program>) -> Vec<Program> {
-    programs.sort_by_key(|p| std::cmp::Reverse(p.cost()));
+fn dearest_first(mut programs: Vec<(Program, bool)>) -> Vec<(Program, bool)> {
+    programs.sort_by_key(|(p, waited)| std::cmp::Reverse((*waited, p.cost())));
     programs
 }
 
@@ -137,7 +139,10 @@ impl Shared3D {
     /// What has been drawn without since the last call: that picture isn't whole.
     pub fn lacked(&self) -> Lacking {
         let lacking = std::mem::take(&mut *self.compiled.lacking.borrow_mut());
-        self.compiled.wanted.borrow_mut().extend(dearest_first(lacking.iter().cloned().collect()));
+        for (program, waited) in self.compiled.queued.borrow_mut().iter_mut() {
+            *waited |= lacking.contains(program);
+        }
+        self.compiled.wanted.borrow_mut().extend(lacking.iter().map(|p| (p.clone(), true)));
         Lacking(lacking)
     }
 
@@ -151,18 +156,26 @@ impl Shared3D {
         self.ahead.borrow().news || !self.compiled.wanted.borrow().is_empty()
     }
 
-    /// Makes each pipeline there isn't and the host isn't compiling yet, of what is known to be drawn and what frames lacked, for the
-    /// host to take its descriptor from the device: a ticket each, in that order. What is made is dropped; see [`take`](Self::take).
-    pub fn ask(&self) -> Vec<u32> {
+    /// How many pipelines there are for the host to compile beside those it was told of: what is known to be drawn and what frames
+    /// lacked. It has each with [`begin`](Self::begin).
+    pub fn ask(&self) -> usize {
         let missing = self.missing();
-        let tickets = missing.into_iter().map(|program| {
-            // One an author's shader can't have is refused by the host's compile, not here.
-            let _ = self.make(&program);
-            let ticket = TICKETS.replace(TICKETS.get().wrapping_add(1));
-            self.compiled.asked.borrow_mut().insert(ticket, program);
-            ticket
-        });
-        tickets.collect()
+        let count = missing.len();
+        let mut queued = self.compiled.queued.borrow_mut();
+        queued.extend(missing);
+        queued.sort_by_key(|(program, waited)| (*waited, program.cost()));
+        count
+    }
+
+    /// Makes the pipeline that is wanted soonest, for the host to take its descriptor from the device: its ticket. What is made is
+    /// dropped; see [`take`](Self::take).
+    pub fn begin(&self) -> Option<u32> {
+        let (program, _) = self.compiled.queued.borrow_mut().pop()?;
+        // One an author's shader can't have is refused by the host's compile, not here.
+        let _ = self.make(&program);
+        let ticket = TICKETS.replace(TICKETS.get().wrapping_add(1));
+        self.compiled.asked.borrow_mut().insert(ticket, program);
+        Some(ticket)
     }
 
     /// The host has compiled what `ticket` is for, and the device answers with it now; or it is `refused`. False where the ticket
@@ -176,22 +189,22 @@ impl Shared3D {
 
     /// Compiles all that is known to be drawn, ahead of it.
     pub fn compile(&self) {
-        for program in self.missing() {
+        for (program, _) in dearest_first(self.missing()) {
             let made = self.make(&program);
             self.keep(&program, made);
         }
     }
 
-    fn missing(&self) -> Vec<Program> {
-        let mut seen: HashSet<Program> = self.compiled.asked.borrow().values().cloned().collect();
+    fn missing(&self) -> Vec<(Program, bool)> {
+        let mut seen: HashSet<Program> = self.compiled.asked.borrow().values().chain(self.compiled.queued.borrow().iter().map(|q| &q.0)).cloned().collect();
         let wanted = std::mem::take(&mut *self.compiled.wanted.borrow_mut());
-        let ahead = dearest_first(self.ahead.borrow_mut().take_news(self.depth_first));
-        wanted.into_iter().chain(ahead).filter(|p| seen.insert(p.clone()) && self.known(p).is_none()).collect()
+        let ahead = self.ahead.borrow_mut().take_news(self.depth_first).into_iter().map(|p| (p, false));
+        wanted.into_iter().chain(ahead).filter(|(p, _)| seen.insert(p.clone()) && self.known(p).is_none()).collect()
     }
 
     /// Has `program` compiled, which no frame waits for yet.
     pub(super) fn want(&self, program: Program) {
-        self.compiled.wanted.borrow_mut().push(program);
+        self.compiled.wanted.borrow_mut().push((program, false));
     }
 
     /// What draws `program`, if it is there. A frame is whole without it, so none waits for it; it is there for later ones.
