@@ -17,6 +17,7 @@ import { assetKey } from "./driver";
 import { fillPaint, shadowOf } from "./paint";
 import { shaderParamIssues } from "./shader-params";
 import { isClosed, reversePath, signedArea } from "./path-measure";
+import { type KeptDrawing, noteOf, saysStill, steady, timeless } from "./kept";
 import { type NativeShape, shapeOf, type ShapeOut, textOf, type TextOut } from "./shapes";
 import { resolveMotionBlur, SAMPLE_THRESHOLD } from "./geometry/motion-blur";
 import { canonical } from "./brush/cache";
@@ -31,6 +32,8 @@ type Bounds = [number, number, number, number];
 /** The kinds the adapter could not draw this frame, and the nodes each was found on. */
 export class MissingKinds extends Set<string> {
     readonly nodes = new Map<string, Set<string>>();
+    /** Times a kind was added. */
+    added = 0;
 
     constructor(private readonly node: () => string | undefined) {
         super();
@@ -38,6 +41,7 @@ export class MissingKinds extends Set<string> {
 
     override add(kind: string): this {
         super.add(kind);
+        this.added++;
         const id = this.node?.();
         if (id !== undefined) {
             let at = this.nodes.get(kind);
@@ -108,6 +112,8 @@ function invert(m: Xform): Mat | null {
     const a = m[3] / det, b = -m[1] / det, c = -m[2] / det, d = m[0] / det;
     return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
 }
+
+const sameXform = (a: Xform, b: Xform) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 let sceneVersion = 1 << 20;
 
@@ -260,6 +266,13 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     /** Where the frame's scene is drawn: the group (frame space, origin at its centre) and its first child of the scene's. */
     scene: { group: Node; from: number } | null = null;
     private scopes: Scope[] = [];
+    /** Drawings by their op list: null once drawn, and what was drawn from the second time on. */
+    private readonly kept = new WeakMap<object, KeptDrawing | null>();
+    /** Set as a drawing depends on where it is seen (`device`), and on what only its frame has. */
+    private readsDevice = false;
+    private readsFrame = false;
+    /** A drawing is being drawn that may be kept. */
+    private keeps = false;
     private worldAlpha = 1;
     // The current surface: shapes chained before a paint, as ShapeHandler.
     private shapes: ShapeOut[] = [];
@@ -504,7 +517,51 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             turned = this.doc.group(this.cur, { transform: [c, s, -s, c, cx - (c * cx - s * cy), cy - (s * cx + c * cy)] });
             this.stack.push(turned);
         }
-        const ops = graphics.ops() as any[];
+        this.drawOps(graphics.ops());
+        // Unwound to where this draw began (an unterminated segment included).
+        if (turned) this.stack.splice(this.stack.lastIndexOf(turned));
+        this.worldAlpha = prevAlpha;
+    }
+
+    /** Draws `ops`, or the nodes they made last time where nothing they say or are drawn in has changed. */
+    private drawOps(ops: ReturnType<Graphics2D["ops"]>): void {
+        const mask = this.masks[this.masks.length - 1];
+        const own = (this.painted || (!this.shapes.length && !this.shadows.length)) && !this.booleans.length && !mask?.apply && !this.inVectorMask;
+        if (!own || !steady(ops)) return this.replay(ops as any[]);
+        const last = this.kept.get(ops);
+        // Most are built anew each frame, and are not worth noting down.
+        if (last === undefined) {
+            this.kept.set(ops, null);
+            return this.replay(ops as any[]);
+        }
+        const theme = activeTheme();
+        const same = last !== null && saysStill(ops, last.note);
+        if (same && last.alpha === this.worldAlpha && last.theme === theme && (!last.device || sameXform(last.device, this.device())) && this.doc.again(this.cur, last.nodes)) {
+            this.shapes = [...last.shapes];
+            this.painted = last.painted;
+            this.shadows = last.shadows;
+            return;
+        }
+        const note = same ? last.note : noteOf(ops);
+        if (!note) return this.replay(ops as any[]);
+        const { nodes } = this.doc, from = nodes.length, missed = this.missing.added;
+        const group = this.doc.group(this.cur);
+        this.stack.push(group);
+        this.readsDevice = this.readsFrame = false;
+        this.keeps = true;
+        try {
+            this.replay(ops as any[]);
+        } finally {
+            this.keeps = false;
+        }
+        const device = this.readsDevice ? this.device() : null;
+        this.stack.pop();
+        const made = nodes.slice(from);
+        const again = !this.readsFrame && this.missing.added === missed && timeless(made);
+        this.kept.set(ops, again ? { note, theme, alpha: this.worldAlpha, device, nodes: made, shapes: [...this.shapes], painted: this.painted, shadows: this.shadows } : null);
+    }
+
+    private replay(ops: any[]): void {
         const segments = this.effectSegments(ops);
         let segment: Node | null = null;
         for (let i = 0; i < ops.length; i++) {
@@ -561,10 +618,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                 default: this.missing.add(`op:${op.kind}`);
             }
         }
-        // Unwound to where this draw began (an unterminated segment included).
-        const first = turned ?? segment;
-        if (first) this.stack.splice(this.stack.lastIndexOf(first));
-        this.worldAlpha = prevAlpha;
+        if (segment) this.stack.splice(this.stack.lastIndexOf(segment));
     }
 
     /**
@@ -1153,6 +1207,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     private spaceBounds(f: unknown, local: [number, number, number, number]): [number, number, number, number] {
         const space = (f as { space?: string }).space ?? "local";
         if (space === "parent") {
+            this.readsFrame = true;
             const p = this.currentSpaceRects().parent;
             return p ? [p.left, p.top, p.right, p.bottom] : local;
         }
@@ -1182,6 +1237,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
 
     /** Device matrix of the current group: pixel ratio × the group chain. */
     private device(): Xform {
+        this.readsDevice = true;
         let m: Xform = [this.pixelRatio, 0, 0, this.pixelRatio, 0, 0];
         for (const g of this.stack) m = mulX(m, g.transform);
         return m;
@@ -1217,7 +1273,10 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         for (const st of strokes) this.paintText(st.fill, st);
         let fillAll: PathData | null | undefined;
         const surfaceFill = () => (fillAll === undefined ? (fillAll = this.surface("fill")) : fillAll);
+        const read = this.readsDevice;
         const dev = this.device();
+        // Only a brush, and an outline that is set on pixel edges while it is thin, are drawn by it.
+        if (this.keeps) this.readsDevice = read || strokes.some(isBrushed) || this.shapes.some((s) => !!s.native || !s.stroke || isAxisAligned(s.stroke));
         const scale = Math.sqrt(Math.abs(dev[0] * dev[3] - dev[1] * dev[2]));
         // Stretched counts too: one whole number of px can't be both widths.
         const rotated = isProjective(dev) || Math.abs(dev[1]) > 1e-6 || Math.abs(dev[2]) > 1e-6

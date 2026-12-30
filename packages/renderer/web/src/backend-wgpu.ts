@@ -178,9 +178,8 @@ export class WgpuBackend {
     private generation = 0;
     /**
      * Free paths and reuse paint ids nothing has used for a while. Only for a
-     * caller that hands over a new document every frame (every node rewritten,
-     * so every live definition is marked used); a retained document's
-     * untouched nodes would lose theirs.
+     * caller that syncs a whole document every frame: a definition is used
+     * where a node is written or, on the sweep itself, where one is left as it was.
      */
     collectUnused = false;
     private dashIds = new Map<string, number>();
@@ -188,6 +187,8 @@ export class WgpuBackend {
     private nextPath = 0;
     private nextDash = 0;
     private synced = false;
+    /** The node last written under each id. */
+    private readonly written: Node[] = [];
     private viewport = { w: 0, h: 0 };
     lastDeltaWords = 0;
 
@@ -538,6 +539,18 @@ export class WgpuBackend {
             this.paintByKey.delete(key);
             this.freePaints.push(e.id);
         }
+    }
+
+    /** Marks what a node that isn't written again names as used. */
+    private useAgain(n: Node) {
+        if (n.path) this.pathId(n.path);
+        if (n.clip?.path) this.pathId(n.clip.path);
+        if (n.members) for (const m of n.members) if (m.path) this.pathId(m.path);
+        if (n.text?.path) this.pathId(n.text.path);
+        if (n.text) for (const r of n.text.runs) this.paint(r.paint);
+        if (n.ribbon) this.brush(n.ribbon.brush);
+        this.paint(n.fill);
+        this.paint(n.stroke?.paint);
     }
 
     private dash(intervals: number[] | undefined, phase = 0): number {
@@ -997,22 +1010,27 @@ export class WgpuBackend {
             }
             this.uploaded.set(img.id, img.version);
         }
-        const w = this.w;
+        const w = this.w, written = this.written;
+        const sweeps = this.collectUnused && this.generation % 30 === 0;
+        if (!this.synced) written.length = 0;
+        for (const n of doc.nodes) {
+            const bits = written[n.id] === n ? n.dirty : D.ALL;
+            if (bits) this.writeNode(n, bits);
+            else if (sweeps) this.useAgain(n);
+            written[n.id] = n;
+            n.dirty = 0;
+        }
+        // A node left out may name a path that is freed before it is drawn again.
+        written.length = doc.nodes.length;
         if (!this.synced) {
-            // Full upload: create every node first so CHILDREN can refer to them.
-            for (const n of doc.nodes) this.writeNode(n, D.ALL);
             w.begin(2);
             w.u(OP.ROOT); w.u(doc.root.id);
             w.begin(8);
             w.u(OP.VIEWPORT); w.u(this.viewport.w); w.u(this.viewport.h); w.f(this.viewport.w / doc.width);
             for (const c of doc.background) w.f(c);
             this.synced = true;
-        } else {
-            for (const n of doc.dirty) this.writeNode(n, n.dirty);
         }
-        for (const n of doc.dirty) n.dirty = 0;
-        doc.dirty.clear();
-        if (this.collectUnused && this.generation % 30 === 0) this.sweep();
+        if (sweeps) this.sweep();
         this.shaders.trim(this.drawnWith);
         w.flush();
         this.lastDeltaWords = w.takeCount();
