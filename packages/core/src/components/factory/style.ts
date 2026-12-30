@@ -65,7 +65,7 @@ function resolveStyle(fields: readonly Field[], input: Record<string, unknown> |
     const out: Record<string, unknown> = {};
     for (const { key, def } of fields) {
         const given = input?.[key];
-        if (given !== undefined && given !== null) out[key] = resolveField(def, given, previous?.[key]);
+        if (given !== undefined && (given !== null || def.editor.nullable)) out[key] = resolveField(def, given, previous?.[key]);
         else if (previous && key in previous) out[key] = previous[key];
         else out[key] = resolveField(def, inputDefault(def));
     }

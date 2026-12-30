@@ -2,7 +2,7 @@ import { NumberNode } from '@motionscript/sdk';
 import { createRef, easeOut, el, scene } from '../doc';
 import { holdTail } from './_lib';
 
-/** {@link NumberNode} `format: 'number'` with grouping: a counter ticking up to a large integer. */
+/** {@link NumberNode} `format: { type: 'number' }` with grouping: a counter ticking up to a large integer. */
 const counter = createRef<NumberNode>();
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
@@ -10,7 +10,7 @@ export default scene((stage) => {
         el(NumberNode, {
             ref: counter,
             value: 0,
-            format: 'number',
+            format: { type: 'number' },
             fontFamily: 'Inter',
             fontWeight: 700,
             fontSize: 72,

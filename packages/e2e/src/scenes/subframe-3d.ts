@@ -16,7 +16,7 @@ export default scene((stage) => {
     stage.add(
         el(Canvas3D, {
             ref: view, width: 960, height: 540, orbit: 20, elevation: 22, distance: 9, fov: 40, target: [0, 0.6, 0],
-            shadows: 'high', shutter: 180,
+            shadows: { quality: 'high' }, shutter: 180,
             lights: [
                 { type: 'sky', intensity: 0.22, sky: '#dfe8ee', ground: '#3c7a8a' },
                 { type: 'sun', intensity: 0.76, orbit: 130, elevation: 50, size: 7 },

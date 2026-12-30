@@ -206,7 +206,7 @@ export function resolveYScale(
 }
 
 /** How the series sit on one another: apart, each on the sum of those before it, or as shares of the row's total. */
-export type LineStack = "none" | "stacked" | "percent"
+export type LineStack = "stacked" | "percent" | null
 
 /** One series as drawn: its `[x, y]` points along x, and the line its area fills down to (`null`: the baseline). */
 export interface StackedSeries {
@@ -388,13 +388,13 @@ export const LINE_MARKS = {
   /** Each dot's diameter. */
   dotSize: Types.number(12, { min: 0, max: 48, step: 1, unit: "px" }),
   /** Fill under each line: none, the series colour, or the colour fading to nothing at the baseline. */
-  area: Types.oneOf(["none", "solid", "gradient"] as const),
+  area: Types.oneOf([null, "solid", "gradient"] as const),
   /** The fill's opacity at the line. */
   areaOpacity: Types.number(0.4, { min: 0, max: 1, step: 0.05 }),
 }
 
 export const LINE_LABELS = {
   /** Read as the chart is built: each point's value printed above or below it, or none. */
-  values: Types.oneOf(["none", "above", "below"] as const, { animatable: false }),
+  values: Types.oneOf([null, "above", "below"] as const, { animatable: false }),
   ...VALUE_TEXT,
 }

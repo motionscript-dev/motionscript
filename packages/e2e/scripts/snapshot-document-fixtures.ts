@@ -230,7 +230,7 @@ const fills = [
             { type: 'sky', sky: '#bcd', ground: '#432' }, { type: 'lamp', position: [1, 2, 1] },
             { type: 'spot', position: [0, 4, 2], angle: 25 }, { type: 'softBox', position: [0, 3, 3], width: 2 },
         ],
-        fog: { type: 'distance', color: 'bg', near: 4, far: 20 }, shadows: 'medium', lens: 85, fStop: 2.8, focus: [0, 0.5, 0],
+        fog: { type: 'distance', color: 'bg', near: 4, far: 20 }, shadows: true, lens: 85, fStop: 2.8, focus: [0, 0.5, 0],
         environment: { type: 'studio', intensity: 1, blur: 0 }, exposure: 1, post: [{ type: 'bloom', strength: 0.4 }],
     });
     const robot = row('model3d', { src: 'robot.glb', scaleX: 0.5, scaleY: 0.5, scaleZ: 0.5 }, group.id);

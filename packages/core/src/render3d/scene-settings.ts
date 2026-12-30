@@ -1,23 +1,42 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { ShaderSource3D } from "./shader";
 import type { StudioData3D } from "./studio";
+import type { ToneData3D } from "./tone";
 import type { Vector3Input } from "./vector3";
 
-/** Depth haze fading distant geometry toward a colour, or air written in WGSL. {@link shader} is a volume marched through the scene, {@link density} exponential fog, {@link near}/{@link far} linear; `Fog` builds each. `color` is derived from the viewport's own fill when omitted; fog that doesn't match what is behind it reads as a grey wall, not distance. */
-export interface FogData3D {
+/** Air that thickens from `near` metres away from the camera, unset what the camera looks at, to `far`, unset four times that. */
+export interface DistanceFog3D {
+    type: "distance";
+    /** Unset, a stage's own background: fog of another colour reads as a wall, not distance. */
     color?: Color;
-    /** Linear fog: distance at which fog begins. Default what the camera looks at. */
     near?: number;
-    /** Linear fog: distance at which fog is total. Default four times as far as what the camera looks at. */
     far?: number;
-    /** Exponential-squared falloff. Wins over {@link near}/{@link far}. */
+}
+
+/** Air that thickens with the square of the distance; `density` unset leaves most of what the camera looks at. */
+export interface ThickFog3D {
+    type: "thick";
+    /** As {@link DistanceFog3D}'s. */
+    color?: Color;
     density?: number;
-    /** The scene's air as `fn medium(in: VolumeIn) -> Medium`, lit and shadowed. Wins over the rest. */
-    shader?: ShaderSource3D;
-    /** With {@link shader}: samples along each ray. Default 48. */
+}
+
+/** Air written in WGSL, `fn medium(in: VolumeIn) -> Medium`, lit and shadowed. */
+export interface VolumeFog3D extends ShaderSource3D {
+    type: "volume";
+    /** Samples along each ray. Default 48. */
     steps?: number;
-    /** With {@link shader}: how far from the camera the air is marched. Default as far as the scene goes. */
+    /** How far from the camera it is marched, in metres. Default as far as the scene goes. */
     reach?: number;
+}
+
+/** A scene's air, which `Fog` builds: the same on `ctx.fog` and as a stage's `fog`. */
+export type FogData3D = DistanceFog3D | ThickFog3D | VolumeFog3D;
+
+const FOGS: readonly unknown[] = ["distance", "thick", "volume"] satisfies FogData3D["type"][];
+
+export function isFog3D(value: unknown): value is FogData3D {
+    return typeof value === "object" && value !== null && FOGS.includes((value as { type?: unknown }).type);
 }
 
 /** What a fog that names no lengths takes where the camera looks at something `looks` away: clear up to there and gone at four times that, or 15% of it gone there. */
@@ -62,22 +81,25 @@ export interface EnvironmentData3D {
     blend?: { from: Omit<EnvironmentData3D, "blend">; amount: number };
 }
 
-/** Scene-wide shadow settings. `quality` stands in for the map resolution and filter three exposes separately (`pcf`, `pcfSoft`, `vsm`, `mapSize`), which are chosen together and aren't design decisions. Lights soften their own shadow; objects opt out with `shadow={false}`. Enabling shadows recompiles every receiving material, so treat it as setup, not something to animate. */
+/** Scene-wide shadow settings; `null` or `false` is none. `quality` stands in for the map resolution and filter three exposes separately (`pcf`, `pcfSoft`, `vsm`, `mapSize`), which are chosen together and aren't design decisions. Lights soften their own shadow; objects opt out with `shadow: false`. Enabling shadows recompiles every receiving material, so treat it as setup, not something to animate. */
 export interface ShadowSettings3D {
-    enabled?: boolean;
     /** Default `"medium"`. */
     quality?: "low" | "medium" | "high";
 }
 
-/** Shadows as written on a viewport: a switch, a quality by name, or the settings. */
-export type Shadows3D = boolean | "off" | "low" | "medium" | "high" | ShadowSettings3D;
+/** Shadows as written on a viewport: a switch, or the settings. */
+export type Shadows3D = boolean | ShadowSettings3D;
+
+const QUALITIES: readonly unknown[] = ["low", "medium", "high"] satisfies ShadowSettings3D["quality"][];
+
+export function isShadows3D(value: unknown): value is Shadows3D | null {
+    if (value === null || typeof value === "boolean") return true;
+    return typeof value === "object" && Object.entries(value as object).every(([key, own]) => key === "quality" && (own === undefined || QUALITIES.includes(own)));
+}
 
 /** Normalize a viewport's `shadows` prop. */
-export function resolveShadows3D(value: Shadows3D | undefined): ShadowSettings3D | null {
-    if (value === undefined || value === false || value === "off") return null;
-    if (value === true) return { enabled: true };
-    if (typeof value === "string") return { enabled: true, quality: value };
-    return { enabled: true, ...value };
+export function resolveShadows3D(value: Shadows3D | null | undefined): ShadowSettings3D | null {
+    return value === undefined || value === null || value === false ? null : value === true ? {} : value;
 }
 
 /**
@@ -109,19 +131,10 @@ export function resolveIndirect3D(value: Indirect3D | null | undefined): MovingI
     return value === true ? {} : value;
 }
 
-/** How light brighter than a screen is brought onto one: `"neutral"` (the default) keeps colours as they are written and lets only what is near white and over it fade to white; `"agx"` is softer and paler all through, as film is; `"aces"` has more contrast and stronger colours; `"none"` shows light as it is and clips what is brighter. Materials opt out with `toneMapped: false`. */
-export type ToneMapping3D =
-    | "none"
-    | "linear"
-    | "reinhard"
-    | "cineon"
-    | "aces"
-    | "agx"
-    | "neutral";
-
 /** Tone mapping and exposure, as a viewport carries them. */
 export interface ToneSettings3D {
-    mapping?: ToneMapping3D;
+    /** `Tone.agx()`. Default `Tone.neutral()`; `null` shows light as it is and clips what is brighter. Materials opt out with `toneMapped: false`. */
+    mapping?: ToneData3D | null;
     /** In **stops**: +1 is twice as bright, −1 half. Default 0. */
     exposure?: number;
 }

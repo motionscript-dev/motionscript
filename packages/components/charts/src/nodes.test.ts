@@ -169,7 +169,7 @@ describe("the charts package's node types", () => {
         const props = registry.describe("barChart")!.properties!;
         expect(props.categoryField).toMatchObject({ kind: "text", default: "" });
         expect(props.orientation).toMatchObject({ kind: "enum", default: "vertical" });
-        expect(props.stack).toMatchObject({ kind: "enum", default: "none" });
+        expect(props.stack).toMatchObject({ kind: "enum", default: null });
         expect(props.valueAxis).toMatchObject({ kind: "object", default: {} });
         expect(props.categoryAxis).toMatchObject({ kind: "object", default: {} });
         expect(props.style).toMatchObject({ kind: "style", family: "chart" });

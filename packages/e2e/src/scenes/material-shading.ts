@@ -28,7 +28,7 @@ const at = (i: number, row: number, z = 0): [number, number, number] => [(i - 3.
 export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.add(el(Canvas3D, {
-        width: 960, height: 540, orbit: 90, elevation: 4, distance: 11.5, fov: 36, target: [0, 0, 0], shadows: 'high',
+        width: 960, height: 540, orbit: 90, elevation: 4, distance: 11.5, fov: 36, target: [0, 0, 0], shadows: { quality: 'high' },
         lights: [{ type: 'sun', intensity: 0.64, orbit: 60, elevation: 40 }, { type: 'ambient', intensity: 0.13 }],
         children: [
             el(Plane3D, { width: 16, height: 8, position: [0, 0, -1.6], fill: '#6d737d', roughness: 0.9 }),

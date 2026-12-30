@@ -443,13 +443,13 @@ describe("an entrance without its legend or its series", () => {
   it("keeps the legend beat's share, so the bar columns land where they were laid out", () => {
     // 0.35 axes, 0.5 columns, 0.15 legend: the columns are done at 0.85 of the slot
     // whether or not there is a legend to follow them.
-    const bare = play<BarChart>(clipDoc("barChart", { ...BAR, style: { legend: "none" } }, enter))
+    const bare = play<BarChart>(clipDoc("barChart", { ...BAR, style: { legend: null } }, enter))
     expect(bare(1.425).growth).toBeCloseTo(0.15)
     expect(bare(1.85).growth).toBeCloseTo(1)
   })
 
   it("lands the line chart's call-out in the last quarter of the slot", () => {
-    const seek = play<LineChart>(clipDoc("lineChart", { ...LINE, style: { legend: "none" }, region: { x: [0, 1] }, regionReveal: 0 }, enter))
+    const seek = play<LineChart>(clipDoc("lineChart", { ...LINE, style: { legend: null }, region: { x: [0, 1] }, regionReveal: 0 }, enter))
     // Axes, lines and the (absent) legend share the first 0.75; only then does the call-out draw on.
     expect(seek(1.7).regionReveal).toBe(0)
     expect(seek(1.875).regionReveal).toBeCloseTo(0.5)
@@ -492,7 +492,7 @@ describe("an axis range tweened from auto", () => {
 
 describe("a bar chart's plot", () => {
   it("maps the columns across the plot panel as laid out, so a column end sits on its grid line", () => {
-    for (const props of [{}, { valueAxis: { label: "Revenue" }, categoryAxis: { label: "Month" } }, { style: { legend: "none" } }]) {
+    for (const props of [{}, { valueAxis: { label: "Revenue" }, categoryAxis: { label: "Month" } }, { style: { legend: null } }]) {
       const chart = play<BarChart>(clipDoc("barChart", { ...BAR, ...props }, []))(0)
       const panel = plotOf(chart).layoutBounds
       const { barSets } = barParts(chart)

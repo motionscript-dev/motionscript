@@ -551,7 +551,7 @@ describe("BarChart: style", () => {
       barCornerStyle: { topLeft: "rounded" },
       barWidth: 0.7,
       barGap: 6,
-      values: "none",
+      values: null,
       legend: "bottom",
     })
   })
@@ -612,7 +612,7 @@ describe("BarChart: style", () => {
   })
 
   it("builds no legend for legend: none, and a column for one on the right", () => {
-    expect(partOf(chart({ style: { legend: "none" } }), ChartLegend)).toBeUndefined()
+    expect(partOf(chart({ style: { legend: null } }), ChartLegend)).toBeUndefined()
     const right = partOf(chart({ style: { legend: "right" } }), ChartLegend)!
     expect(right.flow).toBe("vertical")
     expect(partOf(chart({ style: { legend: "top" } }), ChartLegend)!.flow).toBe("horizontal")

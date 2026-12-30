@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { Env, Graphics3D, Mat, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, type EnvironmentData3D } from "@motionscript/core";
+import { Env, environmentData3D, Graphics3D, Mat, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, type Environment3D, type EnvironmentData3D } from "@motionscript/core";
 import { adapter, flat, grey, lab, NORMALS, type Rgb } from "./lab.js";
+
+/** `to`, `amount` of the way there from `from`. */
+const between = (from: Environment3D, to: Environment3D, amount: number): EnvironmentData3D => ({ ...environmentData3D(to)!, blend: { from: environmentData3D(from)!, amount } });
 
 /** What environments light: measured on a sphere that fills the canvas, seen straight on without perspective. */
 
@@ -91,11 +94,11 @@ describe.skipIf(!adapter)("an environment", () => {
         const matt = Mat.lit({ fill: "#ffffff" });
         const a = { ...Env.studio(), rotation: [20, 70, -30] as Rgb, intensity: 0.3 };
         const b = { ...Env.shader("fn sky(d: vec3f) -> vec3f { return vec3f(0.3) + vec3f(0.2, 0.1, 0.05) * d.x + vec3f(0.1, 0.2, 0.1) * d.y * d.z + vec3f(0.1) * d.x * d.y; }"), rotation: [-40, 15, 60] as Rgb };
-        const [alone, other, both] = [await one.lit(a, matt, NORMALS), await one.lit(b, matt, NORMALS), await one.lit({ ...b, blend: { from: a, amount: 0.6 } }, matt, NORMALS)];
+        const [alone, other, both] = [await one.lit(a, matt, NORMALS), await one.lit(b, matt, NORMALS), await one.lit(between(a, b, 0.6), matt, NORMALS)];
         NORMALS.forEach((n, i) => both[i]!.forEach((v, c) => expect(Math.abs(v - (0.4 * alone[i]![c]! + 0.6 * other[i]![c]!)), `at ${n}`).toBeLessThan(0.008)));
         // Measuring the light of the mixed map took a large sky 131 ms a frame.
-        await one.lit({ ...Env.studio(), blend: { from: Env.studio({ layout: "rim" }), amount: 0.5 } }, matt, NORMALS);
-        await one.lit({ ...Env.studio(), blend: { from: Env.studio({ layout: "rim" }), amount: 0.6 } }, matt, NORMALS);
+        await one.lit(between(Env.studio({ layout: "rim" }), Env.studio(), 0.5), matt, NORMALS);
+        await one.lit(between(Env.studio({ layout: "rim" }), Env.studio(), 0.6), matt, NORMALS);
         const passes = one.passes();
         expect(passes).not.toContain("r3d-environment-light");
         if (passes.length > 0) expect(passes).toContain("r3d-environment-mix");

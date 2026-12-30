@@ -71,7 +71,7 @@ Fields are grouped, but written flat: `style: { palette, fontSize, curve }`.
 
 | Field | Default | |
 |---|---|---|
-| `legend` | `'bottom'` | `'bottom'`, `'top'`, `'right'` or `'none'`. Read once, when the node is built |
+| `legend` | `'bottom'` | `'bottom'`, `'top'`, `'right'` or `null` for none. Read once, when the node is built |
 | `swatch` | `'square'` | The marker before each caption: `'square'`, `'circle'` or `'line'` |
 
 ### Grid (line and bar)
@@ -92,17 +92,17 @@ Fields are grouped, but written flat: `style: { palette, fontSize, curve }`.
 | | `curve` | `'smooth'` | `'smooth'`, `'linear'` or `'step'` |
 | | `dots` | `false` | A dot on every sample |
 | | `dotSize` | `12` | Dot diameter in px |
-| | `area` | `'none'` | `'none'`, `'solid'` or `'gradient'` fill under each line |
+| | `area` | `null` | `null` for none, `'solid'` or `'gradient'` fill under each line |
 | | `areaOpacity` | `0.4` | The fill's opacity at the line |
-| | `values` | `'none'` | Each point's value `'above'` or `'below'` it. Read once |
+| | `values` | `null` | Each point's value `'above'` or `'below'` it. Read once |
 | Bar | `barRadius` | `10` | Corner radius of a bar's far end, px |
 | | `barWidth` | `0.7` | Share of the category slot a group fills |
 | | `barGap` | `6` | Gap between grouped bars, px |
-| | `values` | `'none'` | Each figure at the `'end'` of a bar or `'inside'` it. Read once |
+| | `values` | `null` | Each figure at the `'end'` of a bar or `'inside'` it. Read once |
 | Pie | `innerRadius` | `0` | The hole, `0` (pie) to `0.9`; about `0.6` is a donut |
 | | `sliceGap` | `3` | Channel between wedges, px |
 | | `sliceRadius` | `4` | Wedge corner rounding, px |
-| | `labelPlacement` | `'inside'` | `'inside'`, `'outside'` or `'none'`. Read once |
+| | `labelPlacement` | `'inside'` | `'inside'`, `'outside'` or `null` for none. Read once |
 | Radar | `gridShape` | `'polygon'` | `'polygon'` or `'circle'` rings |
 | | `gridLevels` | `4` | Number of rings |
 | | `gridStroke` | `{ weight: 2, fill: 'white/15' }` | The rings, a `Stroke`; `[]` draws none |

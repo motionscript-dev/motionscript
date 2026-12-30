@@ -10,8 +10,8 @@ describe('shadow participation', () => {
         ['undefined', undefined, true, true],
         ['true', true, true, true],
         ['false', false, false, false],
-        ['"cast"', 'cast', true, false],
-        ['"receive"', 'receive', false, true],
+        ['{ receive: false }', { receive: false }, true, false],
+        ['{ cast: false }', { cast: false }, false, true],
     ];
 
     it.each(modes)('%s: casts=%s receives=%s', (_label, mode, casts, receives) => {

@@ -64,7 +64,7 @@ describe("a component that sets the scene's camera, fog or environment", () => {
     it('takes the last fog in the tree', () => {
         const scene = new Scene3D();
         new Group3D({ children: [new SceneFog({ near: 1, far: 2 }), new SceneFog({ near: 3, far: 4 })] }).render(scene);
-        expect(scene.fogDescriptor()).toEqual({ near: 3, far: 4 });
+        expect(scene.fogDescriptor()).toEqual({ type: 'distance', near: 3, far: 4 });
     });
 
     it('clears an environment an earlier node set, when it sets null', () => {

@@ -25,7 +25,7 @@ const unlit = { lighting: { type: "unlit" } };
 function scene(elevation: number, left: object, right: object): CompositionDocument {
     return comp(
         [
-            node("view", "canvas3d", { width: "fill", height: "fill", fill: "#000000", orbit: 90, elevation, projection: "orthographic", frustumHeight: VIEWPORT.height / METRE, tone: "none", environment: { type: "none" }, indirect: false }),
+            node("view", "canvas3d", { width: "fill", height: "fill", fill: "#000000", orbit: 90, elevation, projection: "orthographic", frustumHeight: VIEWPORT.height / METRE, tone: null, environment: null, indirect: false }),
             node("left", "mesh3d", { x: -1.6, ...left }, "view"),
             node("right", "mesh3d", { x: 1.6, ...right }, "view"),
         ] as never,

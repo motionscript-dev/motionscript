@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Env, fieldOfView3D, Graphics3D, kelvin3D, Mat, Post, Scene3D, subframeSamples, type CameraData3D, type LightData3D, type PerspectiveCameraData3D, type Subframe } from "@motionscript/core";
+import { Env, fieldOfView3D, Graphics3D, kelvin3D, Mat, Post, Scene3D, subframeSamples, type CameraData3D, type LightData3D, type PerspectiveCameraData3D, type Subframe, type ToneType3D } from "@motionscript/core";
 import { Box3D, Canvas3D, collectBoxes, Sphere3D, type NodeBox } from "@motionscript/core/sdk";
 import { adapter, lab, linear, most } from "./lab.js";
 
@@ -14,7 +14,7 @@ describe.skipIf(!adapter)("a light", { timeout: 60_000 }, () => {
         const size = 0.02 * scale;
         const scene = new Scene3D()
             .orthographic({ position: [0, 0, 50 * scale], target: [0, 0, 0], frustumHeight: size })
-            .tone({ mapping: "none" });
+            .tone({ mapping: null });
         scene.begin({ id: "scaled", transform: { scale } });
         scene.light(light).draw(new Graphics3D().plane({ width: 1, height: 1, material: white }));
         scene.end();
@@ -173,7 +173,7 @@ describe.skipIf(!adapter)("a scene with nothing said of its size", { timeout: 60
         const one = lab(240);
         const scene = (k: number, camera: Partial<CameraData3D> = {}) => new Scene3D()
             .camera({ type: "perspective", orbit: 30, elevation: 20, distance: 6 * k, target: [0, 0.6 * k, 0], ...camera } as CameraData3D)
-            .environment(Env.studio()).shadows("medium").ground(true).indirect(true).fog({ color: "#ffffff" })
+            .environment(Env.studio()).shadows().ground(true).indirect(true).fog({ type: "distance", color: "#ffffff" })
             .draw(new Graphics3D()
                 .sphere({ radius: 0.6 * k, position: [0, 0.6 * k, 0], fill: "#c04030" })
                 .box({ width: k, height: 0.4 * k, depth: k, position: [1.1 * k, 0.2 * k, 0], fill: "#ffffff" })
@@ -221,10 +221,10 @@ describe.skipIf(!adapter)("a colour", { timeout: 60_000 }, () => {
     it("keeps its hue and its strength in little light", async () => {
         const one = lab();
         const at = (48 * 96 + 48) * 4;
-        const shown = async (fill: string, intensity: number, mapping?: "linear") => {
+        const shown = async (fill: string, intensity: number, mapping?: ToneType3D) => {
             const scene = new Scene3D().orthographic({ position: [0, 0, 10], target: [0, 0, 0], frustumHeight: 1 }).light({ type: "ambient", intensity })
                 .draw(new Graphics3D().plane({ width: 4, height: 4, material: Mat.lit({ fill, roughness: 1 }) }));
-            return [...(await one.draw(mapping ? scene.tone({ mapping }) : scene)).slice(at, at + 3)];
+            return [...(await one.draw(mapping ? scene.tone({ mapping: { type: mapping } }) : scene)).slice(at, at + 3)];
         };
         for (const fill of [...COLOURS, "#333333", "#56633f", "#7a4a33", "#808080"]) for (const intensity of [0.25, 0.1, 0.04]) {
             const [seen, plain] = [await shown(fill, intensity), await shown(fill, intensity, "linear")];
@@ -244,8 +244,8 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
         const shown = async (sky: object, ground = true) => {
             const g = new Graphics3D().box({ width: 1, height: 1, depth: 1, position: [0, 0.5, 0], material: white });
             g.sphere({ radius: 60, material: Mat.lit({ fill: "#ffffff", lighting: { type: "unlit" }, faces: "back" }), ...sky });
-            return Uint8Array.from(await one.draw(new Scene3D().perspective({ position: [3, 4, 4], target: [0.3, 0, 0], fov: 30 }).tone({ mapping: "none" })
-                .environment(Env.studio()).shadows("medium").ground(ground).draw(g)));
+            return Uint8Array.from(await one.draw(new Scene3D().perspective({ position: [3, 4, 4], target: [0.3, 0, 0], fov: 30 }).tone({ mapping: null })
+                .environment(Env.studio()).shadows().ground(ground).draw(g)));
         };
         for (const sky of [{}, { shadow: false }]) {
             const on = await shown(sky), off = await shown(sky, false);
@@ -258,7 +258,7 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
 
     it("draws no line around the ground, which is not seen", async () => {
         const one = lab(200);
-        const px = await one.draw(new Scene3D().perspective({ position: [0, 3, 8], target: [0, 0.5, 0], fov: 60 }).environment(Env.studio()).shadows("medium").ground(true)
+        const px = await one.draw(new Scene3D().perspective({ position: [0, 3, 8], target: [0, 0.5, 0], fov: 60 }).environment(Env.studio()).shadows().ground(true)
             .post([Post.outline({ color: "#ff0000", thickness: 3 })]).draw(new Graphics3D().box({ width: 1, height: 1, depth: 1, position: [0, 0.5, 0], fill: "#ffffff" })));
         let around = 0, elsewhere = 0;
         for (let i = 0; i < px.length; i += 4) {
@@ -301,8 +301,8 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
     it("shows a ground's whole shadow, as a floor would", async () => {
         const one = lab(200);
         const shown = async (floor: boolean, sun: object, things: Graphics3D) => {
-            const scene = new Scene3D().perspective({ position: [4, 6, 8], target: [0, 0, 0], fov: 40 }).tone({ mapping: "none" }).environment(null)
-                .light({ type: "ambient", intensity: 0.4 }).light({ type: "sun", intensity: 0.6, ...sun }).shadows("medium").ground(!floor).draw(things)
+            const scene = new Scene3D().perspective({ position: [4, 6, 8], target: [0, 0, 0], fov: 40 }).tone({ mapping: null }).environment(null)
+                .light({ type: "ambient", intensity: 0.4 }).light({ type: "sun", intensity: 0.6, ...sun }).shadows().ground(!floor).draw(things)
                 .draw(new Graphics3D().sphere({ radius: 60, material: Mat.lit({ fill: "#ffffff", lighting: { type: "unlit" }, faces: "back" }) }));
             if (floor) scene.draw(new Graphics3D().plane({ width: 60, height: 60, rotation: [-90, 0, 0], position: [0, -2e-3, 0], material: white }));
             const px = await one.draw(scene);

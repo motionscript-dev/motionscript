@@ -5,7 +5,7 @@ import { letterOps } from "@/attributes/text/letters";
 import { textOps } from "@/attributes/text/ops";
 import type { LetterPose, ResolvedLetterPose, ResolvedTextRun, TextRun, FontStyle, TextAlign, TextCase, TextDecoration, VerticalAlign } from "@/attributes/text/types";
 import { formatNumber } from "@/components/builtins/text/number-format";
-import { numberNodePattern } from "@/components/builtins/text/number-pattern";
+import { numberFormatOf, numberNodePattern, type NumberFormat } from "@/components/builtins/text/number-pattern";
 import { letterCommands } from "@/components/builtins/text/letter-commands";
 import type { PathData } from "@/render/descriptors/path";
 import { PathBuilder } from "@/render/descriptors/path-builder";
@@ -139,15 +139,11 @@ const numberState = {
     ...glyphPaint,
     ...TextStyle.state,
     value: 0,
-    format: Types.custom<NumberFormat>("number"),
-    customPattern: "",
-    fractionDigits: 0,
-    grouped: true,
-    currencySymbol: "$",
+    format: Types.custom<NumberFormat>({ type: "number" }, { kind: "numberFormat", resolve: numberFormatOf }),
 };
 
-const numberSource = (state: Parameters<typeof numberNodePattern>[0] & { readonly value: number }) =>
-    ({ text: formatNumber(state.value, numberNodePattern(state)), wraps: false, glyphPath: null, runs: NO_RUNS, letters: NO_RUNS });
+const numberSource = (state: { readonly value: number; readonly format: NumberFormat }) =>
+    ({ text: formatNumber(state.value, numberNodePattern(state.format)), wraps: false, glyphPath: null, runs: NO_RUNS, letters: NO_RUNS });
 
 /** A figure, formatted from its value: a quantity, not copy. */
 export const NumberNode = component2d({
@@ -189,7 +185,7 @@ export interface TextBaseProps extends PaintProps {
     textCase: TextCase;
     minFontSize: number;
     /** Name of a `theme.typography` preset (e.g. `"header"`) supplying any text-style prop not set explicitly. Precedence: explicit prop, then preset, then an inherited `<DefaultTextStyle>`. */
-    variant: string;
+    variant: string | null;
 }
 
 export interface TextProps extends TextBaseProps {
@@ -204,22 +200,11 @@ export interface TextProps extends TextBaseProps {
     letters: (LetterPose | null)[];
 }
 
-/** How a {@link NumberNode}'s value is written: `'custom'` hands {@link NumberProps.customPattern} over verbatim; the others compose a pattern from {@link NumberProps.fractionDigits} and {@link NumberProps.grouped}. */
-export type NumberFormat = "currency" | "percent" | "number" | "custom";
-
 export interface NumberProps extends TextBaseProps {
     /** The numeric value to display. Tweenable — `to({ value })` counts. */
     value: number;
-    /** How the figure is written: `'number'` (default), `'currency'` (prefixed with {@link NumberProps.currencySymbol}), `'percent'` (x100 and `%`, so `0.42` is `42%`), `'custom'` ({@link NumberProps.customPattern}, verbatim). */
+    /** How the figure is written: `Format.currency({ symbol: "€" })`. Digits in threes and no decimals while unset. */
     format: NumberFormat;
-    /** The pattern when {@link NumberProps.format} is `'custom'`, in the grammar `formatNumber` takes (`#,##0.00`, `0.0%`, `$#,##0`). */
-    customPattern: string;
-    /** Fixed decimal places, always exactly this many so a counting animation doesn't flicker trailing digits across an integer boundary. */
-    fractionDigits: number;
-    /** Group digits in threes — `1,000` rather than `1000`. */
-    grouped: boolean;
-    /** The symbol a `'currency'` figure is prefixed with. */
-    currencySymbol: string;
 }
 
 export interface DefaultTextStyleProps extends Node2DProps {

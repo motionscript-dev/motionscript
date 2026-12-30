@@ -100,13 +100,13 @@ describe("a lit material", () => {
     });
 
     it("writes a layer on edges with its width in metres", () => {
-        const { out } = written({ layers: [{ where: "edges", width: 0.05, softness: 0.25, height: -0.5, seed: 2, material: { roughness: 0.5, metalness: 0 } }] });
+        const { out } = written({ layers: [{ mask: { type: "edges", width: 0.05, softness: 0.25, noise: { seed: 2 } }, height: -0.5, material: { roughness: 0.5, metalness: 0 } }] });
         expect(out.slice(GROUPS)).toEqual([1 << 8, 1, 5 | (1 << 4), 1, 0.4, -1, 2, 0, 0.05, 0, 0.25, -0.5, 2 | 4, null, ...plain(0.5, 0)]);
     });
 
     it("writes its layers bottom first", () => {
-        const dirt = { where: "bottom", pattern: "noise", scale: 3, strength: 0.8, material: { fill: "#ff0000", roughness: 0.6 } } as const;
-        const wear = { where: "rim", pattern: "picture", picture: "/scratches.png", scale: 2, material: { metalness: 1, coat: { amount: 0 } } } as const;
+        const dirt = { mask: [{ type: "bottom" }, { type: "noise", scale: 3 }], strength: 0.8, material: { fill: "#ff0000", roughness: 0.6 } } as const;
+        const wear = { mask: [{ type: "rim" }, { type: "picture", picture: "/scratches.png", scale: 2 }], material: { metalness: 1, coat: { amount: 0 } } } as const;
         const { out, textures } = written({ layers: [wear, dirt] });
         expect(out.slice(GROUPS)).toEqual([
             1 << 8, 2,

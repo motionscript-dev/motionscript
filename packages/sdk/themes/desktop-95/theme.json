@@ -286,7 +286,7 @@
           "curve": "linear",
           "dots": true,
           "dotSize": 16,
-          "area": "none",
+          "area": null,
           "swatch": "square"
         }
       }
@@ -347,8 +347,8 @@
       "usage": "Every 3D stage: its lens, light and shadow.",
       "props": {
         "fov": 32,
-        "tone": "none",
-        "shadows": "high",
+        "tone": null,
+        "shadows": { "quality": "high" },
         "lights": [
           {
             "type": "ambient",
@@ -362,13 +362,9 @@
             "shadow": true
           }
         ],
-        "environment": {
-          "type": "none"
-        },
+        "environment": null,
         "ground": false,
-        "fog": {
-          "type": "none"
-        },
+        "fog": null,
         "post": []
       }
     },
@@ -456,7 +452,7 @@
       "props": {
         "fill": "dark",
         "cornerRadius": 0,
-        "finish": "none",
+        "finish": null,
         "stroke": []
       }
     },
@@ -465,7 +461,7 @@
       "name": "Title bar",
       "usage": "The blue strip along a window's top.",
       "props": {
-        "finish": "none",
+        "finish": null,
         "stroke": [],
         "cornerRadius": 0,
         "fill": {
@@ -492,7 +488,7 @@
       "props": {
         "fill": "ink",
         "cornerRadius": 0,
-        "finish": "none",
+        "finish": null,
         "stroke": []
       }
     }

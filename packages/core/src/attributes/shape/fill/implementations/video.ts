@@ -44,7 +44,7 @@ export interface VideoFillProp {
     speed?: number;
     /** The grade laid over this footage — see {@link VideoPresetProp}. */
     preset?: VideoPresetProp;
-    loop?: 'forward' | 'reverse' | 'none';
+    loop?: 'forward' | 'reverse' | null;
     duration?: number;
     opacity?: number;
     blend?: BlendMode;
@@ -66,7 +66,7 @@ export interface VideoFillResolved {
     speed?: number;
     /** Absent when the fill is ungraded — see {@link resolveMediaPreset}. */
     preset?: MediaPresetResolved<VideoFillFilter>;
-    loop?: 'forward' | 'reverse' | 'none';
+    loop?: 'forward' | 'reverse' | null;
     duration?: number;
     opacity?: number;
     blend?: BlendMode;
@@ -120,13 +120,13 @@ export function sourceTimeFor(
     start: number,
     /** The trim-out point, or `Infinity` while the source's length is unknown. */
     end: number,
-    loop: 'forward' | 'reverse' | 'none' | undefined,
+    loop: 'forward' | 'reverse' | null | undefined,
     /** An explicit loop-cycle length; defaults to the trimmed clip's own. */
     cycleLength?: number,
 ): number {
     const rawLoopDuration = cycleLength ?? (end !== Infinity ? end - start : undefined);
     const loopDuration = rawLoopDuration !== undefined && rawLoopDuration > 0 ? rawLoopDuration : undefined;
-    if ((loop ?? 'none') !== 'none' && loopDuration !== undefined) {
+    if (loop && loopDuration !== undefined) {
         const cycle = played % loopDuration;
         if (loop === 'reverse') {
             const ping = Math.floor(played / loopDuration) % 2 === 0;

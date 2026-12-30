@@ -58,7 +58,7 @@ const drawn = (boxes: readonly Box[], material = matt) => boxes.reduce((g, { lo,
     width: hi[0] - lo[0], height: hi[1] - lo[1], depth: hi[2] - lo[2], position: add(lo, add(hi, lo, -1), 0.5), material: material(red ? "#ff0000" : "#ffffff"),
 }), new Graphics3D());
 const shown = (boxes: readonly Box[], { position, target, fov, frustumHeight }: View, material?: (fill: string) => ReturnType<typeof matt>) =>
-    (frustumHeight ? new Scene3D().orthographic({ position, target, frustumHeight }) : new Scene3D().perspective({ position, target, fov })).tone({ mapping: "none" }).draw(drawn(boxes, material));
+    (frustumHeight ? new Scene3D().orthographic({ position, target, frustumHeight }) : new Scene3D().perspective({ position, target, fov })).tone({ mapping: null }).draw(drawn(boxes, material));
 const all = (scene: Scene3D) => scene.light({ type: "ambient", intensity: 0.8 });
 
 const FLOOR: Box = { lo: [-6, -0.5, -6], hi: [6, 0, 6] };
@@ -323,7 +323,7 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         const bars = () => ["#4f8ef7", "#f7b84f", "#e2556b", "#4fc79a", "#9a6bf0"].reduce((g, fill, i) => g.box({
             width: 0.6, height: 0.6 + 0.4 * i, depth: 0.6, position: [-1.8 + i * 0.8, 0.3 + 0.2 * i, 0], material: matt(fill),
         }), new Graphics3D());
-        const scene = () => all(new Scene3D().perspective({ position: [2.25, 3.4, 6.18], target: [0, 1, 0], fov: 40 }).tone({ mapping: "none" })).ground(0).draw(bars()).indirect(true);
+        const scene = () => all(new Scene3D().perspective({ position: [2.25, 3.4, 6.18], target: [0, 1, 0], fov: 40 }).tone({ mapping: null })).ground(0).draw(bars()).indirect(true);
         const still = await one.draw(scene()), sum = new Float64Array(still.length);
         for (let i = 0; i < 32; i++) {
             const turn = (n: number) => ((i + 0.5) * n) % 1;
@@ -363,7 +363,7 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
     it("leaves the dark table under a pale or a metal ball darker, not lit by what the table hides from the ball", async () => {
         const one = lab(240);
         for (const metalness of [0, 1]) {
-            const scene = (indirect: boolean) => all(new Scene3D().perspective({ position: [0, 2, 5], target: [0, 0.4, 0], fov: 40 }).tone({ mapping: "none" }))
+            const scene = (indirect: boolean) => all(new Scene3D().perspective({ position: [0, 2, 5], target: [0, 0.4, 0], fov: 40 }).tone({ mapping: null }))
                 .environment(Env.studio({ intensity: 0.6 })).ground(false).indirect(indirect)
                 .draw(new Graphics3D().box({ width: 12, height: 0.5, depth: 12, position: [0, -0.25, 0], material: Mat.lit({ fill: "#5a3a22", roughness: 0.6 }) })
                     .sphere({ radius: 0.6, position: [0, 0.6, 0], material: Mat.lit({ fill: "#e8e8e8", metalness, roughness: 0.2 }) }));
@@ -381,7 +381,7 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         const one = lab(240);
         const hides = picture(4, () => [0, 0, 0]);
         // A wall of metal, and a bright board that stands out of it.
-        const scene = (indirect: boolean, occlusion?: typeof hides) => all(new Scene3D().perspective({ position: [0.6, 0.4, 5], target: [0, 0, 0], fov: 30 }).tone({ mapping: "none" }))
+        const scene = (indirect: boolean, occlusion?: typeof hides) => all(new Scene3D().perspective({ position: [0.6, 0.4, 5], target: [0, 0, 0], fov: 30 }).tone({ mapping: null }))
             .indirect(indirect)
             .draw(new Graphics3D().box({ width: 6, height: 4, depth: 0.2, position: [0, 0, -0.1], material: Mat.lit({ fill: "#d9b36a", metalness: 1, roughness: 0.6, maps: { occlusion } }) })
                 .box({ width: 4, height: 0.1, depth: 1, position: [0, 0, 0.5], material: Mat.lit({ fill: "#ffffff", lighting: { type: "unlit" } }) }));
@@ -394,7 +394,7 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
 
     it("adds nothing to a mirror, which shows what stands on it", async () => {
         const one = lab(240);
-        const scene = (indirect: boolean) => all(new Scene3D().perspective({ position: [0, 2, 5], target: [0, 0.4, 0], fov: 40 }).tone({ mapping: "none" }))
+        const scene = (indirect: boolean) => all(new Scene3D().perspective({ position: [0, 2, 5], target: [0, 0.4, 0], fov: 40 }).tone({ mapping: null }))
             .indirect(indirect)
             .draw(new Graphics3D().box({ width: 12, height: 0.5, depth: 12, position: [0, -0.25, 0], material: Mat.lit({ fill: "#808080", metalness: 1, roughness: 0.1, mirror: { amount: 1 } }) })
                 .sphere({ radius: 0.6, position: [0, 0.6, 0], material: matt("#ffffff") }));
@@ -411,7 +411,7 @@ describe.skipIf(!adapter)("light from what stands near", { timeout: 120_000 }, (
         const one = lab(240, "#ffffff");
         const scene = (ground: boolean, floor: number) => all(shown([{ lo: [-floor, -0.04, -floor], hi: [floor, 0, floor] }, { lo: [-0.9, 0, -0.9], hi: [0.9, 1, 0.9] }], { position: [0, 4, 7], target: [0, 0, 0], fov: 45 })).indirect({ reach: 2 }).ground(ground);
         for (const shadows of [false, true]) {
-            const lit = (s: Scene3D) => one.draw(shadows ? s.shadows("medium").light({ type: "sun", intensity: 0.7, ...sunAt([2, 4, 1]), shadow: true }) : s);
+            const lit = (s: Scene3D) => one.draw(shadows ? s.shadows().light({ type: "sun", intensity: 0.7, ...sunAt([2, 4, 1]), shadow: true }) : s);
             expect(most(await lit(scene(true, 1)), await lit(scene(false, 1))), `shadows ${shadows}`).toBe(0);
             // A plate that things stand out over is none.
             expect(most(await lit(scene(true, 0.7)), await lit(scene(false, 0.7)))).toBeGreaterThan(10);

@@ -43,7 +43,7 @@ describe('Text case', () => {
     });
 
     it('recases a derived figure too', () => {
-        const n = new NumberNode({ value: 1500, format: 'currency', currencySymbol: 'eur ', textCase: 'upper' });
+        const n = new NumberNode({ value: 1500, format: { type: 'currency', symbol: 'eur ' }, textCase: 'upper' });
         expect(drawn(n).text).toBe('EUR 1,500');
     });
 });
@@ -51,7 +51,7 @@ describe('Text case', () => {
 describe('Text decoration and vertical alignment', () => {
     it('hands both to the renderer, defaulting to none and centre', () => {
         const plain = drawn(new Text({ text: 'a' }));
-        expect(plain).toMatchObject({ textDecoration: 'none', verticalAlign: 'center' });
+        expect(plain).toMatchObject({ textDecoration: null, verticalAlign: 'center' });
         const set = drawn(new Text({ text: 'a', textDecoration: 'underline', verticalAlign: 'bottom' }));
         expect(set).toMatchObject({ textDecoration: 'underline', verticalAlign: 'bottom' });
     });

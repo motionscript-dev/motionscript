@@ -219,10 +219,22 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
     /// The number of the word it is, among `words`.
     #[inline(never)]
     pub fn choice(&mut self, key: &'static str, words: &[&'static str], default: Option<usize>) -> usize {
+        self.choice_in(key, words, default, false)
+    }
+
+    /// One of `words`, or the number after the last of them for `null`.
+    pub fn choice_or_null(&mut self, key: &'static str, words: &[&'static str], default: Option<usize>) -> usize {
+        self.choice_in(key, words, default, true)
+    }
+
+    fn choice_in(&mut self, key: &'static str, words: &[&'static str], default: Option<usize>, nullable: bool) -> usize {
+        // Once: reading a field adds it to the recipe's hash.
         let v = match (self.get(key), default) {
+            (Some(Json::Null), _) if nullable => words.len(),
             (Some(Json::Text(t)), _) if words.contains(&t.as_str()) => words.iter().position(|w| w == t).unwrap(),
             (Some(other), _) => {
-                self.fail(format!("`{key}` must be {}, but it is {}", quoted(words), other.kind()));
+                let none = if nullable { ", or null for none" } else { "" };
+                self.fail(format!("`{key}` must be {}{none}, but it is {}", quoted(words), other.kind()));
                 0
             }
             (None, Some(d)) => d,

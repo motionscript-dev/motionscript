@@ -29,7 +29,7 @@ function planes(): CompositionDocument {
     return comp(
         [
             node("bg", "rect", { width: "fill", height: "fill", fill: "#101418" }),
-            node("view", "canvas3d", { shadows: "off", width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, distance: 2.4, fov: 45, tone: "none" }, null, 1),
+            node("view", "canvas3d", { shadows: false, width: "fill", height: "fill", fill: [], orbit: 90, elevation: 0, distance: 2.4, fov: 45, tone: null }, null, 1),
             plane("late", -0.6, ["#ff0066", "#ffcc00"], 1 / FPS),
             plane("early", 0.6, ["#00ccff", "#3300ff"]),
         ] as never,
@@ -54,7 +54,7 @@ function twoScenes(): ProjectDocument {
     const plain = comp(
         [
             node("bg2", "rect", { width: "fill", height: "fill", fill: "#181018" }),
-            node("view2", "canvas3d", { shadows: "off", width: "fill", height: "fill", fill: [], orbit: 60, elevation: 20, distance: 4, fov: 45, tone: "none" }, null, 1),
+            node("view2", "canvas3d", { shadows: false, width: "fill", height: "fill", fill: [], orbit: 60, elevation: 20, distance: 4, fov: 45, tone: null }, null, 1),
             node("box", "box3d", { width: 1, height: 1, depth: 1, fill: "#33ddaa" }, "view2"),
         ] as never,
         [],
@@ -69,7 +69,7 @@ function twoScenes(): ProjectDocument {
 /** Two canvases side by side whose frames need different passes, or one of them alone. */
 function sideBySide(shown: Array<"left" | "right">): CompositionDocument {
     const canvas = (id: "left" | "right", x: number, props: Record<string, unknown>, ball: Record<string, unknown>) => shown.includes(id) ? [
-        node(id, "canvas3d", { shadows: "off", width: 48, height: 64, x, fill: [], orbit: 30, elevation: 20, distance: 4, fov: 45, ...props }, null, 1),
+        node(id, "canvas3d", { shadows: false, width: 48, height: 64, x, fill: [], orbit: 30, elevation: 20, distance: 4, fov: 45, ...props }, null, 1),
         node(`${id}-box`, "box3d", { width: 1.4, height: 1.4, depth: 1.4, fill: "#33ddaa" }, id),
         node(`${id}-ball`, "sphere3d", { radius: 0.6, z: 1.2, ...ball }, id),
     ] : [];
@@ -77,7 +77,7 @@ function sideBySide(shown: Array<"left" | "right">): CompositionDocument {
         [
             node("bg3", "rect", { width: "fill", height: "fill", fill: "#181018" }),
             ...canvas("left", -24, { indirect: true, post: Post.bloom({ strength: 0.6 }) }, { fill: "#ffffff", material: { glass: { thickness: 0 } }, roughness: 0.1 }),
-            ...canvas("right", 24, { tone: "none" }, { fill: "#ff8800" }),
+            ...canvas("right", 24, { tone: null }, { fill: "#ff8800" }),
         ] as never,
         [],
         1 / FPS,

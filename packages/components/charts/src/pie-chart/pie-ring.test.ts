@@ -51,7 +51,7 @@ function ring(props: Record<string, unknown> = {}, box = BOX, mounted = true): R
     ring: THEME.ring,
     label: THEME.label,
     centerStyle: THEME.center,
-    labelPlacement: "none",
+    labelPlacement: null,
     ...props,
   } as never)
   if (mounted) layOut(node, box)
@@ -167,7 +167,7 @@ describe("PieRing: the label gutters", () => {
   it("reserve a couple of pixels a side when nothing is on a leader", () => {
     expect(ring().labelGutters).toEqual({ left: 2, right: 2 })
     expect(ring({ labelPlacement: "inside", labelMode: "both" }).labelGutters).toEqual({ left: 2, right: 2 })
-    expect(ring({ labelPlacement: "outside", labelMode: "none" }).labelGutters).toEqual({ left: 2, right: 2 })
+    expect(ring({ labelPlacement: "outside", labelMode: null }).labelGutters).toEqual({ left: 2, right: 2 })
   })
 
   it("reserve room for the leader, the stub, the inset, the widest label and the padding, on the sides that have a leader", () => {
@@ -218,7 +218,7 @@ describe("PieRing: where a leader label goes", () => {
     expect(leadered().placements().map((p) => p.index).sort()).toEqual([0, 1, 2])
     expect(ring().placements()).toEqual([])
     expect(ring({ labelPlacement: "inside", labelMode: "percent" }).placements()).toEqual([])
-    expect(ring({ labelPlacement: "outside", labelMode: "none" }).placements()).toEqual([])
+    expect(ring({ labelPlacement: "outside", labelMode: null }).placements()).toEqual([])
   })
 
   it("has none for no slices, or a ring with no radius", () => {

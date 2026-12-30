@@ -53,7 +53,7 @@ export default {
 | `categoryField` | `string` | `''` | The column naming each slice, on its label and legend row |
 | `valueField` | `string` | `''` | The column sizing each slice. Negative and non-finite values count as `0` |
 | `style` | chart style | the default style | Colours, type, ring geometry, label placement and legend; see [Style](#style) |
-| `labelMode` | `'both' \| 'category' \| 'percent' \| 'none'` | `'percent'` | What a slice's label says. `'both'` is the category and the percentage on two lines |
+| `labelMode` | `'both' \| 'category' \| 'percent' \| null` | `'percent'` | What a slice's label says. `'both'` is the category and the percentage on two lines |
 | `gap` | `number` | `40` | Space between the ring and the legend, in px |
 | `centerLabel` | `string` | `''` | Text set in the ring's hole |
 | `centerCaption` | `string` | `''` | A smaller second line under `centerLabel` |
@@ -73,7 +73,7 @@ The pie chart draws the shared colour, text and legend groups
 | `innerRadius` | `0` | The hole as a fraction of the outer radius, `0` to `0.9`. `0` is a solid pie, about `0.6` a donut |
 | `sliceGap` | `3` | The channel between wedges, in px |
 | `sliceRadius` | `4` | Corner rounding of each wedge, in px |
-| `labelPlacement` | `'inside'` | `'inside'` the wedge, `'outside'` on a leader line, or `'none'`. Read once, when the node is built |
+| `labelPlacement` | `'inside'` | `'inside'` the wedge, `'outside'` on a leader line, or `null` for none. Read once, when the node is built |
 
 ```tsx
 // A donut with outside labels.

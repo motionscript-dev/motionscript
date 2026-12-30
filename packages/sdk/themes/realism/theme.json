@@ -273,7 +273,7 @@
           "curve": "linear",
           "dots": true,
           "dotSize": 16,
-          "area": "none",
+          "area": null,
           "swatch": "square"
         }
       }
@@ -347,10 +347,8 @@
       "name": "Stage",
       "usage": "The photo studio, for products and objects about 1 m high that stand on height 0: a large soft box left, a narrow one right, an 85 mm lens. Start at `target` [0, 0.5, 0], `orbit` 70, `elevation` 10, `distance` 7.",
       "props": {
-        "shadows": "high",
-        "fog": {
-          "type": "none"
-        },
+        "shadows": { "quality": "high" },
+        "fog": null,
         "post": [],
         "effects": [
           {
@@ -375,7 +373,7 @@
         },
         "lens": 85,
         "fStop": 2.8,
-        "tone": "neutral",
+        "tone": { "type": "neutral" },
         "environment": {
           "type": "studio",
           "intensity": 0.8
@@ -470,10 +468,8 @@
       "name": "Portrait",
       "usage": "A dark studio for heads, statues and anything that lives from its shadows: one high soft box, a warm edge from behind. Same framing as `stage`.",
       "props": {
-        "shadows": "high",
-        "fog": {
-          "type": "none"
-        },
+        "shadows": { "quality": "high" },
+        "fog": null,
         "post": [],
         "effects": [
           {
@@ -485,7 +481,7 @@
         "fill": "night",
         "lens": 85,
         "fStop": 2,
-        "tone": "neutral",
+        "tone": { "type": "neutral" },
         "exposure": 0.2,
         "environment": {
           "type": "studio",
@@ -534,10 +530,8 @@
       "name": "Daylight",
       "usage": "Outdoors by day, in real metres: a sun from the side and a sky that fills the shadows and shows in glass. Add a ground. Start at `elevation` 3, eye height.",
       "props": {
-        "shadows": "high",
-        "fog": {
-          "type": "none"
-        },
+        "shadows": { "quality": "high" },
+        "fog": null,
         "post": [],
         "effects": [
           {
@@ -547,7 +541,7 @@
           }
         ],
         "lens": 35,
-        "tone": "agx",
+        "tone": { "type": "agx" },
         "exposure": 0.25,
         "environment": {
           "type": "shader",
@@ -589,10 +583,8 @@
       "name": "Dusk",
       "usage": "Outdoors with the sun just above the horizon: long shadows, warm light, cool shade. Real metres.",
       "props": {
-        "shadows": "high",
-        "fog": {
-          "type": "none"
-        },
+        "shadows": { "quality": "high" },
+        "fog": null,
         "post": [
           {
             "type": "bloom",
@@ -607,7 +599,7 @@
           }
         ],
         "lens": 35,
-        "tone": "agx",
+        "tone": { "type": "agx" },
         "exposure": 0.7,
         "environment": {
           "type": "shader",
@@ -649,10 +641,8 @@
       "name": "Room",
       "usage": "Inside a closed room with a window in its left wall, in real metres. Move the soft box to just inside your window.",
       "props": {
-        "shadows": "high",
-        "fog": {
-          "type": "none"
-        },
+        "shadows": { "quality": "high" },
+        "fog": null,
         "post": [],
         "effects": [
           {
@@ -663,7 +653,7 @@
         ],
         "fill": "#C9DCF2",
         "lens": 24,
-        "tone": "neutral",
+        "tone": { "type": "neutral" },
         "indirect": {
           "reach": 1.5
         },
@@ -704,10 +694,8 @@
       "name": "Night",
       "usage": "A thing about 1 m high in the dark, lit by one warm lamp and a breath of cold light from a window. Move light 0 to where the lamp, flame or screen is.",
       "props": {
-        "shadows": "high",
-        "fog": {
-          "type": "none"
-        },
+        "shadows": { "quality": "high" },
+        "fog": null,
         "post": [
           {
             "type": "bloom",
@@ -724,7 +712,7 @@
         "fill": "night",
         "lens": 85,
         "fStop": 2,
-        "tone": "agx",
+        "tone": { "type": "agx" },
         "exposure": 0.5,
         "indirect": {
           "reach": 1

@@ -7,8 +7,8 @@ export default scene((stage) => {
     stage.set({ fill: 'bg' });
     stage.variable('at', 250);
     stage.add(el(Canvas3D, {
-        width: 960, height: 540, orbit: 90, elevation: 12, distance: 9, fov: 34, target: [0, 0.8, 0], shadows: 'high',
-        environment: { type: 'none' },
+        width: 960, height: 540, orbit: 90, elevation: 12, distance: 9, fov: 34, target: [0, 0.8, 0], shadows: { quality: 'high' },
+        environment: null,
         lights: [
             { type: 'sun', orbit: '=[at]' as never, elevation: 25, intensity: 1.6 },
             { type: 'sky', sky: '#bcd6f5', ground: '#8a8072', intensity: 0.12 },

@@ -86,7 +86,7 @@ function mirrored(degrees: number, up: number, aside: number, away: number, widt
 describe.skipIf(!adapter)("a soft box", { timeout: 600_000 }, () => {
     /** What a plate at the origin facing +z sends to a camera `degrees` off its normal. */
     const plate = (light: SoftBoxLight3D | SoftBoxLight3D[] | LampLight3D[], degrees: number, material: Partial<LitMaterial3D>) => {
-        const scene = new Scene3D().orthographic({ position: [Math.sin(rad(degrees)) * 9, 0, Math.cos(rad(degrees)) * 9], target: [0, 0, 0], frustumHeight: 0.001 }).tone({ mapping: "none" });
+        const scene = new Scene3D().orthographic({ position: [Math.sin(rad(degrees)) * 9, 0, Math.cos(rad(degrees)) * 9], target: [0, 0, 0], frustumHeight: 0.001 }).tone({ mapping: null });
         for (const l of [light].flat()) scene.light(l);
         return scene.draw(new Graphics3D().plane({ width: 1, height: 1, material: Mat.lit({ fill: "#ffffff", ...material }) }));
     };
@@ -188,7 +188,7 @@ const smoke = "fn medium(in: VolumeIn) -> Medium { return Medium(2.0, vec3f(0.8)
             volume: (g) => g.volume({ width: 1.6, height: 1.6, depth: 1.6, material: Mat.volume(smoke, {}) }),
         };
         for (const [name, thing] of Object.entries(things)) {
-            const scene = (light: Parameters<Scene3D["light"]>[0]) => new Scene3D().perspective({ position: [0, 0, 5], target: [0, 0, 0], fov: 30 }).tone({ mapping: "none" }).light(light).draw(thing(new Graphics3D()));
+            const scene = (light: Parameters<Scene3D["light"]>[0]) => new Scene3D().perspective({ position: [0, 0, 5], target: [0, 0, 0], fov: 30 }).tone({ mapping: null }).light(light).draw(thing(new Graphics3D()));
             const box = (await one.draw(scene({ type: "softBox", position: at, target: [0, 0, 0], width: 0.05, height: 0.05, intensity: 0.7, shadow: false }))).slice();
             const lamp = await one.draw(scene({ type: "lamp", position: at, intensity: 0.7 * away * away, shadow: false }));
             expect(Math.max(...lamp.filter((_, i) => i % 4 === 0)), name).toBeGreaterThan(20);

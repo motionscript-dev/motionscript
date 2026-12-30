@@ -5,7 +5,8 @@ import * as Corners from "@/components/modules/corners";
 import * as Flow from "@/components/modules/flow";
 import * as Paint from "@/components/modules/paint";
 import * as View3D from "@/components/modules/view3d";
-import type { Indirect3D, PostEffect3D, Shadows3D, ToneMapping3D } from "@/render3d/scene-settings";
+import type { Indirect3D, PostEffect3D, Shadows3D } from "@/render3d/scene-settings";
+import type { ToneData3D } from "@/render3d/tone";
 import type { RectProps } from "@/components/builtins/geometry/geometry";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { StageEnvironment3D } from "@/components/modules/environment3d";
@@ -40,14 +41,14 @@ export interface Canvas3DProps extends RectProps {
     maxPixelRatio: number;
     /** Multisample the 3D pass. Default true. */
     antialias: boolean;
-    /** Soft shadows from every light that casts them, at a quality: `"medium"` by default, `"off"` or `false` for none. */
+    /** Soft shadows from every light that casts them, on by default at medium quality: `{ quality: "high" }`, or `false` for none. */
     shadows: Shadows3D;
-    /** What stands near takes from the light all around, so that corners and creases darken, and what comes back off it in its own colour: a switch, or its `strength`, `reach` in metres and `bounce`. On by default, but off with `tone: "none"` and where nothing is drawn in real light. */
+    /** What stands near takes from the light all around, so that corners and creases darken, and what comes back off it in its own colour: a switch, or its `strength`, `reach` in metres and `bounce`. On by default, but off with `tone: null` and where nothing is drawn in real light. */
     indirect: Indirect3D;
     /** How surfaces answer light where a material says no `lighting` of its own: `Lighting.toon({ ramp })`, `Lighting.unlit()`. As the real thing while unset. */
     lighting: LightingData3D;
-    /** How light brighter than a screen is brought onto one. Default `"neutral"`; `"none"` shows colours as they are written and lit. */
-    tone: ToneMapping3D;
+    /** How light brighter than a screen is brought onto one. Default `Tone.neutral()`; `null` shows colours as they are written and lit. */
+    tone: ToneData3D | null;
     /** In stops: +1 is twice as bright, −1 half. Default 0. */
     exposure: number;
     /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.shader`, `Post.ssr` (reflections, shaded with the surfaces), and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */
@@ -80,10 +81,10 @@ export interface Canvas3DProps extends RectProps {
   target: Vector3Input;
   /** The lights, as a list of differently shaped items (ambient, sun, sky, lamp, spot, soft box). Default none, since the {@link environment} lights the scene. A child that adds a light (`ctx.light`) replaces them all. */
   lights: StageLight3D[];
-  /** The air: distance or thick fog, or a volume written in WGSL. Default clear. */
-  fog: StageFog3D;
-  /** The surroundings that light the scene and may show behind it: a photo studio, a panorama, a sky written in WGSL, or `{ type: "none" }`. Default the product studio, dimmed to a third where the scene has lights of its own. */
-  environment: StageEnvironment3D;
+  /** The air: `Fog.distance`, `Fog.thick`, or `Fog.volume` written in WGSL. Default `null`, clear. */
+  fog: StageFog3D | null;
+  /** The surroundings that light the scene and may show behind it: a photo studio, a panorama, a sky written in WGSL (`Env`), or `null` for nothing. Default the product studio, dimmed to a third where the scene has lights of its own. */
+  environment: StageEnvironment3D | null;
   /** What the scene stands on: invisible but for the shadows on it. `true` (the default) is at height 0, or under what reaches lower; a number is its height; `false` is none. */
   ground: boolean | number;
 

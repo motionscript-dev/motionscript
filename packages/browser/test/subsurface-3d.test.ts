@@ -15,7 +15,7 @@ afterEach(() => {
 
 const WAX = { subsurface: { color: "#ffb080", radius: 1 } };
 const VIEW = {
-    width: "fill", height: "fill", fill: "#000000", orbit: 90, elevation: 0, distance: 10, fov: 17, indirect: false, environment: { type: "none" },
+    width: "fill", height: "fill", fill: "#000000", orbit: 90, elevation: 0, distance: 10, fov: 17, indirect: false, environment: null,
     lights: [{ type: "sun", intensity: 2, orbit: 260, elevation: 20 }],
 };
 /**

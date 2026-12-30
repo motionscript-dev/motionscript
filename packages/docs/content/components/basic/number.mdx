@@ -21,17 +21,17 @@ export default {
 
     // "$1,299.99"
     { id: 'price', type: 'number', parentId: 'figures', layerOrder: 1,
-      props: { value: 1299.99, format: 'currency', fractionDigits: 2,
+      props: { value: 1299.99, format: { type: 'currency', fractionDigits: 2 },
         fontFamily: 'Inter', fontSize: 72, fill: '#6990DD' } },
 
     // "42.5%": percent scales by 100
     { id: 'share', type: 'number', parentId: 'figures', layerOrder: 2,
-      props: { value: 0.425, format: 'percent', fractionDigits: 1,
+      props: { value: 0.425, format: { type: 'percent', fractionDigits: 1 },
         fontFamily: 'Inter', fontSize: 72, fill: '#E8617C' } },
 
     // "72.4 kg": a pattern typed by hand
     { id: 'weight', type: 'number', parentId: 'figures', layerOrder: 3,
-      props: { value: 72.4, format: 'custom', customPattern: '#,##0.0 kg',
+      props: { value: 72.4, format: { type: 'pattern', pattern: '#,##0.0 kg' },
         fontFamily: 'Inter', fontSize: 72, fill: '#F5C26B' } },
   ],
 };
@@ -42,32 +42,30 @@ export default {
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `value` | `number` | `0` | The number to display. Animatable: tweening it counts |
-| `format` | `'number' \| 'currency' \| 'percent' \| 'custom'` | `'number'` | How the figure is written. See [Formats](#formats) |
-| `customPattern` | `string` | `''` | The pattern used when `format` is `'custom'`. See [Patterns](#patterns) |
-| `fractionDigits` | `number` | `0` | Decimal places, always exactly this many. Rounded and clamped to `0`–`10`. Ignored by `'custom'` |
-| `grouped` | `boolean` | `true` | Group digits in threes (`1,000` rather than `1000`). Ignored by `'custom'` |
-| `currencySymbol` | `string` | `'$'` | Printed before the figure when `format` is `'currency'` |
+| `format` | `NumberFormat` | `{ type: 'number' }` | How the figure is written. See [Formats](#formats) |
 
 `Number` shares every font and layout prop with [Text](/docs/components/basic/text): `fontFamily`, `fontSize`, `fontWeight`, `fontStyle`, `letterSpacing`, `lineHeight`, `textAlign`, `verticalAlign`, `textDecoration`, `textCase`, `minFontSize` and `variant`, with the same defaults and the same [font family](/docs/components/basic/text#font-family) rules. It takes [fills](/docs/attributes/fills), [strokes](/docs/attributes/strokes) and shadows like any shape. It has no `text`, and no `wrap`.
 
 ## Formats
 
-The four formats each compose one pattern from `fractionDigits`, `grouped` and `currencySymbol`, and hand it to the formatter:
+`format` is one of four, each with the settings it uses. In code, `Format` builds them:
 
-| `format` | Pattern it builds (`fractionDigits: 2`, `grouped: true`) | `1234.5` shows |
-|---|---|---|
-| `'number'` | `#,##0.00` | `1,234.50` |
-| `'currency'` | `'$'#,##0.00` | `$1,234.50` |
-| `'percent'` | `#,##0.00%` | `123,450.00%` |
-| `'custom'` | `customPattern`, as typed | |
+| `type` | In code | Settings (defaults) | `1234` shows |
+|---|---|---|---|
+| `'number'` | `Format.number()` | `fractionDigits` (`0`), `grouped` (`true`) | `1,234` |
+| `'currency'` | `Format.currency()` | `symbol` (`'$'`), `fractionDigits` (`0`), `grouped` (`true`) | `$1,234` |
+| `'percent'` | `Format.percent()` | `fractionDigits` (`0`), `grouped` (`true`) | `123,400%` |
+| `'pattern'` | `Format.pattern('#,##0.0 kg')` | `pattern`, as typed | `1,234.0 kg` |
 
-`'percent'` multiplies by 100, so a stored `0.42` reads `42%`. A value already in percent points wants a custom pattern with the sign quoted: `#,##0'%'`.
+`fractionDigits` is how many decimals there are, always exactly that many, from `0` to `10`. `grouped` groups digits in threes: `1,000` rather than `1000`.
 
-The currency symbol is quoted into the pattern, so a symbol containing `#`, `0`, `,`, `.` or `%` prints as text rather than being read as digits.
+`'percent'` multiplies by 100, so a stored `0.42` reads `42%`. A value already in percent points wants a pattern with the sign quoted: `#,##0'%'`.
+
+A currency's symbol is quoted into the pattern, so one containing `#`, `0`, `,`, `.` or `%` prints as text rather than being read as digits.
 
 ### Patterns
 
-`customPattern` uses the spreadsheet grammar, the same one chart axes use:
+A format's `pattern` uses the spreadsheet grammar, the same one chart axes use:
 
 | Pattern | Value | Shows |
 |---|---|---|
@@ -84,7 +82,7 @@ The currency symbol is quoted into the pattern, so a symbol containing `#`, `0`,
 - A `,` anywhere in the integer digits turns grouping on.
 - A bare `%` scales by 100 as well as printing. A quoted `'%'` only prints.
 - Anything else before or after the digits is printed as is. Quote it to be sure.
-- A blank custom pattern falls back to `#.#` (integers bare, anything else to one decimal), so the figure stays readable while it is being typed.
+- A blank pattern falls back to `#.#` (integers bare, anything else to one decimal), so the figure stays readable while it is being typed.
 
 ## Animating
 
@@ -95,7 +93,7 @@ export default {
   kind: 'composition',
   nodes: [
     { id: 'price', type: 'number', parentId: null, layerOrder: 0,
-      props: { value: 0, format: 'currency', fractionDigits: 2,
+      props: { value: 0, format: { type: 'currency', fractionDigits: 2 },
         fontFamily: 'Inter', fontSize: 120, fontWeight: 800, fill: 'white' } },
   ],
   commands: [
@@ -110,7 +108,7 @@ export default {
 |---|---|---|
 | `countTo` | `{ value }` | `value` |
 
-Because `fractionDigits` fixes the number of decimals, a counting figure never gains or drops a trailing digit as it crosses a whole number.
+Because a format's `fractionDigits` fixes the number of decimals, a counting figure never gains or drops a trailing digit as it crosses a whole number.
 
 ### Bound to a variable
 
@@ -126,12 +124,12 @@ export default {
 
     // t itself, to two decimals
     { id: 't-label', type: 'number', parentId: 'readout', layerOrder: 0,
-      props: { value: '=[t]', fractionDigits: 2,
+      props: { value: '=[t]', format: { type: 'number', fractionDigits: 2 },
         fontFamily: 'Inter', fontSize: 64, fill: 'white' } },
 
     // A formula of t: here t squared
     { id: 't-squared', type: 'number', parentId: 'readout', layerOrder: 1,
-      props: { value: '=[t]^2', fractionDigits: 2,
+      props: { value: '=[t]^2', format: { type: 'number', fractionDigits: 2 },
         fontFamily: 'Inter', fontSize: 64, fill: '#6990DD' } },
   ],
   commands: [
@@ -144,7 +142,7 @@ Bind the same variable into a [plot point](/docs/components/math/plot-point)'s `
 
 ## Notes
 
-- `Number` is a sibling of [Text](/docs/components/basic/text), not a kind of it. It has no `text` prop, no `append`/`prepend` and no wrapping: what it draws comes from `value` and the five format props alone.
+- `Number` is a sibling of [Text](/docs/components/basic/text), not a kind of it. It has no `text` prop, no `append`/`prepend` and no wrapping: what it draws comes from `value` and `format` alone.
 - The formatter does not use the host locale (`Intl.NumberFormat`), so the same document draws `1,234.50` on every machine. Grouping is always `,` and the decimal point always `.`.
 - A value that rounds to zero prints without a minus sign: `-0.001` at two decimals is `0.00`. A non-finite value (`NaN`, `Infinity`) prints nothing.
 - `start`/`end` reveal the glyphs, as on Text.

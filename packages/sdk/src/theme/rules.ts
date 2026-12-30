@@ -21,7 +21,7 @@ export interface ThemeRuleNode {
     /** A text's words. A node with `text` is a text. */
     text?: string;
     /** Its text style (`variant`); none is the style `roles.text` names. */
-    variant?: string;
+    variant?: string | null;
     /** Its node type, for `namedStyles`. */
     type?: string;
     /** Whether the theme's styles are for it: a shape, a stage, a solid or a component; not a text, a group or a sound. */
@@ -279,14 +279,14 @@ const RULES: { [K in ThemeRuleKind]: (ctx: Ctx, rule: RuleOf<K>) => void } = {
         const weights = new Set(collectWeights([...styles.values()].map((s) => [s.props, s.types])));
         const names = [...styles.keys()].map((id) => `"${id}"`).join(", ");
         for (const node of ctx.input.nodes) {
-            if (!node.styled || node.variant === "none") continue;
+            if (!node.styled || node.variant === null) continue;
             const style = node.variant === undefined ? undefined : styles.get(node.variant);
             if (!style) {
                 const start = node.type === undefined ? undefined : ctx.theme.components?.[node.type];
                 ctx.report(node.ref, {
                     path: `${node.ref}.props.variant`,
                     message: node.variant === undefined ? `${cap(label(ctx, node.ref))} names none of the theme's styles.` : `${cap(label(ctx, node.ref))} names the style "${node.variant}", which the theme has not.`,
-                    fix: start && styles.has(start) ? `Set "variant": "${start}".` : `Set "variant" to one of ${names}, or "none" for a node meant to have no style.`,
+                    fix: start && styles.has(start) ? `Set "variant": "${start}".` : `Set "variant" to one of ${names}, or to null for a node meant to have no style.`,
                 });
                 continue;
             }
@@ -365,7 +365,7 @@ function textColorOf(ctx: Ctx, style: string | undefined): string | undefined {
 
 /** The colour a node's named style, or the style its type starts from, gives it at `point`. Nothing for a solid: that is lit, and rarely fills its box. */
 function styleFillAt(ctx: Ctx, node: ThemeRuleNode | undefined, box: { x: number; y: number; width: number; height: number }, point: { x: number; y: number }): string | undefined {
-    if (!node?.styled || node.variant === "none" || node.type?.endsWith("3d")) return undefined;
+    if (!node?.styled || node.variant === null || node.type?.endsWith("3d")) return undefined;
     const id = node.variant ?? (node.type === undefined ? undefined : ctx.theme.components?.[node.type]);
     const style = ctx.theme.styles?.find((s) => s.id === id);
     const fill = (node.type === undefined ? undefined : style?.types?.[node.type]?.fill) ?? style?.props?.fill;

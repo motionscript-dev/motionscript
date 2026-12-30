@@ -58,7 +58,7 @@ describe("PieChart: style", () => {
   })
 
   it("builds no labels when placement is none, and the centre in its own text", () => {
-    const none = parts(chart({ style: { labelPlacement: "none" }, centerLabel: "9" })).ring
+    const none = parts(chart({ style: { labelPlacement: null }, centerLabel: "9" })).ring
     expect(none.children).toHaveLength(1)
     expect(fillOps.resolve(none.centerStyle.labelStyle.fill as never)).toEqual(fillOps.resolve("#f4f4f5"))
     expect(fillOps.resolve(none.centerStyle.captionStyle.fill as never)).toEqual(fillOps.resolve("#a1a1aa"))
@@ -76,7 +76,7 @@ describe("PieChart: style", () => {
   })
 
   it("builds no legend for none", () => {
-    const built = parts(chart({ style: { legend: "none" } }))
+    const built = parts(chart({ style: { legend: null } }))
     expect(built.legend).toBeNull()
     expect(built.row.children).toHaveLength(1)
   })

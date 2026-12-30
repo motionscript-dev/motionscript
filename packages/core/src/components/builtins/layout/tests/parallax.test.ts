@@ -117,7 +117,7 @@ describe('Parallax', () => {
         expect(node.scroll).toEqual({ x: 0, y: 0 });
         expect(node.farSpeed).toBe(0.1);
         expect(node.nearSpeed).toBe(1);
-        expect(node.wrap).toBe('none');
+        expect(node.wrap).toBeNull();
     });
 
     it('is offered by the builtins with scrollTo', () => {

@@ -61,7 +61,7 @@ interface Bars {
   readonly growth: number
   readonly dims: readonly number[]
   readonly enabled: boolean
-  readonly values: "none" | "end" | "inside"
+  readonly values: "end" | "inside" | null
   readonly valueStyle: TextStyle
   readonly finish?: FinishResolved | null
 }
@@ -131,7 +131,7 @@ export const ChartBars = component2d({
     /** Per-bar opacity by row index, how the category spotlight reaches one bar. Missing reads as 1. */
     dims: fresh<number[]>(() => []),
     /** Read as built: whether each bar prints its figure, and where. */
-    values: Types.custom<"none" | "end" | "inside">("none"),
+    values: Types.custom<"end" | "inside" | null>(null),
     valueStyle: Types.custom<TextStyle>({ fontSize: 24, fill: "white" }),
     /** The wholesale switch behind `showSeries`/`hideSeries`; off skips the bars and their figures. */
     enabled: true,
@@ -141,7 +141,7 @@ export const ChartBars = component2d({
   // One figure per bar, built once (the row count is fixed at construction)
   // and bound to the live geometry so it travels with its bar.
   children: (state) => {
-    if (state.values === "none") return []
+    if (state.values === null) return []
     return asParts(state.bars.map((_, i) => {
       const caption: Node2D = new Text({
         ...boundText(() => ({ ...state.valueStyle, ...(state.values === "inside" && (state.finish ? figureOn(state.finish, sizeOf(state.valueStyle)) : { fill: inkOn(state.fill) })) }), "figure"),

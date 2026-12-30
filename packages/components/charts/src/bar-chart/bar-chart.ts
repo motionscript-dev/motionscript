@@ -176,7 +176,7 @@ function seriesBars(s: BarState, index: number, plot: Size2D): BarGeometry[] {
   const n = s.data.length
   const slot = n > 0 ? across / n : 0
   const inner = slot * clamp(s.style.barWidth, 0, 1)
-  const stacked = s.stack !== "none"
+  const stacked = s.stack !== null
   let total = 0
   for (let i = 0; i < s.series.length; i++) total += weightAt(s, i)
   const unit = inner / (total > 0 ? total : 1)
@@ -193,7 +193,7 @@ function seriesBars(s: BarState, index: number, plot: Size2D): BarGeometry[] {
     const centre = slotAt(s, rowIndex, across)
     const offset = -inner / 2 + unit * before + (unit * weight) / 2
     let caption = ""
-    if (values !== "none" && span.value !== 0) {
+    if (values !== null && span.value !== 0) {
       if (!stacked || values === "inside" || s.stack === "percent") caption = valueLabel(s, domain, stacked ? span.value : num(row, series.field))
       else if (span.outer) caption = valueLabel(s, domain, span.to)
     }
@@ -271,7 +271,7 @@ export const BarChart = component2d({
     /** `vertical`: columns rise from a row of categories; `horizontal`: bars grow right from a column of them. */
     orientation: Types.oneOf(["vertical", "horizontal"] as const, { animatable: false }),
     /** `stacked`: each series sits on the sum of those before it; `percent`: every category reads as shares of 100. */
-    stack: Types.oneOf(["none", "stacked", "percent"] as const),
+    stack: Types.oneOf([null, "stacked", "percent"] as const),
     valueAxis: Types.custom<AxisDomainConfig>({}, { resolve: resolveAxisDomain, lerp: lerpAxisEntry }),
     categoryAxis: Types.custom<AxisDomainConfig>({}, { resolve: resolveAxisDomain, lerp: lerpAxisDomain }),
     /** What the chart's filled marks are laid on in, in place of flat colour. The plot, its lines and its text stay as they are. */
@@ -383,7 +383,7 @@ export const BarChart = component2d({
     )
 
     const legendAt = built.legend
-    const legend = legendAt !== "none"
+    const legend = legendAt !== null
       ? (new ChartLegend({
         series: state.series,
         swatches: () => state.series.map((s, i) => seriesFill(style(), s, i)),

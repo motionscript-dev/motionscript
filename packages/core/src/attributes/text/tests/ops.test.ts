@@ -119,7 +119,7 @@ describe('textOps.styleProps', () => {
 
 describe('textOps.applyCase', () => {
     it('leaves the text as typed for none', () => {
-        expect(textOps.applyCase('Hello World', 'none')).toBe('Hello World');
+        expect(textOps.applyCase('Hello World', null)).toBe('Hello World');
     });
 
     it('upper- and lowercases', () => {

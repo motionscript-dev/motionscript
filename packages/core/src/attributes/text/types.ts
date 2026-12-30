@@ -9,10 +9,10 @@ export type TextAlign = 'left' | 'right' | 'center' | 'justify' | 'start' | 'end
 /** Where a block shorter (or taller) than its box sits in it. */
 export type VerticalAlign = 'top' | 'center' | 'bottom';
 
-export type TextDecoration = 'none' | 'underline' | 'line-through';
+export type TextDecoration = 'underline' | 'line-through' | null;
 
 /** `'title'` capitalises the first letter of each word and leaves the rest as typed. */
-export type TextCase = 'none' | 'upper' | 'lower' | 'title';
+export type TextCase = 'upper' | 'lower' | 'title' | null;
 
 export type FontStyle = 'normal' | 'italic' | 'oblique';
 

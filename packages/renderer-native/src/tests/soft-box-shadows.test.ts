@@ -58,10 +58,10 @@ describe.skipIf(!adapter)("a soft box's shadow", { timeout: 600_000 }, () => {
     for (const [name, { panel, block }] of Object.entries(cases)) it(`${name} is as dark as it should be`, async () => {
         const one = lab(N);
         const scene = (shadow: boolean) => new Scene3D()
-            .orthographic({ position: [0, 5, 0.001], target: [0, 0, 0], frustumHeight: WIDE }).tone({ mapping: "none" }).shadows({ quality: "medium" })
+            .orthographic({ position: [0, 5, 0.001], target: [0, 0, 0], frustumHeight: WIDE }).tone({ mapping: null }).shadows({ quality: "medium" })
             .light({ type: "softBox", intensity: 0.35, shadow, ...panel })
             .draw(new Graphics3D().plane({ width: 8, height: 8, rotation: flat, material: matt("#ffffff") })
-                .box({ width: block.size[0], height: block.size[1], depth: block.size[2], position: block.at, material: matt("#000000"), shadow: "cast" }));
+                .box({ width: block.size[0], height: block.size[1], depth: block.size[2], position: block.at, material: matt("#000000"), shadow: { receive: false } }));
         const open = light(await one.draw(scene(false)));
         for (const [kind, got] of Object.entries({ preview: light(await one.draw(scene(true))), export: await exported(one, () => scene(true), 64) })) {
             const off: number[] = [], dark: [number[], number[]] = [[], []];
@@ -88,7 +88,7 @@ describe.skipIf(!adapter)("a soft box's shadow", { timeout: 600_000 }, () => {
         const g = new Graphics3D(), wall = matt("#d8d8d8");
         for (const [w, h, d, x, y, z] of [[5, 0.1, 7, 2.5, -0.05, 0.5], [0.1, 2.6, 7, -0.06, 1.3, 0.5], [5, 2.6, 0.1, 2.5, 1.3, -3], ...(partition ? [[5, 2.6, 0.1, 2.5, 1.3, 0.3]] : [])] as number[][])
             g.box({ width: w!, height: h!, depth: d!, position: [x!, y!, z!], material: wall });
-        return new Scene3D().orthographic({ position: [2.5, 10, 0.501], target: [2.5, 0, 0.5], frustumHeight: 7 }).tone({ mapping: "none" }).shadows({ quality: "medium" })
+        return new Scene3D().orthographic({ position: [2.5, 10, 0.501], target: [2.5, 0, 0.5], frustumHeight: 7 }).tone({ mapping: null }).shadows({ quality: "medium" })
             .light({ type: "softBox", intensity: 1.5, position: [0.03, 1.4, -1], target: [2, 1.4, -1], width: 1.2, height: 1.3 }).draw(g);
     };
     /** The brightest of the near room's floor, clear of its walls, of 255. */
@@ -115,7 +115,7 @@ describe.skipIf(!adapter)("a soft box's shadow", { timeout: 600_000 }, () => {
     it("begins where a thing touches the ground, under a wide one too", async () => {
         const one = lab(N);
         const scene = (shadow: boolean) => new Scene3D()
-            .orthographic({ position: [-6, 4, -3], target: [0, 0.15, 0], frustumHeight: 1.2 }).tone({ mapping: "none" }).shadows({ quality: "medium" })
+            .orthographic({ position: [-6, 4, -3], target: [0, 0.15, 0], frustumHeight: 1.2 }).tone({ mapping: null }).shadows({ quality: "medium" })
             .light({ type: "softBox", intensity: 0.8, position: [1.5, 1.2, 1], target: [0, 0.2, 0], width: 1, height: 1, shadow })
             .draw(new Graphics3D().plane({ width: 8, height: 8, rotation: flat, material: matt("#ffffff") }).box({ width: 0.4, height: 0.4, depth: 0.4, position: [0, 0.2, 0], material: matt("#404040") }));
         const real = await exported(one, () => scene(true), 64), px = light(await one.draw(scene(true)));
@@ -129,7 +129,7 @@ describe.skipIf(!adapter)("a soft box's shadow", { timeout: 600_000 }, () => {
         const one = lab(N);
         const seen: Float32Array[] = [];
         for (let i = 0; i < 24; i++) seen.push(light(await one.draw(new Scene3D()
-            .orthographic({ position: [0, 5, 3], target: [0, 0.2, 0], frustumHeight: 2.4 }).tone({ mapping: "none" }).shadows({ quality: "medium" })
+            .orthographic({ position: [0, 5, 3], target: [0, 0.2, 0], frustumHeight: 2.4 }).tone({ mapping: null }).shadows({ quality: "medium" })
             .light({ type: "softBox", intensity: 0.6, position: [-1.2, 1.2, 0.8], target: [0, 0.2, 0], width: 0.6, height: 0.6 })
             .draw(new Graphics3D().plane({ width: 6, height: 6, rotation: flat, material: matt("#ffffff") }).sphere({ radius: 0.3, segments: 48, position: [0, 0.31 - 0.002 * i, 0], material: matt("#808080") })))));
         const steps = seen.slice(1).map((a, k) => mean([...a].map((v, i) => Math.abs(v - seen[k]![i]!))));
@@ -140,7 +140,7 @@ describe.skipIf(!adapter)("a soft box's shadow", { timeout: 600_000 }, () => {
 
     // A plate over a floor, which it shades wide and softly, and a post that stands on it.
     const plate = (x = 0, box: Partial<SoftBoxLight3D> = {}) => new Scene3D()
-        .orthographic({ position: [0, 5, 3], target: [0, 0, 0], frustumHeight: 2.4 }).tone({ mapping: "none" }).shadows({ quality: "medium" })
+        .orthographic({ position: [0, 5, 3], target: [0, 0, 0], frustumHeight: 2.4 }).tone({ mapping: null }).shadows({ quality: "medium" })
         .light({ type: "softBox", intensity: 0.6, position: [-0.8, 1.4, 0.5], target: [0, 0.1, 0], width: 1, height: 1, ...box })
         .draw(new Graphics3D().plane({ width: 8, height: 8, rotation: flat, material: matt("#ffffff") }).box({ width: 0.5, height: 0.03, depth: 0.5, position: [x, 0.5, -0.3], material: matt("#000000") }).box({ width: 0.1, height: 0.3, depth: 0.1, position: [0.6, 0.15, 0.6], material: matt("#000000") }));
 
@@ -180,9 +180,9 @@ describe.skipIf(!adapter)("a soft box's shadow", { timeout: 600_000 }, () => {
         const one = lab(N);
         const own = Mat.shader("fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); let l = main_light(in); s.color = vec3f(0.0); s.emission = vec3f(l.shadow); return s; }");
         const scene = (box: Partial<SoftBoxLight3D> = {}) => new Scene3D()
-            .orthographic({ position: [0, 5, 0.001], target: [0, 0, 0], frustumHeight: WIDE }).tone({ mapping: "none" }).shadows({ quality: "medium" })
+            .orthographic({ position: [0, 5, 0.001], target: [0, 0, 0], frustumHeight: WIDE }).tone({ mapping: null }).shadows({ quality: "medium" })
             .light({ type: "softBox", intensity: 0.5, position: [-0.7, 0.7, 0.3], target: [0, 0.1, 0], width: 0.4, height: 0.4, ...box })
-            .draw(new Graphics3D().plane({ width: 8, height: 8, rotation: flat, material: own }).box({ width: 0.2, height: 0.3, depth: 0.2, position: [0, 0.15, 0], material: matt("#000000"), shadow: "cast" }));
+            .draw(new Graphics3D().plane({ width: 8, height: 8, rotation: flat, material: own }).box({ width: 0.2, height: 0.3, depth: 0.2, position: [0, 0.15, 0], material: matt("#000000"), shadow: { receive: false } }));
         const at = (px: ArrayLike<number>, x: number, z: number) => px[Math.floor((z / WIDE + 0.5) * N) * N + Math.floor((x / WIDE + 0.5) * N)]!;
         for (const px of [light(await one.draw(scene())), await exported(one, () => scene(), 16)]) {
             expect(at(px, -0.4, 0.4)).toBeGreaterThan(0.95);
@@ -196,7 +196,7 @@ describe.skipIf(!adapter)("a soft box's shadow", { timeout: 600_000 }, () => {
     it("says so where much of the box is in a wall, and draws no ground of its own beside a floor", async () => {
         const one = lab(N);
         const scene = (x: number, ground: boolean) => new Scene3D()
-            .perspective({ position: [6, 1.4, 5], target: [0, 1, 0], fov: 60 }).tone({ mapping: "none" }).shadows({ quality: "medium" }).environment(null)
+            .perspective({ position: [6, 1.4, 5], target: [0, 1, 0], fov: 60 }).tone({ mapping: null }).shadows({ quality: "medium" }).environment(null)
             .light({ type: "softBox", position: [x, 1.4, 0], target: [3, 0.4, 0], width: 1, height: 1.6 })
             .draw(new Graphics3D().box({ width: 5, height: 0.1, depth: 5, position: [2, -0.05, 0], material: matt("#ffffff") }).box({ width: 0.2, height: 2.5, depth: 5, position: [-0.4, 1.25, 0], material: matt("#ffffff") }))
             .ground(ground);

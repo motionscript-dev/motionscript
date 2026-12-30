@@ -22,7 +22,7 @@ export interface FinishDefinition {
     outline?: number;
 }
 
-/** One of the theme's finishes by name, that finish with some fields changed, one of its own, or `"none"`. */
+/** One of the theme's finishes by name, that finish with some fields changed, one of its own, or `null` for none. */
 export type Finish = string | (Partial<FinishDefinition> & { name?: string }) | null | undefined;
 
 export interface FinishResolved {
@@ -58,7 +58,7 @@ function named(name: string, theme: ThemeScope): FinishDefinition | undefined {
 }
 
 function resolve(value: Finish): FinishResolved | null {
-    if (value === null || value === undefined || value === "" || value === "none") return null;
+    if (value === null || value === undefined || value === "") return null;
     if (typeof value === "object" && isResolved(value)) return value;
     const theme = activeTheme();
     const name = typeof value === "string" ? value : value.name;

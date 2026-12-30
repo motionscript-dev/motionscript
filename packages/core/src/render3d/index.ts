@@ -78,7 +78,13 @@ export {
 export type { Vector3, Vector3Input, Euler3, EulerOrder, Quaternion } from "./vector3";
 
 export { shadowCasts, shadowReceives } from "./transform";
-export type { Transform3D, Shadow3D, Faces3D, Blend3D } from "./transform";
+/** @internal */ export { shadowIssue3D } from "./transform";
+export { Tone } from "./tone";
+/** @internal */ export { TONE_TYPES, toneOf } from "./tone";
+export type { ToneData3D, ToneType3D } from "./tone";
+/** @internal */ export { environmentData3D } from "./environment";
+export type { Environment3D, EnvironmentLook3D, ImageEnvironment3D, ShaderEnvironment3D, StudioEnvironment3D } from "./environment";
+export type { Transform3D, Shadow3D, ShadowParts3D, Faces3D, Blend3D } from "./transform";
 
 export { geometryBounds3D } from "./bounds3d";
 export type { Box3 } from "./bounds3d";
@@ -104,10 +110,13 @@ export type { FillPlacement3D, MaterialIssue3D, MaterialPlacement3D, ResolvedLit
 /** @internal */ export { changeMaterial3D, lerpMaterial3D, lerpParts3D, materialKindIssue3D, unknownInMaterial3D } from "./material-lit";
 /** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
 export { LAYER_STATES, MAX_MATERIAL_LAYERS } from "./material-layers";
+export { Mask, MASK_FIELDS, MASK_TYPES } from "./masks";
+/** @internal */ export { flatMask, writtenMask, type FlatMask3D, type LayerPattern3D, type LayerRegion3D } from "./masks";
+export type { FoldMask3D, Mask3D, MaskNoise3D, MaskType3D, NoiseMask3D, PictureMask3D, RegionMask3D, TopMask3D } from "./masks";
 export { checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-lit";
 /** @internal */ export { onFolds3D } from "./material-lit";
 export type {
-    MaterialLayer3D, MaterialLayerWhere3D, MaterialLayerPattern3D,
+    MaterialLayer3D,
     ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
 } from "./material-layers";
 export type {
@@ -143,7 +152,7 @@ export type {
 export { resolveIndirect3D, resolveShadows3D } from "./scene-settings";
 export type {
     FogData3D, EnvironmentData3D, Indirect3D, IndirectSettings3D, ShadowSettings3D, Shadows3D,
-    ToneSettings3D, ToneMapping3D, PostEffect3D,
+    ToneSettings3D, DistanceFog3D, ThickFog3D, VolumeFog3D, PostEffect3D,
 } from "./scene-settings";
 
 export type { Look3D } from "./looks";

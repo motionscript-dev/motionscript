@@ -177,7 +177,7 @@ export const ChartArea = component2d({
     /** Pixel y of the baseline. */
     baseline: 0,
     curve: curveEntry(),
-    area: Types.custom<"none" | "solid" | "gradient">("solid"),
+    area: Types.custom<"solid" | "gradient" | null>("solid"),
     /** The series colour; the area paints it at `areaOpacity`, a gradient fading it out towards the bottom. */
     fill: Types.custom<Fill, FillResolved[]>([], { resolve: fillOps.resolve, lerp: fillOps.lerp }),
     areaOpacity: 0.4,
@@ -191,7 +191,7 @@ export const ChartArea = component2d({
   render: (ctx, state) => {
     const pts = state.points
     const p = clamp(state.progress, 0, 1)
-    if (!state.enabled || state.area === "none" || pts.length < 2 || p <= 0 || state.fill.length === 0) return
+    if (!state.enabled || state.area === null || pts.length < 2 || p <= 0 || state.fill.length === 0) return
     const outlineAt = (progress: number) => {
       const top = traced(pts, state.curve, progress)
       if (top.length < 2) return []
@@ -236,7 +236,7 @@ function verticalSpan(points: readonly Vector2[]): Span {
  * `whole`. A gradient maps onto the bounds of the shape it fills, so its ends
  * are placed in `own`'s unit box (y-up) at `whole`'s top and bottom.
  */
-export function areaFill(colour: FillResolved[], area: "none" | "solid" | "gradient", opacity: number, whole: Span, own: Span): FillResolved[] {
+export function areaFill(colour: FillResolved[], area: "solid" | "gradient" | null, opacity: number, whole: Span, own: Span): FillResolved[] {
   const top = colour[colour.length - 1]
   if (area !== "gradient" || top?.type !== "solid" || !(own.top > own.bottom)) return fade(colour, opacity) as FillResolved[]
   const [r, g, b, a] = top.color

@@ -56,7 +56,7 @@ export default {
 | `categoryField` | `string` | `''` | The column captioning each slot |
 | `series` | `{ field, label?, fill?, enabled? }[]` | `[]` | One bar per entry in every slot: the column it plots, its legend caption (the column's name when left out), a paint override, and whether it shows at first |
 | `orientation` | `'vertical' \| 'horizontal'` | `'vertical'` | Columns rise from a row of categories, or bars grow right from a column of them. Read once, when the node is built |
-| `stack` | `'none' \| 'stacked' \| 'percent'` | `'none'` | `'none'` groups the series side by side; `'stacked'` stacks them into one bar per category; `'percent'` stacks them as shares of 100 |
+| `stack` | `'stacked' \| 'percent' \| null` | `null` | `null` groups the series side by side; `'stacked'` stacks them into one bar per category; `'percent'` stacks them as shares of 100 |
 | `valueAxis` | `{ label?, range?, ticks?, format? }` | `{}` | The value axis's domain. `range` defaults to the data's bounds, zero included, rounded out to tidy values; `ticks` to five across it. `format` also writes the figures on the bars |
 | `categoryAxis` | `{ label? }` | `{}` | Only `label` is read: a caption beside the category axis. The slots are the rows |
 | `style` | chart style | the default style | Colours, type, grid, bars, value labels and legend; see [Style](#style) |
@@ -76,15 +76,15 @@ The bar chart draws the shared colour, text, grid and legend groups (see
 | `barRadius` | `10` | Corner radius of a bar's far end, in px. Only a stack's outer end rounds |
 | `barWidth` | `0.7` | The share of its category slot a group of bars fills, `0.05` to `1`; the rest is the channel between categories |
 | `barGap` | `6` | Gap between grouped bars, in px. Ignored when stacked |
-| `values` | `'none'` | Print each bar's figure at its `'end'` or `'inside'` it. Read once, when the node is built |
+| `values` | `null` | Print each bar's figure at its `'end'` or `'inside'` it. Read once, when the node is built |
 
-`grid` is literal: it names the lines drawn, not an axis. A vertical bar chart's
-value ticks run horizontally, so the default `'horizontal'` suits it; a horizontal
-bar chart wants `grid: 'vertical'`.
+`horizontalGrid` and `verticalGrid` are literal: they name the lines drawn, not an
+axis. A vertical bar chart's value ticks run horizontally, so the default suits it; a
+horizontal bar chart wants a `verticalGrid`.
 
 ```tsx
 // Horizontal bars, ruled along the value axis.
-props: { orientation: 'horizontal', style: { grid: 'vertical', values: 'inside' } }
+props: { orientation: 'horizontal', style: { horizontalGrid: [], verticalGrid: { weight: 2, fill: 'white/15' }, values: 'inside' } }
 ```
 
 ## Commands

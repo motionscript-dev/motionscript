@@ -17,7 +17,7 @@ const glass = document([
 ]);
 // A stage with a casting soft box, whose wall glows alike all over and reaches past its edges.
 const stage = document([
-    { id: 'view', type: 'canvas3d', props: { width: WIDTH, height: HEIGHT, fill: '#000000', distance: 4, elevation: 0, environment: { type: 'none' }, indirect: false, lights: [softBox] } },
+    { id: 'view', type: 'canvas3d', props: { width: WIDTH, height: HEIGHT, fill: '#000000', distance: 4, elevation: 0, environment: null, indirect: false, lights: [softBox] } },
     { id: 'wall', type: 'box3d', parentId: 'view', props: { width: 60, height: 60, depth: 0.1, position: [0, 0, -3], fill: '#000000', emission: '#b9b9b9', roughness: 1 } },
 ]);
 

@@ -111,7 +111,7 @@ scrubbed to it, exported it, or played into it.
 | `playStart` | `number` | `0` | Seconds after the node appears before playback begins |
 | `trimStart` / `trimEnd` | `number` | – | Region of the source to play |
 | `speed` | `number` | `1` | Playback-rate multiplier |
-| `loop` | `'forward' \| 'reverse' \| 'none'` | `'none'` | Loop behaviour at `trimEnd` |
+| `loop` | `'forward' \| 'reverse' \| null` | `null` | Loop behaviour at `trimEnd` |
 | `duration` | `number` | trimmed length | Length of one loop cycle |
 
 `timestamp` is the time-remap knob: tween it to scrub the clip, or set it with

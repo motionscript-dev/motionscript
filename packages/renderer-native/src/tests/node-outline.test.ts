@@ -9,7 +9,7 @@ type Node = readonly [id: string, draw: Graphics3D];
 type Point = readonly [x: number, y: number];
 // 32 px to the metre, 3 m each way: straight on, so a box of 1 m is 32 px square about the middle.
 const drawn = (...nodes: Node[]) => nodes.reduce((scene, [key, draw]) => { scene.begin({ id: key } as never); scene.draw(draw); scene.end(); return scene; },
-    new Scene3D().orthographic({ position: [0, 0, 6], target: [0, 0, 0], frustumHeight: 3 }).tone({ mapping: "none" }).light({ type: "ambient", intensity: 1 }));
+    new Scene3D().orthographic({ position: [0, 0, 6], target: [0, 0, 0], frustumHeight: 3 }).tone({ mapping: null }).light({ type: "ambient", intensity: 1 }));
 const matt = (fill: string): LitMaterial3D => ({ fill, roughness: 1, environment: 0 });
 const box = (id: string, fill: string, size: number, at: [number, number, number] = [0, 0, 0], more: object = {}): Node => [id, new Graphics3D().mesh(Solid.box({ width: size, height: size, depth: size }), { material: matt(fill), position: at, ...more })];
 const pixel = (px: Uint8Array, ...[x, y]: Point) => [...px.subarray((y * SIZE + x) * 4, (y * SIZE + x) * 4 + 4)] as number[];

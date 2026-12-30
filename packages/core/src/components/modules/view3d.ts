@@ -7,7 +7,8 @@ import { gridGeometry3D, type Grid3DOptions } from "@/components/builtins/three/
 import type { BufferGeometry3D } from "@/render3d/geometry";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { LENS_DEFAULTS, resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
-import { resolveShadows3D, type Shadows3D, type ToneMapping3D } from "@/render3d/scene-settings";
+import { isShadows3D, resolveShadows3D, type Shadows3D } from "@/render3d/scene-settings";
+import { toneOf, type ToneData3D } from "@/render3d/tone";
 import { withStage } from "@/render3d/stage";
 import { Scene3D } from "@/render3d/scene3d";
 import type { Canvas3DFillResolved } from "@/attributes/shape/fill/implementations/canvas3d";
@@ -32,7 +33,7 @@ export { stageRig } from "@/components/modules/lights3d";
 export { LIGHT_DEFAULTS as STAGE_LIGHT_DEFAULTS, LIGHT_TYPES as STAGE_LIGHT_TYPES } from "@/render3d/light";
 export { STAGE_POST_DEFAULTS, STAGE_POST_TYPES } from "@/components/modules/post3d";
 export { STAGE_REMOVED as removed } from "@/components/modules/stage-kinds3d";
-import { choice, optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
+import { optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
 
 /**
  * A viewport onto its 3D children, and everything scene-wide about them: the
@@ -47,13 +48,6 @@ import { choice, optionalNumber, optionalVector3 } from "@/components/modules/th
 
 function color3D(initial: Color): Type<Color, NormalizedColor> {
     return Types.custom<Color, NormalizedColor>(initial, { resolve: resolveColor3D, lerp: lerpColor3D });
-}
-
-/** A quality by its name where it is one, so a host reads `true` as the quality it is; `false` stays false. */
-function namedShadows(value: Shadows3D): Shadows3D {
-    if (value === true) return "medium";
-    if (typeof value !== "object" || value === null || value.enabled === false) return value;
-    return Object.keys(value).every((key) => key === "quality" || key === "enabled") ? value.quality ?? "medium" : value;
 }
 
 export const state = {
@@ -94,12 +88,14 @@ export const state = {
     gridFadeColor: color3D("#0b0d12"),
     maxPixelRatio: Types.custom(2),
     antialias: Types.custom(true),
-    shadows: choice<Shadows3D>("medium", ["off", "low", "medium", "high"], namedShadows),
+    /** On, off, or on at a `quality`. */
+    shadows: Types.custom<Shadows3D>(true, { kind: "shadows3d", resolve: (value) => (value !== null && isShadows3D(value) ? value : value !== null) }),
     /** How surfaces answer light, unless one says its own: as the real thing while unset. */
     lighting: lightingEntry(),
     /** What stands near takes from the light all around, and what comes back off it. */
     indirect: indirectEntry(),
-    tone: choice<ToneMapping3D | undefined>(undefined, ["neutral", "agx", "aces", "reinhard", "cineon", "linear", "none"]),
+    /** How light brighter than a screen is brought onto one: `Tone.neutral()` while unset, `null` for light as it is. */
+    tone: Types.custom<ToneData3D | null | undefined>(undefined, { kind: "tone3d", resolve: toneOf }),
     /** In stops: +1 is twice as bright. */
     exposure: Types.number(0, { min: -10, max: 10, step: 0.25 }),
     post: postEntry(),
@@ -185,7 +181,7 @@ export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Parti
     if (s.lighting) scene.lighting(s.lighting);
     standOn(scene, s);
     // Said to have none, too: a clip may draw the same things with them.
-    if (!scene.shadowSettings()) scene.shadows({ enabled: false });
+    if (!scene.shadowSettings()) scene.shadows(false);
     extend?.(scene);
     if (sky && scene.environmentDescriptor() === null) scene.environment(sky);
     if (air && scene.fogDescriptor() === null) scene.fog(air);
@@ -198,7 +194,7 @@ export function load(loader: Loader, extend?: (scene: Scene3D) => void, s: Parti
 function standOn(scene: Scene3D, s: Partial<Pick<ViewState, "post" | "shadows" | "indirect" | "tone" | "ground">>): void {
     const post = postData(s.post);
     if (post.length > 0) scene.post(post);
-    const shadows = resolveShadows3D(s.shadows ?? "medium");
+    const shadows = resolveShadows3D(s.shadows ?? true);
     if (shadows) scene.shadows(shadows);
     scene.indirect(indirectOf(s.indirect, s.tone, scene.isEmpty() ? undefined : scene));
     scene.ground(s.ground ?? true);
@@ -237,7 +233,7 @@ function build(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => 
     else if (own.shadow === undefined && lit.cast > 0) scene.environment({ ...own, shadow: 1 - lit.cast });
     if (scene.fogDescriptor() === null) scene.fog(fogData(s.fog, looksAt(scene.cameraDescriptor()) ?? s.distance) ?? null);
     const fog = scene.fogDescriptor();
-    if (fog && fog.color === undefined && fog.shader === undefined) {
+    if (fog && fog.type !== "volume" && fog.color === undefined) {
         const base = firstSolid(s.fill);
         if (base !== undefined) scene.fog({ ...fog, color: base });
     }

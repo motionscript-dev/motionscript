@@ -68,7 +68,7 @@ export function bars(id, rows, marked, { colors = ['primary', 'accent'], style, 
         variant: 'shape', categoryField: 'name', stack: 'stacked',
         data: rows.map(([name, value], i) => ({ name, rest: i === marked ? null : value, marked: i === marked ? value : null })),
         series: [{ field: 'rest', fill: colors[0] }, { field: 'marked', fill: colors[1] }],
-        style: { legend: 'none', showYAxis: false, ...style }, ...props,
+        style: { legend: null, showYAxis: false, ...style }, ...props,
     });
 }
 

@@ -23,8 +23,8 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
     beforeAll(() => { one = lab(N); });
     afterAll(() => one.free());
 
-    const from = (position: V3, target: V3 = [0, 0, 0], fov = 45) => new Scene3D().perspective({ position, target, fov, near: 0.05, far: 20_000 }).tone({ mapping: "none" });
-    const above = (height: number, width: number) => new Scene3D().orthographic({ position: [0, height, 0], target: [0, 0, 0], up: [0, 0, -1], frustumHeight: width, near: 0.01, far: 50 } as never).tone({ mapping: "none" });
+    const from = (position: V3, target: V3 = [0, 0, 0], fov = 45) => new Scene3D().perspective({ position, target, fov, near: 0.05, far: 20_000 }).tone({ mapping: null });
+    const above = (height: number, width: number) => new Scene3D().orthographic({ position: [0, height, 0], target: [0, 0, 0], up: [0, 0, -1], frustumHeight: width, near: 0.01, far: 50 } as never).tone({ mapping: null });
     const stage = () => new Graphics3D().plane({ width: 20, height: 20, rotation: flat, material: white }).box({ width: 0.6, height: 1, depth: 0.6, position: [0, 0.5, 0], material: white });
     const messages = () => one.issues().map((i) => i.message);
     /** Pixels that are at least 40 darker in `a` than in `b`. */
@@ -177,7 +177,7 @@ describe.skipIf(!adapter)("what casts a shadow", { timeout: 180_000 }, () => {
         expect(darker(casts, none)).toBeGreaterThan(200);
         for (const wrong of [{ softness: 0.5 }, "yes", 1]) {
             expect(most(casts, await one.draw(scene(wrong, true)))).toBe(0);
-            expect(messages().join()).toMatch(/A mesh's `shadow` is true, false, "cast" or "receive"/);
+            expect(messages().join()).toMatch(/A mesh's `shadow`: it is true, false or `\{ cast, receive \}`/);
         }
         for (const wrong of ["receive", "false", 1]) {
             expect(most(casts, await one.draw(scene(undefined, wrong)))).toBe(0);
@@ -258,7 +258,7 @@ describe.skipIf(!adapter)("a wide light's shadow", { timeout: 180_000 }, () => {
             .box({ width: 2.4, height: 0.08, depth: 1.4, position: [0, 1.04, 0], material: white }).sphere({ radius: 0.3, position: [0, 1.38, 0], material: white });
         for (const x of [-1.1, 1.1]) for (const z of [-0.6, 0.6]) g.box({ width: 0.06, height: 1, depth: 0.06, position: [x, 0.5, z], material: white });
         for (const quality of ["medium", "high"] as const) {
-            const scene = () => new Scene3D().perspective({ position: [0, 3, 6.5], target: [0, 0.4, 0], fov: 42 }).tone({ mapping: "none" }).shadows({ quality })
+            const scene = () => new Scene3D().perspective({ position: [0, 3, 6.5], target: [0, 0.4, 0], fov: 42 }).tone({ mapping: null }).shadows({ quality })
                 .light({ type: "spot", intensity: 0.136, angle: 55, size: 0.5, penumbra: 0.2, shadow: true, target: [0, 0, 0], position: [2, 3, 1] }).draw(g);
             const right = await exported(one, size, scene, 64), drawn = await one.draw(scene());
             // Lit where nothing of the light is seen from: right along the edges one pixel is, and next to none two pixels in.
@@ -279,7 +279,7 @@ describe.skipIf(!adapter)("a wide light's shadow", { timeout: 180_000 }, () => {
         const size = 480, one = lab(size);
         for (const width of [0.5, 1, 1.5]) {
             // Dim enough that no white is cut off.
-            const scene = (shadow: boolean) => new Scene3D().orthographic({ position: [-1, 1, 0], target: [-1, 0, 0], up: [0, 0, -1], frustumHeight: 6, near: 0.01, far: 5 } as never).tone({ mapping: "none" }).shadows()
+            const scene = (shadow: boolean) => new Scene3D().orthographic({ position: [-1, 1, 0], target: [-1, 0, 0], up: [0, 0, -1], frustumHeight: 6, near: 0.01, far: 5 } as never).tone({ mapping: null }).shadows()
                 .light(put({ ...lamp, size: width, shadow } as LightData3D, [2, 3, 1]))
                 .draw(new Graphics3D().plane({ width: 30, height: 30, rotation: flat, material: white }).box({ width: 2.4, height: 0.02, depth: 1.4, position: [0, 1.04, 0], material: white }));
             const lit = Float32Array.from(await one.draw(scene(false))).filter((_, i) => i % 4 === 0).map(linear);

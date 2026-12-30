@@ -2,8 +2,8 @@ import { component3d, Env, Solid, Graphics3D, Mat, type MaterialLayer3D, Types }
 import { curvedProfile, profile, rod } from './realism-parts';
 
 const WEAR: MaterialLayer3D[] = [
-    { where: 'creases', width: 0.06, strength: 0.8, material: { fill: '#3d342b', roughness: 0.95 } },
-    { where: 'edges', width: 0.03, spread: 0.4, height: -0.0004, material: { fill: '#a3a29e', metalness: 1, roughness: 0.4 } },
+    { mask: { type: 'creases', width: 0.06 }, strength: 0.8, material: { fill: '#3d342b', roughness: 0.95 } },
+    { mask: { type: 'edges', width: 0.03, spread: 0.4 }, height: -0.0004, material: { fill: '#a3a29e', metalness: 1, roughness: 0.4 } },
 ];
 
 /** Polished metal, brushed metal, glass and glossy plastic on a table. */

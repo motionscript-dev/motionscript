@@ -465,8 +465,8 @@ pub fn recipe(family: u32, seed: u64) -> String {
             put("cut", joined("subtract", &["bead".into(), "hole".into()]));
             let path: Vec<String> = (0..3 + r.below(3)).map(|_| point(r, 1.5)).collect();
             let (smooth, closed) = (r.below(2) == 0, r.below(2) == 0);
-            let align = ["upright", "path", "none"][r.below(3) as usize];
-            put("chain", format!(r#""op":"along","of":"cut","points":[{}],"count":{},"smooth":{smooth},"closed":{closed},"align":"{align}""#, path.join(","), 2 + r.below(8)));
+            let align = [r#""upright""#, r#""path""#, "null"][r.below(3) as usize];
+            put("chain", format!(r#""op":"along","of":"cut","points":[{}],"count":{},"smooth":{smooth},"closed":{closed},"align":{align}"#, path.join(","), 2 + r.below(8)));
             put("extra", any_shape(r, 1.0));
             put("root", joined(OPS[r.below(4) as usize], &["extra".into(), "chain".into()]));
         }
@@ -639,7 +639,7 @@ const KINDS: [Kind; 36] = [
     (
         "along",
         r#""of":"ab","points":[[0,0,0],[4,0,0],[4,3,1]],"count":7"#,
-        &[r#""smooth":true"#, r#""closed":true"#, r#""align":"path""#, r#""align":"none""#, r#""join":false"#],
+        &[r#""smooth":true"#, r#""closed":true"#, r#""align":"path""#, r#""align":null"#, r#""join":false"#],
     ),
     (
         "bevel",

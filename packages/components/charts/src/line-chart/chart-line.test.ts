@@ -198,7 +198,7 @@ describe("ChartArea", () => {
   })
 
   it("draws nothing for area: none, or with nothing traced", () => {
-    expect(draw(area({ area: "none" }), BOX).drawn).toHaveLength(0)
+    expect(draw(area({ area: null }), BOX).drawn).toHaveLength(0)
     expect(draw(area({ progress: 0 }), BOX).drawn).toHaveLength(0)
   })
 

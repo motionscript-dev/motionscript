@@ -58,6 +58,7 @@ export {
     documentFormatVersion,
     migrateDocument,
     migrateNodeProps,
+    currentNodeStyle,
     missingNodeOf,
     // Not a singleton: what a document can name is a property of the registry compiling it.
     Registry,
@@ -243,9 +244,11 @@ export { Text, NumberNode, DefaultTextStyle } from '../components/builtins/text/
 export type {
     TextProps,
     NumberProps,
-    NumberFormat,
     DefaultTextStyleProps,
 } from '../components/builtins/text/text';
+// How a number is written.
+export { Format } from '../components/builtins/text/number-pattern';
+export type { CurrencyFormat, NumberFormat, PatternFormat, PercentFormat, PlainFormat } from '../components/builtins/text/number-pattern';
 export { textOps, letterOps } from '../attributes';
 // How a flat colour becomes a surface, in 2D (`finishFill`) and on a mesh a component shades itself (`finishWgsl`).
 export { finishOps, finishFill } from '../attributes';
@@ -323,6 +326,8 @@ export {
     Geo,
     Mat,
     Lighting,
+    Mask,
+    Tone,
     Tex,
     Env,
     Fog,
@@ -384,6 +389,8 @@ export type {
     Quaternion,
     Transform3D,
     Shadow3D,
+    ShadowParts3D,
+    ToneData3D,
     Faces3D,
     Blend3D,
     LightingData3D,
@@ -431,8 +438,14 @@ export type {
     MaterialCommon3D,
     MaterialLayer3D,
     LayerMaterial3D,
-    MaterialLayerWhere3D,
-    MaterialLayerPattern3D,
+    Mask3D,
+    MaskNoise3D,
+    MaskType3D,
+    RegionMask3D,
+    TopMask3D,
+    FoldMask3D,
+    NoiseMask3D,
+    PictureMask3D,
     CheckedMaterialLayers3D,
     ResolvedMaterialLayer3D,
     SurfaceMaterial3D,
@@ -459,7 +472,13 @@ export type {
     Lens3D,
     CameraData3D,
     FogData3D,
-    EnvironmentData3D,
+    DistanceFog3D,
+    ThickFog3D,
+    VolumeFog3D,
+    Environment3D,
+    StudioEnvironment3D,
+    ImageEnvironment3D,
+    ShaderEnvironment3D,
     StudioData3D,
     StudioLayout3D,
     StudioOptions3D,
@@ -468,7 +487,6 @@ export type {
     ShadowSettings3D,
     Indirect3D,
     IndirectSettings3D,
-    ToneMapping3D,
     ToneSettings3D,
     PostEffect3D,
     ShaderInputs3D,

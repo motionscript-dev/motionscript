@@ -130,7 +130,7 @@ describe("LineChart commands", () => {
   })
 
   it("runs every command on a chart with no legend and no axes", () => {
-    const bare = { style: { legend: "none", showXAxis: false, showYAxis: false } }
+    const bare = { style: { legend: null, showXAxis: false, showYAxis: false } }
     for (const key of ["enter", "showSeries", "hideSeries", "spotlightSeries"]) {
       expect(run(chart(bare), key, { seriesIndex: 0 }).duration).toBe(1)
     }
@@ -209,7 +209,7 @@ describe("LineChart.enter: the finished chart at rest, armed on its first frame"
   })
 
   it("moves nothing in a chart that has no legend", () => {
-    const node = chart({ style: { legend: "none" } })
+    const node = chart({ style: { legend: null } })
     expect(() => entering(node)).not.toThrow()
     expect(parts(node)).toMatchObject({ legend: null, progress: [0, 0] })
   })
@@ -541,8 +541,8 @@ describe("LineChart: style", () => {
     expect(style.family).toBe("chart")
     expect(Object.keys(style.presets)).toContain("paper")
     expect(style.properties.curve).toMatchObject({ group: "marks", default: "smooth" })
-    expect(style.properties.area).toMatchObject({ group: "marks", default: "none" })
-    expect(style.properties.values).toMatchObject({ group: "labels", default: "none" })
+    expect(style.properties.area).toMatchObject({ group: "marks", default: null })
+    expect(style.properties.values).toMatchObject({ group: "labels", default: null })
     expect(style.properties.legend).toMatchObject({ group: "legend", default: "bottom" })
     expect(style.properties.barCornerRadius).toBeUndefined()
   })
@@ -551,7 +551,7 @@ describe("LineChart: style", () => {
     const props = registry.describe("lineChart")!.properties!
     expect(props.theme).toBeUndefined()
     expect(props.showLegend).toBeUndefined()
-    expect(props.stack).toMatchObject({ kind: "enum", default: "none" })
+    expect(props.stack).toMatchObject({ kind: "enum", default: null })
   })
 
   it("tweens the stroke and the palette with to({ style })", () => {
@@ -581,7 +581,7 @@ describe("LineChart: style", () => {
   })
 
   it("puts the legend where the style says, or builds none", () => {
-    expect(partOf(chart({ style: { legend: "none" } }), ChartLegend)).toBeUndefined()
+    expect(partOf(chart({ style: { legend: null } }), ChartLegend)).toBeUndefined()
     expect(partOf(chart({ style: { legend: "right" } }), ChartLegend)!.flow).toBe("vertical")
     const legendY = (legend: string) => {
       const node = chart({ style: { legend } })
