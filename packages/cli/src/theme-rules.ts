@@ -41,7 +41,7 @@ function ruleNode(clip: Clip, node: DocNode, index: number, styled: (node: DocNo
         styled: styled(node),
         props,
         ...(typeof props.text === 'string' && { text: props.text }),
-        ...(typeof props.variant === 'string' && { variant: props.variant }),
+        ...((typeof props.variant === 'string' || props.variant === null) && { variant: props.variant }),
         ...(typeof props.fontFamily === 'string' && { fontFamily: props.fontFamily }),
         ...(typeof props.fill === 'string' && { fill: props.fill }),
         paints,
