@@ -24,8 +24,8 @@ export interface ProgramHost {
 
 export const NONE = 0xffffffff;
 
-/** What a picture lacks where a shader of this kind isn't drawn: without a sky, an air or a last pass over it the objects are still there. */
-export const shaderLacks = (scope: string): RenderIssue["lacks"] => (scope === "sky" || scope === "post" || scope === "air" ? "detail" : "object");
+/** What a picture lacks where a shader of this kind isn't drawn: without a sky, an air, a lighting or a last pass over it the objects are still there. */
+export const shaderLacks = (scope: string): RenderIssue["lacks"] => (["sky", "post", "air", "lighting"].includes(scope) ? "detail" : "object");
 
 type InputTexture = Texture3D | GpuTextureRef3D;
 
@@ -288,8 +288,8 @@ export class ShaderWriter {
         return !this.host || this.compiled(scope, packShader(s), at) !== null;
     }
 
-    /** A shader as a draw uses it. */
-    shader(scope: ShaderScope, s: ShaderSource3D, at: ShaderScope3D): void {
+    /** A shader as a draw uses it, and its program. */
+    shader(scope: ShaderScope, s: ShaderSource3D, at: ShaderScope3D): UserProgram | null {
         const p = this.compiled(scope, packShader(s), at);
         this.w.u(p ? p.id : NONE);
         // Only what reads the clock carries it: a scene redraws when its words change.
@@ -300,6 +300,7 @@ export class ShaderWriter {
         for (const t of textures) this.textureUse(t, at);
         this.w.u(buffers.length);
         for (const b of buffers) this.ref(b, at);
+        return p;
     }
 
     /** Every program the scene drew with, what each reads before it. */
@@ -384,6 +385,11 @@ export class ShaderWriter {
         this.w.u(pass.indirect === undefined ? NONE : place(pass.indirect));
         this.w.u(pass.depth ? 1 : 0);
     }
+}
+
+/** Whether it is a surface that leaves light to the renderer: one with a `fn surface` (`IS_LIT` in crates/render3d/src/programs.rs). */
+export function isLitSurface(p: UserProgram): boolean {
+    return ((p.report.uses ?? 0) & 32) !== 0;
 }
 
 /** `USES_TIME` (crates/render3d/src/programs.rs). */

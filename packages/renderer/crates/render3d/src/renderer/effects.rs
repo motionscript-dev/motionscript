@@ -52,14 +52,14 @@ impl Renderer3D {
                 size: [reach, 0.0, 0.0, 0.0],
             };
             let (buf, at) = self.full_uniforms(program, shader, engine_bytes(&engine));
-            let Some(group) = self.user_group(program, shader, &buf, ENGINE_SIZE, &self.no_order) else { return };
+            let Some(group) = self.user_group(program, &[(shader, 0)], &buf, ENGINE_SIZE, &self.no_order) else { return };
             let Some(pipeline) = self.user_pipe(program, Stage::Post) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, &self.shared.no_layers);
             let mut pass = enc.over(label, &p.views[1 - *cur], false);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &read, &[]);
             pass.set_bind_group(1, &self.draw_group, &[0]);
-            pass.set_bind_group(2, &self.user_map_groups[&NO_MAPS], &[]);
+            pass.set_bind_group(2, &self.user_map_group(NO_MAPS, OWN_SLOTS), &[]);
             pass.set_bind_group(3, &group, &at);
             pass.draw(0..3, 0..1);
             drop(pass);

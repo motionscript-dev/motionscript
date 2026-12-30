@@ -106,6 +106,8 @@ Mat.shader(source, { glass: { thickness: 0.3 } })
 
 Glass is tinted by the colour `fn surface` returns, and bends what the scene has behind it: it shows the background and other solid things, not other glass. A shader with `fn shade` draws neither.
 
+What a `fn surface` does with light is the scene's `lighting`, or the material's own, where that is [a shader too](./looks).
+
 Two more options go with them. `mirror: true` draws the scene reflected in the mesh's own plane, one plane per scene. `reach` is how far `vertex` may move a point, which keeps a displaced mesh from being culled and its shadow whole. The [common material fields](./materials#common-fields) work as they do on any material.
 
 ## Skies

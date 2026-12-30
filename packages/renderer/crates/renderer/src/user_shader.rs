@@ -779,7 +779,7 @@ fn checkable(wgsl: &str) -> std::borrow::Cow<'_, str> {
     if !wgsl.contains("fn ms_fs_main(") || wgsl.contains("fn ms_fs_post(") {
         return wgsl.into();
     }
-    ms_render3d::trimmed::checkable(wgsl, AUTHORS, &["ms_vs_main", "ms_fs_main"]).into()
+    ms_render3d::trimmed::checkable(wgsl, AUTHORS, &["ms_vs_main", "ms_fs_main", "ms_own_here", "ms_own_respond", "ms_own_bounce", "ms_own_lighting"]).into()
 }
 
 /// A compile result as the JSON `validate_shader` returns.

@@ -46,14 +46,17 @@ fn at_slot(all: vec4<f32>, slot: i32, one: f32) -> vec4<f32> {
     return select(all, vec4<f32>(one), vec4<i32>(slot) == vec4<i32>(0, 1, 2, 3));
 }
 
-// How much of the environment's light on a white surface the studio's panels no longer send there.
+// How much of the environment's light on a white surface the studio's panels no longer send there; all of theirs, where an author
+// answers for each.
 fn studio_shade(n: vec3<f32>, on: bool) -> vec3<f32> {
     var gone = vec3<f32>(0.0);
     let first = u32(frame.tone.w);
     for (var i = first; i < first + u32(frame.places.w); i = i + 1u) {
         let light = frame.lights[i];
         let slot = i32(light.info.y);
-        if (SHADOWS && on && slot >= 0) {
+        if (RESPONDS) {
+            gone = gone + light.color.rgb * saturate(dot(n, light.position.xyz));
+        } else if (SHADOWS && on && slot >= 0) {
             gone = gone + light.color.rgb * (saturate(dot(n, light.position.xyz)) * (1.0 - seen_by[slot]));
         }
     }

@@ -45,7 +45,7 @@ export interface Canvas3DProps extends RectProps {
     shadows: Shadows3D;
     /** What stands near takes from the light all around, so that corners and creases darken, and what comes back off it in its own colour: a switch, or its `strength`, `reach` in metres and `bounce`. On by default, but off with `tone: null` and where nothing is drawn in real light. */
     indirect: Indirect3D;
-    /** How surfaces answer light where a material says no `lighting` of its own: `Lighting.toon({ ramp })`, `Lighting.unlit()`. As the real thing while unset. */
+    /** How surfaces answer light where a material says no `lighting` of its own: `Lighting.toon({ ramp })`, `Lighting.unlit()`, `Lighting.shader(SOURCE)`. As the real thing while unset. */
     lighting: LightingData3D;
     /** How light brighter than a screen is brought onto one. Default `Tone.neutral()`; `null` shows colours as they are written and lit. */
     tone: ToneData3D | null;

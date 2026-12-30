@@ -30,7 +30,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 27;
+export const VERSION = 28;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -681,7 +681,7 @@ export function encodeScene3D(
     const glass: NonNullable<MaterialContext["glass"]> = { any: false }, lighting = scene.lightingDescriptor();
     const root: ShaderScope3D = { node: "", time: scene.elapsed ?? 0 };
     const at: ShaderScope3D[] = [root];
-    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, lighting, report, glass, here: (t) => isHere(t, host) });
+    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, lighting, root, report, glass, here: (t) => isHere(t, host) });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
     let within: NodeScope = { node: "", above: null, names: new Set(), solid: false, unknown: false, depth: 0, drew: [] };

@@ -2,6 +2,7 @@
 //! keeps, with the passes that fill them ([`GpuPrograms`]). A simulation's state at a step is the replay of every step
 //! from its start, so it depends only on what the scene says; checkpoints bound how much of that a seek repeats.
 
+use crate::parts::{self, joined, Part};
 use crate::trimmed::{trimmed, Modules};
 use crate::scene::{GpuProgramDesc, Over, PassDesc, PassInput, ResourceDesc, ResourceRef};
 use std::cell::RefCell;
@@ -17,6 +18,10 @@ pub const HAS_VERTEX: u32 = 16;
 pub const IS_LIT: u32 = 32;
 /// It may leave out some of what it covers.
 pub const DISCARDS: u32 = 64;
+/// Steps of a material's light it answers for: what the surface sends back of one light, of the light from all around, and of all of it.
+pub const RESPONDS: u32 = 128;
+pub const BOUNCES: u32 = 256;
+pub const RELIGHTS: u32 = 512;
 
 pub const KIND_SURFACE: u32 = 2;
 pub const KIND_SKY: u32 = 3;
@@ -27,6 +32,8 @@ pub const KIND_KERNEL: u32 = 7;
 pub const KIND_DRAW: u32 = 8;
 pub const KIND_VOLUME: u32 = 9;
 pub const KIND_AIR: u32 = 10;
+// 11 is a brush.
+pub const KIND_LIGHTING: u32 = 12;
 
 pub const FORMATS: [&str; 4] = ["rgba16float", "r32float", "rgba32float", "rgba8unorm"];
 
@@ -113,6 +120,10 @@ pub struct Program3D {
     compute: RefCell<Option<Rc<wgpu::ComputePipeline>>>,
     /// Render pipelines by the renderer's own key (its `u64`).
     pipelines: RefCell<HashMap<u64, Made>>,
+    /// What scripts past its first bind, in the order it was made with them.
+    pub(crate) parts: Vec<Part>,
+    /// It with other scripts, by which; they are kept with it, so that none of another takes the place of one that is gone.
+    with: RefCell<Vec<(Vec<Rc<Program3D>>, Rc<Program3D>)>>,
 }
 
 /// The programs a device's scenes draw with, by the id the host gave them.
@@ -128,6 +139,25 @@ pub(crate) fn module_of(device: &wgpu::Device, label: &str, wgsl: std::borrow::C
 
 impl Program3D {
     pub fn new(device: &wgpu::Device, source: ProgramSource) -> Program3D {
+        Program3D::of(device, source, Vec::new())
+    }
+
+    /// It with `rest` in it, too (`parts.rs`).
+    pub(crate) fn with(self: &Rc<Program3D>, device: &wgpu::Device, rest: Vec<Rc<Program3D>>) -> Rc<Program3D> {
+        if rest.is_empty() {
+            return self.clone();
+        }
+        let same = |others: &[Rc<Program3D>]| others.len() == rest.len() && others.iter().zip(&rest).all(|(a, b)| Rc::ptr_eq(a, b));
+        if let Some((_, made)) = self.with.borrow().iter().find(|(others, _)| same(others)) {
+            return made.clone();
+        }
+        let (source, parts) = joined(&self.source, &rest.iter().map(|r| &r.source).collect::<Vec<_>>());
+        let made = Rc::new(Program3D::of(device, source, parts));
+        self.with.borrow_mut().push((rest, made.clone()));
+        made
+    }
+
+    fn of(device: &wgpu::Device, source: ProgramSource, parts: Vec<Part>) -> Program3D {
         let compute = matches!(source.kind, KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL);
         let visibility = if compute { wgpu::ShaderStages::COMPUTE } else { wgpu::ShaderStages::VERTEX_FRAGMENT };
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
@@ -149,10 +179,13 @@ impl Program3D {
             )),
             KIND_ELEMENT => entries.push(storage(2, false)),
             // Instances in sorted order (`g3.particles`).
-            KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR => entries.push(storage(30, true)),
+            KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING => entries.push(storage(30, true)),
             _ => {}
         }
-        for b in &source.bindings {
+        for part in &parts {
+            entries.push(entry(part.params, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }));
+        }
+        for b in source.bindings.iter().chain(parts.iter().flat_map(|p| &p.bindings)) {
             entries.push(match b.kind {
                 BindingKind::Texture { three_d, filterable } => entry(
                     b.binding,
@@ -179,7 +212,7 @@ impl Program3D {
             });
         }
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("user-3d"), entries: &entries });
-        let made = Program3D { source, modules: Default::default(), layout, compute: RefCell::new(None), pipelines: Default::default() };
+        let made = Program3D { source, modules: Default::default(), layout, compute: RefCell::new(None), pipelines: Default::default(), parts, with: Default::default() };
         // Whole, so that what the GPU says of any of it is heard here. A page has asked for that itself (`user-shaders.ts`).
         if !cfg!(target_arch = "wasm32") {
             made.module(device, &[], &[]);
@@ -192,7 +225,9 @@ impl Program3D {
         self.modules.get(told, entries, || {
             let mut wgsl = std::borrow::Cow::from(&self.source.wgsl);
             if !entries.is_empty() {
-                wgsl = trimmed(&wgsl, told, entries).into();
+                let answered = parts::told(self.source.uses).map(|(name, on)| (format!("ms_{name}"), on));
+                let told: Vec<(&str, bool)> = told.iter().copied().chain(answered.iter().map(|(name, on)| (name.as_str(), *on))).collect();
+                wgsl = trimmed(&wgsl, &told, entries).into();
             }
             // Naga works a stage's overrides out itself natively, and loses what a call is given when a constant behind a `let` is
             // part of it (`InvalidCall … NotInScope`).
@@ -201,6 +236,17 @@ impl Program3D {
             }
             module_of(device, "user-3d", wgsl)
         })
+    }
+
+    /// Whether a stage has room for its textures beside `others`.
+    pub(crate) fn fits(&self, device: &wgpu::Device, others: u32) -> Result<(), String> {
+        let all = self.source.bindings.iter().chain(self.parts.iter().flat_map(|p| &p.bindings));
+        let own = all.filter(|b| matches!(b.kind, BindingKind::Texture { .. })).count() as u32;
+        let most = device.limits().max_sampled_textures_per_shader_stage;
+        if own + others <= most {
+            return Ok(());
+        }
+        Err(format!("the shaders of a material read {own} textures, and beside its own pictures and the frame's there is room for {} here: read fewer, or put some together in one", most.saturating_sub(others)))
     }
 
     /// The pipeline kept under `key`, made on first use.
@@ -240,6 +286,7 @@ impl Program3D {
             KIND_DRAW => "draw",
             KIND_VOLUME => "volume",
             KIND_AIR => "air",
+            KIND_LIGHTING => "lighting",
             _ => "surface",
         };
         let why = why.split_whitespace().collect::<Vec<_>>().join(" ");

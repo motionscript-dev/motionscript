@@ -131,13 +131,14 @@ impl Renderer3D {
 
     /// Draws `it` as what is `asked` of it.
     pub(super) fn draw_told(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told) {
-        match it.user {
+        match it.user.filter(|_| it.own) {
             Some(u) => {
                 let Some(d) = &f.users[u] else { return };
-                let Some(pipeline) = self.user_pipe(&d.program, Stage::Told(asked, asked.key(it.pipe, false))) else { return };
+                let key = asked.key(it.pipe, false);
+                let Some(pipeline) = self.user_pipe(&d.program, Stage::Told(asked, key)) else { return };
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
-                pass.set_bind_group(2, &self.user_map_groups[&it.maps], &[]);
+                pass.set_bind_group(2, &self.user_map_group(it.maps, key.slots()), &[]);
             }
             None => {
                 let Some(pipeline) = self.pipe(Program::Told(asked, asked.key(it.pipe, true))) else { return };
@@ -257,9 +258,7 @@ impl Renderer3D {
             *flags = *flags & 0xff | (made.len() as u32) << 8;
         }
         self.upload(&draws, &[]);
-        for it in draws.items() {
-            self.map_group(it.maps, it.user.is_some());
-        }
+        self.map_groups_of(&draws);
 
         // The pixels asked about fill the target.
         let reach = reach.min(PICKED_ROW / 8 / 2 - 1);

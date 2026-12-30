@@ -20,8 +20,8 @@ export type {
 /** @internal */ export type { ScatterPlan3D, ScatterStancePlan3D } from "./scatter";
 
 export { Env, Fog, Geo, Mat, Post, Tex } from "./builders";
-export { Lighting } from "./lighting";
-export type { LightingData3D, RealisticLighting3D, ToonLighting3D, UnlitLighting3D } from "./lighting";
+export { Lighting, lightingIssue3D, lightingOf } from "./lighting";
+export type { LightingData3D, RealisticLighting3D, ShaderLighting3D, StageShaderLighting3D, ToonLighting3D, UnlitLighting3D } from "./lighting";
 export type { SurfaceOptions3D } from "./builders";
 
 export { lerpStudio3D, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, STUDIO_PANEL_DEFAULTS, studioData3D, studioPanel3D } from "./studio";

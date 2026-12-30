@@ -2,7 +2,7 @@ import { isColorString, type Color } from "@/attributes/shape/fill/color/parser"
 import { colorOps } from "@/attributes/shape/fill/lerp";
 import { didYouMean } from "@/util/nearest-word";
 import { isGradientFill3D, lerpFill3D, resolveFill3D, type Fill3D, type ResolvedFill3D } from "./fill3d";
-import { lightingIssue3D, lightingOf, REALISTIC, type LightingData3D } from "./lighting";
+import { lerpLighting3D, lightingIssue3D, lightingOf, REALISTIC, type LightingData3D } from "./lighting";
 import type { FillSpan3D, LayerMaterial3D, LitMaterial3D, Material3D, MaterialOptions3D } from "./material";
 import { checkLayers, drawsOnFolds, lerpLayers, liesOnFolds, type CheckedMaterialLayers3D, type LayerMaterials, type MaterialLayer3D, type ResolvedMaterialLayer3D } from "./material-layers";
 import { masksOf } from "./masks";
@@ -137,6 +137,7 @@ export function lerpMaterial3D<T extends Material3D | undefined>(from: T, to: T,
         if (isGroup(key)) out[key] = lerpGroup(key, a[key], b[key], t);
         else if (key === "layers") out[key] = lerpMaterialLayers3D(a[key] as never, b[key] as never, t);
         else if (key === "fill") out[key] = lerpFill3D((a[key] ?? "#ffffff") as Fill3D, (b[key] ?? "#ffffff") as Fill3D, t);
+        else if (key === "lighting") out[key] = lerpLighting3D(lightingOf(a[key]), lightingOf(b[key]), t);
         else if (key === "metalness") out[key] = lerpField(FIELDS[key], a[key] ?? unsaidMetalness(a.maps), b[key] ?? unsaidMetalness(b.maps), t);
         else out[key] = lerpFields(FIELDS, { [key]: a[key] }, { [key]: b[key] }, t)[key];
     }
@@ -368,7 +369,7 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
     if (wrong) issue("lighting", `\`lighting\`: ${wrong}`);
     const lighting = lightingOf(m.lighting) ?? REALISTIC;
     const mapped = (key: string) => maps[key] !== undefined && maps[key] !== null && maps[key] !== "";
-    if (lighting.type !== "realistic") {
+    if (lighting.type === "toon" || lighting.type === "unlit") {
         const unused = UNDRAWN[lighting.type].filter((path) => {
             const [key, inside] = path.split(".");
             return inside === undefined ? m[key] !== undefined : isObject(m[key]) && m[key][inside] !== undefined;

@@ -1,0 +1,74 @@
+---
+sidebar_position: 10
+---
+
+# Looks
+
+A look is what a picture does with light: a drawing hatches its shadows, a print has two inks, clay glows at its edges. You write it in WGSL, as a [shader](./shaders), and only the part that is yours: the rest of the renderer keeps working around it.
+
+## Lighting
+
+`Lighting.shader` says how surfaces answer light. Give it to the stage for the whole scene, or to a material for that one:
+
+```ts
+import { Canvas3D, Lighting } from '@motionscript/sdk/v1';
+
+const SOFT = `
+struct Params { shade: vec3f }
+
+fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f {
+  let facing = dot(s.normal, l.direction) * 0.5 + 0.5;
+  return s.color * mix(u.shade, vec3f(1.0), facing * l.shadow) * l.color;
+}`;
+
+Canvas3D({ lighting: Lighting.shader(SOFT, { uniforms: { shade: [0.1, 0.1, 0.4] } }) });
+Sphere3D({ fill: 'coral', lighting: Lighting.shader(SOFT, { uniforms: { shade: [0.4, 0.1, 0.1] } }) });
+```
+
+The functions you write say which step is yours. What you leave out stays as in real light:
+
+| Write | What it answers | |
+|---|---|---|
+| `fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f` | What goes back to the camera of one light. Asked for each light, and the answers are added | instead of the diffuse light and highlight |
+| `fn bounce(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f` | What goes back of the light from all around: the environment, the even lights, what bounces off nearby things | instead of soft fill and reflections |
+| `fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f` | Everything, in one answer. For a look that needs the sum of the light, as bands or hatching do | instead of both |
+
+All answers are linear light: `1` is the white of the page.
+
+- **`in`** is the place: `world`, `local`, `normal` (of the shape), `view`, `uv`, `screen`, `pixel`, `time` and the rest of [`SurfaceIn`](./shaders#surfaces).
+- **`s`** is what the surface is there, pictures, noise and layers worked out: `color`, `alpha`, `normal` (with its relief), `roughness`, `metalness`, `emission`.
+- **`l`** is the light at this place: `direction` (towards it), `color` (what a white surface that faces it sends back) and `shadow` (`0` in full shadow to `1` in none). `l.color * l.shadow` is what arrives. Nothing has been taken off for a surface that faces away.
+- **`around`** is what a white matt surface sends back of the light all around, with what stands near already taken off it. `s.color * around` is the plain answer.
+
+In `fn lighting` the lights are yours to walk:
+
+```ts
+const BANDS = `
+struct Params { bands: f32 }
+
+fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f {
+  var sum = around;
+  for (var i = 0u; i < light_count(); i++) {
+    let l = light_here(i);
+    sum += l.color * l.shadow * max(dot(s.normal, l.direction), 0.0);
+  }
+  let bright = dot(sum, vec3f(0.2126, 0.7152, 0.0722));
+  return s.color * (floor(bright * u.bands) + 0.5) / u.bands;
+}`;
+```
+
+A soft box counts as one light, that shines from its middle, and so does each panel of a studio.
+
+### What stays the renderer's
+
+Shadows, pictures, noise, layers, relief, glass, emission, fog and tone mapping are there without a word from you. A `coat` and a `sheen` lie over what you answer and take their share of the light. A surface written with [`Mat.shader`](./shaders#surfaces) and `fn surface` is lit by it too; one with `fn shade` has its colour already.
+
+Only what is written is replaced, and only where it is used: a scene without a script draws as it always did.
+
+### Animate it
+
+Put what changes in `uniforms`. They blend from one value to the next in a tween, and nothing is compiled again. Two lightings of different source change at the end of a tween.
+
+### When it is wrong
+
+A lighting that does not compile is reported with its line and what to do, and the scene is lit as real light would light it. While one compiles, the frame waits: no other look is ever shown in its place.

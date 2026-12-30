@@ -345,7 +345,7 @@ impl Renderer3D {
         let Some(program) = programs.get(&shader.program) else { return false };
         let engine: [f32; 8] = [shader.time, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let (buf, at) = self.full_uniforms(program, shader, bytemuck::cast_slice(&engine));
-        let Some(group) = self.user_group(program, shader, &buf, 32, &self.no_order) else { return false };
+        let Some(group) = self.user_group(program, &[(shader, 0)], &buf, 32, &self.no_order) else { return false };
         let Some(pipeline) = self.user_pipe(program, Stage::Sky) else { return false };
         let mut pass = enc.over("r3d-sky", target, false);
         pass.set_pipeline(&pipeline);

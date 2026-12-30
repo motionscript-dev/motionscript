@@ -120,6 +120,9 @@ impl Switches {
     }
 }
 
+/// The pictures every material of an author's shader binds.
+pub(super) const OWN_SLOTS: u16 = 1 << S_COLOR | 1 << S_RAMP;
+
 /// The pass a pipeline draws in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Into {
@@ -220,6 +223,12 @@ impl PipeKey {
         Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, copies: shape.copies }
     }
 
+    /// The pictures it binds in an author's shader (bits by slot), which has its own beside them: a stage reads sixteen at most.
+    pub(super) fn slots(&self) -> u16 {
+        let of = |on: bool, slots: &[usize]| if on { slots.iter().map(|s| 1 << s).sum() } else { 0 };
+        OWN_SLOTS | of(self.mapped, &[S_NORMAL, S_ORM, S_EMISSION, S_FINISH]) | of(self.moved, &[S_HEIGHT]) | of(self.rich, &[S_COVER_COLOR, S_COVER_DATA])
+    }
+
     /// Without what only the scene's own light asks.
     pub(super) fn unlit(self) -> PipeKey {
         PipeKey { lit: false, toon: false, ground: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, ..self }
@@ -254,6 +263,11 @@ impl PipeKey {
     pub(super) fn through(self) -> PipeKey {
         PipeKey { into: Into::Through, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, stacked: false, rich: false, worn: false, scatter: false, ..self.unlit() }
     }
+}
+
+/// `told`, and that no script answers for anything.
+fn unscripted<'a>(told: &[(&'a str, bool)]) -> Vec<(&'a str, bool)> {
+    told.iter().copied().chain(crate::parts::told(0)).collect()
 }
 
 impl Shared3D {
@@ -325,7 +339,7 @@ impl Shared3D {
     }
 
     pub(super) fn mesh_module(&self, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
-        self.modules.get(told, entries, || self.telling("r3d-mesh", trimmed(crate::hooks::MESH_WGSL, told, entries)))
+        self.modules.get(told, entries, || self.telling("r3d-mesh", trimmed(crate::hooks::MESH_WGSL, &unscripted(told), entries)))
     }
 
     /// What draws `key` as what is `asked` of it: opaque.
@@ -393,7 +407,7 @@ impl Shared3D {
 
     fn telling_module(&self, asked: Told, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
         let (made, label, source): (_, _, fn() -> String) = if asked.plain() { (&self.id_modules, "r3d-ids", crate::hooks::identified) } else { (&self.traced_modules, "r3d-traced", crate::hooks::traced) };
-        made.get(told, entries, || self.telling(label, trimmed(&source(), told, entries)))
+        made.get(told, entries, || self.telling(label, trimmed(&source(), &unscripted(told), entries)))
     }
 
     pub(super) fn make_shadow_pipeline(&self, shape: VertexShape) -> wgpu::RenderPipeline {
@@ -445,7 +459,8 @@ mod tests {
         let of = |line: &str| line.strip_prefix("override ").map(|l| l.split(':').next().unwrap().to_string());
         let mut switches: Vec<String> = crate::hooks::MESH_WGSL.lines().filter_map(of).collect();
         assert!(crate::hooks::MESH_WGSL.lines().filter(|l| l.starts_with("override ")).all(|l| !l.contains('=')), "one has a default");
-        let mut told = Switches::colour(MESH_SHAPE).told("").map(|t| t.0).to_vec();
+        let told = Switches::colour(MESH_SHAPE).told("");
+        let mut told: Vec<&str> = unscripted(&told.each_ref().map(|t| (t.0.as_str(), t.1))).iter().map(|t| t.0).collect();
         switches.sort();
         told.sort();
         assert_eq!(switches, told);

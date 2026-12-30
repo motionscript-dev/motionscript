@@ -245,12 +245,13 @@ Sphere3D({ radius: 1, fill: '#15161a', roughness: 0.12, film: { thickness: 450, 
 | `Lighting.realistic()` | As the real thing. The default |
 | `Lighting.toon({ ramp })` | In flat bands: two, or the ones in `ramp`, a picture from dark on the left to bright on the right |
 | `Lighting.unlit()` | Its own colour, whatever the light. Screens, overlays, anything that is its own light source |
+| `Lighting.shader(SOURCE, { uniforms })` | As you write it in WGSL: hatching, a two-colour print, clay. See [Looks](./looks) |
 
 ```ts
 Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', lighting: Lighting.unlit() })
 ```
 
-On the stage it is [the whole scene's](./scene#lighting), and a material that says its own keeps it. In a document it is `{ "type": "toon", "ramp": "bands.png" }`.
+On the stage it is [the whole scene's](./scene#lighting), and a material that says its own keeps it. In a document it is `{ "type": "toon", "ramp": "bands.png" }`, or `{ "type": "shader", "source": "…", "uniforms": { … } }`.
 
 `flat: true` shades each triangle by itself, as facets.
 

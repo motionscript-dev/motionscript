@@ -76,7 +76,7 @@ describe('Graphics3D', () => {
     it('leaves out what other engines have, naming what to write', () => {
         expect(new Graphics3D().box({ unlit: true, width: 2, normalMap: 'n.png' } as never).ops()[0]).toMatchObject({
             geometry: Solid.box({ width: 2 }),
-            strays: { unlit: 'A mesh has no `unlit`: how a mesh answers light is its `lighting`: `Lighting.unlit()`, or `Lighting.toon({ ramp })`.', normalMap: 'A mesh has no `normalMap`: it is now `material: { maps: { normal } }`.' },
+            strays: { unlit: 'A mesh has no `unlit`: how a mesh answers light is its `lighting`: `Lighting.unlit()`, `Lighting.toon({ ramp })` or `Lighting.shader(SOURCE)`.', normalMap: 'A mesh has no `normalMap`: it is now `material: { maps: { normal } }`.' },
         });
         expect(() => (Mat as unknown as { physical(): void }).physical()).toThrow('Mat.lit(');
         expect(Object.keys(Mat)).not.toContain('physical');

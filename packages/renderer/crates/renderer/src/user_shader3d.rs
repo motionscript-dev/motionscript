@@ -5,6 +5,7 @@
 
 use crate::user_shader::{declared_names, declares, mentions, prefixed};
 use ms_render3d::hooks::{self, Fragment};
+use ms_render3d::parts::{OWN, handed};
 pub use ms_render3d::programs::*;
 
 const API: &str = include_str!("shaders/surface_api.part.txt");
@@ -31,9 +32,10 @@ fn to_world(local: vec3f) -> vec3f {
 "),
 ];
 
-fn spaces(source: &str) -> String {
+/// Those of `functions` that `source` calls, but for its own.
+fn called(functions: &[(&str, &str)], source: &str) -> String {
     let own = declared_names(source);
-    SPACES.iter().filter(|(n, _)| mentions(source, n) && !own.iter().any(|o| o == n)).map(|(_, body)| *body).collect()
+    functions.iter().filter(|(n, _)| mentions(source, n) && !own.iter().any(|o| o == n)).map(|(_, body)| *body).collect()
 }
 
 /// One declared input, in binding order.
@@ -216,14 +218,73 @@ pub fn surface_api() -> &'static str {
 /// A GPU program's clock.
 const CLOCK: &str = "struct ms_Clock { time: f32, dt: f32, index: u32, seed: f32, over: vec3u }\n@group(0) @binding(1) var<uniform> clock: ms_Clock;\n";
 
-const SURFACE_BRIDGE: &str = "fn ms_user_instance_of(ii: u32) -> u32 {
+const INSTANCES: &str = "fn ms_user_instance_of(ii: u32) -> u32 {
     let i = ii - ms_engine.first_instance;
     if (ms_engine.size.w > 0.5) {
         return ms_order[i].y;
     }
     return i;
 }
-fn ms_user_vertex(raw: ms_VsIn, ii: u32, vi: u32) -> ms_VsIn {
+";
+
+/// Where a fragment is, for a `source` that asks for no more than it names: what a vertex hands on for nothing takes a place from
+/// what the material needs.
+fn surface_in(source: &str) -> String {
+    let matrix = if mentions(source, "world_normal") { "    ms_normal_matrix = mat3x3f(in.user_n0, in.user_n1, in.user_n2);\n" } else { "" };
+    let local = if mentions(source, "local") { "in.user_local" } else { "vec3f(0.0)" };
+    let instance = if mentions(source, "instance") { "in.user_instance" } else { "0u" };
+    format!(
+        "fn ms_surface_in(in: ms_VsOut, n: vec3f, front: bool) -> SurfaceIn {{\n{matrix}    \
+         let view = select(normalize(ms_frame.camera.xyz - in.world_pos), ms_frame.camera_dir.xyz, ms_frame.camera.w > 0.5);\n    \
+         return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.depth_and_off.x, ms_engine.time, {instance}, front);\n}}\n"
+    )
+}
+
+/// What a lighting is asked, one step at a time (`mesh/author.wgsl`).
+const LIGHTING_BRIDGE: &str = "var<private> ms_own_in: SurfaceIn;
+var<private> ms_own_surface: Surface;
+fn ms_own_here(in: ms_VsOut, face: vec3f, n: vec3f, diffuse: vec4f, roughness: f32, metalness: f32, emission: vec3f, front: bool) {
+    ms_own_in = ms_surface_in(in, face, front);
+    ms_own_surface = Surface(diffuse.rgb, diffuse.a, n, roughness, metalness, emission);
+}
+";
+
+/// By the function a lighting has for it: what it is, how an author writes it, and what asks it.
+const LIGHTING_STEPS: [(&str, u32, &str, &str); 3] = [
+    ("respond", RESPONDS, "(in: SurfaceIn, s: Surface, l: Light) -> vec3f", "fn ms_own_respond(light: ms_Incident, seen: f32) -> vec3f {
+    return respond(ms_own_in, ms_own_surface, Light(light.direction, light.color * 0.31830988, seen));
+}
+"),
+    ("bounce", BOUNCES, "(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f", "fn ms_own_bounce(light: vec3f) -> vec3f {
+    return bounce(ms_own_in, ms_own_surface, light);
+}
+"),
+    ("lighting", RELIGHTS, "(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f", "fn ms_own_lighting(around: vec3f) -> vec3f {
+    return lighting(ms_own_in, ms_own_surface, around);
+}
+"),
+];
+
+/// The scene's lights one by one, for a `fn lighting`: their shadows are worked out before it.
+const LIGHTS_HERE: [(&str, &str); 2] = [("light_count", "fn light_count() -> u32 {
+    return ms_light_count() + u32(max(ms_frame.places.w, 0.0));
+}
+"), ("light_here", "fn light_here(i: u32) -> Light {
+    let light = ms_frame.lights[i];
+    if (light.info.x == 1.0) {
+        return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
+    }
+    let incident = ms_incident_light(light, ms_own_in.world);
+    let slot = i32(light.info.y);
+    var seen = 1.0;
+    if (ms_SHADOWS && ms_frame.tone.z > 0.5 && ms_has(ms_F_RECEIVE_SHADOW) && slot >= 0) {
+        seen = ms_seen_by[slot];
+    }
+    return Light(incident.direction, incident.color * select(0.31830988, 1.0, light.info.x == 6.0), seen);
+}
+")];
+
+const SURFACE_BRIDGE: &str = "fn ms_user_vertex(raw: ms_VsIn, ii: u32, vi: u32) -> ms_VsIn {
     var v = raw;
     ms_normal_matrix = mat3x3f(raw.n0.xyz, raw.n1.xyz, raw.n2.xyz);
     let o = MS_VERTEX(VertexIn(raw.position, raw.normal, raw.uv, raw.color.rgb, ms_engine.time, ms_user_instance_of(ii), vi));
@@ -232,11 +293,6 @@ fn ms_user_vertex(raw: ms_VsIn, ii: u32, vi: u32) -> ms_VsIn {
     v.uv = o.uv;
     v.color = vec4f(o.color, raw.color.a);
     return v;
-}
-fn ms_surface_in(in: ms_VsOut, n: vec3f, front: bool) -> SurfaceIn {
-    ms_normal_matrix = mat3x3f(in.user_n0, in.user_n1, in.user_n2);
-    let view = select(normalize(ms_frame.camera.xyz - in.world_pos), ms_frame.camera_dir.xyz, ms_frame.camera.w > 0.5);
-    return SurfaceIn(in.world_pos, in.user_local, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.depth_and_off.x, ms_engine.time, in.user_instance, front);
 }
 fn ms_soft(in: SurfaceIn) -> f32 {
     if (ms_engine.soft <= 0.0) {
@@ -443,12 +499,15 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             let plain = kind == KIND_SURFACE && !has("surface") && !has("shade");
             flag(fragment == Fragment::Surface, IS_LIT);
             out.push_str(API);
-            out.push_str(&spaces(source));
+            out.push_str(&called(&SPACES, source));
             out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
             inputs(3, 2, &mut out)?;
             out.push_str(&prefixed(&hooks::hooked(fragment), &hooks::HOOK_NAMES));
+            out.push_str(INSTANCES);
+            out.push_str(&surface_in(source));
             out.push_str(&SURFACE_BRIDGE.replace("MS_VERTEX", if has("vertex") { "vertex" } else { "new_vertex" }));
             match (kind, fragment) {
+                (_, Fragment::Ours) => unreachable!(),
                 (KIND_VOLUME, _) => {
                     out.push_str(MEDIUM_TYPES);
                     out.push_str(VOLUME_BRIDGE);
@@ -463,6 +522,29 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
                      return vec4f(c.rgb, c.a * ms_soft(s));\n}\n",
                 ),
             }
+        }
+        KIND_LIGHTING => {
+            let steps: Vec<_> = LIGHTING_STEPS.iter().filter(|s| has(s.0)).collect();
+            if steps.is_empty() {
+                let [one, around, all] = LIGHTING_STEPS.map(|(name, _, signature, _)| format!("`fn {name}{signature}`"));
+                return Err(format!("no {one}, {around} or {all}: a lighting defines what it does itself, of one light, of the light from all around, or of all of it"));
+            }
+            if steps.len() > 1 && has("lighting") {
+                return Err("`fn lighting` is all of the light, so nothing asks `fn respond` or `fn bounce` beside it: keep it, or those".into());
+            }
+            steps.iter().for_each(|s| flag(true, s.1));
+            let own = steps.iter().fold(0, |all, s| all | s.1);
+            out.push_str(API);
+            out.push_str(&handed(&prefixed(&hooks::hooked(Fragment::Ours), &hooks::HOOK_NAMES), &[(own, "")]));
+            out.push_str(INSTANCES);
+            out.push_str(OWN);
+            out.push_str(&called(&SPACES, source));
+            out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
+            inputs(3, 2, &mut out)?;
+            out.push_str(&surface_in(source));
+            out.push_str(LIGHTING_BRIDGE);
+            steps.iter().for_each(|s| out.push_str(s.3));
+            out.push_str(&called(&LIGHTS_HERE, source));
         }
         KIND_POST | KIND_AIR => {
             if kind == KIND_POST {
@@ -580,6 +662,37 @@ fn surface(in: SurfaceIn) -> Surface {
     }
 
     #[test]
+    fn a_lighting_answers_for_what_it_writes() {
+        let one = "fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f { return s.color * l.color * l.shadow * step(0.0, dot(s.normal, l.direction)); }";
+        let c = ok(KIND_LIGHTING, one);
+        assert_eq!(c.uses, RESPONDS);
+        assert_eq!((c.wgsl.matches("fn ms_author_respond(").count(), c.wgsl.matches("fn ms_author_bounce(").count()), (1, 1));
+        let around = ok(KIND_LIGHTING, &format!("struct Params {{ dark: vec3f }}\n{one}\nfn bounce(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f {{ return mix(u.dark, s.color, noise(in.local.xy)) * around; }}"));
+        assert_eq!((around.uses, around.fields.len()), (RESPONDS | BOUNCES, 1));
+        let all = "fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { var c = around; for (var i = 0u; i < light_count(); i++) { c += light_here(i).color; } return c * s.color; }";
+        assert_eq!(ok(KIND_LIGHTING, all).uses, RELIGHTS);
+
+        let wrong = |src: &str| compile(KIND_LIGHTING, src).unwrap_err().remove(0);
+        assert!(wrong("fn shade() {}").message.contains("a lighting defines what it does itself"));
+        assert!(wrong(&format!("{all}{one}")).message.contains("nothing asks"));
+        assert!(wrong("fn respond(in: SurfaceIn, l: Light) -> vec3f { return l.color; }").message.contains("respond"));
+        assert_eq!(wrong(&one.replace("s.color", "s.colour")).line, 1);
+    }
+
+    /// The same names in both, and textures of their own.
+    #[test]
+    fn a_lighting_goes_into_a_surface() {
+        let surface = ok(KIND_SURFACE, "\u{1}tex\u{1f}grain\u{1f}2d\u{1f}1\u{2}struct Params { tint: vec3f }\nfn tint(c: vec3f) -> vec3f { return c * u.tint * noise(c.xy); }\nfn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = tint(sample_grain(in.uv).rgb); return s; }");
+        let lighting = ok(KIND_LIGHTING, "\u{1}tex\u{1f}grain\u{1f}2d\u{1f}1\u{2}struct Params { steps: f32 }\nfn tint(c: vec3f) -> f32 { return floor(c.x * u.steps) * noise(c.xy); }\nfn bounce(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { for (var i = 0; i < 3; i++) {} return sample_grain(in.uv).rgb * tint(around); }");
+        let (whole, parts) = ms_render3d::parts::joined(&surface.program(KIND_SURFACE), &[&lighting.program(KIND_LIGHTING)]);
+        assert_eq!((parts[0].params, parts[0].bindings.iter().map(|b| b.binding).collect::<Vec<_>>()), (4, vec![5, 6]));
+        assert_eq!(whole.uses & (IS_LIT | BOUNCES), IS_LIT | BOUNCES);
+        let module = naga::front::wgsl::parse_str(&whole.wgsl).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&whole.wgsl)));
+        let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default());
+        validator.validate(&module).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&whole.wgsl)));
+    }
+
+    #[test]
     fn a_vertex_function_alone_moves_the_standard_material() {
         let c = ok(KIND_SURFACE, "fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position.y += 1.0; return v; }");
         assert_eq!(c.uses, HAS_VERTEX | IS_LIT);
@@ -643,7 +756,7 @@ fn shade(in: SurfaceIn) -> vec4f { return vec4f(noise(in.uv), fbm(in.uv), 0.0, 1
         let shade = "fn shade(in: SurfaceIn) -> vec4f { return vec4f(to_local(to_world(in.local)) + to_camera(in.world), 1.0); }";
         ok(KIND_SURFACE, shade);
         ok(KIND_SURFACE, &format!("fn to_local(p: vec3f) -> vec3f {{ return p * 2.0; }}\n{shade}"));
-        assert_eq!(spaces("fn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0); }"), "");
+        assert_eq!(called(&SPACES, "fn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0); }"), "");
     }
 
     #[test]

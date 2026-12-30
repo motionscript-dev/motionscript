@@ -261,10 +261,13 @@ impl Shared3D {
     fn make(&self, program: &Program) -> Made {
         let own = match program {
             Program::User(Of(p), stage) => {
+                if let Stage::Draw(key) = stage {
+                    p.fits(&self.device, FRAME_TEXTURES + (key.slots() & !(1 << S_HEIGHT)).count_ones())?;
+                }
                 return p.checked(&self.device, || match *stage {
                     Stage::Draw(key) => self.make_user_pipeline(p, key),
                     Stage::Shadow(shape) => self.make_user_shadow(p, shape),
-                    Stage::Told(asked, key) => self.make_id_pipeline(asked, key, &self.user_pipe_layout(p), Some(p)),
+                    Stage::Told(asked, key) => self.make_id_pipeline(asked, key, &self.user_pipe_layout(p, key.slots()), Some(p)),
                     Stage::Sky => self.make_full(p, "ms_fs_sky", true),
                     Stage::Post => self.make_full(p, "ms_fs_post", false),
                 });

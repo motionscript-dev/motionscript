@@ -24,6 +24,7 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/subsurface.wgsl"),
     include_str!("shaders/mesh/surface.wgsl"),
     include_str!("shaders/mesh/output.wgsl"),
+    include_str!("shaders/mesh/author.wgsl"),
     include_str!("shaders/mesh/shade.wgsl"),
     include_str!("shaders/mesh/prepass.wgsl"),
     include_str!("shaders/mesh/panels.wgsl"),
@@ -48,6 +49,8 @@ pub enum Fragment {
     Surface,
     /// `fn shade` (or a volume's march): the final colour.
     Shade,
+    /// The renderer's own, for scripts that answer for steps of it (`parts.rs`).
+    Ours,
 }
 
 /// Functions the hooks call, for the module that declares them (`user_*`, all renamed like the rest).
@@ -76,38 +79,54 @@ pub fn hooked(fragment: Fragment) -> String {
 }
 
 fn hooked_in(mesh: &str, fragment: Fragment) -> String {
-    let mut s = without_maps_in(mesh);
+    let ours = fragment == Fragment::Ours;
+    let mut s = if ours { lf(mesh) } else { without_maps_in(mesh) };
     let mut edit = |from: &str, to: &str| {
         assert_eq!(s.matches(from).count(), 1, "the mesh shaders changed under a hook: {from}");
         s = s.replace(from, to);
     };
     edit(
         "    @location(6) model_scale: vec3<f32>,\n};",
-        "    @location(6) model_scale: vec3<f32>,\n    @location(7) user_local: vec3<f32>,\n    @location(8) @interpolate(flat) user_instance: u32,\n    \
-         @location(9) @interpolate(flat) user_n0: vec3<f32>,\n    @location(10) @interpolate(flat) user_n1: vec3<f32>,\n    @location(11) @interpolate(flat) user_n2: vec3<f32>,\n};",
+        "    @location(6) model_scale: vec3<f32>,\n    @location(16) user_local: vec3<f32>,\n    @location(17) @interpolate(flat) user_instance: u32,\n    \
+         @location(18) @interpolate(flat) user_n0: vec3<f32>,\n    @location(19) @interpolate(flat) user_n1: vec3<f32>,\n    @location(20) @interpolate(flat) user_n2: vec3<f32>,\n};",
     );
     edit(
         "fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {\n",
-        "fn vs_main(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> VsOut {\n    let v = user_vertex(stood(raw), ii, vi);\n",
+        &format!(
+            "fn vs_main(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> VsOut {{\n    let v = {};\n",
+            if ours { "stood(raw)" } else { "user_vertex(stood(raw), ii, vi)" }
+        ),
     );
     edit(
         "    return seen_vertex(v);",
-        "    var out = seen_vertex(v);\n    out.user_local = raw.position;\n    \
-         out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
+        &format!(
+            "    var out = seen_vertex({});\n    out.user_local = raw.position;\n    \
+             out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
+            if ours { "raw" } else { "v" }
+        ),
     );
+    if ours {
+        return s;
+    }
+    let mut edit = |from: &str, to: &str| {
+        assert_eq!(s.matches(from).count(), 1, "the mesh shaders changed under a hook: {from}");
+        s = s.replace(from, to);
+    };
     // They stand already.
-    edit("    let v = stood(raw);\n", "    let v = raw;\n");
+    edit("fn seen_vertex(raw: VsIn) -> VsOut {\n    let v = stood(raw);\n", "fn seen_vertex(v: VsIn) -> VsOut {\n");
     let view_n = "    let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;";
     // The depth and normal pass sees the surface the author made, with what it cuts away.
     let facing = "    var facing = geometry_normal(in, front);\n";
     edit(
         facing,
         &match fragment {
+            Fragment::Ours => unreachable!(),
             Fragment::Shade => format!("{facing}    diffuse = user_shade(in, facing, diffuse, front);\n    diffuse.a = select(diffuse.a, 1.0, has(F_OPAQUE));\n    glow = diffuse.rgb;\n    matt = false;\n"),
             Fragment::Surface => format!("{facing}    let us = user_surface(in, facing, diffuse, front);\n    diffuse = vec4<f32>(us.color, us.alpha);\n    facing = us.normal;\n    glow = us.emission;\n"),
         },
     );
     match fragment {
+        Fragment::Ours => unreachable!(),
         Fragment::Shade => edit(
             view_n,
             &format!("    if (true) {{\n        let c = user_shade(in, n, diffuse, front);\n        return finish(c.rgb, select(c.a, 1.0, has(F_OPAQUE)), 1.0);\n    }}\n{view_n}"),
@@ -185,6 +204,8 @@ mod tests {
             let s = hooked(f);
             assert!(s.contains("let v = user_vertex(stood(raw), ii, vi);"));
         }
+        let ours = hooked(Fragment::Ours);
+        assert!(ours.contains("out.user_instance = user_instance_of(ii);") && ours.contains("normal_tex") && !ours.contains("user_vertex"));
         let lit = hooked(Fragment::Surface);
         assert!(lit.contains("base_emission = us.emission"));
         assert!(!lit.contains("normal_tex") && !lit.contains("@maps"));
@@ -205,7 +226,7 @@ mod tests {
         assert_eq!(without_maps_in(&windows), without_maps_in(&unix));
         assert_eq!(identified_in(&windows), identified_in(&unix));
         assert_eq!(traced_in(&windows), traced_in(&unix));
-        for f in [Fragment::Surface, Fragment::Shade] {
+        for f in [Fragment::Surface, Fragment::Shade, Fragment::Ours] {
             assert_eq!(hooked_in(&windows, f), hooked_in(&unix, f));
         }
     }

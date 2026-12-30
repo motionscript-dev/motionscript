@@ -82,12 +82,12 @@ use mirror::{Mirror, Stand};
 pub use mirror::flat_plane;
 use covers::Covers;
 use packs::Packs;
-use pipelines::{Into, PipeKey, Switches, Told};
+use pipelines::{Into, OWN_SLOTS, PipeKey, Switches, Told};
 use plan::{Plan, SceneGroups};
 use scene_passes::Frame;
 pub use shared::Shared3D;
 use sight::{Culled, Run, View, Views};
-use shared::upload_rgba;
+use shared::{FRAME_TEXTURES, upload_rgba};
 use stack::Stacks;
 use targets::{Layers, Pictures, Prepass, SceneTarget, Seen, Wide, mip_levels};
 pub(crate) use textures::sampler_key;
@@ -95,7 +95,7 @@ pub use textures::TextureKind;
 use textures::*;
 pub use traced::{Mark3D, Outline3D, Picked};
 use uniforms::*;
-use user::{ENGINE_SIZE, EngineU, GpuMesh, MESH_SHAPE, UserDraw, UserUniforms, VertexShape, engine_bytes};
+use user::{ENGINE_SIZE, EngineU, GpuMesh, MESH_SHAPE, Scripts, UserDraw, UserUniforms, VertexShape, engine_bytes};
 
 pub const SAMPLE_COUNT: u32 = 4;
 /// View distance where nothing is.
@@ -154,7 +154,7 @@ pub struct Renderer3D {
     covers: Covers,
     map_groups: HashMap<MapKey, wgpu::BindGroup>,
     /// The same for user shaders: the first two maps.
-    user_map_groups: HashMap<MapKey, wgpu::BindGroup>,
+    user_map_groups: RefCell<HashMap<(u16, MapKey), wgpu::BindGroup>>,
     frame_buf: wgpu::Buffer,
     /// The same from the eye's reflection, for the wide view, and for the shaders that run over the lit scene.
     mirror_frame_buf: wgpu::Buffer,
@@ -331,7 +331,7 @@ impl Renderer3D {
             packs: Packs::default(),
             covers: Covers::default(),
             map_groups: HashMap::new(),
-            user_map_groups: HashMap::new(),
+            user_map_groups: Default::default(),
             frame_buf,
             mirror_frame_buf,
             wide_frame_buf,
@@ -528,11 +528,7 @@ impl Renderer3D {
             self.ensure_bloom(width, height);
         }
         self.upload(&draws, &lighting.layers);
-        self.map_group(NO_MAPS, true);
-        self.map_group(NO_MAPS, false);
-        for it in draws.items() {
-            self.map_group(it.maps, it.user.is_some());
-        }
+        self.map_groups_of(&draws);
 
         let mut frame = FrameU::new(settings, &eye, &lighting, around.as_ref(), width, height);
         frame.places = plan.places(lighting.studio);

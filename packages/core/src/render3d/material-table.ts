@@ -172,7 +172,7 @@ const MOVED: Readonly<Record<string, string | null>> = {
 const SAID_DIFFERENTLY: Readonly<Record<string, string>> = {
     vertexColors: "a mesh that has colours of its own is drawn in them, so leave it out",
     color: "a surface's colour is `fill`",
-    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a surface answers light is its `lighting`: `Lighting.unlit()`, or `Lighting.toon({ ramp })`"])),
+    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a surface answers light is its `lighting`: `Lighting.unlit()`, `Lighting.toon({ ramp })` or `Lighting.shader(SOURCE)`"])),
     shininess: "a tight highlight is a low `roughness`",
     specular: "how much a surface reflects is its `ior`, and the colour of a metal's reflections its `fill`",
     specularIntensity: "how much a surface reflects is its `ior`",
@@ -200,7 +200,7 @@ export const MOVED_FROM_MESH: Readonly<Record<string, string>> = {
     color: "a mesh's colour is its `fill`.",
     vertexColors: "a mesh that has colours of its own is drawn in them, so leave it out.",
     override: "it is now `parts`, by the same names.",
-    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a mesh answers light is its `lighting`: `Lighting.unlit()`, or `Lighting.toon({ ramp })`."])),
+    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a mesh answers light is its `lighting`: `Lighting.unlit()`, `Lighting.toon({ ramp })` or `Lighting.shader(SOURCE)`."])),
 };
 
 /** Everything of a material that a mesh also takes beside its `fill`, as if it stood in its `material`: all but `visible`, which is the mesh's own. */
@@ -225,7 +225,7 @@ const OF_KIND: { readonly [K in OtherKind]: Readonly<Record<KeysOf<K>, true>> } 
     lineDashed: { color: true, width: true, dashSize: true, gapSize: true, scale: true },
     sprite: { color: true, map: true, rotation: true },
     shadow: { color: true },
-    surface: { source: true, language: true, contract: true, uniforms: true, textures: true, buffers: true, mirror: true, reach: true, coat: true, glass: true, ior: true, fallback: true },
+    surface: { source: true, language: true, contract: true, uniforms: true, textures: true, buffers: true, mirror: true, reach: true, coat: true, glass: true, ior: true, lighting: true, fallback: true },
 };
 
 /** What a material of another kind than a lit one says that its kind doesn't have. */

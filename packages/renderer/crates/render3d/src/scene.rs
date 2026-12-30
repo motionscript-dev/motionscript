@@ -12,7 +12,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 27;
+pub const VERSION: u32 = 28;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;

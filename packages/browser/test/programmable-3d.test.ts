@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
-    Buf, Env, Fog, Geo, Gpu, Graphics3D, Mat, Post, Tex,
+    Buf, Env, Fog, Geo, Gpu, Graphics3D, Lighting, Mat, Post, Tex,
     type AssetManifest, type CompositionDocument, type NodeConstructor, type RenderIssue,
 } from "@motionscript/core";
 import { component3d, Types } from "@motionscript/core/sdk";
@@ -62,6 +62,20 @@ describe("3D user shaders", () => {
         expect(g).toBeGreaterThan(r + 40);
         expect(g).toBeGreaterThan(b + 40);
         expect(lit.issues).toEqual([]);
+    });
+
+    it("say what surfaces do with light, a document's too, and where one is wrong", async () => {
+        const source = "struct Params { tint: vec3f }\nfn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { return s.color * u.tint; }";
+        const plane = probe((g3) => g3.plane({ width: 4, height: 4 }));
+        const stage = await open(plane, { lighting: { type: "shader", source, uniforms: { tint: [1, 0, 0] } } });
+        expect(middle(await stage.frame(0))).toEqual([255, 0, 0]);
+        expect(stage.issues).toEqual([]);
+        const own = await open(probe((g3) => g3.plane({ width: 4, height: 4, lighting: Lighting.shader(source, { uniforms: { tint: [0, 0, 1] } }), coat: { amount: 0 } })), { lighting: { type: "unlit" } });
+        expect(middle(await own.frame(0))).toEqual([0, 0, 255]);
+        const wrong = await open(plane, { lighting: { type: "shader", source: source.replace("s.color", "s.colour") } });
+        const real = await open(plane);
+        expect(middle(await wrong.frame(0))).toEqual(middle(await real.frame(0)));
+        expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
     });
 
     it("move vertices", async () => {

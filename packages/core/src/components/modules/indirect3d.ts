@@ -23,7 +23,7 @@ function inRealLight(op: ReturnType<Scene3D["ops"]>[number], lighting: LightingD
     if (op.kind === "model") return true;
     if (op.kind !== "mesh" && op.kind !== "instances") return false;
     const { material } = op;
-    return isLitMaterial3D(material) ? (material.lighting ?? lighting ?? REALISTIC).type === "realistic" : material.type === "surface";
+    return isLitMaterial3D(material) ? ["realistic", "shader"].includes((material.lighting ?? lighting ?? REALISTIC).type) : material.type === "surface";
 }
 
 /** Its settings as numbers: none of it at 0. */

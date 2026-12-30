@@ -389,7 +389,7 @@ It sees what the picture shows and a little past its edges. What is hidden behin
 Canvas3D({ lighting: Lighting.toon({ ramp: 'bands.png' }) })
 ```
 
-`Lighting.realistic()` is the default and `Lighting.unlit()` draws every colour as it is. A [material's own `lighting`](./materials#drawn-surfaces) wins.
+`Lighting.realistic()` is the default `Lighting.unlit()` draws every colour as it is, and `Lighting.shader(SOURCE)` does what [you write](./looks). A [material's own `lighting`](./materials#drawn-surfaces) wins.
 
 ## Tone mapping
 

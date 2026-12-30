@@ -201,7 +201,7 @@ export interface MaterialOptions3D extends MaterialCommon3D {
     ior?: number;
     /** Multiplies the light it takes from the environment. Default 1. */
     environment?: number;
-    /** How it answers light, in place of the scene's: `Lighting.toon({ ramp })`, `Lighting.unlit()`. Unset is the scene's, which is realistic unless it says. */
+    /** How it answers light, in place of the scene's: `Lighting.toon({ ramp })`, `Lighting.unlit()`, `Lighting.shader(SOURCE)`. Unset is the scene's, which is realistic unless it says. */
     lighting?: LightingData3D;
     /** **Structural.** One normal a triangle: facets. */
     flat?: boolean;
@@ -319,6 +319,8 @@ export interface SurfaceMaterial3D extends MaterialCommon3D, ShaderSource3D {
     glass?: Glass3D;
     /** How much it reflects and how far it bends light, as a lit material's. Default 1.5. */
     ior?: number;
+    /** What it does with light, in place of the scene's. For `fn surface`, which takes a `Lighting.shader(SOURCE)` or real light. */
+    lighting?: LightingData3D;
     /** Drawn instead when the source does not compile; without it nothing is. */
     fallback?: Material3D;
 }

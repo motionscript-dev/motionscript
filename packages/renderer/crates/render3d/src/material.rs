@@ -1,7 +1,7 @@
 //! What a drawable is made of: the one lit material, unlit and toon as ways of shading it, lines, points, sprites,
 //! shadows, two debug views and user shaders, decoded from the block `web/src/r3d/materials.ts` writes.
 
-use crate::scene::{Reader, SurfaceDesc, linear_rgb, or, read_shader};
+use crate::scene::{Reader, ShaderUse, SurfaceDesc, linear_rgb, or, read_shader};
 use glam::{Vec3, Vec4};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -254,6 +254,8 @@ pub struct MaterialDesc {
     /// Lines: dash, gap, scale.
     pub dash: Option<[f32; 3]>,
     pub surface: Option<SurfaceDesc>,
+    /// What an author has it do with light, in place of what it does by itself.
+    pub lighting: Option<ShaderUse>,
 
     pub roughness: f32,
     pub metalness: f32,
@@ -304,6 +306,7 @@ impl Default for MaterialDesc {
             turn: 0.0,
             dash: None,
             surface: None,
+            lighting: None,
             roughness: 1.0,
             metalness: 0.0,
             emission: Vec3::ZERO,
@@ -613,6 +616,9 @@ fn read_lit(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
     if has(10) {
         m.subsurface = Subsurface { amount: r.f()?.clamp(0.0, 1.0), color: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE).clamp(Vec3::ZERO, Vec3::ONE), radius: r.f()? };
     }
+    if has(11) {
+        m.lighting = Some(read_shader(r)?);
+    }
     Ok(())
 }
 
@@ -738,6 +744,7 @@ pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
                 m.ior = r.f()?;
                 m.coat = Coat { amount: r.f()?, roughness: r.f()? };
                 m.glass = Glass { amount: r.f()?, thickness: r.f()?, tint: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE), depth: r.f()? };
+                m.lighting = if r.u()? != 0 { Some(read_shader(r)?) } else { None };
             }
         }
         _ => {}

@@ -3,7 +3,7 @@
 // same compile path and draw as a session's, so what an author sees here is
 // what the canvas and an export show.
 
-import { Env, Fog, Graphics3D, Mat, Post, resolveStroke, Scene3D } from "@motionscript/core";
+import { Env, Fog, Graphics3D, Lighting, Mat, Post, resolveStroke, Scene3D } from "@motionscript/core";
 import { drawRibbon } from "../adapter/brush/ribbon";
 import { spines } from "../adapter/brush/spine";
 import { loadRendererWasm, WgpuBackend } from "../backend-wgpu";
@@ -114,6 +114,20 @@ fn surface(in: SurfaceIn) -> Surface    // lit
 fn shade(in: SurfaceIn) -> vec4f        // the final linear colour
 fn vertex(in: VertexIn) -> Vertex
 `,
+    lighting: `// Provided to every lighting, beside all that a surface is, but for vertices:
+struct Light {
+    direction: vec3f,                   // towards it
+    color: vec3f,                       // what gets here without shadows: 1 makes white as white as the page
+    shadow: f32,                        // 0 in full shadow, 1 in none
+}
+fn light_count() -> u32                 // for \`fn lighting\`: the scene's lights,
+fn light_here(i: u32) -> Light          // and each of them, here
+
+// You write either of the first two, or both, or the last:
+fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f        // what goes back of one light
+fn bounce(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f    // of the light from all around, white where around is 1
+fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f  // of all of it
+`,
     volume: `// Provided to every volume:
 struct VolumeIn { world: vec3f, local: vec3f, uvw: vec3f, time: f32 }
 struct Medium { density: f32, albedo: vec3f, emission: vec3f, anisotropy: f32 }
@@ -172,7 +186,7 @@ fn main(@builtin(global_invocation_id) id: vec3u)
 };
 
 /** The scopes a preview draws: 2D's, and 3D's over a small scene of its own. */
-export type ShaderPreviewScope = "fill" | "effect" | "brush" | "surface" | "sky" | "air" | "post";
+export type ShaderPreviewScope = "fill" | "effect" | "brush" | "surface" | "lighting" | "sky" | "air" | "post";
 
 export interface ShaderPreviewInput {
     scope: ShaderPreviewScope;
@@ -191,7 +205,7 @@ export interface ShaderPreviewInput {
     frame?: "full" | "inset";
     /** The content underneath, cover-fitted, in place of the test pattern (or of nothing, under a fill). */
     image?: ImageBitmap | null;
-    /** Before/after: left of `split × width` shows the content without the shader (a fill, an effect, fog, a post pass). */
+    /** Before/after: left of `split × width` shows the content without the shader (a fill, an effect, a lighting, fog, a post pass). */
     split?: number | null;
     /** A fill's, a brush's or a 3D shader's texture (`sample_texture`). */
     texture?: ImageBitmap | null;
@@ -319,7 +333,7 @@ export class ShaderPreview {
             return doc;
         }
         if (input.scope !== "effect") {
-            const draws = input.scope === "air" || input.scope === "post" ? split : 0;
+            const draws = ["lighting", "air", "post"].includes(input.scope) ? split : 0;
             if (draws > 0) this.scene(doc, root, input, w, h, false);
             this.scene(doc, draws > 0 ? doc.group(root, { clip: { x: draws, y: 0, w: w - draws, h, r: 0 } }) : root, input, w, h, true);
             return doc;
@@ -365,7 +379,7 @@ export class ShaderPreview {
         });
     }
 
-    /** A 3D shader's scene: a surface on a ball, a sky behind a mirror ball, fog and a post pass over a still life. */
+    /** A 3D shader's scene: a surface on a ball, a sky behind a mirror ball, a lighting, fog and a post pass over a still life. */
     private scene(doc: Doc, parent: Node, input: ShaderPreviewInput, w: number, h: number, applied: boolean): void {
         const scene = new Scene3D();
         scene.elapsed = input.time;
@@ -391,7 +405,8 @@ export class ShaderPreview {
             g3.cone({ radius: 0.6, height: 1.6, segments: [48, 1], fill: "#e3b04b", roughness: 0.6, position: [1.9, 0.8, 0.9] });
             g3.sphere({ radius: 0.28, segments: [32, 24], fill: "#ffffff", emission: "#ffe9c4", emissionStrength: 3, position: [-0.2, 0.28, 1.5] });
             if (source !== null) {
-                if (input.scope === "air") scene.fog(Fog.volume(source, { ...options, reach: 24 }));
+                if (input.scope === "lighting") scene.lighting(Lighting.shader(source, options));
+                else if (input.scope === "air") scene.fog(Fog.volume(source, { ...options, reach: 24 }));
                 else scene.post([Post.shader(source, options)]);
             }
         }

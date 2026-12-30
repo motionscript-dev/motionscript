@@ -6,6 +6,7 @@ import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import type { ScatterMask3D } from "./scatter";
 import type { Scene3D } from "./scene3d";
 import type { Material3D, VolumeMaterial3D } from "./material";
+import { lightingOf, type LightingData3D } from "./lighting";
 import { texturesOfLit3D } from "./material-lit";
 import type { ShaderInputs3D } from "./shader";
 import type { Texture3D } from "./texture";
@@ -64,8 +65,12 @@ function walk(
         for (const name in from.buffers) ref(from.buffers[name]);
     };
 
+    const lit = (value: LightingData3D | null | undefined): void => {
+        if (value?.type === "shader") inputs(value);
+    };
     const material = (value: Material3D | VolumeMaterial3D | undefined): void => {
         if (value === undefined) return;
+        if ("lighting" in value) lit(lightingOf(value.lighting));
         if (value.type === undefined || value.type === "lit") texturesOfLit3D(value).forEach(texture);
         else if ("map" in value && value.map !== undefined) texture(value.map);
         inputs(value as ShaderInputs3D);
@@ -137,6 +142,7 @@ function walk(
     scope = root;
     const lighting = scene.lightingDescriptor();
     if (lighting?.type === "toon" && lighting.ramp !== undefined) texture(lighting.ramp);
+    lit(lighting);
     const air = scene.fogDescriptor();
     if (air?.type === "volume") inputs(air);
     const sky = scene.environmentDescriptor()?.shader;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Mat, Scene3D, type Color, type LightingData3D, type Material3D, type RenderIssue, type Texture3D } from "@motionscript/core";
+import { Graphics3D, Lighting, Mat, Scene3D, type Color, type LightingData3D, type Material3D, type RenderIssue, type Texture3D } from "@motionscript/core";
 
 import { encodeScene3D } from "../encode";
 import { writeMaterial } from "../materials";
@@ -17,7 +17,7 @@ function written(material: Material3D) {
         words: (a: ArrayLike<number>) => void out.push(...Array.from(a)),
         color: (c: Color | undefined) => void out.push(c ?? null),
     };
-    writeMaterial(w, material, { shaders: {} as ShaderWriter, at: { node: "", time: 0 }, textures, report });
+    writeMaterial(w, material, { shaders: { shader: (scope: string) => void out.push("shader", scope) } as unknown as ShaderWriter, at: { node: "", time: 0 }, textures, report });
     return { out, textures, report };
 }
 
@@ -128,11 +128,22 @@ describe("a scene's lighting", () => {
     };
 
     it("draws what says none of its own as if it had said it", () => {
-        for (const lighting of [{ type: "unlit" }, { type: "toon" }] as const) {
+        for (const lighting of [Lighting.unlit(), Lighting.toon(), Lighting.shader("fn respond", { uniforms: { a: 1 } })]) {
             expect(encoded(lighting)).toEqual(encoded(null, lighting));
             expect(encoded(lighting)).not.toEqual(encoded(null));
             expect(encoded(lighting, { type: "realistic" })).toEqual(encoded(null));
         }
+    });
+
+    it("written as a shader draws all that real light does", () => {
+        const words = (lighting: LightingData3D) => {
+            const { out, report } = written({ lighting, layers: [{ material: { fill: "#fff" } }], coat: {}, subsurface: {} });
+            expect(report.issues ?? []).toEqual([]);
+            return out;
+        };
+        const own = words(Lighting.shader("fn respond")), real = words({ type: "realistic" });
+        // The rest is the shader: no program of a host here, its time, no numbers, pictures or buffers.
+        expect(own).toEqual([...real.slice(0, GROUPS), (real[GROUPS] as number) | (1 << 11), ...real.slice(GROUPS + 1), "shader", "lighting"]);
     });
 
     it("says nothing of what a material has that it doesn't draw", () => {
@@ -249,19 +260,19 @@ describe("a surface shader's material", () => {
         };
         const material = Mat.shader("fn surface(in: SurfaceIn) -> Surface { return new_surface(in); }", more);
         writeMaterial(w, material, { shaders: { shader: () => {}, compiles: () => true } as unknown as ShaderWriter, at: { node: "n", time: 0 }, textures: undefined, report: { unsupported: new Set(), issues: [] }, glass });
-        // ior, coat (amount, roughness), glass (amount, thickness, tint, tint depth)
-        return { values: out.slice(-7), glass };
+        // ior, coat (amount, roughness), glass (amount, thickness, tint, tint depth), whether a lighting shader comes
+        return { values: out.slice(-8), glass };
     };
 
     it("is neither coated nor of glass unless it says so", () => {
         const { values, glass } = clear({});
-        expect(values).toEqual([1.5, 0, 0, 0, 0, null, 0]);
+        expect(values).toEqual([1.5, 0, 0, 0, 0, null, 0, 0]);
         expect(glass.any).toBe(false);
     });
 
     it("writes its coat and glass as a lit material's, and marks the scene as holding glass", () => {
         const { values, glass } = clear({ coat: { roughness: 0.2 }, glass: { amount: 0.8, thickness: 0.3 }, ior: 1.3 });
-        expect(values).toEqual([1.3, 1, 0.2, 0.8, 0.3, null, 0]);
+        expect(values).toEqual([1.3, 1, 0.2, 0.8, 0.3, null, 0, 0]);
         expect(glass).toEqual({ any: true, tinted: "n" });
     });
 });

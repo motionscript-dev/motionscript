@@ -395,6 +395,8 @@ export type {
     Blend3D,
     LightingData3D,
     RealisticLighting3D,
+    ShaderLighting3D,
+    StageShaderLighting3D,
     ToonLighting3D,
     UnlitLighting3D,
     Segments3D,
