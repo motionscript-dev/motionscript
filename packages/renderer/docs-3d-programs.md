@@ -13,7 +13,7 @@ long.
 | Pipeline | Before | Without what it never runs |
 |---|---|---|
 | a plain lit box, no shadow | 393 ms | 127 ms |
-| glass with a coat, in shadow | 2300 ms | 419 ms |
+| a bottle with a coat, in shadow | 2300 ms | 419 ms |
 | a depth alone | about 300 ms | about 35 ms |
 
 A pipeline's time goes with how much code is left in it, evenly: no single line of it is slow. What it never ran was more than half:
@@ -29,7 +29,7 @@ material in shadow over 300 ms.
 ## Two ways
 
 **A. A pass of its own for what of each light arrives,** read by the material. It takes the filter out of every material: 163 ms for the
-glass, and 250 ms once for the pass. But the filter asks for the face and the normal of what is lit, so the pass draws the meshes once more, into a
+bottle, and 250 ms once for the pass. But the filter asks for the face and the normal of what is lit, so the pass draws the meshes once more, into a
 multisampled picture. Measured, that doubles what the geometry costs (`one pass / with one for shadows`):
 
 | | 100 thousand triangles | 2 million | 8 million |
@@ -80,6 +80,21 @@ Tried and left out:
 - *An author's number literals as parameters*, so that shaders that differ in numbers share a program: a literal can be an array's
   length, a loop's end or part of a `const`, and what a frame then draws depends on finding out which.
 
+## What came of it
+
+The same machine, Chrome, nothing in the driver's cache, before and after turn about; the time that went by, the least of three rounds:
+
+| | Before | After |
+|---|---|---|
+| one lit box: first frame | 965 ms | 580 ms |
+| its longest pipeline | 548 ms | 167 ms |
+| 200 statues, one material: first frame | 1043 ms | 648 ms |
+| 50 author's shaders that come in while it plays | 2060 ms | 1410 ms |
+| a bottle with a coat, in shadow: first frame | 1791 ms | 1069 ms |
+| its longest pipeline | 1316 ms | 608 ms |
+
+A frame takes as long as before, or a little less.
+
 ## Where an author's light goes
 
 Each is asked for from one place, for a hook to take over:
@@ -88,7 +103,7 @@ Each is asked for from one place, for a hook to take over:
 |---|---|
 | `fn light` | `incident_light` (`light.wgsl`): which way a light comes from, and its colour there |
 | `fn shadow` | `light_shadow`, which `find_shadows` calls for every light before any of them is worked out; the material reads `seen_by` |
-| `fn respond` | the body of the lights' loop in `shade_fragment`, under `LIT`: what one light does to the surface |
+| `fn respond` | the bodies of the two loops over lights in `shade_fragment`, soft boxes and the rest: what one light does to the surface |
 | `fn bounce` | `indirect_light` (`indirect.wgsl`) |
 | `fn lighting` | all of `shade_fragment` under `LIT || TOON` |
 
