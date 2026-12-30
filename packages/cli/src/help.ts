@@ -46,6 +46,17 @@ with each problem's fix; --verbose: every probe in full)`,
 --all gives every prop and command of it`,
         examples: ['motionscript nodes canvas3d', 'motionscript nodes text --json'],
     },
+    kits: {
+        takes: '[words|part]',
+        does: `The Library kits: finished components Motionscript hosts for anyone to use, such as a truss
+bridge, a house or a Newton's cradle. Search them before you model an object, one argument for
+each thing looked for; every answer has its look, its moves and a picture to look at. With a
+part's id, its props and commands. \`kits add <part>…\` copies parts here, a component to
+components/<slug>/ (then it is a node type like any other, its code this project's own) and a
+file to public/kits/ (--force replaces a copy with the newest). What was fetched once works
+offline (~/.motionscript/kits)`,
+        examples: ['motionscript kits "truss bridge" "river" --json', 'motionscript kits architecture/trussBridge --json', 'motionscript kits add architecture/trussBridge'],
+    },
     check: {
         takes: '[file]',
         does: `Problems a render would hit: unknown types, missing assets, undeclared fonts; and where nodes

@@ -3,7 +3,7 @@ import type { Context } from '../context.js';
 import { CliError, type Outcome } from '../output.js';
 import { openEngine, resolveProject, type Project } from '../project.js';
 
-function projectOrDefault(cwd: string): Project {
+export function projectOrDefault(cwd: string): Project {
     try {
         return resolveProject(cwd);
     } catch {
@@ -74,6 +74,33 @@ function baseText(sets: Record<BaseName, Part>): string {
     return lines.join('\n').trimEnd();
 }
 
+async function sharedSets(engine: MotionScriptServerEngine, components: ReadonlyMap<string, string>): Promise<Record<BaseName, Part>> {
+    const { nodes: types } = await engine.vocabulary();
+    return baseSets(await describeAll(engine, Object.keys(types).filter((key) => !components.has(key))));
+}
+
+/** One node type: its props and commands, under `--json` only what it adds to its base unless `all`. `origins`: the components by key, and the folder to name as where each is from. */
+export async function describeType(engine: MotionScriptServerEngine, key: string, { all, origins }: { all?: boolean; origins: ReadonlyMap<string, string> }): Promise<Outcome> {
+    const type = await engine.nodeType(key);
+    if (!type) throw new CliError(`No node type "${key}".`, '`motionscript nodes` lists them all.', 'UNKNOWN_NODE');
+    const lines = [`${type.key}${type.within ? ` (inside ${type.within.join(' or ')})` : ''}${type.beside ? ` (beside ${type.beside.join(' or ')})` : ''}`, '', 'Props (the starting state):'];
+    for (const [prop, d] of Object.entries(type.properties)) {
+        if (d.deprecated) continue;
+        const extra = [d.default !== undefined && `default ${JSON.stringify(d.default)}`, d.options && `one of ${JSON.stringify(d.options)}`].filter(Boolean).join(', ');
+        lines.push(`  ${prop}: ${d.kind}${extra ? ` (${extra})` : ''}`);
+    }
+    lines.push('', 'Commands:');
+    for (const [command, { args }] of Object.entries(type.commands)) {
+        lines.push(`  ${command}(${args.map((a) => `${a.key}: ${a.kind}${a.default !== undefined ? ` = ${JSON.stringify(a.default)}` : ''}`).join(', ')})`);
+    }
+    const origin = origins.get(type.key);
+    if (origin) lines.splice(1, 0, `From ${origin}/`);
+    if (all) return { json: { ...type, ...(origin && { origin }) }, text: lines.join('\n') };
+    const base = baseOf(type);
+    const { properties, commands, ...rest } = type;
+    return { json: { ...rest, base, ...(origin && { origin }), ...ownPart({ properties, commands }, (await sharedSets(engine, origins))[base]) }, text: lines.join('\n') };
+}
+
 export async function nodes(ctx: Context): Promise<Outcome> {
     const { positionals, cwd, flags } = ctx.inv;
     const { engine, components } = await openEngine(projectOrDefault(cwd));
@@ -82,30 +109,13 @@ export async function nodes(ctx: Context): Promise<Outcome> {
         const key = positionals[0];
         const vocabulary = await engine.vocabulary();
         // From the engine's and kits' own types: a project's component never narrows what "shared" means.
-        const bases = () => describeAll(engine, Object.keys(vocabulary.nodes).filter((k) => !origins.has(k))).then(baseSets);
+        const bases = () => sharedSets(engine, origins);
         if (key === 'base') {
             const sets = await bases();
             return { json: { bases: sets }, text: baseText(sets) };
         }
         if (key) {
-            const type = await engine.nodeType(key);
-            if (!type) throw new CliError(`No node type "${key}".`, '`motionscript nodes` lists them all.', 'UNKNOWN_NODE');
-            const lines = [`${type.key}${type.within ? ` (inside ${type.within.join(' or ')})` : ''}${type.beside ? ` (beside ${type.beside.join(' or ')})` : ''}`, '', 'Props (the starting state):'];
-            for (const [prop, d] of Object.entries(type.properties)) {
-                if (d.deprecated) continue;
-                const extra = [d.default !== undefined && `default ${JSON.stringify(d.default)}`, d.options && `one of ${JSON.stringify(d.options)}`].filter(Boolean).join(', ');
-                lines.push(`  ${prop}: ${d.kind}${extra ? ` (${extra})` : ''}`);
-            }
-            lines.push('', 'Commands:');
-            for (const [command, { args }] of Object.entries(type.commands)) {
-                lines.push(`  ${command}(${args.map((a) => `${a.key}: ${a.kind}${a.default !== undefined ? ` = ${JSON.stringify(a.default)}` : ''}`).join(', ')})`);
-            }
-            const origin = origins.get(type.key);
-            if (origin) lines.splice(1, 0, `From ${origin}/`);
-            if (flags.all) return { json: { ...type, ...(origin && { origin }) }, text: lines.join('\n') };
-            const base = baseOf(type);
-            const { properties, commands, ...rest } = type;
-            return { json: { ...rest, base, ...(origin && { origin }), ...ownPart({ properties, commands }, (await bases())[base]) }, text: lines.join('\n') };
+            return await describeType(engine, key, { all: flags.all, origins });
         }
         const list = [];
         const sets = flags.all ? null : await bases();
