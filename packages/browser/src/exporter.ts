@@ -13,11 +13,13 @@ import {
     Output,
     type Quality,
     type VideoCodec,
+    VideoSampleSource,
 } from 'mediabunny';
 import type { BrowserRenderContext } from "./engine";
 import { loadRenderer, wasmOf, type RendererWasmOption } from "./renderer";
 import { WebAudioMixer } from "./audio/mixer";
 import { deliver } from "./deliver";
+import { SeeThroughFrames } from "./see-through";
 import {
     audioTrackSource, ensureAudioEncoder, formatSpec, type VideoFormat,
 } from "./formats";
@@ -69,6 +71,11 @@ export type ExportParams = RendererWasmOption & {
     viewport?: Size2D;
     fps?: number;
     scale?: number;
+    /**
+     * Keep what is see-through instead of putting black behind it. Writes a WebM (VP9, or VP8 where a browser encodes
+     * no VP9) with an alpha channel, so `format` is `'webm'` then: an MP4 has none.
+     */
+    transparent?: boolean;
     /** The container, and with it the default codecs: H.264 and AAC for `'mp4'` (the default), VP9 and Opus for `'webm'`. */
     format?: VideoFormat;
     /** Defaults to `export.<extension>`. */
@@ -122,7 +129,8 @@ export type ExportParams = RendererWasmOption & {
 export class MediabunnyVideoSink implements VideoFrameSink<AudioBuffer> {
     private readonly target = new BufferTarget();
     private readonly output: Output;
-    private readonly video: CanvasSource;
+    private readonly video: CanvasSource | VideoSampleSource;
+    private readonly seeThrough: SeeThroughFrames | null;
     private audio: AudioBufferSource | null = null;
 
     constructor(
@@ -134,7 +142,7 @@ export class MediabunnyVideoSink implements VideoFrameSink<AudioBuffer> {
         private readonly audioOptions: AudioEncoderOptions = {},
     ) {
         const downsampling = output.width !== canvas.width || output.height !== canvas.height;
-        this.video = new CanvasSource(canvas, {
+        const config = {
             codec: encoding.codec,
             bitrate: encoding.bitrate,
             hardwareAcceleration: encoding.hardwareAcceleration,
@@ -142,6 +150,10 @@ export class MediabunnyVideoSink implements VideoFrameSink<AudioBuffer> {
             latencyMode: encoding.latencyMode,
             contentHint: encoding.contentHint,
             ...(encoding.bitrateMode !== undefined && { bitrateMode: encoding.bitrateMode }),
+        };
+        this.seeThrough = encoding.transparent ? new SeeThroughFrames(canvas, output) : null;
+        this.video = this.seeThrough ? new VideoSampleSource({ ...config, alpha: 'keep' }) : new CanvasSource(canvas, {
+            ...config,
             // `fit` is exact (the canvas is a whole multiple of the output) but mediabunny requires it when both axes are given.
             ...(downsampling && { transform: { width: output.width, height: output.height, fit: 'fill' as const } }),
         });
@@ -160,7 +172,13 @@ export class MediabunnyVideoSink implements VideoFrameSink<AudioBuffer> {
     }
 
     async addFrame(timestamp: number, duration: number): Promise<void> {
-        await this.video.add(timestamp, duration);
+        if (this.video instanceof CanvasSource) return this.video.add(timestamp, duration);
+        const sample = this.seeThrough!.take(timestamp, duration);
+        try {
+            await this.video.add(sample);
+        } finally {
+            sample.close();
+        }
     }
 
     async addAudio(mixed: AudioBuffer): Promise<void> {
@@ -187,11 +205,13 @@ async function resolveCodec(
     format: VideoFormat,
     size: { width: number; height: number },
     fps: number,
+    transparent: boolean,
 ): Promise<VideoCodec> {
-    const { codecs, fallback } = formatSpec(format).video!;
+    const { fallback, codecs: held } = formatSpec(format).video!;
+    const codecs = transparent ? TRANSPARENT_CODECS : held;
     let wanted = requested ?? codecs[0];
     if (!codecs.includes(wanted)) {
-        console.warn(`[motionscript] ${format.toUpperCase()} cannot hold ${wanted}; exporting as ${CODEC_NAMES[codecs[0]]} instead.`);
+        console.warn(`[motionscript] ${transparent ? 'A see-through ' : ''}${format.toUpperCase()} cannot hold ${wanted}; exporting as ${CODEC_NAMES[codecs[0]]} instead.`);
         wanted = codecs[0];
     }
     for (const codec of new Set([wanted, codecs[0], fallback])) {
@@ -204,6 +224,9 @@ async function resolveCodec(
     }
     return fallback;
 }
+
+/** What browsers play with an alpha channel. */
+const TRANSPARENT_CODECS: readonly VideoCodec[] = ['vp9', 'vp8'];
 
 const CODEC_NAMES: Record<VideoCodec, string> = { avc: 'H.264', hevc: 'HEVC', vp9: 'VP9', av1: 'AV1', vp8: 'VP8' };
 
@@ -230,6 +253,8 @@ export interface ResolvedVideoEncoding {
     latencyMode: NonNullable<VideoEncoderOptions['latencyMode']>;
     contentHint: string;
     bitrateMode?: VideoEncoderOptions['bitrateMode'];
+    /** An alpha channel beside the picture. */
+    transparent?: boolean;
 }
 
 /** {@link VideoEncoderOptions} with its defaults applied against the encoded size and rate. */
@@ -238,8 +263,9 @@ export async function resolveVideoEncoding(
     format: VideoFormat,
     output: { width: number; height: number },
     fps: number,
+    transparent = false,
 ): Promise<ResolvedVideoEncoding> {
-    const codec = await resolveCodec(video?.codec, format, output, fps);
+    const codec = await resolveCodec(video?.codec, format, output, fps, transparent);
     return {
         codec,
         bitrate: video?.bitrate ?? motionGraphicsBitrate(output.width, output.height, fps),
@@ -248,6 +274,7 @@ export async function resolveVideoEncoding(
         latencyMode: video?.latencyMode ?? 'quality',
         contentHint: video?.contentHint ?? 'detail',
         ...(video?.bitrateMode !== undefined && { bitrateMode: video.bitrateMode }),
+        ...(transparent && { transparent }),
     };
 }
 
@@ -277,6 +304,7 @@ export async function openExportSurface(params: {
     viewport: Size2D;
     fps: number;
     manifest: AssetManifest;
+    transparent?: boolean;
 } & RendererWasmOption): Promise<ExportSurface> {
     const canvas = document.createElement('canvas');
     canvas.width = params.canvasSize.width;
@@ -288,6 +316,7 @@ export async function openExportSurface(params: {
         const renderer = await loadRenderer(params);
         const storageAdapter = renderer.createStorageAdapter({ catalog: assetCatalog, viewport: params.viewport, fps: params.fps });
         const renderContext = renderer.createRenderContext(storageAdapter);
+        renderContext.frameBackground = params.transparent ? 'transparent' : 'black';
         renderContext.mount(canvas);
         await renderContext.whenMounted?.();
         return {
@@ -303,6 +332,14 @@ export async function openExportSurface(params: {
     }
 }
 
+/** The container of a video export: WebM where it is to be see-through, which an MP4 can't be. */
+export function videoFormatOf(format: VideoFormat | undefined, transparent = false): VideoFormat {
+    if (transparent && format !== undefined && format !== 'webm') {
+        throw new RangeError(`\`transparent\` writes a WebM, which has an alpha channel; "${format}" has none. Leave \`format\` out, or leave \`transparent\` out.`);
+    }
+    return format ?? (transparent ? 'webm' : 'mp4');
+}
+
 /** Renders a document frame by frame to an offscreen canvas and muxes it into MP4/WebM via mediabunny. The frame loop lives in `renderTimeline` (frame-loop.ts); this supplies the browser half: canvas, WebCodecs sink, Web Audio mixer, download. */
 export async function exportVideo(params: ExportParams): Promise<Uint8Array | void> {
     const {
@@ -310,7 +347,7 @@ export async function exportVideo(params: ExportParams): Promise<Uint8Array | vo
         document: source,
         registry = new Registry(),
         scale = 1,
-        format = 'mp4',
+        transparent = false,
         manifest = EMPTY_MANIFEST,
         theme,
         includeAudio = true,
@@ -324,6 +361,7 @@ export async function exportVideo(params: ExportParams): Promise<Uint8Array | vo
     } = params;
     const supersample = exportSupersample(params.supersample, sampling);
 
+    const format = videoFormatOf(params.format, transparent);
     const spec = formatSpec(format);
     if (spec.kind !== 'video') throw new RangeError(`exportVideo writes video; "${format}" is audio, which exportAudio writes.`);
     const filename = params.filename ?? `export.${spec.extension}`;
@@ -336,12 +374,12 @@ export async function exportVideo(params: ExportParams): Promise<Uint8Array | vo
     const { output, oversample, renderScale } = exportGeometry(viewport, scale, supersample);
     const surface = await openExportSurface({
         canvasSize: { width: output.width * oversample, height: output.height * oversample },
-        viewport, fps, manifest, ...wasmOf(params),
+        viewport, fps, manifest, transparent, ...wasmOf(params),
     });
 
     let bytes: Uint8Array | undefined;
     try {
-        const encoding = await resolveVideoEncoding(video, format, output, fps);
+        const encoding = await resolveVideoEncoding(video, format, output, fps, transparent);
         bytes = await renderTimeline<AudioBuffer>({
             project, registry, theme, scale: renderScale, includeAudio, frames, sampling, outputScale: scale,
             renderContext: surface.renderContext, storageAdapter: surface.storageAdapter, assetCatalog: surface.assetCatalog,

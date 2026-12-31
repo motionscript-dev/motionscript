@@ -16,6 +16,16 @@ the frame goes to the encoder.
   `motionGraphicsBitrate` (0.2 bits per pixel per frame), a key frame every
   1 s, `latencyMode: quality`, `contentHint: detail`,
   `hardwareAcceleration: no-preference`.
+- **A see-through export** (`transparent`) sets the render context's
+  `frameBackground` to `"transparent"`, so nothing is behind the picture. An
+  encoder takes no alpha: a WebM carries it as a second VP9 picture, which
+  mediabunny (browser) and libvpx (server) make from planar 4:2:0 with alpha.
+  Colours go in straight, and a pixel nothing is on takes the colour beside it,
+  so no black bleeds into an edge. In a browser that is a readback a frame
+  (`browser/src/see-through.ts`), which also reads such a video: mediabunny's
+  own merge of the two pictures garbles sizes the decoder pads. On a server the
+  GPU converts (`renderer-native/native/src/export/convert.rs`), and videos with
+  alpha are read by libvpx, as ffmpeg's own VP8 and VP9 decoders leave it out.
 - **Supersampling.** The default `supersample: 2` renders 4× the pixels and
   lets the encoder's `transform` scale the canvas down to the output size.
 - **Subframes.** With `sampling.samples` above 1 each sample is drawn into an

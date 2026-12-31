@@ -10,7 +10,7 @@ import type { HostRenderer } from '@motionscript/renderer';
 import { splitFrames } from '../segments.js';
 import { interleave } from './audio.js';
 import { run, type Ffmpeg } from './ffmpeg.js';
-import { codecFor, muxAudio, NativeSink, type HardwareAcceleration, type VideoCodec, type VideoContainer } from './sink.js';
+import { codecFor, containerFor, muxAudio, NativeSink, type HardwareAcceleration, type VideoCodec, type VideoContainer } from './sink.js';
 
 export interface InProcessVideo {
     host: HostRenderer;
@@ -28,6 +28,7 @@ export interface VideoRequest {
     sampling?: FrameSampling;
     codec?: VideoCodec;
     container?: VideoContainer;
+    transparent?: boolean;
     hardwareAcceleration?: HardwareAcceleration;
     /** Sizes the bitrate when `bitrate` is not given (`exportBitrate`); neither gives `motionGraphicsBitrate`. */
     quality?: ExportQuality;
@@ -48,17 +49,18 @@ export interface VideoRequest {
  * silent and timestamped from 0: one segment of a split export.
  */
 export async function exportVideoInProcess(video: InProcessVideo, request: VideoRequest): Promise<Uint8Array> {
-    const { project, registry, scale = 1, sampling, includeAudio = true } = request;
+    const { project, registry, scale = 1, sampling, includeAudio = true, transparent } = request;
     const supersample = exportSupersample(request.supersample, sampling);
     const viewport = project.viewport!;
     const fps = project.fps!;
+    const container = containerFor(request.container, transparent);
+    const codec = codecFor(container, request.codec, transparent);
     const { output, oversample, renderScale } = exportGeometry(viewport, scale, supersample);
     const render = { width: output.width * oversample, height: output.height * oversample };
     const catalog = new ManifestAssetCatalog(request.manifest ?? EMPTY_MANIFEST);
     const storage = video.host.createStorageAdapter({ catalog, viewport, fps });
     const context = video.host.createRenderContext(storage, render);
-    const container = request.container ?? 'mp4';
-    const codec = codecFor(container, request.codec);
+    context.frameBackground = transparent ? 'transparent' : 'black';
     const sink = new NativeSink({
         tool: video.tool,
         context,
@@ -66,6 +68,7 @@ export async function exportVideoInProcess(video: InProcessVideo, request: Video
         output,
         codec,
         container,
+        transparent,
         acceleration: request.hardwareAcceleration,
         bitrate: request.bitrate ?? (request.quality
             ? exportBitrate(request.quality, output.width, output.height, fps, codec)
@@ -112,7 +115,7 @@ export async function exportSplitInProcess(video: InProcessVideo, request: Video
     const { project } = request;
     const ranges = splitFrames(totalFramesOf(placeTracks(project.tracks, project.fps!)), concurrency);
     if (ranges.length < 2) return null;
-    const ext = request.container ?? 'mp4';
+    const ext = containerFor(request.container, request.transparent);
     const segments = await Promise.all(ranges.map((frames) => exportVideoInProcess(video, { ...request, frames, includeAudio: false, onProgress: undefined, out: undefined })));
     const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'motionscript-join-'));
     try {

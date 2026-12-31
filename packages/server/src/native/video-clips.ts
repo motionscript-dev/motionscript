@@ -6,9 +6,11 @@ import type { OpenedVideo, ReaderSample, VideoOpener } from '@motionscript/rende
 import { readExactly, run, type Ffmpeg } from './ffmpeg.js';
 
 interface Probe {
-    streams?: { width?: number; height?: number; duration?: string; color_space?: string; side_data_list?: { rotation?: number }[] }[];
+    streams?: { width?: number; height?: number; duration?: string; codec_name?: string; pix_fmt?: string; color_space?: string; tags?: Record<string, string>; side_data_list?: { rotation?: number }[] }[];
     format?: { duration?: string };
 }
+
+const ALPHA_DECODERS: Record<string, string> = { vp8: 'libvpx', vp9: 'libvpx-vp9' };
 
 /**
  * Video clips decoded by ffmpeg. A clip's bytes are written to a temporary
@@ -36,7 +38,7 @@ export function ffmpegVideos(tool: Ffmpeg): VideoOpener {
             try {
                 const probe = JSON.parse((await run(tool.ffprobe, [
                     '-v', 'error', '-select_streams', 'v:0',
-                    '-show_entries', 'stream=width,height,duration,color_space:stream_side_data=rotation:format=duration',
+                    '-show_entries', 'stream=codec_name,pix_fmt,width,height,duration,color_space:stream_tags=alpha_mode:stream_side_data=rotation:format=duration',
                     '-of', 'json', file,
                 ])).toString('utf8')) as Probe;
                 const stream = probe.streams?.[0];
@@ -45,13 +47,17 @@ export function ffmpegVideos(tool: Ffmpeg): VideoOpener {
                 // ffmpeg turns a rotated clip upright, so its frames come out display-size.
                 const [width, height] = rotation === 90 ? [stream.height, stream.width] : [stream.width, stream.height];
                 const duration = Number(stream.duration ?? probe.format?.duration ?? 0);
-                const matrix = stream.color_space && stream.color_space !== 'unknown' ? 'auto' : 'bt709';
+                // ffmpeg's own VP8 and VP9 decoders leave the alpha channel out; libvpx reads it.
+                const seeThrough = Object.entries(stream.tags ?? {}).some(([name, value]) => name.toLowerCase() === 'alpha_mode' && value === '1');
+                const decoder = seeThrough ? ALPHA_DECODERS[stream.codec_name ?? ''] : undefined;
+                const alpha = seeThrough || /^(yuva|ya|gbrap|rgba|bgra|argb|abgr|pal8)/.test(stream.pix_fmt ?? '');
+                const matrix = ['unknown', 'bt709'].includes(stream.color_space ?? 'unknown') ? 'bt709' : 'auto';
                 return {
                     duration,
                     width,
                     height,
                     frames: {
-                        samples: (start) => frames(tool, file, start, width, height, matrix),
+                        samples: (start) => frames(tool, file, start, width, height, matrix, alpha, decoder),
                         // ffmpeg seeks accurately from any time, so a far ask always opens a stream there.
                         keyFrameAt: async (time) => time,
                     },
@@ -65,12 +71,12 @@ export function ffmpegVideos(tool: Ffmpeg): VideoOpener {
     };
 }
 
-async function* frames(tool: Ffmpeg, file: string, start: number, width: number, height: number, matrix: string): AsyncGenerator<ReaderSample, void, unknown> {
+async function* frames(tool: Ffmpeg, file: string, start: number, width: number, height: number, matrix: string, alpha: boolean, decoder?: string): AsyncGenerator<ReaderSample, void, unknown> {
     const child = spawn(tool.ffmpeg, [
         '-hide_banner', '-loglevel', 'info', '-nostats',
-        '-ss', String(Math.max(0, start)), '-copyts', '-i', file,
+        '-ss', String(Math.max(0, start)), '-copyts', ...(decoder ? ['-c:v', decoder] : []), '-i', file,
         '-map', '0:v:0', '-an',
-        '-vf', `scale=in_color_matrix=${matrix}:flags=accurate_rnd+full_chroma_int,format=rgba,showinfo`,
+        '-vf', `scale=in_color_matrix=${matrix}:flags=accurate_rnd+full_chroma_int,${alpha ? 'format=gbrap,premultiply=inplace=1,' : ''}format=rgba,showinfo`,
         '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1',
     ], { stdio: ['ignore', 'pipe', 'pipe'] });
     const times: number[] = [];

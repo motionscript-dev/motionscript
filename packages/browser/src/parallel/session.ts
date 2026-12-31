@@ -21,7 +21,7 @@ export async function openSegmentSession(spec: SegmentSpec, env: LaneEnvironment
     const { output, oversample, renderScale } = exportGeometry(viewport, spec.scale, spec.supersample);
     const surface = await openExportSurface({
         canvasSize: { width: output.width * oversample, height: output.height * oversample },
-        viewport, fps, manifest: spec.manifest, ...wasmOf(env),
+        viewport, fps, manifest: spec.manifest, transparent: spec.encoding.transparent, ...wasmOf(env),
     });
 
     return {

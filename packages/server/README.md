@@ -132,12 +132,12 @@ extension.
 
 - `createServerEngine(options)` returns a `MotionScriptServerEngine`. It
   starts on the first call, or when you call `start()`.
-- `engine.renderImage({ document?, frame?, scale?, format?, sampling? })` returns
+- `engine.renderImage({ document?, frame?, scale?, transparent?, format?, sampling? })` returns
   `{ bytes, frame, totalFrames }`. `frame` is a frame index, `'first'` or
   `'last'` (the default). `format` is `'png'` (the default) or `'jpeg'`.
   `sampling` is `renderVideo`'s. Without `samples`, a frame with a `softBox` that casts a
   shadow averages 16 draws of that shadow; `samples: 1` draws once, with a less exact one.
-- `engine.renderImages({ document?, frames, scale?, format?, sampling? })` returns one
+- `engine.renderImages({ document?, frames, scale?, transparent?, format?, sampling? })` returns one
   image per frame index, in order, drawn from one session.
 - `engine.timeline({ document? })` returns `{ fps, width, height, totalFrames,
   tracks, issues }`, each track `{ id, kind, start, end }` in frames (`end`
@@ -167,7 +167,7 @@ extension.
   for it. What `work` throws comes back unchanged. Core's `review3d` has the
   rest of the tools: `reviewCameras3D`, `compareMasks`; its
   `photo3d` entry finds the cameras of photos.
-- `engine.renderVideo({ document?, scale?, supersample?, sampling?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
+- `engine.renderVideo({ document?, scale?, transparent?, supersample?, sampling?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
   returns the encoded bytes. The options are the browser exporter's:
   `supersample` defaults to 2 (frames drawn at twice the output and averaged
   down), or 1 from 4 `sampling.samples`; `sampling` (`{ samples, shutter,

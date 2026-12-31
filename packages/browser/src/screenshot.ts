@@ -17,6 +17,8 @@ export type ScreenshotParams = RendererWasmOption & {
     viewport?: Size2D;
     fps?: number;
     scale?: number;
+    /** Keep what is see-through instead of putting black behind it (`"png"` and `"webp"`). */
+    transparent?: boolean;
     manifest?: AssetManifest;
     /** Theme for a document that carries none of its own. */
     theme?: ThemeTokens;
@@ -42,7 +44,7 @@ export type ScreenshotResult = {
 export async function exportScreenshot(params: ScreenshotParams): Promise<ScreenshotResult> {
     const {
         registry, scale, manifest, theme,
-        frame, format = "png", quality = 0.92, onIssue,
+        frame, format = "png", quality = 0.92, transparent, onIssue,
     } = params;
 
     const project = resolveProjectDocument(params.document, params, DEFAULT_OUTPUT);
@@ -53,7 +55,7 @@ export async function exportScreenshot(params: ScreenshotParams): Promise<Screen
     });
 
     try {
-        const drawn = await renderer.render(project, { frame, onIssue });
+        const drawn = await renderer.render(project, { frame, transparent, onIssue });
         return { ...drawn, bytes: await renderer.toBytes({ format, quality }) };
     } finally {
         renderer.dispose();

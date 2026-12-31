@@ -56,7 +56,6 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     view: { zoom: number; x: number; y: number } = { zoom: 1, x: 0, y: 0 };
     frame: Size2D | null = null;
     clipToFrame = true;
-    frameBackground: "black" | "transparent" = "black";
 
     private canvas: HTMLCanvasElement | null = null;
     /**
@@ -429,7 +428,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
 
     protected override clearColor(): [number, number, number, number] {
         // Transparent around a frame, so the host's panel shows there.
-        return this.frame ? [0, 0, 0, 0] : [0, 0, 0, 1];
+        return this.frame ? [0, 0, 0, 0] : super.clearColor();
     }
 
     protected override frameGroup(root: Node): Node {

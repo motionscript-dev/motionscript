@@ -86,6 +86,22 @@ describe.skipIf(!HAS_FFMPEG)('a video clip, drawn and heard in process', () => {
         expect(near(centre(late), [0, 0, 255, 255]), `1.5 s: ${centre(late)}`).toBe(true);
     });
 
+    it('plays on a 3D surface', { timeout: 60_000 }, async () => {
+        const document = clipProject();
+        document.tracks[0].clip = {
+            kind: 'composition',
+            commands: [],
+            nodes: [
+                { id: 'stage', type: 'canvas3d', parentId: null, layerOrder: 0, props: { ...DEFAULT_PROJECT.viewport, orbit: 90, elevation: 0, distance: 2, fill: '#000000' } } as never,
+                { id: 'screen', type: 'box3d', parentId: 'stage', layerOrder: 0, props: { fill: { type: 'video', src: 'clip.mp4' } } } as never,
+            ],
+        };
+        const centre = async (frame: number) => decodePng((await engine.renderImage({ document, frame })).bytes).pixel(DEFAULT_PROJECT.viewport.width / 2, DEFAULT_PROJECT.viewport.height / 2);
+        const [early, late] = [await centre(5), await centre(15)];
+        expect(early[0], `0.5 s: ${early}`).toBeGreaterThan(3 * early[2]);
+        expect(late[2], `1.5 s: ${late}`).toBeGreaterThan(3 * late[0]);
+    });
+
     it('exports its frames and its own soundtrack, as long as the timeline', { timeout: 60_000 }, async () => {
         const bytes = await engine.renderVideo({ document: clipProject(), scale: 5 });
         const tracks = mp4Tracks(bytes);
