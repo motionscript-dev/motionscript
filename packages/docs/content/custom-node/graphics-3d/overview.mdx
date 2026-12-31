@@ -13,12 +13,14 @@ Canvas3D({
   width: 1600, height: 900, fill: '#e9ebee',
   orbit: 65, elevation: 18, target: [0, 1, 0],
   children: [
-    Box3D({ width: 2, y: 1, fill: 'tomato', roughness: 0.3 }),
+    Box3D({ width: 2, height: 2, depth: 2, y: 1, fill: 'tomato', roughness: 0.3 }),
   ],
 })
 ```
 
 That is a complete 3D scene: a camera, and a box on its shadow in the light of a photo studio, which is what a new stage has. The camera, lights and surroundings are props of the viewport, the stage; each call builds a node, the same nodes a document's rows build.
+
+A side you leave out is `1`, and `y` is the height of the middle: a cube of 2 stands on the ground at `y: 1`.
 
 ## A 3D scene is a tree
 
@@ -48,16 +50,16 @@ The node types are the viewport (`Canvas3D`), a group, the meshes, and the drawa
 
 | Page | Covers |
 |---|---|
-| [Canvas3D](./canvas3d) | The viewport: its props, the stage, paint order, 3D through other shapes |
+| [Canvas3D](./canvas3d) | The viewport: its props, stop motion, the stage, paint order, 3D through other shapes |
 | [Scene setup](./scene) | The stage's camera, `lights`, environment and fog, and the render settings that are `Canvas3D` props |
 | [Objects](./objects) | Meshes, groups, instances, lines, points, sprites and models |
 | [Scattering](./scattering) | Grass, pebbles, leaves, rivets and books: copies over a surface or along a line |
-| [Solids](./solids) | Building your own objects: shapes cut, joined, repeated and bevelled, letters, named parts, callouts |
+| [Solids](./solids) | Building your own objects: shapes cut, joined, repeated and bevelled, letters, named parts, a cut through a thing, labels that point at a part |
 | [Materials and textures](./materials) | The `fill` shorthand, `Mat`, `Tex`, layers and masks, and what the shorthand leaves out |
 | [Animating](./animating) | `to`, variables, cameras, and what is cheap to change |
 | [2D on 3D](./surfaces) | `Tex.surface`: 2D content as a texture |
 | [Shaders](./shaders) | WGSL of your own: surfaces, moving points, volumes, skies, post effects, and programs that compute |
-| [Looks](./looks) | Scripts for the light itself: cartoons, hatching, prints, a light through blinds |
+| [Looks](./looks) | From a drawn, printed or painted style to its parts, and scripts for the light itself |
 | [Rays](./rays) | Reflections, glass and bounced light that know what the camera doesn't see |
 | [A custom 3D component](./custom-component) | A node of your own, from its props to its handles |
 

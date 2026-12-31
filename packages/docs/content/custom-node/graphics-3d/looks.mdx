@@ -6,6 +6,22 @@ sidebar_position: 11
 
 A look is what a picture does with light: a drawing hatches its shadows, a print has two inks, clay glows at its edges. You write it in WGSL, as a [shader](./shaders), and only the part that is yours: the rest of the renderer keeps working around it.
 
+## From a style to its parts
+
+Most styles are a few settings and one script. Start from these, and write only what is missing:
+
+| Style | Parts |
+|---|---|
+| Cartoon, cel | `lighting: { type: 'toon' }` or the script `toon`; one `sun` with `size: 0` for shadows with an edge; `post: [{ type: 'outline' }]`; `tone: null`, which keeps colours as written |
+| Pen and ink, hatching | The script `hatching`; [a line of your own](./shaders#post-passes) where one object or material ends |
+| Print, two inks | The script `risograph`, or `Tone.shader` [below](#tone) |
+| Technical drawing | `lighting: { type: 'unlit' }`; [`Geo.edges`](./objects#geoedges-and-geowireframe) for the edges, `Line3D` for the rest; `tone: null` |
+| Watercolour, paint | [The scene in a grid, a kernel and a post pass](./shaders#a-scene-a-kernel-and-a-post-pass) |
+| Clay, puppets | Bumps in the material (`relief`, or [your own](./shaders#bumps-of-your-own)), a `softBox`, and [`clock`](./canvas3d#stop-motion) |
+| Neon, night | [`emission`](./materials) with `bloom`, a lamp beside what glows, [volumetric fog](./shaders#volumes-and-air), [`rays`](./rays) for wet ground |
+
+The scripts named here are [in the SDK](#to-copy-from), to copy. To make a whole look one node, with the few numbers a video changes as its props, write a [viewport of your own](./canvas3d#reusable-3d-components).
+
 ## Lighting
 
 `Lighting.shader` says how surfaces answer light. Give it to the stage for the whole scene, or to a material for that one:
@@ -24,6 +40,8 @@ fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f {
 Canvas3D({ lighting: Lighting.shader(SOFT, { uniforms: { shade: [0.1, 0.1, 0.4] } }) });
 Sphere3D({ fill: 'coral', lighting: Lighting.shader(SOFT, { uniforms: { shade: [0.4, 0.1, 0.1] } }) });
 ```
+
+In a document that is `"lighting": { "type": "shader", "source": "…", "uniforms": { "shade": [0.1, 0.1, 0.4] } }`, and the lights, masks and tones below are written the same way: see [In a document](./shaders#in-a-document).
 
 The functions you write say which step is yours. What you leave out stays as in real light:
 
@@ -121,7 +139,7 @@ Canvas3D({ lights: [{ type: 'sun', shadow: Light.shader(INK, { uniforms: { ink: 
 
 `ShadowIn` has `lit`, `world`, `direction`, `distance`, `local`, `screen`, `pixel` and `time`. What you return is multiplied into the light, so it is the colour of what is left of it.
 
-A light's script lights everything a light does: realistic, toon and written surfaces, and the air. A light is worked out before what it lights, so it can't ask for the other lights or the picture behind. It can send [rays](./shaders#rays): `if (trace(in.world, l.direction).hit) { l.color *= 0.0; }` in a parallel light is a shadow with an exact edge.
+A light's script lights everything a light does: realistic, toon and written surfaces, and the air. With `only` on the light, it isn't run for what the list leaves out. A light is worked out before what it lights, so it can't ask for the other lights or the picture behind. It can send [rays](./shaders#rays): `if (trace(in.world, l.direction).hit) { l.color *= 0.0; }` in a parallel light is a shadow with an exact edge however near you look. For a plain hard shadow you need no script: a light's [`size: 0`](./scene#shadows) has one.
 
 ## Masks
 

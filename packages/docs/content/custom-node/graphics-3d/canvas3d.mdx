@@ -13,7 +13,7 @@ Canvas3D({
   width: 'fill', height: 'fill', cornerRadius: 24, fill: '#e9ebee',
   target: [0, 1, 0], orbit: 60, elevation: 18, distance: 8,
   children: [
-    Box3D({ width: 2, y: 1, cornerRadius: 0.15, fill: 'tomato', roughness: 0.3 }),
+    Box3D({ width: 2, height: 2, depth: 2, y: 1, cornerRadius: 0.15, fill: 'tomato', roughness: 0.3 }),
   ],
 })
 ```
@@ -44,14 +44,14 @@ These are settings of the thing doing the rendering rather than objects in the s
 
 ### Stop motion
 
-`clock: { fps: 12 }` moves the scene twelve times a second, whatever the video's own rate, and holds it still in between. Everything in it waits for the next step: what your commands move, what comes and goes, the lights, a simulation, a shader's `in.time`. The camera and whatever is drawn in 2D over the scene go on smoothly; `clock: { fps: 12, camera: true }` steps the camera too.
+`clock: { fps: 12 }` moves the scene twelve times a second, whatever the video's own rate, and holds it still in between. Everything in it waits for the next step: what your commands move, what comes and goes, the lights, a simulation, a shader's `in.time`, the `ctx.time` and the props a component's `render` reads. The camera and whatever is drawn in 2D over the scene go on smoothly; `clock: { fps: 12, camera: true }` steps the camera too.
 
 ```tsx
 { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
   props: { clock: { fps: 12 } } }
 ```
 
-The first step is when the viewport comes in. A held scene has no motion blur of its own, as a photographed puppet has none, though a camera that moves past it still blurs it.
+The first step is when the viewport comes in. Steps that don't fit the video's frames are held unevenly: twelve in a video of 30 a second last two and three frames in turn. `10` or `15` there, or `12` in a video of 24, are even. A held scene has no motion blur of its own, as a photographed puppet has none, though a camera that moves past it still blurs it.
 
 ## The stage
 

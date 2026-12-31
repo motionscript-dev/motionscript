@@ -80,7 +80,7 @@ Fast looks the same for nearly everything that slides, falls, flies past or grow
 
 A blur with uneven `x` and `y`, and a `canvas3d` with an object in it that has a `motionBlur` of its own, are drawn the Fast way at any `samples`.
 
-Samples do more than blur: they smooth edges, and in 3D they look through each part of the lens (depth of field) and light each shadow from all over its lamp (soft shadows). An export can ask for more than the scene does, for those alone:
+Samples do more than blur: they smooth edges, and in 3D they look through each part of the lens (depth of field) and light each shadow from all over its lamp (soft shadows). A line that a shader draws thinner than a pixel can still fall between them and break into dots: keep it as wide as `fwidth` says a pixel is, and fade it instead. An export can ask for more than the scene does, for those alone:
 
 ```ts
 await session.export({ sampling: { samples: 16 } });

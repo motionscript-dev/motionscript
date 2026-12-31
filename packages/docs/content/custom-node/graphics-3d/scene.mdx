@@ -138,6 +138,7 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 * **`size`** is how wide a light is, and softens [its shadow](#shadows). A soft box's is its `width` and `height`. `distance` ends a lamp's or a spot's light; `0` is never.
 * **`only`** is a list of nodes, by their `key` or `id`: `{ type: 'spot', position: [1, 2.5, -2], only: ['hero'] }` lights the hero, with all that is in it, and nothing else. Other things still cast their shadows in that light, and the air and the ground are left out. Any light takes it, a `sky` and an `ambient` one too.
 * **There can be 256 lights**, and up to 16 of them suns, skies, soft boxes, scripts and lights with a shadow; an `ambient` one counts for nothing. A street of lamps or a string of bulbs costs a point only the ones that reach it, so give each a `distance`: without one a lamp reaches as far as its light can still be seen. At most 4 lights cast a shadow: the ones that say `shadow: true` first, then the strongest.
+* **A row of lamps is a row of dots in what is polished.** A lamp shows in gloss as a small round light. For a tube or a strip use a `softBox` as narrow as it is, up to the 16 there can be. For a glowing mesh with lamps along it, under [`rays`](./rays) the mesh shows by itself, so the highlights of its lamps come on top: a material's own `lighting` with a `fn respond` that leaves out the highlight takes them away.
 * **`shadow`** is `true`, `false`, or [what a shadow looks like](./looks#lights): `Light.shader(SOURCE)` with a `fn shadow`.
 
 **Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio gives way: it dims by as much as they light the subject, and is a fill of about a third beside lights that add up to `1` or more. So one key light is already enough, and a light that comes up from `0` brings no step. State an `intensity` on the environment to have it at that strength beside them, or `null` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
@@ -269,7 +270,7 @@ Canvas3D({ fill: '#0b0d12', fog: { type: 'thick', density: 0.04 } })
 Canvas3D({ fog: { type: 'volume', source: MIST, uniforms: { density: 0.3 } } })
 ```
 
-`MIST` is WGSL too: a `fn medium`, as for [smoke and clouds](./shaders#volumes-and-air).
+`MIST` is WGSL too: a `fn medium`, as for [smoke and clouds](./shaders#volumes-and-air). [In a document](./shaders#in-a-document) it is written out as `source`.
 
 | `type` | Fields (defaults) | What it is |
 |---|---|---|
@@ -444,7 +445,7 @@ Canvas3D({ post: Post.bloom({ threshold: 1, strength: 0.6 }) })
 Canvas3D({ post: [Post.bloom(), Post.shader(LENS, { uniforms: { amount: 0.3 } })] })
 ```
 
-`LENS` is the pass [Shaders](./shaders#post-passes) writes.
+`LENS` is the pass [Shaders](./shaders#post-passes) writes, which also shows how [a document](./shaders#in-a-document) holds it.
 
 A pass is plain data, so a document can hold one: `post: [{ type: 'bloom', strength: 0.6 }]`.
 

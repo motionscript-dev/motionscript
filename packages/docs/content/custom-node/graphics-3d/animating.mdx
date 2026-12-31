@@ -23,6 +23,8 @@ export default {
 
 Transforms, `fill` as a colour, and the numeric material and light values all interpolate. `position`, `rotation` and `scale` work as well as the axis props, and produce the same tween.
 
+To move a scene in steps, as a puppet film does, set the viewport's [`clock`](./canvas3d#stop-motion).
+
 ## Variables
 
 One value can also drive several objects at once. That is a **variable**: one `variableTo` command, and any number of props bound to it with an expression. A bound prop is re-evaluated on every read, so both boxes follow the tween:

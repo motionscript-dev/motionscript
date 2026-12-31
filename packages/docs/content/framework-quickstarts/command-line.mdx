@@ -47,7 +47,8 @@ props, and commands placed at times that animate them.
 
 `npx @motionscript/cli nodes` lists the node types a document may name, and
 `npx @motionscript/cli nodes text` shows one type's props and the commands it
-takes with their arguments.
+takes with their arguments. For a 3D one, such as `canvas3d` or `box3d`, it also shows
+how each light, lighting, post pass, fog or material is written, with all its fields.
 
 ## 3. Check, look, render
 
@@ -56,6 +57,9 @@ npx @motionscript/cli check                       # problems a render would hit
 npx @motionscript/cli still --at first,1s,last    # PNGs in out/stills
 npx @motionscript/cli render                      # out/my-video.mp4
 ```
+
+In `--at` a whole number is a frame, and a number with an `s` or a decimal point is
+seconds: `90` and `90f` are frame 90, `2.5s` and `2.5` are two and a half seconds.
 
 `check` catches what a render would not complain about: a node type or command
 the engine cannot build (it would draw nothing), a file missing from `public/`,
@@ -98,6 +102,24 @@ asks first. See [Kits from other people](/docs/kits/from-other-people) and
 ## Node types of your own
 
 ```bash
+npx @motionscript/cli init --component "Coffee mug"        # or --3d, for an object in a canvas3d
+```
+
+starts one in `components/coffee-mug/node.tsx`, and the document names it by its
+`key` at once. Every command loads what is in `components/`, beside the document.
+
+A component imports the engine and the files in its own folder. Components that share
+code lie together in one folder, with that code in `shared/`:
+
+```
+components/
+  paper/
+    shared/paper.ts
+    hill/node.tsx         import { … } from '../shared/paper'
+    cloud/node.tsx
+```
+
+```bash
 npx @motionscript/cli init my-video --code
 ```
 
@@ -114,7 +136,7 @@ on failure) and `--cwd <dir>`; `npx @motionscript/cli --help` lists the options.
 | --- | --- |
 | `init [dir]` | A new project: `video.json`, `public/` |
 | `doctor` | What this machine can render, and the fix for what it lacks |
-| `nodes [type]` | The node types and commands a document may name |
+| `nodes [type]` | The node types and commands a document may name, with a type its props and how their values are written |
 | `kits [words]` | Finds parts of the Library kits |
 | `add <part\|kit\|address>` | Copies kit parts into the project |
 | `update [kit]` | Shows what a newer version of the copies changes, then replaces what you did not edit |
