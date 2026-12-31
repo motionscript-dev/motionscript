@@ -17,6 +17,7 @@ pub mod geometry;
 pub mod hooks;
 pub mod lines;
 mod material;
+pub mod parts;
 mod passes;
 pub mod programs;
 mod record;

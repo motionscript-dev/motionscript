@@ -31,6 +31,7 @@ export type { RenderSample } from './canvas-render-context2d';
 export { caretCount } from './text-layout';
 export type { TextBlockLayout, TextBlockLine, TextBlockSource } from './text-layout';
 /** @internal */ export { NullRenderContext } from './null-render-context';
+/** @internal */ export { MotionTrace } from './motion-trace';
 
 export type { RenderSurface, SurfaceSize } from './surface';
 export { RenderBackendError, isFatalRenderIssue, renderIssueKey } from './render-issue';

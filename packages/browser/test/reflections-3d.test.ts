@@ -149,7 +149,6 @@ describe("3D reflections", () => {
             const kept = (px: Uint8ClampedArray) => leaning(px, 0) + leaning(px, 1) + leaning(px, 2);
             expect(kept(many)).toBeGreaterThan(kept(one) * 0.8);
             expect(yellow(many)).toBe(0);
-            if (SAVE) await scene.frame(10, `${name}-shutter`, { samples: 8, shutter: true });
         }
     });
 

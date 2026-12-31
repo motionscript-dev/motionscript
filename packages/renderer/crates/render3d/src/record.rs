@@ -116,8 +116,13 @@ impl<'a> Recorder<'a> {
 
     /// A pass over the whole of `target`, on what is there already or on nothing.
     pub fn over(&mut self, label: &str, target: &wgpu::TextureView, keep: bool) -> wgpu::RenderPass<'_> {
+        self.over_all(label, &[target], keep)
+    }
+
+    pub fn over_all(&mut self, label: &str, targets: &[&wgpu::TextureView], keep: bool) -> wgpu::RenderPass<'_> {
         let load = if keep { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) };
-        self.render(label, &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })], None)
+        let to: Vec<_> = targets.iter().map(|view| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })).collect();
+        self.render(label, &to, None)
     }
 }
 

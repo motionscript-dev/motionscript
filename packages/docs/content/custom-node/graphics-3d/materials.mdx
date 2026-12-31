@@ -245,12 +245,13 @@ Sphere3D({ radius: 1, fill: '#15161a', roughness: 0.12, film: { thickness: 450, 
 | `Lighting.realistic()` | As the real thing. The default |
 | `Lighting.toon({ ramp })` | In flat bands: two, or the ones in `ramp`, a picture from dark on the left to bright on the right |
 | `Lighting.unlit()` | Its own colour, whatever the light. Screens, overlays, anything that is its own light source |
+| `Lighting.shader(SOURCE, { uniforms })` | As you write it in WGSL: hatching, a two-colour print, clay. See [Looks](./looks) |
 
 ```ts
 Plane3D({ width: 1.6, height: 0.9, fill: 'screen.png', lighting: Lighting.unlit() })
 ```
 
-On the stage it is [the whole scene's](./scene#lighting), and a material that says its own keeps it. In a document it is `{ "type": "toon", "ramp": "bands.png" }`.
+On the stage it is [the whole scene's](./scene#lighting), and a material that says its own keeps it. In a document it is `{ "type": "toon", "ramp": "bands.png" }`, or `{ "type": "shader", "source": "…", "uniforms": { … } }`.
 
 `flat: true` shades each triangle by itself, as facets.
 
@@ -381,7 +382,7 @@ Sphere3D({ radius: 1, fill: '#b8322a', roughness: 0.2, material: { layers: [
 | `material` | What the layer is made of: see below |
 | `mask` | Where on the surface it lies, all over it unless you say so: one mask, or a list where all of them have to say so |
 | `strength` | `0` to `1`, default `1`: how much of the layer there is |
-| `height` | Metres it stands above the surface, `0` unless you say so: see [Worn edges and dirt](#worn-edges-and-dirt) |
+| `height` | Metres it stands above the surface at its mask's border, `0` unless you say so: see [Worn edges and dirt](#worn-edges-and-dirt) |
 | `name`, `hidden` | For your list; a hidden layer is kept and not drawn |
 
 `Mask` builds these, `Mask.edges({ width: 0.01 })` for `{ type: 'edges', width: 0.01 }`:
@@ -394,8 +395,9 @@ Sphere3D({ radius: 1, fill: '#b8322a', roughness: 0.2, material: { layers: [
 | `'top'`, `'edges'`, `'creases'` | see [Worn edges and dirt](#worn-edges-and-dirt) | What faces up, what sticks out, what goes in |
 | `'noise'` | `scale` (`4`), `seed` | Blotches with holes between them, `scale` features per unit; `seed` picks one |
 | `'picture'` | `picture`, `scale` (`1`) | An image's light parts and not its dark ones. `scale` tiles it across the UVs |
+| `'shader'` | `source`, `uniforms`, `textures` | Where a function of yours says: see [Masks](./looks#masks) |
 
-`spread` goes from `0` to `1`: how far a region reaches, with a soft edge. A list holds one region and one of noise or a picture.
+`spread` goes from `0` to `1`: how far a region reaches, with a soft edge. A list holds as many masks as you like, and the layer is where all of them say so: moss on what faces up, in blotches, and only in the shade of a wall you name.
 
 How much of a layer there is at a point is its `strength`, times its masks, and layers lie on each other from the bottom of the list up.
 
@@ -443,7 +445,7 @@ They take three more settings:
 | `softness` | `0.05`, `0.6` in creases, `0.3` on top | From a sharp border, as chipped paint has, at `0`, to one as wide as the region at `1` |
 | `noise` | on | `{ scale, seed }` of the noise that moves the border, `null` for a clean one |
 
-A layer's `height` is the metres it stands above the surface: a little below `0` for paint that is chipped away, above it for moss or snow. The light sees it, the outline doesn't.
+A layer's `height` is the metres it stands above the surface where its mask is whole: a little below `0` for paint that is chipped away, above it for moss or snow. Every mask has a border it can stand out at. The light sees it, the outline doesn't.
 
 Their `noise` moves the border instead of making holes. Chips begin at the corners and leave long stretches of an edge whole, more of them the smaller the `spread`: at `0.25` nearly all of a straight edge, at `0.4` three quarters, at `0.7` none. Dirt lies in a corner more than it hangs there: less of it is on a wall than on a floor, and less the higher up. Its `scale` follows `width`. Use `noise: null` for an even line.
 

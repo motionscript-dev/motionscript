@@ -31,7 +31,6 @@ const FEATURE_NAMES: Record<string, string> = {
     "boolean:projective": "A boolean under a 3D (projective) transform",
     "cut:compound": "A cut through a compound shape",
     "stroke:union-of-booleans": "One stroke around several booleans",
-    "effect:motionBlur-shutter": "Motion blur with an off-centre shutter or over 32 samples",
     "surface:error": "A surface texture that failed to draw",
     "blend:": "The blend mode",
     "fill:blend:": "The fill blend mode",
@@ -119,7 +118,11 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         this.size = { width: Math.max(1, width), height: Math.max(1, height), taken: size && taken };
         if (canvas !== this.canvas || !this.pictured) this.takeSize(canvas);
         if (canvas === this.canvas && (this.backend || this.starting)) {
-            // A resize: the next present reconfigures to the new size.
+            // A resize: the next present reconfigures to the new size, which an average was not drawn at.
+            if (this.averaged) {
+                this.averaged = false;
+                this.backend?.accumClear();
+            }
             this.present();
             return;
         }
@@ -206,6 +209,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
             this.backend?.accumClear();
         }
         this.lastDoc = this.doc;
+        this.dropped = false;
         this.present();
         if (!this.isShown) return;
         for (const kind of this.missing) {
@@ -293,6 +297,14 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         } catch (e) {
             console.error("[wgpu] frame failed:", e);
         }
+    }
+
+    override dropSamples(): void {
+        if (!this.averaging) return;
+        this.averaging = false;
+        this.dropped = true;
+        this.isShown = false;
+        if (!this.halted) this.backend?.accumClear();
     }
 
     override get tellsMaterials(): boolean {
@@ -454,7 +466,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         this.waiting = null;
         this.isShown = false;
         const backend = this.backend, doc = this.lastDoc;
-        if (!backend || !this.canvas || !doc || this.halted) return;
+        if (this.dropped || !backend || !this.canvas || !doc || this.halted) return;
         this.syncViewport(backend, doc);
         try {
             backend.sync(doc);
@@ -487,7 +499,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     /** Presents a frame its host was told isn't on the canvas. */
     private presentLate(): void {
         this.present();
-        if (this.isShown && !this.averaging) this.onShown?.();
+        if ((this.isShown || this.dropped) && !this.averaging) this.onShown?.();
     }
 
     /**
@@ -510,6 +522,8 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
     private averaging = false;
     /** The canvas shows an average: the next frame drawn once clears it. */
     private averaged = false;
+    /** The document last drawn is one sample of a frame that was given up: not a picture to show. */
+    private dropped = false;
 
     private releaseBackend(): void {
         this.starting = null;

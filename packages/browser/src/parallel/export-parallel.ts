@@ -30,12 +30,12 @@ export async function exportVideoParallel(params: ParallelExportParams): Promise
         registry = new Registry(), scale = 1, transparent = false, manifest = EMPTY_MANIFEST,
         includeAudio = true, audio = {}, signal, onProgress, sampling,
     } = params;
-    const supersample = exportSupersample(params.supersample, sampling);
     const format = videoFormatOf(params.format, transparent);
     if (formatSpec(format).kind !== "video") {
         throw new RangeError(`exportVideoParallel writes video; "${format}" is audio, which exportAudio writes.`);
     }
     const project = resolveProjectDocument(params.document, params, DEFAULT_OUTPUT);
+    const supersample = exportSupersample(params.supersample, sampling, project);
     if (project.tracks.length === 0) throw new Error("exportVideoParallel: the project has no tracks.");
     signal?.throwIfAborted();
     const fps = project.fps!;

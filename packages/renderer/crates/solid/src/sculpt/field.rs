@@ -188,7 +188,8 @@ pub enum What {
     Smooth { at: Region, amount: f64 },
     Paint { at: Region },
     Noise { at: Region, noise: Noise, grain: Grain, size: f64, amount: f64, seed: u32, octaves: u32, edge: f64 },
-    Stamp { places: Vec<Place>, picture: Picture, depth: f64, reach: f64 },
+    /// With `shares`, each place's of the depth, the highest of them counts; without, they add up.
+    Stamp { places: Vec<Place>, shares: Option<Vec<f64>>, picture: Picture, depth: f64, reach: f64 },
     Warp { at: Region, warp: Warp },
 }
 
@@ -245,6 +246,8 @@ pub struct Live {
     asked: bool,
     /// Of work with masks, between which distances it is worth looking for its place.
     worth: Span,
+    /// Of a stamp with `shares`, the places that may be here. None if that isn't known.
+    pub picked: Option<Box<[u32]>>,
 }
 
 /// For what is always worth it.
@@ -299,7 +302,7 @@ impl List {
     pub fn everything(acts: &[Act]) -> List {
         let live = |(i, a): (usize, &Act)| {
             let inner = if let What::Group { acts, .. } = &a.what { Some(Box::new(List::everything(acts))) } else { None };
-            Live { act: i as u32, range: a.what.shape().map_or((0, 1), |s| s.all()), inner, shows: true, asked: true, worth: ALL }
+            Live { act: i as u32, range: a.what.shape().map_or((0, 1), |s| s.all()), inner, shows: true, asked: true, worth: ALL, picked: None }
         };
         List { solid: None, live: acts.iter().enumerate().map(live).collect(), staged: true, steep: 1.0, seam: FAR, beyond: 0.0 }
     }
@@ -307,7 +310,7 @@ impl List {
     /// Those that can matter within `reach` of a line along an axis, for `near` to choose from.
     pub fn along(acts: &[Act], at: D3, axis: usize, reach: f64) -> List {
         let near = |a: &Act| a.around.is_none_or(|(c, r)| len(std::array::from_fn(|k| if k == axis { 0.0 } else { c[k] - at[k] })) <= r + reach);
-        let live = acts.iter().enumerate().filter(|a| near(a.1)).map(|(i, _)| Live { act: i as u32, range: (0, 1), inner: None, shows: true, asked: true, worth: ALL });
+        let live = acts.iter().enumerate().filter(|a| near(a.1)).map(|(i, _)| Live { act: i as u32, range: (0, 1), inner: None, shows: true, asked: true, worth: ALL, picked: None });
         List { solid: None, live: live.collect(), staged: true, steep: 1.0, seam: FAR, beyond: 0.0 }
     }
 }
@@ -932,12 +935,25 @@ impl Acts<'_> {
                         raise(&mut v, amount * n * w, add(mul(dn, amount * w), mul(dw, amount * n)));
                     }
                 }
-                What::Stamp { places, picture, depth, reach } => {
-                    for s in places {
+                What::Stamp { places, shares, picture, depth, reach } => {
+                    // Not the other side of a thin thing.
+                    let near = |z: f64| ease(2.0 - 2.0 * z.abs() / reach).0;
+                    let of = |q: D3| if q[0].abs() < 1.0 && q[1].abs() < 1.0 { picture.height(q[0], q[1]) * near(q[2]) } else { 0.0 };
+                    let highest = shares.as_ref().map(|shares| {
+                        let mut best = (0.0, 0);
+                        let mut look = |i: usize| {
+                            let h = shares[i] * of(places[i].to.point(p));
+                            best = if h > best.0 { (h, i) } else { best };
+                        };
+                        match &l.picked {
+                            Some(picked) => picked.iter().for_each(|i| look(*i as usize)),
+                            None => (0..places.len()).for_each(look),
+                        }
+                        (if best.0 > 0.0 { best.1..best.1 + 1 } else { 0..0 }, depth * shares[best.1])
+                    });
+                    let (range, depth) = highest.unwrap_or((0..places.len(), *depth));
+                    for s in &places[range] {
                         let q = s.to.point(p);
-                        // Not the other side of a thin thing.
-                        let near = |z: f64| ease(2.0 - 2.0 * z.abs() / reach).0;
-                        let of = |q: D3| if q[0].abs() < 1.0 && q[1].abs() < 1.0 { picture.height(q[0], q[1]) * near(q[2]) } else { 0.0 };
                         let h = of(q);
                         let slope: D3 = std::array::from_fn(|i| {
                             let e = if i == 2 { 1e-3 * reach } else { 1e-3 };
@@ -1036,7 +1052,7 @@ impl Acts<'_> {
                 let warped = if let What::Warp { at, warp } = &self.0[i].what { warp.most(at)[1] } else { 1.0 };
                 steep = [steep[0].max(own + if between > 0.0 { 0.2 } else { 0.0 }), steep[1] + raised, steep[2] * warped];
                 let shows = matches!(act.0, Does::Move) || act.1.0.max(-act.1.1) <= ball;
-                out.live.push(Live { act: i as u32, range, inner, shows, asked, worth });
+                out.live.push(Live { act: i as u32, range, inner, shows, asked, worth, picked: None });
                 does.push(act);
             };
             match &act.what {
@@ -1119,18 +1135,33 @@ impl Acts<'_> {
                     (low, high) = (low + up, high + down);
                     keep(range, None, (Does::Move, (-down, up)), (-low, high));
                 }
-                What::Stamp { depth, places, reach, .. } => {
+                What::Stamp { depth, places, shares, reach, .. } => {
                     let touches = |s: &Place| {
                         let q = s.to.point(c);
                         let far = r / s.scale[0];
                         q[0].abs() < 1.0 + far && q[1].abs() < 1.0 + far && q[2].abs() < reach + far
                     };
-                    if !places.iter().any(touches) {
+                    let mut picked = None;
+                    let most = if shares.is_some() {
+                        let here: Box<[u32]> = match before.and_then(|b| b.picked.as_deref()) {
+                            Some(among) => among.iter().copied().filter(|i| touches(&places[*i as usize])).collect(),
+                            None => (0..places.len() as u32).filter(|i| touches(&places[*i as usize])).collect(),
+                        };
+                        *cost += before.and_then(|b| b.picked.as_ref()).map_or(places.len(), |p| p.len()) as u64;
+                        if here.is_empty() {
+                            continue;
+                        }
+                        picked = Some(here);
+                        1.0
+                    } else if places.iter().any(touches) {
+                        2.0
+                    } else {
                         continue;
-                    }
-                    let (down, up) = (2.0 * depth.max(0.0), 2.0 * (-depth).max(0.0));
+                    };
+                    let (down, up) = (most * depth.max(0.0), most * (-depth).max(0.0));
                     (low, high) = (low + up, high + down);
                     keep((0, 1), None, (Does::Move, (-down, up)), ALL);
+                    out.live.last_mut().unwrap().picked = picked;
                 }
                 What::Flatten { at, blend, planes } => {
                     let Some(range) = at.near(c, r) else { continue };

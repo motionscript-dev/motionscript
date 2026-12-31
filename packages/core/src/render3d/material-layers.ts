@@ -1,7 +1,8 @@
 import { didYouMean } from "@/util/nearest-word";
 import type { LayerMaterial3D } from "./material";
 import type { ResolvedLitMaterial3D } from "./material-lit";
-import { bends, flatMask, masksFolds, writtenMask, type FlatMask3D, type LayerPattern3D, type LayerRegion3D, type Mask3D } from "./masks";
+import { bends, flatMasks, masksFolds, writtenMask, type FlatMask3D, type LayerPattern3D, type LayerRegion3D, type Mask3D, type StageShaderMask3D } from "./masks";
+import { lerpScript3D, type ShaderSource3D } from "./shader";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
 
 /**
@@ -24,9 +25,9 @@ export interface MaterialLayer3D {
     strength?: number;
     /** What it is made of. */
     material: LayerMaterial3D;
-    /** Where it lies: `Mask.edges({ width: 0.01 })`. In a list, where all of them say so, today one of a region and one of a pattern. Unset or `null`, everywhere. */
-    mask?: Mask3D | readonly Mask3D[] | null;
-    /** With a mask of the edges, the creases or the top: how far the layer stands above the surface, in metres: below 0 it is chipped into it, above it lies on it, as moss does. Only the light sees it, not the outline. Default 0. */
+    /** Where it lies: `Mask.edges({ width: 0.01 })`. In a list, where all of them say so. Unset or `null`, everywhere. */
+    mask?: Mask3D | StageShaderMask3D | readonly (Mask3D | StageShaderMask3D)[] | null;
+    /** How far the layer stands above the surface where its mask is whole, in metres: below 0 it is chipped into it, above it lies on it, as moss does. Only the light sees it, not the outline. Default 0. */
     height?: number;
 }
 
@@ -50,9 +51,8 @@ const scaleOf = (l: { where?: unknown; pattern?: unknown }) => (patternOf(l) ===
 export const LAYER_STATES = ["roughness", "metalness", "ior", "emission", "coat", "sheen", "glass", "brushed", "film", "subsurface"] as const;
 export type LayerState3D = (typeof LAYER_STATES)[number];
 
-/** A drawn layer with every default filled in. */
-export interface ResolvedMaterialLayer3D {
-    strength: number;
+/** A mask with every default filled in. */
+export interface ResolvedMask3D {
     where: LayerRegion3D;
     spread: number;
     /** Metres; 0 but on edges and creases. */
@@ -60,12 +60,20 @@ export interface ResolvedMaterialLayer3D {
     /** How much of the width that suits the thing's size there is besides: 1 where none is given. */
     sized: number;
     softness: number;
-    height: number;
     pattern: LayerPattern3D;
     /** Below 0, features as large as the layer is wide. */
     scale: number;
     seed: number;
     picture?: Exclude<Texture3D, { noise: string }>;
+    shader?: ShaderSource3D;
+}
+
+/** A drawn layer with every default filled in, its first mask among them. */
+export interface ResolvedMaterialLayer3D extends ResolvedMask3D {
+    strength: number;
+    height: number;
+    /** The masks after its first. */
+    also?: readonly ResolvedMask3D[];
     /** It has a colour, so all of `material` is what is there; else only what is in `states`, and its bumps. */
     whole: boolean;
     states: Readonly<Record<LayerState3D, boolean>>;
@@ -175,12 +183,11 @@ function resolveLayer(raw: unknown, index: number, issues: string[], materials: 
     if (l.hidden === true) return null;
     unknownWords(name, l, LAYER_WORDS, issues, ELSEWHERE);
     const told: string[] = [];
-    const mask = flatMask(l.mask, (message) => told.push(message));
-    if (!mask) return fail(told[told.length - 1]!);
+    const flat = flatMasks(l.mask, (message) => told.push(message));
+    if (!flat) return fail(told[told.length - 1]!);
     issues.push(...told.map((message) => `${name} ${message}`));
-    const { where, picture } = mask;
-    const pattern = patternOf(mask);
-    if (pattern === "picture") {
+    for (const { pattern, picture } of flat) {
+        if (pattern !== "picture") continue;
         if (picture === undefined || picture === null || picture === "") return fail("has a picture mask and no picture");
         if (isNoiseTexture3D(picture)) return fail("has a noise as its mask's picture: use `Mask.noise` instead");
     }
@@ -196,29 +203,32 @@ function resolveLayer(raw: unknown, index: number, issues: string[], materials: 
         return fail("has a `material` that states nothing: give it a `fill`, or what it changes of the material under it");
     }
 
-    const own = REGION[where];
-    const read = (key: "strength" | "spread" | "width" | "softness" | "height" | "scale" | "seed", fallback: number, range?: readonly [number, number], metres = false) => number(name, key, key === "strength" || key === "height" ? l[key] : mask[key], fallback, issues, range, metres);
+    const strength = number(name, "strength", l.strength, 1, issues, SHARE);
+    const [first, ...also] = flat.map((mask) => resolveMask(name, mask, issues));
+    const stands = first.where !== "all" || first.pattern !== "even";
+    if (l.height && !stands) issues.push(`${name} has \`height\` and no \`mask\`, so it has no border to stand out at; it is ignored.`);
+    // An edge no wider than nothing has nothing on it.
+    if ([first, ...also].some((mask) => bends(mask.where) && mask.width === 0 && mask.sized === 0)) return null;
+    return { strength, ...first, height: stands ? number(name, "height", l.height, 0, issues, undefined, true) : 0, ...(also.length > 0 && { also }), whole, states, material };
+}
+
+function resolveMask(name: string, mask: FlatMask3D, issues: string[]): ResolvedMask3D {
+    const { where, picture, shader } = mask, own = REGION[where], pattern = patternOf(mask);
+    const read = (key: "spread" | "width" | "softness" | "scale" | "seed", fallback: number, range?: readonly [number, number], metres = false) => number(name, key, mask[key], fallback, issues, range, metres);
     const sized = bends(where) ? unit(mask.sized, 0) : 0;
     const width = bends(where) ? read("width", -1, SIZE, true) : 0;
-    const resolved: ResolvedMaterialLayer3D = {
-        strength: read("strength", 1, SHARE),
+    return {
         where,
         spread: read("spread", spreadOf(where), SHARE),
         width: Math.max(0, width),
         sized: width < 0 ? 1 : sized,
         softness: own ? read("softness", own.softness, SHARE) : 0,
-        height: own ? read("height", 0, undefined, true) : 0,
         pattern,
         scale: read("scale", scaleOf(mask), SIZE),
         seed: read("seed", 0),
-        whole,
-        states,
-        material,
+        ...(pattern === "picture" && { picture: picture as ResolvedMask3D["picture"] }),
+        ...(shader && { shader }),
     };
-    if (l.height !== undefined && !own) issues.push(`${name} has \`height\`, which only goes with a mask of the edges, the creases or the top; it is ignored.`);
-    if (pattern === "picture") resolved.picture = picture as ResolvedMaterialLayer3D["picture"];
-    // An edge no wider than nothing has nothing on it.
-    return !(bends(where) && resolved.width === 0 && resolved.sized === 0) ? resolved : null;
 }
 
 /** Without what only a mesh's own material has, each told of. */
@@ -241,10 +251,13 @@ function layerMaterial(name: string, given: Record<string, unknown>, issues: str
 /** Whether a layer as it is written lies on edges or in creases. */
 export const liesOnFolds = (layer: { readonly mask?: unknown } | null | undefined): boolean => masksFolds(layer?.mask);
 
-/** Whether a layer that draws does. */
-export const drawsOnFolds = (layer: ResolvedMaterialLayer3D): boolean => bends(layer.where);
+/** All of a layer's masks. */
+export const masksOfLayer = (layer: ResolvedMaterialLayer3D): readonly ResolvedMask3D[] => (layer.also ? [layer, ...layer.also] : [layer]);
 
-/** Tweens a stack: layers at the same place with the same region, pattern and picture, both whole or both marks, blend their numbers and materials; a layer only one side has fades from or to strength 0; anything else switches at the end. */
+/** Whether a layer that draws does. */
+export const drawsOnFolds = (layer: ResolvedMaterialLayer3D): boolean => masksOfLayer(layer).some((mask) => bends(mask.where));
+
+/** Tweens a stack: layers at the same place with masks of the same region, pattern, picture and WGSL, both whole or both marks, blend their numbers and materials; a layer only one side has fades from or to strength 0; anything else switches at the end. */
 export function lerpLayers(
     from: readonly MaterialLayer3D[] | undefined,
     to: readonly MaterialLayer3D[] | undefined,
@@ -268,27 +281,45 @@ export function lerpLayers(
 
 function sameShape(a: MaterialLayer3D | null | undefined, b: MaterialLayer3D | null | undefined): boolean {
     if (!isObject(a?.material) || !isObject(b?.material) || hasColor(a.material) !== hasColor(b.material)) return false;
-    const x = flatMask(a.mask), y = flatMask(b.mask);
-    if (!x || !y || x.where !== y.where || patternOf(x) !== patternOf(y) || !!a.hidden !== !!b.hidden) return false;
+    const x = flatMasks(a.mask), y = flatMasks(b.mask);
+    return !!x && !!y && !!a.hidden === !!b.hidden && x.length === y.length && x.every((mask, i) => sameMask(mask, y[i]));
+}
+
+function sameMask(x: FlatMask3D, y: FlatMask3D): boolean {
+    if (x.where !== y.where || patternOf(x) !== patternOf(y) || x.shader?.source !== y.shader?.source) return false;
     return x.picture === y.picture || JSON.stringify(x.picture) === JSON.stringify(y.picture);
 }
 
 const hasColor = ({ fill, maps }: LayerMaterial3D) => fill !== undefined || maps?.color !== undefined;
 
+const blend = (x: number | undefined, y: number | undefined, fallback: number, t: number) => {
+    const p = x ?? fallback;
+    return p + ((y ?? fallback) - p) * t;
+};
+
 function lerpLayer(a: MaterialLayer3D, b: MaterialLayer3D, t: number, materials: LayerMaterials): MaterialLayer3D {
     if (!sameShape(a, b)) return t < 1 ? a : b;
-    const num = (x: number | undefined, y: number | undefined, fallback: number) => {
-        const p = x ?? fallback;
-        return p + ((y ?? fallback) - p) * t;
+    const masks = flatMasks(b.mask)!;
+    const mask = writtenMask(flatMasks(a.mask)!.map((x, i) => lerpMask(x, masks[i], t)));
+    return {
+        ...b,
+        strength: blend(a.strength, b.strength, 1, t),
+        ...(mask !== undefined && { mask }),
+        ...((a.height !== undefined || b.height !== undefined) && { height: blend(a.height, b.height, 0, t) }),
+        material: materials.lerp(a.material, b.material, t),
     };
-    const x = flatMask(a.mask)!, y = flatMask(b.mask)!, { where } = x;
+}
+
+function lerpMask(x: FlatMask3D, y: FlatMask3D, t: number): FlatMask3D {
+    const { where } = x;
+    const num = (a: number | undefined, b: number | undefined, fallback: number) => blend(a, b, fallback, t);
     const own = REGION[where], pattern = patternOf(x);
     // A scale nobody gives follows the width, and a width nobody gives the thing's size.
     const scales = pattern !== "even" && (x.scale !== undefined || y.scale !== undefined || !bends(where));
     const about = (l: FlatMask3D) => l.scale ?? (bends(where) && pattern !== "picture" ? 1 / Math.max(l.width ?? WIDTH, 1e-6) : scaleOf(l));
     const sizes = (l: FlatMask3D) => l.sized ?? (l.width === undefined ? 1 : 0);
     const widths = bends(where) && (x.width !== undefined || y.width !== undefined);
-    const mask = writtenMask({
+    return {
         where, pattern,
         ...(y.picture !== undefined && { picture: y.picture }),
         spread: num(x.spread, y.spread, spreadOf(where)),
@@ -296,12 +327,6 @@ function lerpLayer(a: MaterialLayer3D, b: MaterialLayer3D, t: number, materials:
         ...(own && { softness: num(x.softness, y.softness, own.softness) }),
         ...(scales && { scale: num(about(x), about(y), 0) }),
         ...(pattern === "noise" && { seed: num(x.seed, y.seed, 0) }),
-    });
-    return {
-        ...b,
-        strength: num(a.strength, b.strength, 1),
-        ...(mask !== undefined && { mask }),
-        ...(own && { height: num(a.height, b.height, 0) }),
-        material: materials.lerp(a.material, b.material, t),
+        ...(x.shader && y.shader && { shader: lerpScript3D(x.shader, y.shader, t) }),
     };
 }

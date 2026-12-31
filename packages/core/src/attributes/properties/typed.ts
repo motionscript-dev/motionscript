@@ -15,6 +15,7 @@ import { Vector2 } from "@/attributes/layout/vector2";
 import { flowOps } from "@/layout/ops";
 import type { FlowMode, FlowResolved } from "@/layout/types";
 
+import { lerpMotionBlur, resolveMotionBlur, type MotionBlur, type MotionBlurResolved } from "@/attributes/motion/motion-blur";
 import { type AudioEffectsInput } from "@/attributes/audio/effects/chain";
 import { audioEffectsOps } from "@/attributes/audio/effects/registry";
 import { AudioEffect } from "@/attributes/audio/effects/union";
@@ -55,6 +56,9 @@ export const fillProperty = attributeProperty<Fill, FillResolved[]>(() => [], fi
 export const strokeProperty = attributeProperty<Stroke, StrokeResolved[]>(() => [], strokeOps.resolve, strokeOps.lerp, "strokes");
 
 export const effectsProperty = attributeProperty<Effect, NodeEffect[]>(() => [], effectsOps.resolve, effectsOps.lerp, "effects");
+
+/** Unset is what the parent has. */
+export const motionBlurProperty = attributeProperty<MotionBlur | undefined, MotionBlurResolved | undefined>(() => undefined, resolveMotionBlur, lerpMotionBlur, "motionBlur");
 
 export const insetsProperty = attributeProperty<Insets, InsetsResolved>(() => 0, insetsOps.resolve, insetsOps.lerp, "insets");
 

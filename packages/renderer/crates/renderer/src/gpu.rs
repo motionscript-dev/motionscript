@@ -1577,6 +1577,10 @@ impl Gpu {
     /// passes, and only again when the scene changes.
     pub fn set_scene3d(&mut self, id: u32, w: u32, h: u32, scene: ms_render3d::Scene) {
         self.ensure_image(id, w, h, 1);
+        if let Some(ghosts) = scene.motion.as_ref().and_then(|m| m.ghosts) {
+            self.drop_scene3d(ghosts);
+            self.ensure_image(ghosts, w, h, 1);
+        }
         self.unbind3d(id, &scene.dropped_textures);
         let shared = self.shared3d.get_or_insert_with(|| self.kept.three(&self.device, &self.queue));
         let renderer = self.scenes3d.entry(id).or_insert_with(|| ms_render3d::Renderer3D::with_shared(shared, IMAGE_FORMAT));
@@ -1951,7 +1955,9 @@ impl Gpu {
                 continue;
             };
             let view = img.tex.create_view(&Default::default());
-            renderer.render(&mut enc, &view, img.w, img.h, &self.programs3d);
+            let ghosts = renderer.scene().motion.as_ref().and_then(|m| m.ghosts);
+            let apart = ghosts.and_then(|g| self.images.get(g as usize)?.as_ref()).map(|g| g.tex.create_view(&Default::default()));
+            renderer.render_apart(&mut enc, &view, apart.as_ref(), img.w, img.h, &self.programs3d);
             let shapes = renderer.shape_errors.drain(..).map(|(def, e)| format!("geometry {id} {def}: {e}"));
             for issue in renderer.issues.drain(..).chain(shapes) {
                 if !self.issues3d.contains(&issue) {
@@ -1964,6 +1970,7 @@ impl Gpu {
                 self.lacks3d.add(lacks);
             }
             self.touch_image(id);
+            ghosts.into_iter().for_each(|g| self.touch_image(g));
         }
         shared.note_in(&mut self.drawn3d);
         self.queue.submit([enc.finish()]);

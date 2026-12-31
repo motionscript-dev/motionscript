@@ -7,10 +7,12 @@ import {
     activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
-    type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, motionBlurShutter, type Scene3D, type MaterialMarkDraw, type OutlineDraw,
+    type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, isUneven, type Scene3D, inheritMotionBlur, type MotionBlurResolved, type MotionTrace, type MaterialMarkDraw, type OutlineDraw,
 } from "@motionscript/core";
+import { smearMotion, type Tracked } from "./motion";
+import type { Motion3D } from "../r3d/moves";
 import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
-import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
+import { BLEND_LIGHT, BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
 import type { ModelFile } from "../r3d/gltf";
 import type { SolidStore } from "../r3d/solid-store";
 import { assetKey } from "./driver";
@@ -19,7 +21,6 @@ import { shaderParamIssues } from "./shader-params";
 import { isClosed, reversePath, signedArea } from "./path-measure";
 import { type KeptDrawing, noteOf, saysStill, steady, timeless } from "./kept";
 import { type NativeShape, shapeOf, type ShapeOut, textOf, type TextOut } from "./shapes";
-import { resolveMotionBlur, SAMPLE_THRESHOLD } from "./geometry/motion-blur";
 import { canonical } from "./brush/cache";
 import { brushReach, drawBrush } from "./brush/draw";
 import { merge } from "./brush/merge";
@@ -147,6 +148,9 @@ const sameXform = (a: Xform, b: Xform) => a.length === b.length && a.every((v, i
 
 let sceneVersion = 1 << 20;
 
+/** Whether something in it blurs by an amount of its own, which has all of it smeared at any quality (core's `shutterClasses`). */
+const mixes = (scene: Scene3D) => scene.ops().some((op) => op.kind === "push" && op.transform?.motionBlur !== undefined);
+
 /** Device px along a tile's longer edge before it is drawn coarser: a 4K frame's width fits. */
 const MAX_TILE_EDGE = 4096;
 
@@ -202,7 +206,7 @@ interface Scope {
 export class WgpuRenderContext extends CanvasRenderContext2D {
     override readonly readsSpaceRects = true;
     override readonly drawsVisibleOnly = true;
-    pixelRatio = 1;
+    override pixelRatio = 1;
     /** What is behind all a frame draws. */
     frameBackground: "black" | "transparent" = "black";
     doc!: Doc;
@@ -235,6 +239,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             a.theme3d = activeTheme();
             a.scale3d = ratio;
             a.of3d = { nodeId: this.currentNodeStack[this.currentNodeStack.length - 1] ?? "" };
+            a.motion3d = this.motion3d(scene as Scene3D, a.of3d.nodeId);
             if (this.mark) a.mark3d = { ...this.mark, color: rgba(this.mark.color) };
             if (this.outlines.length > 0) {
                 // As wide wherever the viewport stands: by the frame's own scale, not the node's.
@@ -388,7 +393,9 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         this.clips = [];
         this.booleans = [];
         this.resetSurface();
+        this.tracked.clear();
         callback();
+        if (this.tracked.size > 0 && this.scene) smearMotion(this.doc, this.scene, this.tracked, this.pixelRatio);
     }
 
     /** Where the scene's origin sits in the doc: its centre, as executePass. */
@@ -471,7 +478,9 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     override begin(state: NodeRenderState): void {
         super.begin(state);
         this.scopes.push({ groups: 1, worldAlpha: this.worldAlpha });
-        this.stack.push(this.doc.group(this.cur, { source: state.id }));
+        const group = this.doc.group(this.cur, { source: state.id });
+        this.stack.push(group);
+        if (this.before) this.track(group, state);
         this.resetSurface();
     }
 
@@ -481,8 +490,51 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             for (let i = 0; i < s.groups; i++) this.stack.pop();
             this.worldAlpha = s.worldAlpha;
         }
+        if (this.before) this.blurs.pop();
         super.end();
     }
+
+    override setMotion(before: MotionTrace | null): void {
+        this.before = before;
+        this.blurs.length = 0;
+        this.drawn.clear();
+    }
+
+    /** What a motion blur leaves of what moves in a see-through 3D scene painted by `paint`: it goes over that paint as light. */
+    private ghostsOf(paint: Paint, blend: BlendMode): { fill: Paint; blend: typeof BLEND_LIGHT } | null {
+        if (blend !== "normal" || paint.kind !== "image" || !paint.image.motion3d || paint.image.scene3d?.environmentDescriptor()?.background) return null;
+        return { fill: { ...paint, image: this.doc.addGhosts(paint.image) }, blend: BLEND_LIGHT };
+    }
+
+    /** The motion blur of what a viewport holds. */
+    private motion3d(scene: Scene3D, nodeId: string): Motion3D | undefined {
+        const before = this.before?.scenes.get(nodeId), blur = this.blurs[this.blurs.length - 1] ?? null;
+        if (!before || before === scene) return undefined;
+        const own = mixes(scene);
+        if (!own && !(blur && blur.amount > 0)) return undefined;
+        const sample = this.sample, sliced = sample && !sample.softBoxes && !own && !(blur && isUneven(blur));
+        return { before, blur, share: sliced ? 1 / sample.count : 1 };
+    }
+
+    /** Notes where the node just opened stood a frame before, and what blurs it. */
+    private track(group: Node, state: NodeRenderState): void {
+        const blur = inheritMotionBlur(state.motionBlur, this.blurs[this.blurs.length - 1] ?? null);
+        this.blurs.push(blur);
+        const places = this.before!.nodes.get(state.id), nth = this.drawn.get(state.id) ?? 0;
+        this.drawn.set(state.id, nth + 1);
+        const at = places?.[nth];
+        // Each of a frame's samples smears over its own slice of the shutter, closing the gaps between them.
+        const held = this.before!.scenes.get(state.id);
+        const sample = this.sample, sliced = blur && sample && !sample.softBoxes && !isUneven(blur) && !(held && mixes(held)) ? { ...blur, amount: blur.amount / sample.count, phase: 0 } : blur;
+        this.tracked.set(group, { blur: sliced, before: at && [at.a, at.b, at.c, at.d, at.e, at.f, at.g ?? 0, at.h ?? 0, at.i ?? 1] });
+    }
+
+    /** What the scene being drawn stood like a frame before (see core's `MotionTrace`), what blurs each open node of it, and how often each has been drawn. */
+    private before: MotionTrace | null = null;
+    private readonly blurs: (MotionBlurResolved | null)[] = [];
+    private readonly drawn = new Map<string, number>();
+    /** Of this pass's groups, where each stood. */
+    private readonly tracked = new Map<Node, Tracked>();
 
     transform(state: Partial<TransformState>): RenderContext2D {
         const x = state.x ?? 0, y = state.y ?? 0, w = state.width ?? 0, h = state.height ?? 0;
@@ -505,7 +557,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         // beginEffects("foreground") captures for the shader ones); the doc's
         // group takes both, shader effects first, as the engine orders them.
         // Backdrop ones arrive through beginEffects("backdrop").
-        const fx = this.motionBlur((state.effects ?? []).filter((e) => e.mode !== "backdrop"));
+        const fx = (state.effects ?? []).filter((e) => e.mode !== "backdrop");
         for (const e of fx) if (e.type === "shader") this.checkShader("effect", e);
         if (fx.length) {
             g.effects = resolveEffectColors(fx) as typeof fx;
@@ -693,33 +745,13 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             } else if (op.kind === "fill" || op.kind === "stroke" || op.kind === "shadow") {
                 painted = true;
             } else if (op.kind === "effects") {
-                const fx = this.motionBlur((op.effects as any[]).filter((e) => e.mode !== "backdrop"));
+                const fx = (op.effects as any[]).filter((e) => e.mode !== "backdrop");
                 if (fx.length) segments.set(groupStart, resolveEffectColors(fx) as any[]);
                 groupStart = i + 1;
                 painted = false;
             }
         });
         return segments;
-    }
-
-    /** Motion blur resolved against the node's velocity into a directional blur. */
-    private motionBlur<E extends { type: string }>(effects: E[]): E[] {
-        if (!effects.some((e) => e.type === "motionBlur")) return effects;
-        const rs = this.currentRenderState();
-        const sample = this.sample;
-        return effects.flatMap((e) => {
-            if (e.type !== "motionBlur") return [e];
-            const r = rs ? resolveMotionBlur(e as never, rs.velocity, rs.dt) : null;
-            if (!r) return [];
-            // Sampled through its shutter, each subframe streaks over its own slice of it, closing the gaps between them.
-            if (sample && !sample.softBoxes && motionBlurShutter(e as never)) {
-                const radius = r.radius / sample.count;
-                return radius < 0.01 ? [] : [{ type: "directionalBlur", radius, angle: r.angle } as unknown as E];
-            }
-            // An off-centre shutter shifts the smear; many samples step it.
-            if (r.phase !== 0 || Math.round(r.samples) > SAMPLE_THRESHOLD) this.missing.add("effect:motionBlur-shutter");
-            return [{ type: "directionalBlur", radius: r.radius, angle: r.angle } as unknown as E];
-        });
     }
 
     /** resolveGroupCenter: an explicit point as is, else a point of the shapes' union box. */
@@ -876,7 +908,11 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const paint = fillPaint(f, [0, 0, Math.fround(w), Math.fround(h)], this.missing, this.assets);
             if (!paint) continue;
             const props = { fill: paint, opacity: this.worldAlpha * ((f as any).opacity ?? 1), blend: this.blendOf(f) };
-            for (const box of boxes) this.native(this.cur, box, props);
+            const ghosts = this.ghostsOf(paint, props.blend);
+            for (const box of boxes) {
+                this.native(this.cur, box, props);
+                if (ghosts) this.native(this.cur, box, { ...props, ...ghosts });
+            }
         }
         return true;
     }
@@ -981,6 +1017,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                 return;
             }
             this.mediaPreset(this.leaf(this.cur, geom, { fill: paint, opacity, shadows, blend: this.blendOf(f) }), f, bounds);
+            const ghosts = this.ghostsOf(paint, this.blendOf(f));
+            if (ghosts) this.mediaPreset(this.leaf(this.cur, geom, { ...ghosts, opacity }), f, bounds);
         });
         // applyInnerShadows: a padded rect minus the offset contour, filled with
         // the shadow's fill, blurred, clipped to the shape — after the fill.

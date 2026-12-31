@@ -71,6 +71,9 @@ pub(super) fn studio(scene: &Scene) -> Vec<Light> {
                 size: 2.0 * half.atan().to_degrees().min(WIDEST_PANEL),
                 half_width: Vec3::ZERO,
                 half_height: Vec3::ZERO,
+                script: None,
+                shade: None,
+                share: 1.0,
             });
         }
         out[first..].sort_by(|a, b| (strength(b) * b.position.y).total_cmp(&(strength(a) * a.position.y)));
@@ -85,8 +88,40 @@ pub(super) fn casting<'a>(scene: &'a Scene, studio: &'a [Light]) -> Vec<(usize, 
     lit.enumerate().filter(|(_, l)| scene.settings.shadows && casts(l)).collect()
 }
 
+/// Leaves out the lights whose script isn't there, and shadows as they are where theirs isn't.
+pub(super) fn keep_written(lights: &mut Vec<Light>, programs: &Programs3D) {
+    let there = |s: &ShaderUse| programs.contains_key(&s.program);
+    lights.retain(|l| l.script.as_ref().is_none_or(there));
+    lights.iter_mut().for_each(|l| l.shade = l.shade.take().filter(there));
+}
+
+/// The scripts of the scene's lights, each with the values of all that have it.
+#[derive(Default)]
+pub(super) struct Written {
+    pub(super) uses: Uses,
+    /// Of each light that isn't an even one: which of them it is and which its shadow, from 1 on, and where their values are.
+    of: Vec<[(usize, usize); 2]>,
+}
+
+impl Written {
+    pub(super) fn new(lights: &[Light], programs: &Programs3D) -> Written {
+        let mut out = Written::default();
+        for l in lights.iter().filter(|l| l.kind != LightKind::Ambient).take(MAX_LIGHTS) {
+            let mut add = |shader: Option<&ShaderUse>, does: u32| {
+                let Some((shader, program)) = shader.and_then(|s| Some((s, programs.get(&s.program)?))) else { return (0, 0) };
+                let (i, at) = out.uses.add(shader, program);
+                if program.uses(does) { (i + 1, at) } else { (0, 0) }
+            };
+            let light = add(l.script.as_ref(), user_programs::SHINES);
+            let shade = add(l.shade.as_ref().or(l.script.as_ref()), user_programs::SHADES);
+            out.of.push([light, shade]);
+        }
+        out
+    }
+}
+
 impl Lighting {
-    pub(super) fn new(scene: &Scene, studio: &[Light], sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
+    pub(super) fn new(scene: &Scene, written: &Written, studio: &[Light], sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
         let mut lights = [LightU::default(); MAX_LIGHTS];
         let ambient = scene.lights.iter().filter(|l| l.kind == LightKind::Ambient).map(|l| l.color).sum();
         let lit: Vec<&Light> = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).collect();
@@ -182,6 +217,10 @@ impl Lighting {
                     u.direction = v4(to_light, 0.0);
                     // Nearer than its own size a lamp gets no brighter.
                     u.params = [l.distance, (l.size * l.size * 0.25).max(l.measured * 1e-6), l.angle.cos(), (l.angle * (1.0 - l.penumbra)).cos()];
+                    if l.angle >= std::f32::consts::PI {
+                        // No cone at all.
+                        (u.params[2], u.params[3]) = (-3.0, -2.0);
+                    }
                 }
                 LightKind::Area => {
                     // RectAreaLight: centre and half extents (world space).
@@ -193,6 +232,14 @@ impl Lighting {
                 LightKind::Ambient => {}
             }
             u.info[1] = slots[i].map_or(-1.0, |s| s as f32);
+            if let Some([(light, at), (shade, shade_at)]) = written.of.get(i).filter(|_| i < count) {
+                (u.info[2], u.color[3], u.info[3], u.ground[3]) = (*light as f32, *at as f32, *shade as f32, *shade_at as f32);
+                if !matches!(l.kind, LightKind::Area | LightKind::Hemisphere) {
+                    let up = crate::scene::look_rotation(l.position, l.target, Vec3::Y) * Vec3::Y;
+                    u.ground[..3].copy_from_slice(&up.to_array());
+                    u.direction = v4(to_light, l.share);
+                }
+            }
             lights[i] = u;
         }
         let panels = !sample.active && lit.iter().zip(&slots).any(|(l, slot)| l.kind == LightKind::Area && slot.is_some());

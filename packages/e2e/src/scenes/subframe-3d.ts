@@ -4,19 +4,19 @@ import { holdTail } from './_lib';
 
 /**
  * A box spinning fast under a camera orbiting the other way, a ball crossing the
- * frame and a soft sun shadow, with `shutter: 180` on the viewport: an export
- * that averages subframes blurs each by its own motion relative to the camera,
+ * frame and a soft sun shadow, with `motionBlur: 180` on the viewport and 16
+ * samples a frame: each blurs by its own motion relative to the camera,
  * occluded correctly, and spreads the shadow's penumbra across the light's disk.
  */
 const view = createRef<Canvas3D>();
 export default scene((stage) => {
-    stage.set({ fill: 'bg' });
+    stage.set({ fill: 'bg', samples: 16 });
     stage.variable('spin', 0);
     stage.variable('roll', -5);
     stage.add(
         el(Canvas3D, {
             ref: view, width: 960, height: 540, orbit: 20, elevation: 22, distance: 9, fov: 40, target: [0, 0.6, 0],
-            shadows: { quality: 'high' }, shutter: 180,
+            shadows: { quality: 'high' }, motionBlur: 180,
             lights: [
                 { type: 'sky', intensity: 0.22, sky: '#dfe8ee', ground: '#3c7a8a' },
                 { type: 'sun', intensity: 0.76, orbit: 130, elevation: 50, size: 7 },

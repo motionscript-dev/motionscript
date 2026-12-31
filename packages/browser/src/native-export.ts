@@ -85,8 +85,8 @@ export async function exportVideoNative(params: NativeExportParams): Promise<Uin
         includeAudio = true, video, audio = {}, frames, onProgress, signal, sampling, transport,
     } = params;
     if (params.transparent) throw new RangeError("A native host encodes no alpha channel; `exportVideo` writes a see-through WebM.");
-    const supersample = exportSupersample(params.supersample, sampling);
     const project = resolveProjectDocument(source, params, DEFAULT_OUTPUT);
+    const supersample = exportSupersample(params.supersample, sampling, project);
     if (project.tracks.length === 0) return;
     signal?.throwIfAborted();
     const viewport = project.viewport!;

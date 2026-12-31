@@ -154,9 +154,9 @@ export interface ServerVideoOptions {
     scale?: number;
     /** Keep what is see-through instead of putting black behind it: a WebM (VP9 with an alpha channel), encoded by the CPU. */
     transparent?: boolean;
-    /** Frames drawn at this multiple of the output and averaged down (default 2, or 1 from 4 `sampling.samples`, whose jitter antialiases already). */
+    /** Frames drawn at this multiple of the output and averaged down (default 2, or 1 where every frame has 4 `samples`, whose jitter antialiases already). */
     supersample?: number;
-    /** Subframes averaged into each frame: `samples` draws with sub-pixel jitter (default 1) and, with `shutter`, each at its own time across `shutterAngle` degrees (default 180), which is motion blur. Costs `samples` times the drawing. */
+    /** Samples averaged into each frame, with sub-pixel jitter, where its scenes ask for fewer themselves (`samples`). Default 1. Costs that many times the drawing. */
     sampling?: FrameSampling;
     /** `'mp4'` (default; H.264 and AAC) or `'webm'` (VP9 and Opus; default with `transparent`). */
     container?: 'mp4' | 'webm';

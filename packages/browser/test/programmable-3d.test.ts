@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
-    Buf, Env, Fog, Geo, Gpu, Graphics3D, Mat, Post, Tex,
+    Buf, Env, Fog, Geo, Gpu, Graphics3D, Lighting, Mask, Mat, Post, Tex,
     type AssetManifest, type CompositionDocument, type NodeConstructor, type RenderIssue,
 } from "@motionscript/core";
 import { component3d, Types } from "@motionscript/core/sdk";
@@ -62,6 +62,64 @@ describe("3D user shaders", () => {
         expect(g).toBeGreaterThan(r + 40);
         expect(g).toBeGreaterThan(b + 40);
         expect(lit.issues).toEqual([]);
+    });
+
+    it("say what surfaces do with light, a document's too, and where one is wrong", async () => {
+        const source = "struct Params { tint: vec3f }\nfn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { return s.color * u.tint; }";
+        const plane = probe((g3) => g3.plane({ width: 4, height: 4 }));
+        const stage = await open(plane, { lighting: { type: "shader", source, uniforms: { tint: [1, 0, 0] } } });
+        expect(middle(await stage.frame(0))).toEqual([255, 0, 0]);
+        expect(stage.issues).toEqual([]);
+        const own = await open(probe((g3) => g3.plane({ width: 4, height: 4, lighting: Lighting.shader(source, { uniforms: { tint: [0, 0, 1] } }), coat: { amount: 0 } })), { lighting: { type: "unlit" } });
+        expect(middle(await own.frame(0))).toEqual([0, 0, 255]);
+        const wrong = await open(plane, { lighting: { type: "shader", source: source.replace("s.color", "s.colour") } });
+        const real = await open(plane);
+        expect(middle(await wrong.frame(0))).toEqual(middle(await real.frame(0)));
+        expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
+    });
+
+    it("shine by themselves", async () => {
+        const plane = probe((g3) => g3.plane({ width: 4, height: 4, fill: "#ffffff", roughness: 1 }));
+        const source = "struct Params { tint: vec3f }\nfn light(in: LightIn) -> Light { var l = new_light(in); l.color = u.tint; return l; }";
+        const lit = (light: object) => open(plane, { environment: null, lights: [light] });
+        const red = await lit({ type: "shader", source, position: [0, 0, 4], uniforms: { tint: [1, 0, 0] } });
+        const [r, g, b] = middle(await red.frame(0));
+        expect(r).toBeGreaterThan(100);
+        expect(Math.max(g, b)).toBeLessThan(r / 2);
+        expect(red.issues).toEqual([]);
+        const wrong = await lit({ type: "shader", source: source.replace("u.tint", "u.tnt"), position: [0, 0, 4] });
+        const dark = middle(await wrong.frame(0));
+        expect(Math.max(...dark)).toBeLessThan(40);
+        expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
+    });
+
+    it("say where a layer lies, and where one is wrong", async () => {
+        const half = "struct Params { cut: f32 }\nfn mask(in: SurfaceIn) -> f32 { return step(u.cut, in.local.x); }";
+        const worn = (source: string) => open(probe((g3) => g3.plane({
+            width: 8, height: 8, fill: "#ff0000", roughness: 1,
+            layers: [{ material: { fill: "#0000ff", roughness: 1 }, mask: Mask.shader(source, { uniforms: { cut: 0 } }) }],
+        })), { environment: null, lights: [{ type: "ambient", intensity: 1 }] });
+        const sides = (px: Uint8ClampedArray) => [20, 76].map((x) => { const [r, , b] = at(px, x, 32); return r! > b! ? "red" : "blue"; });
+        const right = await worn(half);
+        expect(sides(await right.frame(0))).toEqual(["red", "blue"]);
+        expect(right.issues).toEqual([]);
+        const wrong = await worn(half.replace("u.cut", "u.cot"));
+        expect(sides(await wrong.frame(0))).toEqual(["red", "red"]);
+        expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
+    });
+
+    it("turn the scene's light into the screen's, and ours does where one is wrong", async () => {
+        const source = "struct Params { ink: vec3f }\nfn tone(in: ToneIn) -> vec3f { return u.ink * in.color.r; }";
+        const plane = probe((g3) => g3.plane({ width: 8, height: 8, fill: "#ffffff", roughness: 1 }));
+        const lit = (tone: object) => open(plane, { environment: null, lights: [{ type: "ambient", intensity: 1 }], tone });
+        const blue = await lit({ type: "shader", source, uniforms: { ink: [0, 0, 1] } });
+        const [r, g, b] = middle(await blue.frame(0));
+        expect([r, g]).toEqual([0, 0]);
+        expect(b).toBeGreaterThan(200);
+        expect(blue.issues).toEqual([]);
+        const wrong = await lit({ type: "shader", source: source.replace("in.color", "in.colour") });
+        expect(middle(await wrong.frame(0))).toEqual(middle(await (await lit({ type: "neutral" })).frame(0)));
+        expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
     });
 
     it("move vertices", async () => {

@@ -1,0 +1,23 @@
+
+// ─── How far it moved on the picture ────────────────────────────────────────
+
+// Of the smear a draw leaves (`motion.wgsl`): where it was, from rows its vertices don't read (`Motion::of`), and only where it
+// is what the picture shows.
+fn smear_of(world_pos: vec3<f32>, at: vec2<f32>) -> vec4<f32> {
+    let here = vec4<f32>(world_pos, 1.0);
+    let d = -(frame.view * here).z;
+    let shown = textureLoad(depth_tex, vec2<i32>(at), 0).r;
+    let near = max(fwidth(d) * 2.0, shown * 0.002);
+    // What leaves no depth is over whatever is behind it.
+    if (d > shown + near || (draw.within.w < 0.5 && d < shown - near)) {
+        discard;
+    }
+    let was = vec3<f32>(dot(draw.sheen, here), dot(draw.brushed, here), dot(draw.film, here));
+    let place = vec2<f32>(at.x, frame.viewport.y - at.y) * 2.0 * frame.viewport.zw - 1.0;
+    var v = vec2<f32>(0.0);
+    if (was.z > 1e-6) {
+        v = (place - was.xy / was.z) * vec2<f32>(0.5, -0.5) * frame.viewport.xy * draw.within.xy;
+    }
+    v = v * min(1.0, frame.reflections.x / max(length(v), 1e-6));
+    return vec4<f32>(v, draw.within.z, min(d, 6e4));
+}

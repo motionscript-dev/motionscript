@@ -26,7 +26,7 @@ fn trace(in: VsOut, front: bool) {
             n = mapped_normal(n, in.world_pos).xyz;
         }
         made = made_itself();
-        _ = paint_stack(Painted(c.rgb, draw.pbr.x, draw.pbr.y, n), in, true);
+        _ = paint_stack(Painted(c.rgb, draw.pbr.x, draw.pbr.y, n), in, true, front);
     }
 }
 
@@ -40,4 +40,14 @@ fn fs_picked(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec2
 fn fs_share(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     trace(in, front);
     return vec4<f32>(shares.x);
+}
+
+@fragment
+fn fs_motion(in: VsOut) -> @location(0) vec4<f32> {
+    let out = smear_of(in.world_pos, in.clip.xy);
+    // Something seen through moves what it hides at least a fourth of.
+    if (base_color(in).a < max(draw.pbr.z, draw.within.w * 0.25)) {
+        discard;
+    }
+    return out;
 }

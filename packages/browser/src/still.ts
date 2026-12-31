@@ -47,7 +47,7 @@ export interface RenderStillOptions {
     scale?: number;
     /** Keep what is see-through instead of putting black behind it. A PNG or a WebP of the frame then has an alpha channel. */
     transparent?: boolean;
-    /** Average subframes into the image, as a video export does: a still of a moving frame then carries its motion blur. Without `samples`, the shadow of a `softBox` is averaged by itself over 16 more draws: pass `samples: 1` on a per-edit path. */
+    /** Average samples into the image, as a video export does, where its scenes ask for fewer themselves. Without `samples`, the shadow of a `softBox` is averaged by itself over 16 more draws: pass `samples: 1` on a per-edit path. */
     sampling?: FrameSampling;
     /** What the renderer drew but not as the document says; a lost GPU device throws `RenderBackendError` instead. */
     onIssue?: (issue: RenderIssue) => void;

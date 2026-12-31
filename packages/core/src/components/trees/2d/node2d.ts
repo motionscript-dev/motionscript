@@ -6,10 +6,11 @@ import { TweenStepper } from "@/tween/stepper";
 import type { AssetScope } from "@/assets/scope";
 import { AssetNotLoadedError } from "@/assets/errors";
 import { declareMembers, property } from "@/attributes/properties/decorator";
-import { effectsProperty, insetsProperty, alignmentProperty } from "@/attributes/properties/typed";
+import { effectsProperty, insetsProperty, alignmentProperty, motionBlurProperty } from "@/attributes/properties/typed";
 import { createMotionHistory, MotionHistory, sampleMotion, primeMotion } from "./node-motion";
 import { addChildAtAnimated, removeChildAtAnimated, reparentAnimated } from "./node-lifecycle";
 
+import { motionBlurGiven, type MotionBlur, type MotionBlurResolved } from "@/attributes/motion/motion-blur";
 import type { NodeEffect } from "@/attributes/shape/effects/union";
 import type { NodeBlendMode } from "@/attributes/shape/fill/blend";
 import { BoxBounds } from "@/layout/bounds";
@@ -157,6 +158,8 @@ export interface Node2DProps extends NodeProps {
     /** Layer blend mode. `'pass-through'` (default) does not isolate the node — its opacity scales each child/fill while they blend against the backdrop. Any other mode isolates the node and blends its flattened result against the backdrop. */
     blend: NodeBlendMode;
     effects: Effect;
+    /** How much of what the node moves on the screen within a frame it smears across, in degrees: 180 as film does, 360 the whole way, 0 always sharp, or `{ amount, x, y, alignment }`. What moves it does not matter: itself, what it is in, or the camera. Unset it is its parent's, and a scene's 0. */
+    motionBlur: MotionBlur;
     padding: Insets;
     /** When true, content drawn outside this node's outline is clipped away (see {@link Node2D.clipSelf}). */
     clip: boolean;
@@ -387,6 +390,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
     declare blur: number;
     declare blend: NodeBlendMode;
     declare effects: Effect;
+    declare motionBlur: MotionBlur;
     declare padding: Insets;
 
     declare readonly pivot: Alignment;
@@ -1154,6 +1158,7 @@ export class Node2D<P extends Node2DProps = Node2DProps> extends Node<P> {
         // Skipped when the context never resolves `space:'parent'` fills: the precomp pass walks every node purely to discover assets, so this would be a per-node per-frame allocation nothing reads.
         s.rects = ctx.readsSpaceRects ? this._spaceRects() : NO_SPACE_RECTS;
         s.elapsed = this._time.elapsed;
+        s.motionBlur = motionBlurGiven() ? (this.motionBlur as MotionBlurResolved | undefined) : undefined;
         s.recorded = this._recordedTime();
         return s;
     }
@@ -1352,6 +1357,7 @@ declareMembers(Node2D, {
     blur: property({ default: 0, mapper: (v: number) => (Number.isFinite(v) ? Math.max(0, v) : 0) }),
     blend: property({ default: 'pass-through' }),
     effects: effectsProperty(),
+    motionBlur: motionBlurProperty(),
     padding: insetsProperty(),
     pivot: alignmentProperty(),
     flipHorizontal: property({ default: false }),

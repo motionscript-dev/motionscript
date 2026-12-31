@@ -67,7 +67,7 @@ Every scene then goes through the same passes, in linear light until the last.
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
 | Capture | glass, `ssr`, `scene_color` | layer `capture`, the resolve of the pass before, and its mips |
 | What reads the capture, glass, transparent | always; the same pass as the opaque scene when nothing reads the capture | the same targets |
-| Resolve, air, lens blur, effects in order | asked for | `Rgba16Float`, one sample |
+| Resolve, air, lens blur, motion blur, effects in order | asked for | `Rgba16Float`, one sample |
 | Present | always | the target: tone mapped, sRGB, premultiplied |
 | Outlines | asked for | over the target |
 
@@ -345,6 +345,19 @@ Every scene then goes through the same passes, in linear light until the last.
   only then, `r3d-through` draws the depth of those that cover at least half of what is behind them (`fs_through`) onto
   the scene's, copied to distances of the blur's own; air and user shaders go on reading the scene without them. Glass
   shows both itself and what is behind it, and takes the distance of whichever is the sharper.
+- <a id="motion-blur"></a>**Motion blur** (`renderer/motion.rs`, `motion.wgsl`) smears the lit frame, after the lens and before the other
+  effects, along how far each pixel moved since the frame before. `fs_moved` works out what the camera's movement does to
+  every pixel from its distance alone; only draws that moved themselves, or have a blur of their own, are then drawn over
+  that (`Told::Motion`, `Motion::of`: their extra uniforms carry where they were in fields no vertex reads). For each of a
+  smear's steps (up to 48) a pixel looks where the longest smears over it (`fs_tiles`, `fs_near`, `fs_next`, two unlike ones)
+  and its own would have come from, and takes the nearest surface that, by its own movement, is over the pixel at that
+  moment: a still thing before a moving one stays sharp, and a fast one doesn't drag a slow one along. `fs_edges` finds how much of each
+  edge pixel is whose, so edges stay smooth. A smear is at most half the picture's height. Nothing is known of what lies
+  behind a moving thing or past the picture's edge: there the nearest that is seen stands in. A frame that is one of
+  several smears its share of the way.
+  On a see-through viewport what moves leaves in a picture of its own (`MotionDesc::ghosts`, `render_apart`, `fs_picture_ghosts`),
+  which the 2D scene lays over the rest as light: it covers what is behind the viewport for a part of the exposure, where a
+  still see-through thing goes over it as any picture does. `fs_smear` writes how much of each pixel is of what moves.
 - Tone curves: none, linear, Reinhard, Cineon, ACES filmic, AgX, neutral (unset; `mesh/tone.wgsl`, which present
   shares). Neutral is this renderer's own, after Khronos' PBR Neutral: colours stay as they are up to 0.8 of white and
   roll off above, paling faster the more they are over. Nothing is taken off for the sheen every matt surface has: that
@@ -520,7 +533,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 23
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 34
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -531,6 +544,7 @@ environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotatio
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it
             2: shader sky
+motion      u has, [blur, u the image what moves goes to, less one (0 none)] (v28)
 ops         u count, then per op:
   1 push    transform
   2 pop
@@ -544,20 +558,21 @@ ops         u count, then per op:
   6 instances geometry, material, transform, u list, u brings, [u n, transform*n, u nColors, (f r g b a)*nColors]   (v27: list 0 is for this frame alone; another is kept until a frame no longer refers to it)
   7 points  geometry, material, transform
   8 line    geometry, material, u mode (0 strip 1 segments 2 loop 3 segments that go on where the one before ends), u in the line's own units, f width,
-            u cap, start cap, end cap (0 butt 1 round 2 square), u join (0 miter 1 round 2 bevel), f miter limit, f dash offset, u n + f dash*n, transform   (v28)
+            u cap, start cap, end cap (0 butt 1 round 2 square), u join (0 miter 1 round 2 bevel), f miter limit, f dash offset, u n + f dash*n, transform   (v34)
   9 sprite  material, transform
   11 particles geometry, material, u count, u sort, f soft, buffer from, buffer indirect, transform
   12 volume f w h d, material, transform
-  10 model  transform, u n, then per part: u kind (0 mesh 1 points 2 line segments, then f width (v28)), geometry, material, (v12) f the file's own scale of it*3,
+  10 model  transform, u n, then per part: u kind (0 mesh 1 points 2 line segments, then f width (v34)), geometry, material, (v12) f the file's own scale of it*3,
             u copies + f matrix*16 each, u flags (1 skin 2 morphs 4 bounds),
             [u joints + f rows*12 each], [u n + f weight*n], [f min xyz, f max xyz]
   13 copies (v18) u set, f how far this mesh is off, f the next simpler one, f lowest y, f height, f height and f finest width at the
             mean size, u tall, f grown, f wind's way(deg), f strength, f speed, f gust, f time, u brings + (u n, f*12*n, u cells,
             (u first, u n, f min xyz, f max xyz)*cells), f mean size*3, geometry, material, u n + (text part, material)*n, transform
 transform   u flags (1 position, 2 rotation, 4 quaternion, 8 scale, 16 lookAt, 32 hidden,
-            64 shadow, 128 renderOrder), then present fields in that order:
+            64 shadow, 128 renderOrder, 256 where it was, 512 a motion blur (v28)), then present fields in that order:
             f xyz | f xyz deg + u order (XYZ YXZ ZXY ZYX YZX XZY) | f xyzw | f xyz | f xyz |
-            - | u mode (0 off, 1 on whatever it is, 2 cast, 3 receive; not there: what it is decides) | f
+            - | u mode (0 off, 1 on whatever it is, 2 cast, 3 receive; not there: what it is decides) | f | a transform | blur
+blur        f how much of the frame's movement, f of it across, f up and down, f phase (-1 behind, 1 ahead) (v28)
 text        u length in bytes, UTF-8 four to a word
 geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces named), its numbers, all resolved,
               [f affine: 4 columns of 3], [text part], [u n + (u face, text)*n]:
@@ -623,7 +638,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 lines with a width, caps, corners and dashes. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)

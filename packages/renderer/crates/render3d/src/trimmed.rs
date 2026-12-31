@@ -20,30 +20,59 @@ impl Modules {
 pub(crate) fn trimmed(wgsl: &str, told: &[(&str, bool)], entries: &[&str]) -> String {
     let left = reached(&settled(wgsl, told), entries, usize::MAX);
     let own = told.iter().any(|t| t.0.starts_with("ms_"));
+    let name = if own { "ms_VsOut" } else { "VsOut" };
     // What worked it out may be for nothing now.
-    carried(&left, if own { "ms_VsOut" } else { "VsOut" }, entries).map_or(left, |less| reached(&less, entries, usize::MAX))
+    let left = carried(&left, name, entries).map_or(left, |less| reached(&less, entries, usize::MAX));
+    if own { located(&left, name) } else { left }
 }
+
+/// `wgsl` with those members of `struct name` past the sixteen places a GPU is sure to have moved to ones that are free. An author's
+/// hooks hand on more than there is room for beside all that a material may; no one shader reads it all.
+fn located(wgsl: &str, name: &str) -> String {
+    let tokens = Tokens::of(wgsl);
+    let Some((_, range)) = tokens.declared().into_iter().find(|d| d.0 == name) else { return wgsl.into() };
+    let at = range.filter(|&i| i > 2 && tokens.is(i - 1, Token::Mark(b'(')) && tokens.is(i - 2, Token::Word("location")));
+    let mut places: Vec<(Range<usize>, u32)> = at.filter_map(|i| Some((tokens.all[i].1.clone(), wgsl[tokens.all[i].1.clone()].parse().ok()?))).collect();
+    let mut free = (0..PLACES).filter(|p| places.iter().all(|(_, taken)| taken != p)).collect::<Vec<_>>().into_iter();
+    let mut out = String::with_capacity(wgsl.len());
+    let mut last = 0;
+    for (at, place) in places.iter_mut().filter(|p| p.1 >= PLACES) {
+        *place = free.next().unwrap_or(*place);
+        out.push_str(&wgsl[last..at.start]);
+        out.push_str(&place.to_string());
+        last = at.end;
+    }
+    out.push_str(&wgsl[last..]);
+    out
+}
+
+const PLACES: u32 = 16;
 
 /// `wgsl` for a compiler to say what is wrong with its author's part, all from `mark` on: that part as it is, after what `entries` take
 /// to run it, what it calls or names anew, and all else it is given that isn't a function. Its switches are all off.
 pub fn checkable(wgsl: &str, mark: &str, entries: &[&str]) -> String {
     let Some(own) = wgsl.find(mark) else { return wgsl.into() };
-    let told: Vec<(&str, bool)> = wgsl[..own].lines().filter_map(|l| Some((l.strip_prefix("override ")?.split_once(": bool;")?.0, false))).collect();
-    let mut left = settled(&wgsl[..own], &told);
+    let mut left = switched_off(&wgsl[..own]);
     let own_from = left.len();
     left.push_str(&wgsl[own..]);
     let tokens = Tokens::of(&left);
     let given = |name: &str, range: &Range<usize>| !name.starts_with("ms_") && !tokens.all[range.clone()].iter().any(|t| t.0 == Token::Word("fn"));
     let mut all: Vec<&str> = entries.to_vec();
     all.extend(tokens.declared().into_iter().filter(|(name, range)| tokens.all[range.start].1.start >= own_from || given(name, range)).map(|d| d.0));
-    let mut out = reached(&left, &all, own_from);
+    let mut out = reached_in(&tokens, &all, own_from);
     out.push('\n');
     out.push_str(&wgsl[own..]);
     out
 }
 
+/// `wgsl` with all its switches off, and without what they close.
+pub fn switched_off(wgsl: &str) -> String {
+    let told: Vec<(&str, bool)> = wgsl.lines().filter_map(|l| Some((l.strip_prefix("override ")?.split_once(": bool;")?.0, false))).collect();
+    if told.is_empty() { wgsl.into() } else { settled(wgsl, &told) }
+}
+
 #[derive(Clone, Copy, PartialEq)]
-enum Token<'a> {
+pub(crate) enum Token<'a> {
     Word(&'a str),
     And,
     Or,
@@ -51,13 +80,13 @@ enum Token<'a> {
     Mark(u8),
 }
 
-struct Tokens<'a> {
+pub(crate) struct Tokens<'a> {
     src: &'a str,
-    all: Vec<(Token<'a>, Range<usize>)>,
+    pub all: Vec<(Token<'a>, Range<usize>)>,
 }
 
 impl<'a> Tokens<'a> {
-    fn of(src: &'a str) -> Tokens<'a> {
+    pub fn of(src: &'a str) -> Tokens<'a> {
         let b = src.as_bytes();
         let at = |i: usize| b.get(i).copied().unwrap_or(0);
         let mut all = Vec::with_capacity(b.len() / 4);
@@ -113,7 +142,7 @@ impl<'a> Tokens<'a> {
         Tokens { src, all }
     }
 
-    fn is(&self, i: usize, token: Token) -> bool {
+    pub fn is(&self, i: usize, token: Token) -> bool {
         self.all.get(i).is_some_and(|t| t.0 == token)
     }
 
@@ -136,7 +165,7 @@ impl<'a> Tokens<'a> {
     }
 
     /// Name and tokens of each declaration, from its first attribute on.
-    fn declared(&self) -> Vec<(&'a str, Range<usize>)> {
+    pub fn declared(&self) -> Vec<(&'a str, Range<usize>)> {
         let mut out = Vec::new();
         let mut begin = 0;
         while begin < self.all.len() {
@@ -314,7 +343,10 @@ fn settled(wgsl: &str, told: &[(&str, bool)]) -> String {
 
 /// `wgsl` up to `end`, without what none of `entries` reaches.
 fn reached(wgsl: &str, entries: &[&str], end: usize) -> String {
-    let tokens = Tokens::of(wgsl);
+    reached_in(&Tokens::of(wgsl), entries, end)
+}
+
+fn reached_in(tokens: &Tokens, entries: &[&str], end: usize) -> String {
     let named = tokens.declared();
     let by_name: HashMap<&str, &Range<usize>> = named.iter().map(|(name, range)| (*name, range)).collect();
     let mut live: HashSet<&str> = HashSet::new();
@@ -460,6 +492,12 @@ mod tests {
         let left = checkable(wgsl, "// own\n", &["ms_a"]);
         assert!(left.ends_with("// own\n// mine\nfn own() -> i32 { return noise(); }\nfn mine() {}\n"), "{left}");
         assert!(left.contains("fn ms_a(") && left.contains("fn noise(") && !left.contains("ms_b") && !left.contains("ms_unused") && left.matches("fn own(").count() == 1, "{left}");
+    }
+
+    #[test]
+    fn what_is_past_a_gpus_places_takes_free_ones() {
+        let wgsl = "struct Out { @builtin(position) p: vec4<f32>, @location(0) a: f32, @location(17) @interpolate(flat) b: u32, @location(2) c: f32, @location(16) d: f32 };\nstruct Other { @location(20) e: f32 };";
+        assert_eq!(located(wgsl, "Out"), wgsl.replace("location(17)", "location(1)").replace("location(16)", "location(3)"));
     }
 
     #[test]

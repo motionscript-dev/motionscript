@@ -17,9 +17,9 @@ pub struct Shared3D {
     pub(super) frame_layout: wgpu::BindGroupLayout,
     pub(super) draw_layout: wgpu::BindGroupLayout,
     pub(super) shadow_layout: wgpu::BindGroupLayout,
-    /// A material's maps: all of them for built-in materials, the first two for user shaders (whose own textures take the rest).
+    /// A material's maps, all of them; and those a user shader binds beside its own textures, by which (`PipeKey::slots`).
     pub(super) maps_layout: wgpu::BindGroupLayout,
-    pub(super) map_layout: wgpu::BindGroupLayout,
+    pub(super) some_maps: RefCell<HashMap<u16, wgpu::BindGroupLayout>>,
     pub(super) mip_layout: wgpu::BindGroupLayout,
     pub(super) pipe_layout: wgpu::PipelineLayout,
     pub(super) shadow_pipe_layout: wgpu::PipelineLayout,
@@ -107,7 +107,29 @@ pub(super) fn sampler_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wg
     wgpu::BindGroupLayoutEntry { binding, visibility, ty: wgpu::BindingType::Sampler(ty), count: None }
 }
 
+/// Those of `frame_layout`, which every fragment has room for.
+pub(super) const FRAME_TEXTURES: u32 = 6;
+
+/// A material's pictures in `slots`.
+fn maps_layout(device: &wgpu::Device, slots: u16) -> wgpu::BindGroupLayout {
+    let entries: Vec<_> = (0..MAP_SLOTS)
+        .filter(|i| slots & 1 << i != 0)
+        .flat_map(|i| {
+            // Heights move vertices.
+            let stage = if i == S_HEIGHT { wgpu::ShaderStages::VERTEX } else { wgpu::ShaderStages::FRAGMENT };
+            let dim = if i >= S_COVER_COLOR { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 };
+            let at = i as u32 * 2;
+            [texture_entry(at, stage, wgpu::TextureSampleType::Float { filterable: true }, dim), sampler_entry(at + 1, stage, wgpu::SamplerBindingType::Filtering)]
+        })
+        .collect();
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-maps"), entries: &entries })
+}
+
 impl Shared3D {
+    pub(super) fn some_maps(&self, slots: u16) -> wgpu::BindGroupLayout {
+        self.some_maps.borrow_mut().entry(slots).or_insert_with(|| maps_layout(&self.device, slots)).clone()
+    }
+
     /// `canvas`: the format its renderers draw into.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, canvas: wgpu::TextureFormat) -> Shared3D {
         let shadow_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -165,26 +187,7 @@ impl Shared3D {
             label: Some("r3d-shadow"),
             entries: &[uniform(0, wgpu::ShaderStages::VERTEX, true)],
         });
-        let map_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("r3d-map"),
-            entries: &[
-                texture_entry(0, fs, float, d2),
-                sampler_entry(1, fs, wgpu::SamplerBindingType::Filtering),
-                texture_entry(2, fs, float, d2),
-                sampler_entry(3, fs, wgpu::SamplerBindingType::Filtering),
-            ],
-        });
-        let maps_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("r3d-maps"),
-            entries: &(0..MAP_SLOTS as u32)
-                .flat_map(|i| {
-                    // Heights move vertices.
-                    let stage = if i as usize == S_HEIGHT { wgpu::ShaderStages::VERTEX } else { fs };
-                    let dim = if i as usize >= S_COVER_COLOR { wgpu::TextureViewDimension::D2Array } else { d2 };
-                    [texture_entry(i * 2, stage, float, dim), sampler_entry(i * 2 + 1, stage, wgpu::SamplerBindingType::Filtering)]
-                })
-                .collect::<Vec<_>>(),
-        });
+        let maps_layout = maps_layout(device, u16::MAX);
         let mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("r3d-mip"),
             entries: &[texture_entry(0, fs, float, d2), sampler_entry(1, fs, wgpu::SamplerBindingType::Filtering)],
@@ -305,7 +308,7 @@ impl Shared3D {
             draw_layout,
             shadow_layout,
             maps_layout,
-            map_layout,
+            some_maps: Default::default(),
             mip_layout,
             pipe_layout,
             shadow_pipe_layout,

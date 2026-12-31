@@ -46,7 +46,7 @@ impl Program {
             },
             Program::Indirect(_) => 4,
             Program::User(_, Stage::Sky | Stage::Post) => 3,
-            Program::Over(_) => 2,
+            Program::Over(_) | Program::User(_, Stage::End(_)) => 2,
             Program::Shadow(_) | Program::DressedShadow(..) | Program::User(_, Stage::Shadow(_)) => 1,
             // No picture waits for these.
             Program::Told(..) | Program::User(_, Stage::Told(..)) => 0,
@@ -63,6 +63,8 @@ pub(super) enum Stage {
     Told(Told, PipeKey),
     Sky,
     Post,
+    /// The end of a frame, by its tone curve.
+    End(Over),
 }
 
 /// An author's shader, itself.
@@ -261,12 +263,16 @@ impl Shared3D {
     fn make(&self, program: &Program) -> Made {
         let own = match program {
             Program::User(Of(p), stage) => {
+                if let Stage::Draw(key) = stage {
+                    p.fits(&self.device, FRAME_TEXTURES + (key.slots() & !(1 << S_HEIGHT)).count_ones())?;
+                }
                 return p.checked(&self.device, || match *stage {
                     Stage::Draw(key) => self.make_user_pipeline(p, key),
                     Stage::Shadow(shape) => self.make_user_shadow(p, shape),
-                    Stage::Told(asked, key) => self.make_id_pipeline(asked, key, &self.user_pipe_layout(p), Some(p)),
+                    Stage::Told(asked, key) => self.make_id_pipeline(asked, key, &self.user_pipe_layout(p, key.slots()), Some(p)),
                     Stage::Sky => self.make_full(p, "ms_fs_sky", true),
                     Stage::Post => self.make_full(p, "ms_fs_post", false),
+                    Stage::End(over) => self.passes.make_toned(over, p),
                 });
             }
             Program::Draw(key) => self.make_pipeline(*key, &self.pipe_layout, None),

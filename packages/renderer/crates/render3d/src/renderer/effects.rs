@@ -1,7 +1,7 @@
 //! What is drawn over a lit scene: air, the effects in document order, the tone map, outlines.
 
 use super::*;
-use crate::passes::{self, Over, cover, cover_area};
+use crate::passes::{Shows, self, Over, cover, cover_all};
 
 /// How far a point out of focus spreads at most, as a share of the picture's height.
 const WIDEST_BLUR: f32 = 0.06;
@@ -19,15 +19,16 @@ impl Renderer3D {
     /// The lit scene on its canvas: through air and the effects in document order where it has any, then the tone curve.
     /// `area`: all the scene drew into, where that is known.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D) {
+    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, ghosts: Option<&wgpu::TextureView>, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D, lights: &Uses) {
         let t = self.target.as_ref().unwrap();
         let marks = t.marks.as_ref().filter(|_| plan.marks);
-        let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
+        let toned = scene.settings.toned.as_ref().and_then(|s| Some((s, programs.get(&s.program)?)));
+        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [frame.tone, frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
-            return self.present(enc, target, &present);
+            return self.present(enc, target, Shows::Samples, &present, toned, frame.viewport);
         };
         // The frame's samples as one linear picture, for its effects.
-        self.end(enc, passes::RESOLVE, &p.views[0], &Present { marks: None, ..present });
+        self.end(enc, passes::RESOLVE, &p.views[0], &Present { marks: None, ..present }, None);
         let terms = [eye.proj.z_axis.z, eye.proj.w_axis.z, if eye.ortho { 1.0 } else { 0.0 }, FAR];
         let distance = match &self.prepass {
             Some(d) if plan.late_depth => {
@@ -51,15 +52,16 @@ impl Renderer3D {
                 steps,
                 size: [reach, 0.0, 0.0, 0.0],
             };
-            let (buf, at) = self.full_uniforms(program, shader, engine_bytes(&engine));
-            let Some(group) = self.user_group(program, shader, &buf, ENGINE_SIZE, &self.no_order) else { return };
+            let program = &if program.uses(user_programs::READS_LIGHTS) { program.with(&self.device, lights.0.iter().map(|l| l.1.clone()).collect()) } else { program.clone() };
+            let (buf, at, uses) = self.full_uniforms(program, shader, lights, engine_bytes(&engine));
+            let Some(group) = self.user_group(program, &uses, &buf, ENGINE_SIZE, &self.no_order) else { return };
             let Some(pipeline) = self.user_pipe(program, Stage::Post) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, &self.shared.no_layers);
             let mut pass = enc.over(label, &p.views[1 - *cur], false);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &read, &[]);
             pass.set_bind_group(1, &self.draw_group, &[0]);
-            pass.set_bind_group(2, &self.user_map_groups[&NO_MAPS], &[]);
+            pass.set_bind_group(2, &self.user_map_group(NO_MAPS, OWN_SLOTS), &[]);
             pass.set_bind_group(3, &group, &at);
             pass.draw(0..3, 0..1);
             drop(pass);
@@ -84,6 +86,10 @@ impl Renderer3D {
                 cur = 1 - cur;
             }
         }
+        if let Some(motion) = plan.motion {
+            self.draw_motion(enc, f, motion, frame, distance, &p.views[cur], &p.views[1 - cur]);
+            cur = 1 - cur;
+        }
         for post in &scene.settings.post {
             match post {
                 PostDesc::Shader(shader) => full(enc, "r3d-post", shader, 0, 0.0, &mut cur),
@@ -95,7 +101,15 @@ impl Renderer3D {
                 PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
             }
         }
-        self.present(enc, target, &Present { picture: Some(&p.views[cur]), area: None, ..present });
+        let whole = Present { picture: Some(&p.views[cur]), area: None, ..present };
+        match (ghosts, plan.motion.and(self.moved.as_ref())) {
+            (Some(ghosts), Some(moved)) => {
+                let apart = Present { moving: Some(&moved.moving), ..whole };
+                self.present(enc, target, Shows::Rest, &apart, toned, frame.viewport);
+                self.present(enc, ghosts, Shows::Ghosts, &apart, toned, frame.viewport);
+            }
+            _ => self.present(enc, target, Shows::Picture, &whole, toned, frame.viewport),
+        }
     }
 
     /// Draws `entry` of `post.wgsl` over `target`, reading `src` and `data` (view distance, or object ids, or how much of a mark
@@ -118,13 +132,26 @@ impl Renderer3D {
         cover(&self.device, enc, "r3d-depth", target, false, &self.shared.passes.layout(Over::Depth), &pipeline, &[(0, u.binding()), (1, wgpu::BindingResource::TextureView(depth))]);
     }
 
-    /// The frame on its canvas: tone mapped, encoded, premultiplied.
-    fn present(&self, enc: &mut Recorder, target: &wgpu::TextureView, from: &Present) {
-        self.end(enc, passes::end(from.picture.is_some(), from.marks.is_some(), self.format), target, from);
+    /// The frame on its canvas: tone mapped, encoded, premultiplied. `toned`: by an author's curve.
+    fn present(&self, enc: &mut Recorder, target: &wgpu::TextureView, shows: Shows, from: &Present, toned: Option<(&ShaderUse, &Rc<crate::programs::Program3D>)>, [width, height, ..]: [f32; 4]) {
+        let over = passes::end(shows, from.marks.is_some(), self.format);
+        let own = toned.and_then(|(shader, program)| {
+            let none = Uses::default();
+            let (buf, at, uses) = self.full_uniforms(program, shader, &none, bytemuck::cast_slice(&[width, height, shader.time, 0.0]));
+            let given = self.user_group(program, &uses, &buf, 16, &self.no_order)?;
+            Some((self.user_pipe(program, Stage::End(over))?, (given, at)))
+        });
+        self.end(enc, over, target, from, own);
     }
 
-    fn end(&self, enc: &mut Recorder, over: Over, target: &wgpu::TextureView, from: &Present) {
-        let Some(pipeline) = self.pipe(Program::Over(over)) else { return };
+    fn end(&self, enc: &mut Recorder, over: Over, target: &wgpu::TextureView, from: &Present, own: Option<(wgpu::RenderPipeline, (wgpu::BindGroup, [u32; 2]))>) {
+        let (pipeline, given) = match own {
+            Some((pipeline, given)) => (pipeline, Some(given)),
+            None => {
+                let Some(pipeline) = self.pipe(Program::Over(over)) else { return };
+                (pipeline, None)
+            }
+        };
         let u = self.scratch.push(bytemuck::cast_slice(&from.uniforms));
         let mut bindings = vec![(0, u.binding())];
         match from.picture {
@@ -132,7 +159,8 @@ impl Renderer3D {
             None => bindings.push((1, wgpu::BindingResource::TextureView(from.samples))),
         }
         bindings.extend(from.marks.map(|m| (2, wgpu::BindingResource::TextureView(m))));
-        cover_area(&self.device, enc, if over == passes::RESOLVE { "r3d-resolve" } else { "r3d-present" }, target, false, &self.shared.passes.layout(over), &pipeline, &bindings, from.area);
+        bindings.extend(from.moving.map(|m| (4, wgpu::BindingResource::TextureView(m))));
+        cover_all(&self.device, enc, if over == passes::RESOLVE { "r3d-resolve" } else { "r3d-present" }, &[target], false, &self.shared.passes.layout(over), &pipeline, &bindings, from.area, given.as_ref());
     }
 
     /// Draws which object each pixel shows, then a line where they change.

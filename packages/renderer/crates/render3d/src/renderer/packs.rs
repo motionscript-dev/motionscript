@@ -88,7 +88,7 @@ fn sampling(sources: &Sources) -> Option<(MapDesc, u32)> {
 
 fn surface_sources(m: &MaterialDesc, shaded: bool, textures: &HashMap<u32, wgpu::TextureView>) -> Sources {
     let there = |o: &Option<MapDesc>, read: bool| o.filter(|o| read && textures.contains_key(&o.texture));
-    [there(&m.maps.occlusion, shaded), there(&m.maps.roughness, shaded), there(&m.maps.metalness, shaded), there(&m.maps.opacity, m.surface.is_none())]
+    [there(&m.maps.occlusion, shaded), there(&m.maps.roughness, shaded), there(&m.maps.metalness, shaded), there(&m.maps.opacity, true)]
 }
 
 fn finish_sources(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> Sources {
@@ -179,7 +179,7 @@ impl Packs {
 impl Renderer3D {
     /// Draws the packs `m` reads, unless they are there.
     pub(super) fn pack(&mut self, encoder: &mut Recorder, m: &MaterialDesc) {
-        let lit = m.kind == MaterialKind::Lit;
+        let lit = m.lit(false);
         let maps = &m.maps;
         self.packs.named.extend([&maps.occlusion, &maps.roughness, &maps.metalness, &maps.opacity, &maps.brushed, &maps.film].into_iter().flatten().map(|s| s.texture));
         self.draw_pack(encoder, surface_sources(m, lit || m.kind == MaterialKind::Toon, &self.textures));

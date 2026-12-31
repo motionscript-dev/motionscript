@@ -50,7 +50,7 @@ export interface VideoRequest {
  */
 export async function exportVideoInProcess(video: InProcessVideo, request: VideoRequest): Promise<Uint8Array> {
     const { project, registry, scale = 1, sampling, includeAudio = true, transparent } = request;
-    const supersample = exportSupersample(request.supersample, sampling);
+    const supersample = exportSupersample(request.supersample, sampling, project);
     const viewport = project.viewport!;
     const fps = project.fps!;
     const container = containerFor(request.container, transparent);

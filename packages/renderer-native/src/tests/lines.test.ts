@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Env, Graphics3D, Mat, Scene3D, type LineStroke3D, type Vector3Input } from "@motionscript/core";
+import { Env, Graphics3D, Lighting, Mat, Scene3D, Tone, type LineStroke3D, type ToneData3D, type Vector3Input } from "@motionscript/core";
 import { adapter, lab, linear, SIZE } from "./lab.js";
 
 /** A 3D line's width, corners, ends and dashes, measured on the picture. */
@@ -89,11 +89,63 @@ describe.skipIf(!adapter)("a 3D line", { timeout: 60_000 }, () => {
         for (const angle of [0, 0.3, 0.8, 1.2, Math.PI / 2]) {
             const one = light(await seen(line({ weight: 1 }, at(angle))));
             for (const [weight, scale] of [[0.001, 1], [0.012, 1], [0.0004, 2]] as const) {
-                const bar = light(await seen(line({ weight, weightUnit: "m" }, at(angle).map((p) => (p as number[]).map((v) => v / scale) as unknown as Vector3Input), { scale })));
+                const bar = light(await seen(line({ weight, weightUnit: "m" }, at(angle).map((p) => (p as readonly number[]).map((v) => v / scale) as unknown as Vector3Input), { scale })));
                 expect(bar / one, `${weight} m at ${angle}`).toBeGreaterThan(0.85);
                 expect(bar / one, `${weight} m at ${angle}`).toBeLessThan(1.15);
             }
         }
+    });
+
+    it("smears as a box as wide does, whatever its width is in, and a dashed one keeps its gaps", async () => {
+        const one = lab(SIZE, "black"), black = Mat.lit({ fill: "black", lighting: Lighting.unlit() });
+        const ends: Vector3Input[] = [[0, -0.6, 0], [0, 0.6, 0]];
+        type Make = (more: object) => Graphics3D;
+        const at = (make: Make, way: number, turn: number) => one.front(new Graphics3D().plane({ width: 4, height: 4, position: [0, 0, -1], material: black })
+            .line({ points: [[-0.75, -0.75, 0], [0.75, -0.75, 0]], stroke: { fill: "white", weight: 2 } })).draw(make({ position: [way, 0, 0], rotation: [0, 0, turn] }));
+        const light = (px: Uint8Array) => Float64Array.from({ length: SIZE * SIZE }, (_, i) => linear(px[i * 4]!));
+        const off = (a: Float64Array, b: Float64Array) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0);
+        /** It on its way, sharp and smeared over the whole frame's movement, half of it behind. */
+        const drawn = async (make: Make) => ({
+            sharp: light(await one.draw(at(make, 0.2, 4))),
+            fast: light(await one.draw(at(make, 0.2, 4), {}, undefined, undefined, 64, { before: at(make, -0.2, -4), blur: { amount: 360, x: 1, y: 1, phase: 0 }, share: 1 })),
+        });
+        for (const weight of [1, 6]) {
+            const box = await drawn((more) => new Graphics3D().box({ width: weight / 48, height: 1.2, depth: 0.01, material: Mat.lit({ lighting: Lighting.unlit() }), ...more }));
+            for (const stroke of [{ weight }, { weight: weight / 48, weightUnit: "m" }] as LineStroke3D[]) {
+                const { sharp, fast } = await drawn((more) => line(stroke, ends, more));
+                expect(off(fast, sharp), JSON.stringify(stroke)).toBeGreaterThan(20);
+                expect(off(fast, box.fast), JSON.stringify(stroke)).toBeLessThan(off(box.fast, box.sharp) / 20);
+                // The one that stands still is as sharp as it was.
+                for (let i = (MID + 33) * SIZE; i < SIZE * SIZE; i++) expect(Math.abs(fast[i]! - sharp[i]!)).toBeLessThan(0.02);
+            }
+        }
+        for (const stroke of [{ weight: 6 }, { weight: 0.125, weightUnit: "m" }] as LineStroke3D[]) {
+            const make: Make = (more) => line({ ...stroke, dash: [0.3, 0.15] }, ends, more), { sharp, fast } = await drawn(make), exact = new Float64Array(SIZE * SIZE), draws = 32;
+            for (let i = 0; i < draws; i++) {
+                const t = (i + 0.5) / draws - 0.5;
+                light(await one.draw(at(make, 0.2 + 0.4 * t, 4 + 8 * t))).forEach((v, k) => { exact[k]! += v / draws; });
+            }
+            expect(off(fast, exact)).toBeLessThan(off(sharp, exact) / 4);
+        }
+        one.free();
+    });
+
+    it("ends in an author's tone, and takes an author's lighting where it is a lit bar", async () => {
+        const one = lab(SIZE, "black");
+        const middle = async (scene: Scene3D) => [...(await one.draw(scene)).subarray((MID * SIZE + MID) * 4, (MID * SIZE + MID) * 4 + 3)].map(linear);
+        const near = (is: number[], want: number[]) => is.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 1));
+        const red = { weight: 12, fill: "#ff0000" } as const;
+        const swapped = Tone.shader("fn tone(in: ToneIn) -> vec3f { return in.color.bgr; }");
+        const blue = Lighting.shader("fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f { return vec3f(0.0, 0.0, 1.0); }\nfn bounce(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { return vec3f(0.0); }");
+        const sun = { type: "sun", orbit: 90, elevation: 0, intensity: 1 } as const;
+        const bar = { weight: 0.25, weightUnit: "m", fill: "#ff0000" } as const;
+        // No light falls on what is drawn in a plain colour, and no curve changes it.
+        for (const stroke of [red, bar]) for (const tone of [null, swapped]) near(await middle(one.front(line(stroke)).light(sun).lighting(blue).tone({ mapping: tone })), [1, 0, 0]);
+        const lit = (tone: ToneData3D | null) => one.front(line(bar, across, { material: Mat.lit({ fill: "#ff0000" }) })).light(sun).lighting(blue).tone({ mapping: tone });
+        near(await middle(lit(null)), [0, 0, 1]);
+        near(await middle(lit(swapped)), [1, 0, 0]);
+        expect(one.issues()).toEqual([]);
+        one.free();
     });
 
     it("covers itself once where it turns, see-through", async () => {

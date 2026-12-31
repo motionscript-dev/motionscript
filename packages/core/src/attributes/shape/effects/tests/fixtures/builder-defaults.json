@@ -281,43 +281,6 @@
       "clip": true
     }
   ],
-  "motionBlur": [
-    {
-      "type": "motionBlur",
-      "length": 50,
-      "alignment": "centered",
-      "samples": 16,
-      "strength": 1,
-      "axis": "both"
-    },
-    {
-      "type": "motionBlur",
-      "length": 3,
-      "alignment": "centered",
-      "samples": 16,
-      "strength": 1,
-      "axis": "both"
-    },
-    {
-      "type": "motionBlur",
-      "length": 50,
-      "alignment": "centered",
-      "samples": 16,
-      "strength": 1,
-      "axis": "both",
-      "mode": "backdrop"
-    },
-    {
-      "type": "motionBlur",
-      "length": 50,
-      "alignment": "centered",
-      "samples": 16,
-      "strength": 1,
-      "axis": "both",
-      "mode": "foreground",
-      "clip": true
-    }
-  ],
   "outline": [
     {
       "type": "outline",

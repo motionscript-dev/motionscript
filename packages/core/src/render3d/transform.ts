@@ -1,3 +1,4 @@
+import type { MotionBlurResolved } from "@/attributes/motion/motion-blur";
 import type { Euler3, Quaternion, Vector3Input } from "./vector3";
 
 /**
@@ -62,6 +63,8 @@ export interface Transform3D {
      * @internal
      */
     time?: number;
+    /** The node's own motion blur, stamped with {@link key}. @internal */
+    motionBlur?: MotionBlurResolved;
 }
 
 /** Which faces of a surface are rasterized. */

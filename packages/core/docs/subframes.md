@@ -1,19 +1,46 @@
-# Subframes: motion blur and antialiasing on export
+# Motion blur and subframes
 
-An export can draw each frame several times and average the draws in linear
-light. Each draw, a **subframe**, differs from the frame in four small, fixed
-ways:
+`motionBlur` on the scene, a group, a 2D or 3D object or a 3D viewport says how
+much of what it moves on the screen within a frame it smears across, in degrees
+(360 all of it). A node without one has its parent's (`inheritMotionBlur`,
+`attributes/motion/motion-blur.ts`). It is drawn one of two ways, and the scene's
+`samples` says which: the same in a preview, a still and an export.
+
+| | One sample (the default): Fast | More: Exact |
+|---|---|---|
+| How | the finished drawing is smeared along how far it moved since the frame before | the frame is drawn that many times through the frame and averaged |
+| Knows | an object's own transform, its parents' and the camera's | everything: letters, shapes that change, shadows, reflections, arcs |
+| Costs | one more evaluation of the frame, and a pass over each thing that moves apart (2D) or over the picture (3D) | a whole draw a sample |
+
+## Fast
+
+`StateEvaluator.traceAt` evaluates the frame before and keeps where each node
+stood (`render/motion-trace.ts`) and each viewport's `Scene3D`. The renderer
+does the smearing: `web/src/adapter/motion.ts` for 2D, `motion.rs` for 3D
+([docs-3d-renderer.md](../../renderer/docs-3d-renderer.md#motion-blur)). 2D nodes
+that move as one are smeared as one, so a scene that pans costs one pass.
+
+What it can't know, and leaves sharp or straight: letters moving inside a text, a
+shape that changes, what a shadow or a reflection does, and in 3D the copies of an
+instanced mesh, bones and the parts of a model, which move with their node only.
+A smear is straight, so something that turns more than about 45° in one looks better Exact.
+
+## Subframes
+
+Each draw, a **subframe**, differs from the frame in four small, fixed ways:
 
 | Offset | What it gives | Where |
 |---|---|---|
-| A time inside the open shutter | Motion blur | `StateEvaluator.stateAtSample` re-evaluates the clip there |
+| A time within the blur | Motion blur | `StateEvaluator.stateAtSample` re-evaluates the clip there |
 | A fraction of a pixel | Antialiasing (and why `supersample` drops to 1 from 4 samples) | the 2D root transform; the 3D projection |
-| A point on the lens | Depth of field in 3D, instead of the preview's blur | the 3D view matrix (thin-lens shear) |
+| A point on the lens | Depth of field in 3D, instead of the one-sample blur | the 3D view matrix (thin-lens shear) |
 | A point on a light's area | Soft shadows in 3D | each shadow-casting light's position |
 
-The code is `runtime/subframes.ts` (the sequence and which nodes shutter on
-their own), `runtime/frame-loop.ts`'s `drawFrame` in `@motionscript/runtime`
-(the loop), and the renderer's `accum` (the average).
+The code is `runtime/subframes.ts` (the sequence and which nodes are drawn at
+times of their own), `runtime/sampled-frame.ts` (a frame's evaluations),
+`runtime/frame-loop.ts`'s `drawFrame` in `@motionscript/runtime` (the loop), and
+the renderer's `accum` (the average). A host may ask for more samples than the
+scene does (`sampling.samples`, the CLI's `--samples`), never for a blur.
 
 ## The sequence
 
@@ -26,28 +53,22 @@ frame: a video decoder and a simulation's replay only ever step forward. One
 sample is the frame itself, unshifted. Nothing is random, so the same frame
 comes out with the same pixels every time.
 
-## Who shutters
+## Nodes at times of their own
 
-- `sampling.shutter` is the camera: every node is evaluated at each sample's
-  time across `shutterAngle` degrees centred on the frame.
-- A **`motionBlur` effect** is the node's own shutter: `length`% × 3.6 ×
-  `strength` degrees, `alignment` the phase (`'behind'` trails the frame). Its
-  subtree is evaluated at its own times even when the export has no shutter.
-  With `axis` anything but both axes it keeps the velocity smear, since a
-  shutter cannot blur one axis.
-- A **3D viewport's `shutter`** prop (degrees) does the same for the viewport.
+A node whose blur differs from what it is in is a **shutter class**
+(`shutterClasses`). For each sample, each class is evaluated at its own time,
+laid out and drawn into a scratch doc (`captureNodes`), and its drawing replaces
+the node's in the pass around it, carried by the parent as it stands there; a
+class may lie in another. Nothing else is evaluated more than once per sample.
 
-A node whose shutter differs from the scene's is a **shutter class**
-(`shutterClasses`; the outermost one wins). For each sample, each class is
-evaluated at its own time, laid out and drawn into a scratch doc
-(`captureNodes`), and its drawing replaces the node's in the scene's own pass,
-carried by the parent as it stands in that pass. Nothing else is evaluated more
-than once per sample.
+Three things are smeared the Fast way at any number of samples:
 
-Only drawing is sampled: the motion blur of a node *is* its subframes, so a
-time-sampled `motionBlur` draws no smear in an export, only a short
-directional blur of `radius / samples` per subframe to close the gaps between
-copies. A preview, and an export of one sample, still draws the velocity smear.
+- a blur that takes more of one direction than of the other (`x`, `y`): no moving
+  through time does that;
+- a 3D viewport with an object in it that has a `motionBlur` of its own: one
+  picture has one time;
+- between two samples of anything that moves, the gap between them, so few samples
+  don't show as copies.
 
 ## What it costs, what it cannot corrupt
 

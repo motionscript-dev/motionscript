@@ -55,15 +55,15 @@ the frame goes to the encoder.
   |---|---|---|
   | 1 sample, `supersample: 2` (the default) | 311 | 2,246 |
   | 1 sample, `supersample: 1` | 129 | 740 |
-  | 4 samples, shutter 180° | 954 | 2,773 |
-  | 16 samples, shutter 180° | 3,756 | 11,984 |
-  | 16 samples, a 3D `shutter` alone | 3,261 | 11,821 |
+  | 4 samples, blurred across 180° | 954 | 2,773 |
+  | 16 samples, blurred across 180° | 3,756 | 11,984 |
+  | 16 samples, the 3D viewport alone blurred | 3,261 | 11,821 |
 
   A 3D sample costs one unsupersampled draw (11,984 ≈ 16 × 740); a 2D one about
   twice that here, the rest being the per-sample evaluation and text layout.
   Since 4 samples drop `supersample` to 1, they cost about what the default
-  does. The default stays one sample: motion blur is opt-in at 5–12× the
-  export time on a software adapter.
+  does. The default stays one sample, which smears motion in one pass: at 1080p on an RTX
+  (2026-12-30) 1–3 ms a frame for up to 50 things moving in 2D and 3–5 ms for a 3D viewport, where 16 samples take 24–54 and about 60.
 - **Video frames** are read off one forward WebCodecs stream per video
   (mediabunny `VideoSampleSink.samples` in browser's `src/videos.ts`, read by `engine/video.ts`), so each costs one
   decode, then `createImageBitmap` and a re-upload. Asking for each frame on

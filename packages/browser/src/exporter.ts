@@ -105,17 +105,13 @@ export type ExportParams = RendererWasmOption & {
     onIssue?: (issue: RenderIssue) => void;
     /**
      * Render each frame at this multiple of the output resolution and downsample before encoding (default 2, or 1
-     * when `sampling.samples` is 4 or more, whose jitter antialiases already; 1 turns it off). Every
+     * when every frame has 4 `samples` or more, whose jitter antialiases already; 1 turns it off). Every
      * browser-encodable codec is 4:2:0, so chroma fringing on saturated edges is a property of the format; downsampling first makes each chroma sample average four real pixels (2 measured 2.7 dB closer to a
      * reference than a 1x encode). Costs `supersample²` render work; `scale: 2` is cheaper and better when the
      * resolution is wanted in the file. Clamped to `MAX_RENDER_AXIS` (`@motionscript/runtime`).
      */
     supersample?: number;
-    /**
-     * Subframes averaged into each frame: `samples` draws (default 1) with sub-pixel jitter, and with `shutter` on
-     * each at its own time across `shutterAngle` degrees of the frame (default 180), which is motion blur.
-     * Costs `samples` times the drawing.
-     */
+    /** Samples averaged into each frame, with sub-pixel jitter, where its scenes ask for fewer themselves (`samples`). Default 1. Costs that many times the drawing. */
     sampling?: FrameSampling;
     /** Return the encoded bytes instead of triggering a browser download (for headless drivers that write to disk). */
     returnBytes?: boolean;
@@ -359,13 +355,12 @@ export async function exportVideo(params: ExportParams): Promise<Uint8Array | vo
         sampling,
         returnBytes = false,
     } = params;
-    const supersample = exportSupersample(params.supersample, sampling);
-
     const format = videoFormatOf(params.format, transparent);
     const spec = formatSpec(format);
     if (spec.kind !== 'video') throw new RangeError(`exportVideo writes video; "${format}" is audio, which exportAudio writes.`);
     const filename = params.filename ?? `export.${spec.extension}`;
     const project = resolveProjectDocument(source, params, DEFAULT_OUTPUT);
+    const supersample = exportSupersample(params.supersample, sampling, project);
     if (project.tracks.length === 0) return;
     signal?.throwIfAborted();
     const viewport = project.viewport!;

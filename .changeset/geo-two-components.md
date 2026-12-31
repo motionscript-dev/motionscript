@@ -1,5 +1,5 @@
 ---
-"@motionscript/geography": major
+"@motionscript/geography": minor
 ---
 
 **Breaking:** the kit is two components, `geoGlobe` and `geoRegion`. `geoBorder` (`GeoBorder`) is now `geoRegion` (`GeoRegion`), with the same props and commands, since it draws countries, states and any group of them. `geoGlobe3d` (`GeoGlobe3d`) is removed: `geoGlobe` is the globe.

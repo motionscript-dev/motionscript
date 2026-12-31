@@ -4,7 +4,7 @@
 // Bits of 1e12, far more than any mesh is large: how far off the folds are of a vertex, where a pixel must look itself.
 const UNKNOWN: u32 = 0x5368d4a5u;
 
-fn direction(xy: u32, z: u32) -> vec3<f32> {
+fn fold_way(xy: u32, z: u32) -> vec3<f32> {
     return vec3<f32>(unpack2x16snorm(xy), unpack2x16snorm(z).x);
 }
 
@@ -48,7 +48,7 @@ fn near_folds(which: u32, p: vec3<f32>, n: vec3<f32>, r: f32, way: f32) -> vec3<
             continue;
         }
         let look = folds[f + 1u];
-        let along = direction(look.x, look.y);
+        let along = fold_way(look.x, look.y);
         let faces = vec3<f32>(unpack2x16snorm(look.y).y, unpack2x16snorm(look.z));
         let t = dot(to, along);
         let away = to - along * t;

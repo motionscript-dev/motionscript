@@ -224,6 +224,21 @@ describe("Solid.sculpt", () => {
         expect(worn.boundsOf("bar")!.max).toMatchObject({ x: expect.closeTo(0.3), y: expect.closeTo(1.6) });
         expect(Solid.from(JSON.parse(JSON.stringify(worn.recipe)) as never).key).toBe(worn.key);
     });
+
+    it("presses one stamp on in many places", () => {
+        const stamp = { op: "stamp", part: "scale", onto: "front", width: 0.2, height: 0.2, depth: 0.1, picture: ["19"] } as const;
+        const slab = Solid.box({ width: 4, height: 4, depth: 1 });
+        const step = (s: Solid) => (s.recipe.nodes[s.recipe.root] as unknown as { edits: object[] }).edits[0];
+        const scaled = slab.sculpt({ edits: [{ ...stamp, position: [1, 0, 0], places: [{ position: { x: 0.5, y: 0, z: 0 } }, { position: [-0.5, 1, 0], scale: 2, rotation: undefined }] }] });
+        expect(step(scaled)).toEqual({ ...stamp, position: [1, 0, 0], places: [{ position: [0.5, 0, 0] }, { position: [-0.5, 1, 0], scale: [2, 2, 2] }] });
+        expect(scaled.bounds!.max.z).toBeCloseTo(0.7);
+        const { min, max } = scaled.boundsOf("scale")!;
+        expect(min.x).toBeGreaterThan(-0.1);
+        expect(max.x).toBeLessThan(2);
+        expect(max.y).toBeGreaterThan(1.2);
+        expect(step(slab.sculpt({ edits: [{ ...stamp, places: null }] }))).toEqual(stamp);
+        expect(slab.sculpt({ edits: [{ ...stamp, places: [] }] }).bounds!.max.z).toBeCloseTo(0.5);
+    });
 });
 
 describe("a value an ease carries too far", () => {

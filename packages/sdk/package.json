@@ -28,6 +28,7 @@
   "files": [
     "NOTICE",
     "dist",
+    "looks",
     "theme.schema.json",
     "CHANGELOG.md",
     "!dist/**/*.tsbuildinfo"

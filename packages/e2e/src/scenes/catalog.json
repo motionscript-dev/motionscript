@@ -1047,7 +1047,7 @@
     "id": "subframe-motion",
     "name": "SubframeMotion",
     "section": "Effects",
-    "description": "Fast translation, rotation, scale and letter animation through the mid frame, for exports that average subframes"
+    "description": "Fast translation, rotation, scale and letter animation through the mid frame, with a motion blur"
   },
   {
     "id": "effect-directional-blur-backdrop",
@@ -1974,6 +1974,12 @@
     "description": "A stage written as data: thick fog that clears, a WGSL sky behind, bloom, and glass, lacquer, toon and WGSL surfaces"
   },
   {
+    "id": "view3d-look-scripts",
+    "name": "View3dLookScripts",
+    "section": "3D",
+    "description": "A stage whose light, lighting and tone are WGSL scripts, a ball with a layer where one says, and a box in real light among them"
+  },
+  {
     "id": "view3d-materials",
     "name": "View3dMaterials",
     "section": "3D",
@@ -2007,7 +2013,7 @@
     "id": "subframe-3d",
     "name": "Subframe3d",
     "section": "3D",
-    "description": "A fast-spinning box under an orbiting camera with a soft sun shadow and `shutter: 180`, for exports that average subframes"
+    "description": "A fast-spinning box under an orbiting camera with a soft sun shadow and `motionBlur: 180`"
   },
   {
     "id": "texture3d-zoom",

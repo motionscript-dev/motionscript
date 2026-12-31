@@ -14,6 +14,7 @@ struct PresentU {
 @group(0) @binding(1) var samples: texture_multisampled_2d<f32>;
 @group(0) @binding(2) var marks: texture_multisampled_2d<f32>;
 @group(0) @binding(3) var picture: texture_2d<f32>;
+@group(0) @binding(4) var moving: texture_2d<f32>;
 
 const SAMPLES: i32 = 4;
 
@@ -122,7 +123,10 @@ fn fs_picture(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 @fragment
 fn fs_picture_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy);
-    let c = textureLoad(picture, p, 0);
+    return marked(textureLoad(picture, p, 0), p);
+}
+
+fn marked(c: vec4<f32>, p: vec2<i32>) -> vec4<f32> {
     if (c.a <= 0.0) {
         return vec4<f32>(0.0);
     }
@@ -134,6 +138,44 @@ fn fs_picture_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32
     let a = min(c.a, 1.0);
     let rgb = max(c.rgb / a, vec3<f32>(0.0));
     return encoded(mix(tone_map(rgb), rgb, saturate(m / (f32(SAMPLES) * a))), a);
+}
+
+// What moves covers a see-through pixel for a part of the exposure: laid over what is behind the canvas as light, where
+// what stands still is as any other picture is.
+fn ghost(c: vec4<f32>, p: vec2<i32>) -> vec4<f32> {
+    return c * textureLoad(moving, p, 0) * step(c.a, 0.999);
+}
+
+fn rest(c: vec4<f32>, p: vec2<i32>) -> vec4<f32> {
+    let g = ghost(c, p);
+    if (g.a > 0.997) {
+        return vec4<f32>(0.0);
+    }
+    return (c - g) / (1.0 - g.a);
+}
+
+@fragment
+fn fs_picture_rest(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(pos.xy);
+    return present(rest(textureLoad(picture, p, 0), p));
+}
+
+@fragment
+fn fs_picture_ghosts(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(pos.xy);
+    return present(ghost(textureLoad(picture, p, 0), p));
+}
+
+@fragment
+fn fs_picture_rest_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(pos.xy);
+    return marked(rest(textureLoad(picture, p, 0), p), p);
+}
+
+@fragment
+fn fs_picture_ghosts_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(pos.xy);
+    return marked(ghost(textureLoad(picture, p, 0), p), p);
 }
 
 // One linear picture for the effects, each sample weighed by what the tone curve will leave of it.

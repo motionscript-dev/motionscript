@@ -312,7 +312,7 @@ fn panel_shadow(light: LightU, world: vec3<f32>, n: vec3<f32>, frag: vec2<f32>, 
 
 // How much of a light of any kind gets there, but of a soft box on a lit surface: `panel_shadow` says that. `bands` for toon.
 fn light_shadow(light: LightU, world: vec3<f32>, n: vec3<f32>, frag: vec2<f32>, bands: bool, wanted: bool) -> f32 {
-    if (AREA && !LIT && light.info.x == 5.0) {
+    if (AREA && (!LIT || RESPONDS) && light.info.x == 5.0) {
         let from_panel = panel_light(light, world);
         let seen = panel_shadow(light, world, n, frag, dot(from_panel.xyz, n) * from_panel.w, wanted);
         // Its own far side: bands are drawn there as they are.

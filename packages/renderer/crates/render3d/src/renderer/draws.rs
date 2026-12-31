@@ -27,8 +27,11 @@ pub(super) struct Item {
     pub(super) order: u32,
     /// `Draw::made`, of this material.
     pub(super) made: (u32, u32),
-    /// A user shader, by place in the frame's list.
+    /// A user shader, by place in the frame's list; `own`: it is what it is made of, and not only how that takes light.
     pub(super) user: Option<usize>,
+    pub(super) own: bool,
+    /// A light it takes, or where something lies on it, is an author's to say, so what it sends back in the wide view is by that too.
+    pub(super) told: bool,
     /// The scattered copies it is drawn for, by place in the frame's list.
     pub(super) field: Option<usize>,
     /// The kept list its copies are in.
@@ -108,6 +111,11 @@ impl ShadowCaster {
 }
 
 impl Item {
+    /// The user shader it is drawn with in a pass.
+    pub(super) fn shader(&self, into: Into) -> Option<usize> {
+        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked) || self.told && into == Into::WideLit)
+    }
+
     /// Depth alone keeps it in front of what it was drawn over, and what covers it in front of it.
     fn held_by_depth(&self) -> bool {
         self.pipe.depth_test && self.pipe.depth_write
@@ -125,14 +133,29 @@ pub(super) struct Redrawn<'a> {
     pub(super) afresh: bool,
 }
 
-/// A user shader a frame uses: its program, what it is given, and where its uniforms lie.
+/// A user shader a frame uses: its program, and what each script in it is given, with where that one's parameters lie.
 pub(super) struct Pending<'a> {
     pub(super) program: Rc<user_programs::Program3D>,
-    pub(super) shader: &'a ShaderUse,
-    pub(super) params: u32,
+    pub(super) uses: Vec<(&'a ShaderUse, u32)>,
     pub(super) engine: u32,
     /// The draw whose sorted order it reads.
     pub(super) sorted: Option<u32>,
+}
+
+/// Where parameters lie that many draws share, as those of a scene's lighting are: each is staged once.
+#[derive(Default)]
+struct SharedParams<'a>(Vec<(&'a ShaderUse, u64, u32)>);
+
+impl<'a> SharedParams<'a> {
+    fn push(&mut self, staged: &mut UserUniforms, shader: &'a ShaderUse, size: u64) -> u32 {
+        let lately = self.0.len().saturating_sub(8);
+        if let Some(same) = self.0[lately..].iter().find(|(s, n, _)| *n == size && s.program == shader.program && s.params == shader.params) {
+            return same.2;
+        }
+        let at = staged.push(bytemuck::cast_slice(&shader.params), size);
+        self.0.push((shader, size, at));
+        at
+    }
 }
 
 /// How far a scene reaches.
@@ -252,7 +275,7 @@ impl Renderer3D {
     /// Whether layers only lie where this mesh doesn't fold.
     fn lies_nowhere(&self, materials: &[MaterialDesc], folds: &FoldsKey) -> bool {
         let has = self.folded[folds].has;
-        materials.iter().flat_map(|m| &m.layers).all(|l| stack::channel(l).is_some_and(|c| !has[c]))
+        materials.iter().flat_map(|m| &m.layers).all(|l| l.masks().any(|k| stack::channel(k).is_some_and(|c| !has[c])))
     }
 
     /// Every draw's geometry, built if it is new, and how far all of it reaches.
@@ -340,7 +363,7 @@ impl Renderer3D {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn collect<'a>(&mut self, encoder: &mut Recorder, scene: &'a Scene, programs: &Programs3D, placed: &[Placed], eye: &Eye, (width, height): (u32, u32), lighting: &Lighting, background: bool, stats: &mut Stats) -> Draws<'a> {
+    pub(super) fn collect<'a>(&mut self, encoder: &mut Recorder, scene: &'a Scene, programs: &Programs3D, placed: &[Placed], eye: &Eye, (width, height): (u32, u32), lighting: &Lighting, lights: &'a Uses, background: bool, stats: &mut Stats) -> Draws<'a> {
         let mut instances: Vec<InstanceU> = Vec::new();
         let mut uniforms: Vec<DrawU> = Vec::new();
         let mut opaque: Vec<Item> = Vec::new();
@@ -349,6 +372,7 @@ impl Renderer3D {
         let mut casters: Vec<ShadowCaster> = Vec::new();
         // User shaders: their uniforms staged first, their groups made once the buffer's size is known.
         let mut staged = UserUniforms::default();
+        let mut shared = SharedParams::default();
         let mut pending: Vec<Pending> = Vec::new();
         let mut meshes: Vec<GpuMesh> = Vec::new();
         let mut fields: Vec<Field> = Vec::new();
@@ -373,6 +397,8 @@ impl Renderer3D {
                 order: 0,
                 made: (u32::MAX, 0),
                 user: None,
+                own: false,
+                told: false,
                 field: None,
                 list: None,
                 mesh: None,
@@ -505,15 +531,13 @@ impl Renderer3D {
                 let mut item_uses = 0;
                 let mut user = None;
                 let mut mirror = None;
-                if let Some(surface) = &m.surface {
-                    let Some(program) = programs.get(&surface.shader.program) else { continue };
-                    let soft = d.particles.as_ref().map_or(0.0, |p| p.soft);
+                let Ok(scripts) = Scripts::of(&self.device, m, lines, programs, lights) else { continue };
+                if let Some(Scripts { program, uses: given }) = scripts {
+                    let surface = m.surface.as_ref();
+                    let soft = d.particles.as_ref().filter(|_| surface.is_some()).map_or(0.0, |p| p.soft);
                     item_uses = program.source.uses | if soft > 0.0 { user_programs::USES_DEPTH } else { 0 };
                     uses |= item_uses;
-                    if !surface.volume && program.source.uses & user_programs::IS_LIT == 0 && (m.coat.amount > 0.0 || m.glass.amount > 0.0) {
-                        self.issues.push("`coat` and `glass` are for a surface shader's `fn surface`: `fn shade` draws neither".into());
-                    }
-                    if surface.mirror {
+                    if surface.is_some_and(|s| s.mirror) {
                         let normal = d.world.transform_vector3(Vec3::Z).normalize_or_zero();
                         mirror = Some([normal.x, normal.y, normal.z, normal.dot(d.world.w_axis.truncate())]);
                     }
@@ -525,25 +549,26 @@ impl Renderer3D {
                         shadow_vp: mat(Mat4::IDENTITY),
                         model: mat(d.world),
                         inv_model: mat(d.world.inverse()),
-                        time: surface.shader.time,
+                        time: given[0].time,
                         soft,
                         first_instance: if shape.shared_instance || shape.copies { 0 } else { first },
-                        steps: surface.steps,
+                        steps: surface.map_or(0, |s| s.steps),
                         size: [d.size.x, d.size.y, d.size.z, if sorted.is_some() { 1.0 } else { 0.0 }],
                     };
-                    let params = staged.push(bytemuck::cast_slice(&surface.shader.params), program.source.params_size.max(16) as u64);
+                    let sizes = std::iter::once(program.source.given()).chain(program.parts.iter().map(|p| p.size));
+                    let uses = given.into_iter().zip(sizes).map(|(shader, size)| (shader, shared.push(&mut staged, shader, size))).collect();
                     let at = staged.push(engine_bytes(&engine), ENGINE_SIZE);
                     // One block per shadow layer follows, with that layer's projection.
-                    for map in &lighting.layers {
+                    for map in lighting.layers.iter().filter(|_| surface.is_some()) {
                         engine.shadow_vp = mat(map.view_proj);
                         staged.push(engine_bytes(&engine), ENGINE_SIZE);
                     }
                     user = Some(pending.len());
-                    pending.push(Pending { program: program.clone(), shader: &surface.shader, params, engine: at, sorted });
+                    pending.push(Pending { program, uses, engine: at, sorted });
                 }
                 // A lit surface that mirrors the scene, in the plane its flat mesh lies in.
                 let mut mirror_strength = 0.0;
-                if m.surface.is_none() && m.mirror.amount > 0.0 && kind == 1 && !lines && d.kind == DrawKind::Mesh && r.instances.len() == 1 && d.copies.is_none() {
+                if m.mirror.amount > 0.0 && m.lit(lines) && d.kind == DrawKind::Mesh && r.instances.len() == 1 && d.copies.is_none() {
                     match flat_plane(r.instances[0], g.bounds, eye.position()) {
                         Some(plane) => {
                             mirror = Some(plane);
@@ -553,7 +578,8 @@ impl Renderer3D {
                     }
                 }
                 let mut flags = 0;
-                if (m.vertex_colors && g.has_color) || user.is_some() {
+                let own = m.surface.is_some();
+                if (m.vertex_colors && g.has_color) || own {
                     flags |= F_VERTEX_COLORS;
                 }
                 if m.flat && kind != 0 && kind != 3 {
@@ -589,7 +615,7 @@ impl Renderer3D {
                 let reads_lay = laid.is_some() && m.reads_lay();
                 let inner = g.inner.clone().filter(|_| (m.scatters(lines) || m.folds(lines) && g.deform.is_some()) && shape.gpu.is_none());
                 let shape = VertexShape { laid: reads_lay, within: inner.is_some(), ..shape };
-                let look = Look::new(m, d.kind, lines, shape, user.map(|_| item_uses));
+                let look = Look::new(m, d.kind, lines, shape, item_uses);
                 let wide = look.prepass || m.kind == MaterialKind::Shadow && m.metalness > 0.5;
                 if wide {
                     flags |= F_INDIRECT;
@@ -618,7 +644,7 @@ impl Renderer3D {
                     dressed.uniform.fill0 = materials::over_box(dressed.uniform.fill0, lo, hi);
                     dressed.uniform.fill1 = materials::over_box(dressed.uniform.fill1, lo, hi);
                 }
-                if kind == 1 && user.is_none() && !lines {
+                if m.lit(lines) {
                     let (at, count) = stack::stack_block(&mut self.stacks, &self.covers, &self.textures, m, g.bounds, d.unit, r.folds.is_some(), &mut dressed.keys);
                     dressed.uniform.feat[2] = at;
                     dressed.uniform.feat[3] = count;
@@ -655,6 +681,8 @@ impl Renderer3D {
                         order: d.order,
                         made: (d.made.0, d.made.1 + mi as u32),
                         user,
+                        own,
+                        told: item_uses & (user_programs::SHINES | user_programs::MASKS) != 0,
                         field,
                         list,
                         mesh: seen.or(mesh),
@@ -685,8 +713,8 @@ impl Renderer3D {
                 }
                 let stops = r.stops.get(mi).copied().unwrap_or(Stops::Nothing);
                 if !lighting.layers.is_empty() && !lines && band.is_none() && stops != Stops::Nothing {
-                    let cut = user.is_none() && m.cut_out();
-                    let moves = user.filter(|u| pending[*u].program.uses(user_programs::HAS_VERTEX) || d.particles.is_some() || field.is_some());
+                    let cut = m.cut_out();
+                    let moves = user.filter(|u| own && (pending[*u].program.uses(user_programs::HAS_VERTEX) || d.particles.is_some() || field.is_some()));
                     casters.push(ShadowCaster {
                         geom: r.geom,
                         placed: at,

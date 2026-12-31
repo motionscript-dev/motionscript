@@ -26,9 +26,9 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   a frame, and throws `NoAudioError` when nothing plays. `EXPORT_FORMATS` gives
   each format's kind, extension and MIME type. MP3 loads a WASM build of LAME on
   first use, in a worker started from a `blob:` URL, so a host's CSP needs
-  `worker-src blob:` for it. `sampling` (`{ samples, shutter, shutterAngle }`,
-  also on stills and `session.export`) averages subframes into each frame for
-  motion blur and antialiasing (core's `docs/subframes.md`).
+  `worker-src blob:` for it. `sampling` (`{ samples }`, also on
+  stills and `session.export`) averages more samples into each frame than its
+  scenes ask for themselves (core's `docs/subframes.md`).
 - **Stills**: `StillRenderer` (from `createStillRenderer`) is a long-lived
   renderer that repaints single frames into a canvas the host owns, for
   thumbnails and previews; `exportScreenshot` is the one-shot wrapper over it.

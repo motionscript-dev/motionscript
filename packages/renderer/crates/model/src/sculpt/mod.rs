@@ -105,6 +105,13 @@ struct Mask {
     noise: Option<(Option<f64>, u32)>,
 }
 
+/// A copy of a stamp, before the edit's own place, and how high it is beside the others.
+#[derive(Clone, Debug)]
+struct Spread {
+    place: Affine,
+    tall: f64,
+}
+
 #[derive(Clone, Debug)]
 enum What {
     /// `blend` from a line's start to its end. Unset, it goes by the form, up to what the sculpture says.
@@ -118,17 +125,19 @@ enum What {
     Smooth { at: Spot, amount: f64 },
     Paint { at: Spot },
     Noise { at: Spot, noise: Noise, size: D3, amount: f64, seed: u32, octaves: u32 },
-    Stamp { size: D2, depth: f64, picture: Picture },
+    /// With `places`, there instead of once, and the highest counts.
+    Stamp { size: D2, depth: f64, picture: Picture, places: Option<Vec<Spread>> },
 }
 
 const FORMS: [&str; 9] = ["sphere", "box", "capsule", "cylinder", "torus", "lathe", "tube", "extrude", "group"];
 const WORK: [&str; 10] = ["pull", "inflate", "flatten", "pinch", "groove", "crease", "smooth", "noise", "stamp", "paint"];
 const MASKS: [&str; 5] = ["edges", "creases", "top", "bottom", "noise"];
 /// Masks of a layer that a solid can't have.
-const UNSEEN: [(&str, &str); 3] = [
+const UNSEEN: [(&str, &str); 4] = [
     ("rim", "goes by the camera, and a solid is the same from everywhere"),
     ("facing", "goes by the camera, and a solid is the same from everywhere"),
     ("picture", "lies on UVs, which a solid has none of yet; press it on with a `stamp`"),
+    ("shader", "is worked out where a pixel is drawn, after the solid is made; use it in a material's `layers`"),
 ];
 /// Work that takes a `mask`.
 const MASKED: [&str; 4] = ["inflate", "noise", "smooth", "paint"];
@@ -254,7 +263,10 @@ fn edit(f: &mut Fields, said: String, around: Option<f64>, deep: usize, left: &m
         let depth = f.number("depth", None, Is::Any);
         let soft = f.number("soft", Some(0.2), Is::Within(0.0, 1.0));
         nothing |= size.contains(&0.0) || depth == 0.0;
-        What::Stamp { size: size.map(|v| v.max(LEAST)), depth, picture: Picture { rows: picture(f), soft } }
+        let picture = Picture { rows: picture(f), soft };
+        let places = places(f, left);
+        nothing |= places.as_ref().is_some_and(|p| p.is_empty());
+        What::Stamp { size: size.map(|v| v.max(LEAST)), depth, picture, places }
     } else {
         let at = spot(op, f);
         nothing |= matches!(&at.at, Some(Ok(r)) if r.contains(&0.0)) || matches!(&at.at, Some(Err(l)) if l.points.iter().all(|p| p[3] == 0.0));
@@ -427,6 +439,35 @@ fn masks(f: &mut Fields) -> Vec<Mask> {
 
 fn pattern(f: &mut Fields) -> (Option<f64>, u32) {
     (f.maybe("scale", Is::Length), f.count("seed", Some(0), 0, 1_000_000))
+}
+
+/// Without those that are scaled to nothing.
+fn places(f: &mut Fields, left: &mut usize) -> Option<Vec<Spread>> {
+    let all = match f.newer("places")? {
+        Json::List(l) => l,
+        other => {
+            f.fail(format!("`places` must be a list such as [{{\"position\": [0, 0, 0]}}, {{\"position\": [0.1, 0, 0], \"rotation\": [0, 0, 10]}}], but it is {}", other.kind()));
+            return None;
+        }
+    };
+    if all.len() > *left {
+        f.fail(format!("it takes up to {MOST_EDITS} edits, and each of the `places` counts as one, but there are more"));
+        return None;
+    }
+    *left -= all.len();
+    f.r.hash.word(all.len() as u32);
+    let mut out = Vec::with_capacity(all.len());
+    for (i, each) in all.iter().enumerate() {
+        let within = format!("{}place {}: ", f.within, i + 1);
+        let Json::Map(map) = each else {
+            f.r.fail(format!("{within}it must be an object such as {{\"position\": [0, 0, 0]}}, but it is {}", each.kind()));
+            continue;
+        };
+        let mut g = Fields::new(f.r, "a place", &within, map);
+        out.extend(placing(&mut g).map(|place| Spread { tall: len(place.column(2)), place }));
+        g.done();
+    }
+    Some(out)
 }
 
 fn picture(f: &mut Fields) -> Vec<Vec<f64>> {

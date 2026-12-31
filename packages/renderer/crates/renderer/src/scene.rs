@@ -116,7 +116,7 @@ pub struct EffectSpec {
     pub index: u32,
     /// bit 0: clip to the input's alpha; bit 1: a backdrop effect; bit 2: a
     /// filter-surface effect (the engine composes backdrop filters apart from
-    /// its shader lenses).
+    /// its shader lenses); bit 4: one that draws its input elsewhere (`way`).
     pub flags: u32,
     /// Extra texture (an uploaded image id) or `NONE`.
     pub aux: u32,
@@ -126,6 +126,17 @@ pub struct EffectSpec {
     pub blur: [f32; 3],
     pub params: Vec<f32>,
 }
+
+impl EffectSpec {
+    /// For an effect that draws its input elsewhere, matrices of the frame's own units (rows) from a point of the input to
+    /// where it shows, along the way: the last of its parameters.
+    pub fn way(&self) -> impl Iterator<Item = &[f32]> {
+        let from = if self.flags & 16 != 0 { self.params.len().saturating_sub(WAY) } else { self.params.len() };
+        self.params[from..].chunks_exact(9)
+    }
+}
+
+const WAY: usize = 45;
 
 /// A `Kind::Text` node's state.
 #[derive(Clone, Debug)]

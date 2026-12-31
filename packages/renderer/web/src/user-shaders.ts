@@ -9,7 +9,7 @@ import { validate_shader } from "../pkg/ms_renderer.js";
 import type { Renderer } from "../pkg/ms_renderer.js";
 
 /** What a shader is: a 2D fill, effect or brush, or one of 3D's (a surface, a sky, a post pass, a generated texture…). */
-export type ShaderScope = "fill" | "effect" | "surface" | "sky" | "post" | "texel" | "element" | "kernel" | "draw" | "volume" | "air" | "brush";
+export type ShaderScope = "fill" | "effect" | "surface" | "sky" | "post" | "texel" | "element" | "kernel" | "draw" | "volume" | "air" | "brush" | "lighting" | "light" | "mask" | "tone";
 
 /** One problem in an author's source. `line`/`column` are 1-based; 0 = not in the source. */
 export interface ShaderDiagnostic {
@@ -50,7 +50,7 @@ export interface ShaderReport {
 }
 
 /** The renderer's shader kinds (`KIND_*`). */
-const KIND = { fill: 0, effect: 1, surface: 2, sky: 3, post: 4, texel: 5, element: 6, kernel: 7, draw: 8, volume: 9, air: 10, brush: 11 } as const satisfies Record<ShaderScope, number>;
+const KIND = { fill: 0, effect: 1, surface: 2, sky: 3, post: 4, texel: 5, element: 6, kernel: 7, draw: 8, volume: 9, air: 10, brush: 11, lighting: 12, light: 13, mask: 14, tone: 15 } as const satisfies Record<ShaderScope, number>;
 
 function parse(json: string): ShaderReport {
     const r = JSON.parse(json) as ShaderReport;
