@@ -14,7 +14,7 @@ A Ryzen 7 9700X with an RTX 5070 Ti, other programs open, Chrome at 1920x1080.
 | 10 million triangles, native, 6 threads | 5 s | 2.5 s, up to 3.7 s with other work on the machine | pass |
 | the same as WASM, 6 workers | 5 s | 2.5 s, 3.9 s with other work | pass |
 | what is saved, against the mesh | 1.5x | 1.08x land, statue and rock, 1.16x the hard case, 1.21x blades alone | pass |
-| 1,000 statues, 200 million triangles | 3 ms | 24.1 ms to 2.0 ms a frame at 0.25 pixels, 2.8 ms in an earlier run | pass |
+| 1,000 statues, 200 million triangles | 3 ms | 23.8 ms to 2.0 ms a frame at 0.25 pixels | pass |
 | no visible change of level | | none measured at 0.25 pixels, see below | pass |
 
 - three.js takes 37.4 s on one core for that land and 6.3 s in tiles on six. One WASM worker takes 13.7 s.
@@ -61,18 +61,18 @@ Frame, GPU and CPU in ms, least of alternating rounds; the triangles of one fram
 
 | 1,000 statues | Frame | GPU | CPU | Triangles | PSNR |
 |---|---|---|---|---|---|
-| whole | 23.8 | 23.8 | 1.3 | 200 million | 30.2 dB |
-| 1 pixel | 0.76 | 0.48 | 0.45 | 1.4 million | 30.7 |
-| 0.5 | 1.7 | 0.72 | 0.98 | | 32.0 |
-| **0.25** | **2.0 to 2.8** | **1.97** | 0.6 to 1.5 | 5.8 million | **32.8** |
-| 0.125 | 5.8 | 5.8 | 2.3 | | 32.4 |
+| whole | 23.8 | 23.6 | 1.8 | 200 million | 30.2 dB |
+| 1 pixel | 0.78 | 0.49 | 0.49 | 1.4 million | 30.7 |
+| 0.5 | 0.97 | 0.68 | 0.47 | | 32.0 |
+| **0.25** | **2.0** | **1.98** | 0.77 | 5.8 million | **32.8** |
+| 0.125 | 5.6 | 5.5 | 1.2 | | 32.4 |
 
 Of the 1.97 ms, picking takes 0.57 and drawing 1.10. PSNR is against the whole mesh drawn at four times the size and shrunk: far off, clusters are nearer the
 truth than the mesh itself, which flickers with triangles smaller than a pixel. Close by (50 statues) the mesh has 38.3 dB, clusters 37.1 at 0.25,
 34.2 at 0.5 and 31.9 at 1.
 
-**One big mesh gains less.** The land of 10 million goes from 1.8 ms on the GPU to 0.5 to 0.8, the one of 4 million from 0.83 to 0.48, the one
-of 1 million stays at 0.4.
+**One big mesh gains less.** The land of 10 million goes from 2.0 ms a frame to 0.94 (on the GPU 1.8 to 0.52), the one of 4 million
+from 1.14 to 0.77 (0.78 to 0.48). The one of 1 million loses: 0.66 to 0.86 (0.35 to 0.40).
 
 **No change of level shows at 0.25.** Over six frames of a moving camera, how much a pixel's distance from the truth changes from one frame to
 the next, root mean square of 255:
@@ -126,7 +126,7 @@ In the order to take them. Size is of the work: small is a file, large is a part
 | Shadows | They draw the whole mesh. The same pass with the light as the eye. | A cut a map (picking alone was 0.1 to 0.6 ms for the statues); a caster and the picture at different levels need a bias | medium |
 | What is hidden | Draw some, make a depth pyramid, ask the rest of it. Which are first must come from this frame alone, or be shown never to change the picture. | A second cut and draw, and the pyramid, before it gains | large |
 | All kinds of mesh | Parts with their own material, tangents, folds, heights, `fn vertex` with a `reach`, skinned meshes with stated bounds. | Storage buffers: the vertex stage uses 6 of the 8 a device must have | medium |
-| Copies picked on the GPU | The CPU goes through the copies in view. A thousand are 0.6 to 1.5 ms, so 100 thousand don't fit. | One more pass | medium |
+| Copies picked on the GPU | The CPU goes through the copies in view. A thousand are 0.8 ms, so 100 thousand don't fit. | One more pass | medium |
 | Far trees | Separate leaves don't simplify into fewer. Needs pictures of a tree from many sides. | Memory for each kind of tree, and a level that is not a mesh | large |
 | Tiny triangles in compute | Under two pixels the card's own rasterizer wastes most of its work. Needs 64-bit atomics, which WebGPU lacks, or two passes of 32 bits, and materials read from ids. | Every material a second way | large |
 
