@@ -325,9 +325,11 @@ Every scene then goes through the same passes, in linear light until the last.
   replaces the bumps under it, one without adds its own. Without `RICH` a layer is 8 vec4s and `made` stays the draw's.
   The layers' pictures are slices of two `Rgba8Unorm` arrays: a layer's colour with what is cut out of it, read as sRGB, and its
   normal, roughness and metalness, read as they are. An array is as large as the largest picture in it, and every slice takes that
-  much: 5 MB at 1024 texels a side, 21 at 2048, 89 at 4096, 358 at 8192. One that would take more than 512 MB (`MOST`: more than
-  five of 4096) is halved until it doesn't. `stats().packed3dMiB` counts them.
-  An array is keyed by its pictures, a slice redrawn when one of its own changes, and freed 120 frames after its last draw. Slices
+  much: 5 MB at 1024 texels a side, 21 at 2048, 89 at 4096, 358 at 8192. A material's two may take 512 MB together (`MOST`:
+  six of 4096). While they would take more, the one that takes more is halved, and of two alike the colours stay (`room`); an issue
+  says which was, from what to what. `stats().packed3dMiB` counts them.
+  An array is keyed by its pictures and its size, which goes by the material's other array: two materials with the same colours and
+  different bumps may each have their own. A slice is redrawn when one of its pictures changes, and an array freed 120 frames after its last draw. Slices
   repeat, and the shader holds one that ends. All gradients are taken before the first branch.
 - **A light for some objects** (`only`, `Light::only`). The encoder turns names into ops (`r3d/chosen.ts`), and each draw has a bit for
   each light that isn't for it (`Lighting::for_others`), which every loop over the lights passes by. It costs that one test. All cast
