@@ -639,8 +639,8 @@ A scene of 16 lights or fewer has them in the frame's uniform, and its shaders k
 
 Nine slots, one sampler each, in bind group 2: 0 colour, 1 the toon ramp or a layer stack's atlas, 2 normal, 3 occlusion,
 roughness and metalness in red, green and blue with opacity in alpha (`orm_tex`), 4 emission, 5 the finish (brushed
-direction and strength in rgb, film in alpha), 6 height, which only the vertex stage reads but for `SUNK`, 7 and 8 the pictures of a stack's layers. With the frame's five a
-fragment reads thirteen textures of the sixteen a stage may: **three are free**. (The vertex stage reads six.)
+direction and strength in rgb, film in alpha), 6 height, which only the vertex stage reads but for `SUNK`, 7 and 8 the pictures of a stack's layers. With the frame's six a
+fragment reads fourteen textures of the sixteen a stage may, fifteen where it looks for heights: **one is free**.
 
 - **Packing** (`renderer/packs.rs`). A picture that already holds what the shader reads, as glTF's `orm` does, is bound
   as it is. Pictures given apart are drawn into one `Rgba8Unorm` texture, as large as the largest of them, with white
@@ -815,7 +815,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 a mesh's second uvs, and which pictures lie by them; version 37 how many drawn pixels one of the picture's is wide; version 38 heights by a mesh's pixels, passes that draw the scene (kind 16: after a pass's words, `u 1 list` of the ops it draws or `u 0`, and `u 1 material` or `u 0`), and grids as large as the picture (0 by 0), and, before the programs, the lights that are for some objects only: how many, and of each its place among the lights and the list of ops it lights. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 a mesh's second uvs, and which pictures lie by them; version 37 how many drawn pixels one of the picture's is wide; version 38 heights by a mesh's pixels, passes that draw the scene (kind 16: after a pass's words, `u 1 list` of the ops it draws or `u 0`, and `u 1 material` or `u 0`), and grids as large as the picture (0 by 0), and, before the programs, the lights that are for some objects only: how many, and of each its place among the lights and the list of ops it lights; version 40 indirect light, reflections and glass by rays; version 41 those with fewer of them, for a preview. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -887,8 +887,8 @@ the lit material with all its groups, toon and unlit, normal, depth,
 shadow, points (with a picture each), lines (see [Lines](#lines)),
 sprites; vertex and
 instance colours, flat shading, wireframe, faces, blend modes, depth flags,
-alpha test, `visible`, `toneMapped`; ambient, hemisphere, directional, point,
-spot, area (as the engine sets three up: diffuse only, see Shading); directional, spot and point (cube) shadow maps (see Shadows);
+alpha test, `visible`, `toneMapped`; ambient, sky, sun, lamp,
+spot, soft box (with its highlight, see Shading) and lights written in WGSL; a shadow for each kind but ambient and sky (see Shadows);
 pictures from images, data textures and `Tex.surface` rasters, with
 one uv transform (size or repeat, offset, rotation), `flipY`, wrap, filters,
 and mips made as their texels ask; linear and exp2 fog;
@@ -897,14 +897,11 @@ background); MSAA 4x; three's transparency sorting; instancing.
 
 **Deferred** (the encoder reports each in `report.unsupported`, the page shows
 them):
-- light and env maps;
-- of a glTF file: extensions beyond those `web/src/r3d/gltf.ts` lists (KTX2 textures among them), pictures
+- of a glTF file: extensions beyond those `web/src/r3d/gltf.ts` lists (`READ`), pictures
   of a material that lie in more than two places, more than four joints a vertex; its cameras and lights are not used;
 - dispersion, sheen colour/roughness and iridescence strength textures, specular
   colour/intensity, clearcoat and transmission maps; the
-  back-face render of a double-sided glass mesh into the capture;
-- the area light's specular lobe (LTC tables; zero in three as the engine
-  sets it up), `params` passthrough.
+  back-face render of a double-sided glass mesh into the capture.
 
 ## Files: panoramas and models
 
@@ -1155,9 +1152,9 @@ programs and simulations. The author writes functions; the renderer owns every b
 | Encoding: packed sources, program identity, issues with their node | `web/src/r3d/programs.ts` |
 
 **Bind groups.** 0 the frame (and what passes read of it: 5 `layers`, 6 its sampler, 7 the view distance, 8 the sky's map,
-9 its sampler), 1 the draw, 2 maps, 3 the author's `Params` (0), the engine block (1), their inputs (2…) and sorted order
-(30), with 31 for [the world its rays go through](#scripts-that-send-rays). Built-in materials bind seven pictures in group 2 (see
-[A material's pictures](#a-materials-pictures)); user modules leave the last five out (`// @maps` in
+9 its sampler, 10 the wide view, 11 its sampler), 1 the draw (0, with the material layers and lamps in 1, the mesh's folds in 2 and 3), 2 maps, 3 the author's `Params` (0), the engine block (1), their inputs (2…) and sorted order
+(30), with 31 for [the world its rays go through](#scripts-that-send-rays). Built-in materials bind nine pictures in group 2 (see
+[A material's pictures](#a-materials-pictures)); user modules leave the last seven out (`// @maps` in
 the mesh module), so an author's eight textures fit. `VsOut` uses locations 0-13 (12-13 the mesh-space position and
 normal noise and projections read), user modules 7-11 too. A generated texture, buffer or kernel has one group.
 
@@ -1220,7 +1217,7 @@ past drops the checkpoints after it. Two GPUs may round a chaotic simulation apa
 are sampled with nearest, everywhere, since filtering them is optional on a GPU. `enable f16;` and `enable subgroups;`
 work where the device has them, and are a diagnostic where it doesn't. Bindings of the author's own are refused.
 
-## Integration seam (for the main session)
+## How a host draws with it
 
 ```rust
 let shared = ms_render3d::Shared3D::get(&device, &queue);   // the device's one set of pipelines
@@ -1243,18 +1240,16 @@ queue.submit([encoder.finish()]);
   encoder before the next `render`.
 - **Target.** Any `width` x `height` single-sample view of the format given to
   `new`, with `RENDER_ATTACHMENT`. Use a UNORM format (not `*Srgb`): the
-  content is sRGB-encoded and premultiplied, exactly the canvas pixels three
-  produces today, and blending must happen on encoded values to match three.
+  content is sRGB-encoded and premultiplied, and blending happens on encoded
+  values.
   MSAA colour and depth are internal and sized to the last render.
 - **Canvas3D as a layer.** The 2D graph allocates a pooled RGBA8 texture (or
-  atlas region view) at today's buffer size, `ceil(size · min(maxPixelRatio ??
+  atlas region view) at the size `ceil(size · min(maxPixelRatio ??
   2, max(deviceScale, 1)))`, calls `render` into it in the same encoder before
   the composite that samples it, and composites it like a premultiplied sRGB
-  image clipped by the shape's path (decal, stretched onto the bounds, as
-  `Canvas3DFillRenderer` does). In linear mode, decode sRGB at sampling. The
+  image clipped by the shape's path (decal, stretched onto the bounds). In linear mode, decode sRGB at sampling. The
   2D `WORK_FORMAT` is `Rgba16Float`, so the 3D output stays an input texture
-  and is never the work target itself. There is no 64-px quantization: size it
-  exactly. One `Renderer3D` per slot (`nodeId#paintSlot`), or one shared that
+  and is never the work target itself. Size it exactly. One `Renderer3D` per slot (`nodeId#paintSlot`), or one shared that
   keeps its MSAA targets at the largest size, if memory matters.
 - **Textures and Tex.surface (zero copy).** A material's `map` names a texture
   id. The encoder's `TextureTable` gives ids (an image by `src`, data and
@@ -1269,18 +1264,6 @@ queue.submit([encoder.finish()]);
   `encodeScene3D` of one `Renderer3D` (see Retained geometry); the backend
   keeps one per scene image beside its `TextureTable`. Without one, geometry
   is written inline (the r3d test page).
-
-## Findings on the former three.js side
-
-- **First-frame `lookAt` inside a group.** The reconciler runs
-  `applyTransform` (and so `Object3D.lookAt`) on a new drawable before
-  `parent.add`, so on its first frame the aim ignores the parent's transform
-  (`reconciler.ts`, `resolveDrawable`). From the second frame on it is right.
-- **Cached values outlive their descriptor.** `applyMaterial` writes only the
-  keys present, so a cached material keeps an `opacity` (and the latched
-  `transparent`) that a later descriptor leaves unset. A same-signature mesh
-  that drops `opacity: 0.5` keeps rendering at 0.5. "Optional means absent"
-  would want three's default restored.
 
 ## Running it
 
