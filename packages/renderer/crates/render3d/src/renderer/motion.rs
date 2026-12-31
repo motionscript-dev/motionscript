@@ -2,7 +2,7 @@
 //! smeared along it (`shaders/motion.wgsl`). Nothing here runs for a scene without one.
 
 use super::*;
-use crate::passes::{Over, cover};
+use crate::passes::{Over, cover_all};
 
 /// The longest smear, as a share of the picture's height.
 const LONGEST: f32 = 0.5;
@@ -32,11 +32,13 @@ pub(super) struct Moved {
     near: wgpu::TextureView,
     next: wgpu::TextureView,
     edges: wgpu::TextureView,
+    /// How much of the smeared picture is of what moves.
+    pub(super) moving: wgpu::TextureView,
 }
 
 impl Moved {
-    pub(super) fn textures(&self) -> [&wgpu::Texture; 5] {
-        [&self.smears, &self.tiles, &self.near, &self.next, &self.edges].map(|v| v.texture())
+    pub(super) fn textures(&self) -> [&wgpu::Texture; 6] {
+        [&self.smears, &self.tiles, &self.near, &self.next, &self.edges, &self.moving].map(|v| v.texture())
     }
 
     pub(super) fn destroy(&self) {
@@ -132,7 +134,7 @@ impl Renderer3D {
                 .create_view(&Default::default())
         };
         let (across, down) = (w.div_ceil(tile), h.div_ceil(tile));
-        self.moved = Some(Moved { size: (w, h, tile), smears: make("r3d-smears", w, h), tiles: make("r3d-smear-tiles", across, down), near: make("r3d-smears-near", across, down), next: make("r3d-smears-next", across, down), edges: make("r3d-smear-edges", w, h) });
+        self.moved = Some(Moved { size: (w, h, tile), smears: make("r3d-smears", w, h), tiles: make("r3d-smear-tiles", across, down), near: make("r3d-smears-near", across, down), next: make("r3d-smears-next", across, down), edges: make("r3d-smear-edges", w, h), moving: make("r3d-smears-moving", w, h) });
     }
 
     /// Smears `src` into `target`. `distance`: how far off each pixel is.
@@ -141,14 +143,15 @@ impl Renderer3D {
         let Some(to) = &self.moved else { return };
         let u = self.scratch.push(bytemuck::bytes_of(&motion.uniform));
         let (sh, passes) = (&self.shared, &self.shared.passes);
-        let draw = |enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, src: &wgpu::TextureView, data: &wgpu::TextureView, [over, next, edges]: [&wgpu::TextureView; 3]| {
+        let draw = |enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, src: &wgpu::TextureView, data: &wgpu::TextureView, [over, next, edges]: [&wgpu::TextureView; 3], moving: Option<&wgpu::TextureView>| {
             let pass = Over::Motion(entry);
             let Some(pipeline) = self.pipe(Program::Over(pass)) else { return };
             use wgpu::BindingResource::{Sampler, TextureView};
-            cover(&self.device, enc, entry, target, false, &passes.layout(pass), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data)), (4, TextureView(over)), (5, TextureView(next)), (6, TextureView(edges))]);
+            let targets = std::iter::once(target).chain(moving).collect::<Vec<_>>();
+            cover_all(&self.device, enc, entry, &targets, false, &passes.layout(pass), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data)), (4, TextureView(over)), (5, TextureView(next)), (6, TextureView(edges))], None);
         };
         let none = [&sh.white; 3];
-        draw(enc, "fs_moved", &to.smears, &sh.white, distance, none);
+        draw(enc, "fs_moved", &to.smears, &sh.white, distance, none, None);
         if !motion.items.is_empty() {
             self.queue.write_buffer(&self.motion_frame_buf, 0, bytemuck::bytes_of(&motion.frame(frame)));
             let group = self.frame_group_for(&self.motion_frame_buf, &sh.no_shadow, &sh.no_layers, distance, &sh.white, &sh.no_layers);
@@ -161,10 +164,10 @@ impl Renderer3D {
                 }
             }
         }
-        draw(enc, "fs_tiles", &to.tiles, &sh.white, &to.smears, none);
-        draw(enc, "fs_near", &to.near, &sh.white, &to.tiles, none);
-        draw(enc, "fs_next", &to.next, &sh.white, &to.tiles, [&to.near, &sh.white, &sh.white]);
-        draw(enc, "fs_edges", &to.edges, src, &to.smears, none);
-        draw(enc, "fs_smear", target, src, &to.smears, [&to.near, &to.next, &to.edges]);
+        draw(enc, "fs_tiles", &to.tiles, &sh.white, &to.smears, none, None);
+        draw(enc, "fs_near", &to.near, &sh.white, &to.tiles, none, None);
+        draw(enc, "fs_next", &to.next, &sh.white, &to.tiles, [&to.near, &sh.white, &sh.white], None);
+        draw(enc, "fs_edges", &to.edges, src, &to.smears, none, None);
+        draw(enc, "fs_smear", target, src, &to.smears, [&to.near, &to.next, &to.edges], Some(&to.moving));
     }
 }

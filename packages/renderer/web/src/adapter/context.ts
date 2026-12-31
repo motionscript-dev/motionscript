@@ -12,7 +12,7 @@ import {
 import { smearMotion, type Tracked } from "./motion";
 import type { Motion3D } from "../r3d/moves";
 import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
-import { BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
+import { BLEND_LIGHT, BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
 import type { ModelFile } from "../r3d/gltf";
 import type { SolidStore } from "../r3d/solid-store";
 import { assetKey } from "./driver";
@@ -498,6 +498,12 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         this.drawn.clear();
     }
 
+    /** What a motion blur leaves of what moves in a see-through 3D scene painted by `paint`: it goes over that paint as light. */
+    private ghostsOf(paint: Paint, blend: BlendMode): { fill: Paint; blend: typeof BLEND_LIGHT } | null {
+        if (blend !== "normal" || paint.kind !== "image" || !paint.image.motion3d || paint.image.scene3d?.environmentDescriptor()?.background) return null;
+        return { fill: { ...paint, image: this.doc.addGhosts(paint.image) }, blend: BLEND_LIGHT };
+    }
+
     /** The motion blur of what a viewport holds. */
     private motion3d(scene: Scene3D, nodeId: string): Motion3D | undefined {
         const before = this.before?.scenes.get(nodeId), blur = this.blurs[this.blurs.length - 1] ?? null;
@@ -900,7 +906,11 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const paint = fillPaint(f, [0, 0, Math.fround(w), Math.fround(h)], this.missing, this.assets);
             if (!paint) continue;
             const props = { fill: paint, opacity: this.worldAlpha * ((f as any).opacity ?? 1), blend: this.blendOf(f) };
-            for (const box of boxes) this.native(this.cur, box, props);
+            const ghosts = this.ghostsOf(paint, props.blend);
+            for (const box of boxes) {
+                this.native(this.cur, box, props);
+                if (ghosts) this.native(this.cur, box, { ...props, ...ghosts });
+            }
         }
         return true;
     }
@@ -1005,6 +1015,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                 return;
             }
             this.mediaPreset(this.leaf(this.cur, geom, { fill: paint, opacity, shadows, blend: this.blendOf(f) }), f, bounds);
+            const ghosts = this.ghostsOf(paint, this.blendOf(f));
+            if (ghosts) this.mediaPreset(this.leaf(this.cur, geom, { ...ghosts, opacity }), f, bounds);
         });
         // applyInnerShadows: a padded rect minus the offset contour, filled with
         // the shadow's fill, blurred, clipped to the shape — after the fill.

@@ -878,7 +878,10 @@ export function encodeScene3D(
     // v28: motion blur.
     const moves = motion && new Moves(motion);
     w.u(moves ? 1 : 0);
-    if (moves) w.floats(moves.blur);
+    if (moves) {
+        w.floats(moves.blur);
+        w.u(motion.ghosts === undefined ? 0 : motion.ghosts + 1);
+    }
 
     const keys: string[] = [];
     const ops = scene.ops().filter((op) => {

@@ -46,7 +46,7 @@ pub fn layout(device: &wgpu::Device, label: &str, slots: &[Option<Slot>]) -> wgp
 }
 
 /// A pipeline that draws `entry` over the whole of a target.
-pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
+pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
     let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entry), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(entry),
@@ -59,7 +59,7 @@ pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module:
             module,
             entry_point: Some(entry),
             compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
-            targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
+            targets: &formats.iter().map(|&format| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })).collect::<Vec<_>>(),
         }),
         multiview_mask: None,
         cache: None,
@@ -72,15 +72,15 @@ pub fn module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderM
 
 /// Draws `pipeline` over `target` with `bindings`.
 pub fn cover(device: &wgpu::Device, enc: &mut Recorder, label: &str, target: &wgpu::TextureView, keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)]) {
-    cover_area(device, enc, label, target, keep, layout, pipeline, bindings, None);
+    cover_all(device, enc, label, &[target], keep, layout, pipeline, bindings, None);
 }
 
-/// [`cover`], over a part of the target (x, y, width, height).
+/// [`cover`], over several targets at once, or a part of them (x, y, width, height).
 #[allow(clippy::too_many_arguments)]
-pub fn cover_area(device: &wgpu::Device, enc: &mut Recorder, label: &str, target: &wgpu::TextureView, keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)], area: Option<[u32; 4]>) {
+pub fn cover_all(device: &wgpu::Device, enc: &mut Recorder, label: &str, targets: &[&wgpu::TextureView], keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)], area: Option<[u32; 4]>) {
     let entries: Vec<_> = bindings.iter().map(|(binding, resource)| wgpu::BindGroupEntry { binding: *binding, resource: resource.clone() }).collect();
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &entries });
-    let mut pass = enc.over(label, target, keep);
+    let mut pass = enc.over_all(label, targets, keep);
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, &group, &[]);
     if let Some([x, y, w, h]) = area {
@@ -95,6 +95,8 @@ pub struct Present<'a> {
     pub samples: &'a wgpu::TextureView,
     pub marks: Option<&'a wgpu::TextureView>,
     pub picture: Option<&'a wgpu::TextureView>,
+    /// How much of the picture is of what moves, where that goes apart.
+    pub moving: Option<&'a wgpu::TextureView>,
     /// The tone curve and its exposure, then the fog's colour (`PresentU`).
     pub uniforms: [[f32; 4]; 2],
     /// All that was drawn into, where that is known: the rest is empty.
@@ -121,22 +123,35 @@ pub const LENS_BLUR: [Over; 3] = [Over::Depth, Over::Post("fs_dof", HDR_FORMAT),
 pub const MOTION: [Over; 7] = [Over::Depth, Over::Motion("fs_moved"), Over::Motion("fs_tiles"), Over::Motion("fs_near"), Over::Motion("fs_next"), Over::Motion("fs_edges"), Over::Motion("fs_smear")];
 pub const RESOLVE: Over = Over::End("fs_resolve", HDR_FORMAT);
 
-/// What puts a frame on its canvas: from its samples or the one picture effects left, with `marks` or without.
-pub fn end(picture: bool, marks: bool, format: wgpu::TextureFormat) -> Over {
-    let entry = match (picture, marks) {
-        (false, false) => "fs_samples",
-        (false, true) => "fs_samples_marked",
-        (true, false) => "fs_picture",
-        (true, true) => "fs_picture_marked",
+/// What a frame puts on a canvas: its samples, or of the one picture its effects left all, what stands still, or what moves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Shows {
+    Samples,
+    Picture,
+    Rest,
+    Ghosts,
+}
+
+/// What puts a frame on its canvas, with `marks` or without.
+pub fn end(shows: Shows, marks: bool, format: wgpu::TextureFormat) -> Over {
+    let entry = match (shows, marks) {
+        (Shows::Samples, false) => "fs_samples",
+        (Shows::Samples, true) => "fs_samples_marked",
+        (Shows::Picture, false) => "fs_picture",
+        (Shows::Picture, true) => "fs_picture_marked",
+        (Shows::Rest, false) => "fs_picture_rest",
+        (Shows::Rest, true) => "fs_picture_rest_marked",
+        (Shows::Ghosts, false) => "fs_picture_ghosts",
+        (Shows::Ghosts, true) => "fs_picture_ghosts_marked",
     };
     Over::End(entry, format)
 }
 
 /// Every one there is where frames end up in `canvas`, always in the same order.
 pub fn all(canvas: wgpu::TextureFormat) -> Vec<Over> {
-    let ends = [(false, false), (false, true), (true, false), (true, true)].map(|(picture, marks)| end(picture, marks, canvas));
+    let ends = |shows: [Shows; 2]| shows.into_iter().flat_map(move |s| [false, true].map(|marks| end(s, marks, canvas)));
     let over = ["fs_outline", "fs_mark", "fs_around"].map(|entry| Over::Post(entry, canvas));
-    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends).chain(over).chain(MOTION.into_iter().skip(1)).collect()
+    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends([Shows::Samples, Shows::Picture])).chain(over).chain(MOTION.into_iter().skip(1)).chain(ends([Shows::Rest, Shows::Ghosts])).collect()
 }
 
 /// Whether `entry` of `post.wgsl` is drawn over what is there.
@@ -193,7 +208,8 @@ impl Passes {
             Over::Motion(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels)],
             Over::End(entry, _) => {
                 let picture = entry.starts_with("fs_picture");
-                vec![Some(Slot::Uniform), (!picture).then_some(Slot::Samples), entry.ends_with("_marked").then_some(Slot::Samples), picture.then_some(Slot::Texels)]
+                let apart = entry.contains("_rest") || entry.contains("_ghosts");
+                vec![Some(Slot::Uniform), (!picture).then_some(Slot::Samples), entry.ends_with("_marked").then_some(Slot::Samples), picture.then_some(Slot::Texels), apart.then_some(Slot::Texels)]
             }
         };
         self.layouts.borrow_mut().entry(slots).or_insert_with_key(|slots| layout(&self.device, "r3d-over", slots)).clone()
@@ -209,7 +225,9 @@ impl Passes {
             Over::Motion(entry) => (self.motion.get_or_init(|| source("r3d-motion", include_str!("shaders/motion.wgsl"))), entry, HDR_FORMAT, None),
             Over::End(entry, format) => (self.end.get_or_init(|| source("r3d-present", PRESENT_WGSL)), entry, format, None),
         };
-        fullscreen(&self.device, &self.layout(over), module, entry, format, blend, &[])
+        // A smear also says how much of it is of what moves.
+        let targets = if entry == "fs_smear" { 2 } else { 1 };
+        fullscreen(&self.device, &self.layout(over), module, entry, &vec![format; targets], blend, &[])
     }
 
     fn sorter(&self) -> &Sorter {

@@ -135,7 +135,7 @@ fn decodes_what_moved() {
     w.u(scene::MAGIC).u(scene::VERSION);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).nothing();
     let blur = scene::MotionBlur { amount: 0.5, x: 1.0, y: 1.0, phase: 0.0 };
-    w.u(1).f(0.5).f(1.0).f(1.0).f(0.0).u(8);
+    w.u(1).f(0.5).f(1.0).f(1.0).f(0.0).u(6).u(8);
     let cube = |w: &mut W| { w.u(5).cube().material(0, [1.0; 4]).u(0); };
     // stands still
     cube(&mut w);
@@ -155,7 +155,7 @@ fn decodes_what_moved() {
     w.u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     let motion = s.motion.expect("a motion blur");
-    assert_eq!(motion.blur, blur);
+    assert_eq!((motion.blur, motion.ghosts), (blur, Some(5)));
     let [still, on, itself, streaky] = &s.draws[..] else { panic!("{} draws", s.draws.len()) };
     let of = |d: &scene::Draw| motion.moves[d.motion as usize - 1];
     assert_eq!(still.motion, 0);

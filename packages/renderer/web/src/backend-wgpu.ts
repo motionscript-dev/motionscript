@@ -973,7 +973,8 @@ export class WgpuBackend {
         // Images first: a GPU copy per new asset or video frame version.
         for (const img of doc.images) {
             if (img.dropped || this.uploaded.get(img.id) === img.version) continue;
-            if (img.surface) {
+            if (img.ghostOf) this.forgetScene3d(img.id);
+            else if (img.surface) {
                 this.forgetScene3d(img.id);
                 this.r.set_surface(img.id, img.surface.id, img.width, img.height);
             } else if (img.scene3d) {
@@ -1000,7 +1001,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
                 let faces = this.faces3d.get(img.id);
                 if (!faces) this.faces3d.set(img.id, (faces = new SharedFaces()));
                 report.issues.push(...faces.find(img.scene3d!, (s) => solids?.mesh(s, "", []) ?? null, solids?.playing()));

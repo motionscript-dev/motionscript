@@ -352,6 +352,9 @@ Every scene then goes through the same passes, in linear light until the last.
   edge pixel is whose, so edges stay smooth. A smear is at most half the picture's height. Nothing is known of what lies
   behind a moving thing or past the picture's edge: there the nearest that is seen stands in. A frame that is one of
   several smears its share of the way.
+  On a see-through viewport what moves leaves in a picture of its own (`MotionDesc::ghosts`, `render_apart`, `fs_picture_ghosts`),
+  which the 2D scene lays over the rest as light: it covers what is behind the viewport for a part of the exposure, where a
+  still see-through thing goes over it as any picture does. `fs_smear` writes how much of each pixel is of what moves.
 - Tone curves: none, linear, Reinhard, Cineon, ACES filmic, AgX, neutral (unset; `mesh/tone.wgsl`, which present
   shares). Neutral is this renderer's own, after Khronos' PBR Neutral: colours stay as they are up to 0.8 of white and
   roll off above, paling faster the more they are over. Nothing is taken off for the sheen every matt surface has: that
@@ -527,7 +530,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 23
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 28
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -538,6 +541,7 @@ environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotatio
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it
             2: shader sky
+motion      u has, [blur, u the image what moves goes to, less one (0 none)] (v28)
 ops         u count, then per op:
   1 push    transform
   2 pop

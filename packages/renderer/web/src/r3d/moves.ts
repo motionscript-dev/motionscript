@@ -8,6 +8,8 @@ export interface Motion3D {
     blur: MotionBlurResolved | null;
     /** The part of it one of a frame's samples covers. */
     share: number;
+    /** The image what moves goes to by itself. */
+    ghosts?: number;
 }
 
 /** What a transform says of its movement: where it was, unless it stayed, and the blur its node has of its own. */

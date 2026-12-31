@@ -158,6 +158,8 @@ struct Seen {
     // how much of it is over the pixel asked about, at the time asked about
     there: f32,
     distance: f32,
+    // 1 for what moves
+    moves: f32,
 };
 
 fn seen(smear: vec4<f32>, pixel: vec2<f32>, time: f32) -> Seen {
@@ -173,7 +175,7 @@ fn seen(smear: vec4<f32>, pixel: vec2<f32>, time: f32) -> Seen {
     let loose = max(1.5, length(best.smear.xy) * 0.06);
     let edge = textureLoad(edges, vec2<i32>(best.at), 0);
     let color = textureSampleLevel(src, src_sampler, (best.at - edge.xy) / u.size.xy, 0.0);
-    return Seen(color, 1.0 - smoothstep(loose * 0.5, loose, best.off), best.smear.w);
+    return Seen(color, 1.0 - smoothstep(loose * 0.5, loose, best.off), best.smear.w, step(0.5, length(best.smear.xy)));
 }
 
 struct Landing {
@@ -205,20 +207,26 @@ fn either(a: Seen, b: Seen) -> Seen {
     }
     let color = mix(back.color, front.color, front.there);
     if (front.there > 0.5) {
-        return Seen(color, front.there, front.distance);
+        return Seen(color, front.there, front.distance, front.moves);
     }
-    return Seen(color, back.there, back.distance);
+    return Seen(color, back.there, back.distance, back.moves);
 }
 
+struct Smeared {
+    @location(0) color: vec4<f32>,
+    // how much of each of it is of what moves (`fs_ghosts`)
+    @location(1) moving: vec4<f32>,
+};
+
 @fragment
-fn fs_smear(o: Out) -> @location(0) vec4<f32> {
+fn fs_smear(o: Out) -> Smeared {
     let own = textureLoad(data, vec2<i32>(o.pos.xy), 0);
     let tile = o.pos.xy / u.size.w;
     let longest = textureLoad(over, vec2<i32>(tile), 0);
     let color = textureLoad(src, vec2<i32>(o.pos.xy), 0);
     let long = max(length(longest.xy), length(own.xy));
     if (long < 0.5) {
-        return color;
+        return Smeared(color, vec4<f32>(0.0));
     }
     let last = vec2<f32>(textureDimensions(over)) - 1.0;
     // On an edge, as many steps see what is across it as it has of the pixel.
@@ -230,6 +238,7 @@ fn fs_smear(o: Out) -> @location(0) vec4<f32> {
     let noise = fract(52.9829189 * fract(dot(o.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
     let shift = mix(0.5, noise, saturate(long / count - 1.0));
     var total = vec4<f32>(0.0);
+    var moving = vec4<f32>(0.0);
     for (var i = 0.0; i < count; i = i + 1.0) {
         // At this time, what is seen here is what moves the longest way over it, or what is here now, a step on; if what is there
         // moves so.
@@ -250,6 +259,7 @@ fn fs_smear(o: Out) -> @location(0) vec4<f32> {
             s = either(seen(beside, pixel, time), s);
         }
         total = total + s.color;
+        moving = moving + s.color * s.moves;
     }
-    return total / count;
+    return Smeared(total / count, saturate(moving / max(total, vec4<f32>(1e-6))));
 }

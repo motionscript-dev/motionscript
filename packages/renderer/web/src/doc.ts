@@ -73,6 +73,10 @@ export interface ImageAsset {
     sample3d?: [number, number, number, number, number, number, number, boolean?];
     /** The motion blur of a 3D scene, where it has any. */
     motion3d?: Motion3D;
+    /** Where a motion blur leaves what moves in a see-through 3D scene, to be laid over it as light. */
+    ghosts?: ImageAsset;
+    /** The 3D scene this is the `ghosts` of, which draws it. */
+    ghostOf?: ImageAsset;
     /** The viewport a 3D scene is of, and how much of the scene drawn is its box, across and down, where that is not all. */
     of3d?: { nodeId: string; box?: [number, number] };
     /** What a host marks over a 3D scene. */
@@ -406,6 +410,13 @@ export class Doc {
     addScene3D(scene: Scene3D, width: number, height: number, links3d?: Links3D): ImageAsset {
         const asset: ImageAsset = { id: this.images.length, width, height, source: null, mipmaps: false, version: 1, scene3d: scene, links3d };
         this.images.push(asset);
+        return asset;
+    }
+
+    addGhosts(of: ImageAsset): ImageAsset {
+        const asset: ImageAsset = { id: this.images.length, width: of.width, height: of.height, source: null, mipmaps: false, version: of.version, ghostOf: of };
+        this.images.push(asset);
+        of.ghosts = asset;
         return asset;
     }
 

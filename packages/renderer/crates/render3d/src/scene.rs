@@ -612,6 +612,8 @@ pub struct MotionDesc {
     pub camera: Option<CameraDesc>,
     /// What moved by itself, or is smeared otherwise than the scene, by `Draw::motion` less one.
     pub moves: Vec<Movement>,
+    /// The host's picture for what moves, where it goes apart (`Renderer3D::render_apart`).
+    pub ghosts: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1266,7 +1268,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
 
     // v28: motion blur.
     if r.u()? != 0 {
-        scene.motion = Some(MotionDesc { blur: read_blur(&mut r)?, ..Default::default() });
+        scene.motion = Some(MotionDesc { blur: read_blur(&mut r)?, ghosts: r.u()?.checked_sub(1), ..Default::default() });
     }
 
     let count = r.u()? as usize;

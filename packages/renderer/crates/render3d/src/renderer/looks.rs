@@ -260,8 +260,9 @@ impl Ahead {
         }
         if let Some(format) = self.canvas.filter(|_| !looks.is_empty()) {
             // An effect may come later than what it is over.
-            let from = if picture { &[false, true][..] } else { &[false] };
-            out.extend(from.iter().flat_map(|picture| passes.iter().map(|into| Program::Over(passes::end(*picture, *into == Into::Marked, format)))));
+            use passes::Shows::*;
+            let from = if on(does::MOTION_BLUR) { &[Samples, Picture, Rest, Ghosts][..] } else if picture { &[Samples, Picture][..] } else { &[Samples] };
+            out.extend(from.iter().flat_map(|shows| passes.iter().map(|into| Program::Over(passes::end(*shows, *into == Into::Marked, format)))));
         }
         for (kind, m, look, program) in &looks {
             let own = mirrored(*kind, m);

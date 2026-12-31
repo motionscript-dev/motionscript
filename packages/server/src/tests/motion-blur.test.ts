@@ -59,6 +59,13 @@ describe('motionBlur', () => {
         expect(apart(fast.row(60), sharp.row(60))).toBeLessThan(0.005);
     });
 
+    it('leaves see-through things that stand still as they are, over what is behind the canvas', async () => {
+        const rows: Row[] = [['back', 'rect', { width: WIDTH, height: HEIGHT, fill: '#8a8a8a' }], ...passing[0].slice(0, 2), box('b', { x: 1, y: -1, fill: '#00000066' })];
+        const [sharp, fast] = [await light({}, rows, passing[1]), await light({ motionBlur: 360 }, rows, passing[1])];
+        expect(apart(fast.row(33), sharp.row(33))).toBeGreaterThan(0.01);
+        expect(apart(fast.row(60), sharp.row(60))).toBeLessThan(0.002);
+    });
+
     it('is an object\'s own where it has one, at any number of samples', async () => {
         const [[v, a, b], moves] = passing;
         const own = (motionBlur: number): Row => [a![0], a![1], { ...a![2], motionBlur }, a![3]];

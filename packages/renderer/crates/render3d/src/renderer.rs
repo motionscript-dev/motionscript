@@ -427,9 +427,15 @@ impl Renderer3D {
     /// `programs` are the host's user shaders, by id; a draw whose program isn't there is skipped. The scene's GPU programs run
     /// first, in submissions of their own. The picture is whole unless the host compiles what it lacks ([`Shared3D::lacked`]).
     pub fn render(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
+        self.render_apart(encoder, target, None, width, height, programs);
+    }
+
+    /// [`render`](Self::render), with what a motion blur leaves of what moves in a picture of its own (`MotionDesc::ghosts`),
+    /// to be laid over `target` as light.
+    pub fn render_apart(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, ghosts: Option<&wgpu::TextureView>, width: u32, height: u32, programs: &Programs3D) {
         let mut timers = self.timers.take();
         let mut recorder = Recorder::new(encoder, timers.as_mut());
-        self.record(&mut recorder, target, width.max(1), height.max(1), programs);
+        self.record(&mut recorder, target, ghosts, width.max(1), height.max(1), programs);
         self.timers = timers;
     }
 
@@ -446,7 +452,7 @@ impl Renderer3D {
     }
 
     /// One frame, in the order its passes run; `Plan` says which of them it needs.
-    fn record(&mut self, encoder: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
+    fn record(&mut self, encoder: &mut Recorder, target: &wgpu::TextureView, ghosts: Option<&wgpu::TextureView>, width: u32, height: u32, programs: &Programs3D) {
         self.frame_no += 1;
         self.scratch.begin();
         let mut scene = std::mem::take(&mut self.scene);
@@ -606,7 +612,10 @@ impl Renderer3D {
             SceneGroups { before_capture: group(plan.capture.unwrap_or(plan.layers)), all: group(plan.layers) }
         };
         self.draw_scene(encoder, &f, &plan, &groups);
-        self.finish(encoder, target, &scene, &f, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs);
+        if let Some(ghosts) = ghosts.filter(|_| plan.motion.is_none()) {
+            drop(encoder.over("r3d-no-ghosts", ghosts, false));
+        }
+        self.finish(encoder, target, ghosts, &scene, &f, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);
