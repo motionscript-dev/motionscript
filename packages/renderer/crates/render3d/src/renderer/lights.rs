@@ -17,8 +17,8 @@ pub(super) struct Lighting {
     /// The light a shader means by the main one: the strongest sun, else the strongest lamp, spot or soft box. One for some objects
     /// only comes after those for all.
     pub(super) main: Option<usize>,
-    /// For what each light is, where that isn't everything.
-    pub(super) only: Vec<(u32, Arc<Vec<u32>>)>,
+    /// The lists of objects some of the lights are for, each once.
+    only: Vec<Arc<Vec<u32>>>,
     /// What a light asked for and didn't get.
     pub(super) issues: Vec<String>,
 }
@@ -99,6 +99,28 @@ pub(super) fn keep_written(lights: &mut Vec<Light>, programs: &Programs3D) {
     lights.iter_mut().for_each(|l| l.shade = l.shade.take().filter(there));
 }
 
+/// How many different lists of objects a scene's lights may be for: the bits a draw has left for them.
+const MOST_LISTS: usize = 24;
+
+fn lists<'a>(lights: impl Iterator<Item = &'a Light>) -> Vec<Arc<Vec<u32>>> {
+    let mut out: Vec<Arc<Vec<u32>>> = Vec::new();
+    for only in lights.filter_map(|l| l.only.as_ref()) {
+        if !out.contains(only) {
+            out.push(only.clone());
+        }
+    }
+    out
+}
+
+/// Leaves out the lights that are for a list of objects too many.
+pub(super) fn keep_listed(lights: &mut Vec<Light>, issues: &mut Vec<String>) {
+    let only = lists(lights.iter());
+    if only.len() > MOST_LISTS {
+        issues.push(format!("the lights of a scene can have {MOST_LISTS} different lists in `only`, and these have {}: the lights with the last {} are left out", only.len(), only.len() - MOST_LISTS));
+        lights.retain(|l| l.only.as_ref().is_none_or(|o| only[..MOST_LISTS].contains(o)));
+    }
+}
+
 /// The scripts of the scene's lights, each with the values of all that have it.
 #[derive(Default)]
 pub(super) struct Written {
@@ -125,9 +147,14 @@ impl Written {
 }
 
 impl Lighting {
-    /// A bit for each light that doesn't light what the op at `op` draws, where `for_others` in `mesh/frame.wgsl` looks for them.
+    /// A bit for each list that doesn't have the op at `op`, where `for_others` in `mesh/frame.wgsl` looks for them.
     pub(super) fn for_others(&self, op: u32) -> u32 {
-        self.only.iter().filter(|(_, only)| only.binary_search(&op).is_err()).fold(0, |all, (i, _)| all | 1 << (8 + i))
+        self.only.iter().enumerate().filter(|(_, only)| only.binary_search(&op).is_err()).fold(0, |all, (i, _)| all | 1 << (8 + i))
+    }
+
+    /// Which list a light is for, from 1 on; 0 where that is everything.
+    fn list(only: &[Arc<Vec<u32>>], light: &Light) -> u32 {
+        light.only.as_ref().and_then(|l| only.iter().position(|o| o == l)).map_or(0, |i| i as u32 + 1)
     }
 
     pub(super) fn new(scene: &Scene, written: &Written, studio: &[Light], sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
@@ -210,6 +237,7 @@ impl Lighting {
             issues.push(format!("{MAX_SHADOWS} lights of a scene can cast shadows, and {} ask to: the {without} weakest cast none: turn `shadow` off on the ones that matter least", MAX_SHADOWS + without));
         }
 
+        let only = lists(lit.iter().copied());
         for (i, l) in lit.iter().enumerate() {
             let to_light = (l.position - l.target).normalize_or_zero();
             let mut u = LightU { color: v4(l.color, 0.0), ..Default::default() };
@@ -254,10 +282,9 @@ impl Lighting {
                     u.direction = v4(to_light, l.share);
                 }
             }
-            u.position[3] = l.only.is_some() as u32 as f32;
+            u.position[3] = Self::list(&only, l) as f32;
             lights[i] = u;
         }
-        let only = lit.iter().enumerate().filter_map(|(i, l)| Some((i as u32, l.only.clone()?))).collect();
         let panels = !sample.active && lit.iter().zip(&slots).any(|(l, slot)| l.kind == LightKind::Area && slot.is_some());
         Lighting { lights, count, studio: lit.len() - count, shadows, layers, panels, ambient, main, only, issues }
     }

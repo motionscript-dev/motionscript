@@ -194,7 +194,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     break;
                 }
                 let light = frame.lights[i];
-                if (light.info.x != 5.0 || for_others(i)) {
+                if (light.info.x != 5.0 || for_others(light.position.w)) {
                     continue;
                 }
                 let shows = (!RESPONDS && panel_shows(light, in.world_pos, n)) || (COATED && coat > 0.0 && panel_shows(light, in.world_pos, coat_n));
@@ -277,10 +277,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             } else if (i >= light_count) {
                 break;
             }
-            if (for_others(i)) {
+            let light = frame.lights[i];
+            if (for_others(light.position.w)) {
                 continue;
             }
-            let light = frame.lights[i];
             let lk = u32(light.info.x);
             if (lk == 1u) {
                 let w = 0.5 * dot(n, light.position.xyz) + 0.5;
@@ -520,7 +520,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 if (i >= light_count) {
                     break;
                 }
-                if (SHADOWS && frame.lights[i].info.y >= 0.0 && !for_others(i)) {
+                if (SHADOWS && frame.lights[i].info.y >= 0.0 && !for_others(frame.lights[i].position.w)) {
                     shadow_mask = shadow_mask * seen_by[i32(frame.lights[i].info.y)];
                 }
             }
@@ -581,7 +581,7 @@ fn find_shadows(in: VsOut, n: vec3<f32>, ground: bool) {
         let light = frame.lights[i];
         let slot = slot_of(light);
         // A soft box lights by its parts, in a loop of its own.
-        if (slot < 0 || for_others(i) || (AREA && LIT && !RESPONDS && light.info.x == 5.0)) {
+        if (slot < 0 || for_others(light.position.w) || (AREA && LIT && !RESPONDS && light.info.x == 5.0)) {
             continue;
         }
         var place = in.world_pos;

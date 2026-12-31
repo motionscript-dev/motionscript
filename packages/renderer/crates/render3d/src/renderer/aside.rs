@@ -157,6 +157,8 @@ impl Renderer3D {
         let shot = Eye::of(shot.0, extent.span, shot.1);
         let studio = if lit { lights::studio(&scene) } else { Vec::new() };
         lights::keep_written(&mut scene.lights, programs);
+        // The picture says what is too many.
+        lights::keep_listed(&mut scene.lights, &mut Vec::new());
         scene.draws.iter_mut().flat_map(|d| &mut d.materials).for_each(|m| m.gather_masks(programs, true));
         self.let_out(&mut scene, programs, &mut placed, studio.len());
         let bodies = self.bodies(&scene, programs, &mut placed, &shot);

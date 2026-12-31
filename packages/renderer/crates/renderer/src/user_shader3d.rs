@@ -708,7 +708,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
     };
     if !matches!(kind, KIND_TONE | KIND_SKY | KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL | KIND_DRAW) {
         // Whether a light is for other objects only. The air and a pass over the picture are none.
-        let others = if matches!(kind, KIND_POST | KIND_AIR) { "ms_frame.lights[i].position.w > 0.5" } else { "ms_for_others(i)" };
+        let others = if matches!(kind, KIND_POST | KIND_AIR) { "ms_frame.lights[i].position.w > 0.5" } else { "ms_for_others(ms_frame.lights[i].position.w)" };
         out.push_str(&format!("fn ms_passes_by(i: u32) -> bool {{ return {others}; }}\n"));
     }
     match kind {

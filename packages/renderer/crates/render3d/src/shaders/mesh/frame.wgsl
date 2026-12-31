@@ -17,7 +17,7 @@ struct LightU {
     // w: the same of its shadow's; of a sun, a lamp and a spot xyz is up where it is aimed
     ground: vec4<f32>,
     // world position (point, spot), or the direction towards the light (directional,
-    // hemisphere; normalized); w: 1 where it is for some objects only
+    // hemisphere; normalized); w: which list of objects it is for, 0 where that is all
     position: vec4<f32>,
     // spot: normalized direction from target to light; w: how much of a light it is, where one was made two (`let_out`)
     direction: vec4<f32>,
@@ -299,13 +299,15 @@ override CLUSTERED: bool;
 
 // @end
 
-// How many layers the material has; above those eight bits, by a light's place, whether it is for others only.
+// How many layers the material has, 64 at most; from the eighth bit on, by the lists of objects some lights are for, whether it is
+// missing in one.
 fn layer_count() -> u32 {
-    return draw.feat.w & 255u;
+    return draw.feat.w & 127u;
 }
 
-fn for_others(light: u32) -> bool {
-    return ((draw.feat.w >> (8u + light)) & 1u) != 0u;
+// Whether a light with this `position.w` is for others only: the seventh bit, for one that is for all, is never set.
+fn for_others(list: f32) -> bool {
+    return ((draw.feat.w >> (7u + u32(list))) & 1u) != 0u;
 }
 
 fn has(bit: u32) -> bool {

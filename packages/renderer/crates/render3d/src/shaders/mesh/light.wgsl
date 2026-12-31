@@ -130,10 +130,10 @@ fn matt_light(p: vec3<f32>, n: vec3<f32>, shadows_on: bool) -> MattLight {
     var gone = vec3<f32>(0.0);
     let count = u32(frame.tone.w);
     for (var i = 0u; i < count + u32(max(frame.places.w, 0.0)); i = i + 1u) {
-        if (for_others(i)) {
+        let light = frame.lights[i];
+        if (for_others(light.position.w)) {
             continue;
         }
-        let light = frame.lights[i];
         if (i < count && light.info.x == 1.0) {
             let own = mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5) * RECIPROCAL_PI;
             around = around + own;
@@ -168,7 +168,7 @@ fn ground_light(p: vec3<f32>, n: vec3<f32>, indirect: Indirect) -> f32 {
     here = max(here, all * 0.1);
     for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
         let light = frame.lights[i];
-        if (light.info.x == 1.0 && !for_others(i)) {
+        if (light.info.x == 1.0 && !for_others(light.position.w)) {
             let own = luminance(mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5)) * RECIPROCAL_PI;
             all = all + own;
             here = here + own;
@@ -178,7 +178,7 @@ fn ground_light(p: vec3<f32>, n: vec3<f32>, indirect: Indirect) -> f32 {
     for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
         let light = frame.lights[i];
         let kind = u32(light.info.x);
-        if (kind == 1u || for_others(i)) {
+        if (kind == 1u || for_others(light.position.w)) {
             continue;
         }
         let incident = incident_light(light, p);
