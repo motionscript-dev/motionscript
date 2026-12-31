@@ -187,6 +187,10 @@ Of the bench's 43 pictures only `b2` (statues) changes by it, and `b1` (land) at
 - **Errors added up level by level.** They came out 4 to 10 times too large, so views drew far more than they had to.
 - **Groups of 8 or 24 clusters.** 16 was kept after trying them; the figures weren't, so measure again before changing it.
 - **Threads with shared memory.** They need headers a host may not send, and workers that share nothing are as fast as native threads.
+- **Skipping what is hidden behind something nearer**, by the depth of the nearest copies, drawn first (what the frame before showed may not be used). In the hall of
+  statues half of the triangles drawn are hidden, but mostly by the same statue. Counted on the processor, with the nearest tenth, quarter or half first, a test against
+  their depth leaves out 5 to 10% of the triangles of 50 statues, 2 to 3% of 200 and 1% or less of 1,000. That is less than 0.1 ms, before the depth pyramid and the second pass. A
+  city of boxes has no clusters to skip. It may pay for halls and streets of heavy meshes behind walls, which no test has.
 
 ## One coarse cut of a mesh
 
@@ -201,7 +205,6 @@ In the order to take them. Size is of the work: small is a file, large is a part
 
 | Step | Why | What it costs, by estimate | Size |
 |---|---|---|---|
-| What is hidden | Draw some, make a depth pyramid, ask the rest of it. Which are first must come from this frame alone, or be shown never to change the picture. | A second cut and draw, and the pyramid, before it gains | large |
 | Skinned meshes | A pose moves a cluster's vertices apart, so its sphere and error need bounds from its joints. | A pass over the clusters for each pose | medium |
 | Copies picked on the GPU | The CPU goes through the copies in view. A thousand are 0.8 ms, so 100 thousand don't fit. | One more pass | medium |
 | Far trees | Separate leaves don't simplify into fewer. Needs pictures of a tree from many sides. | Memory for each kind of tree, and a level that is not a mesh | large |
