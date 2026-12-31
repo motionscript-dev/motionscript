@@ -12,7 +12,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 31;
+pub const VERSION: u32 = 32;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -540,6 +540,8 @@ pub enum ToneMapping {
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub tone: ToneMapping,
+    /// An author's curve in its place, wherever its program is there.
+    pub toned: Option<ShaderUse>,
     pub exposure: f32,
     pub shadows: bool,
     pub shadow_map_size: u32,
@@ -568,6 +570,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             tone: ToneMapping::Neutral,
+            toned: None,
             exposure: 1.0,
             shadows: false,
             shadow_map_size: 2048,
@@ -1114,10 +1117,11 @@ struct Frame {
 /// Decodes a scene stream (see `docs-3d-renderer.md`).
 /// What is going to be drawn (`Shared3D::prepare`): each kind of drawable with a material, and what the frame does with them all.
 /// `lights`: the scripts of the scene's lights, in the order a frame has them.
-pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32], DrawKind, MaterialDesc)) -> Result<u32, String> {
+pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32], DrawKind, MaterialDesc)) -> Result<(u32, Vec<ShaderUse>), String> {
     let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
     let does = r.u()?;
     let lights = r.list(|r| Ok(read_shader(r)?.timed()))?;
+    let tones = r.list(read_shader)?;
     for _ in 0..r.u()? {
         let from = r.i;
         let kind = match r.u()? {
@@ -1133,7 +1137,7 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32
         let material = read_material(&mut r)?;
         each(&lights, &words[from..r.i], kind, material);
     }
-    Ok(does)
+    Ok((does, tones))
 }
 
 pub fn decode(words: &[u32]) -> Result<Scene, String> {
@@ -1147,7 +1151,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     }
     let mut scene = Scene::default();
     let s = &mut scene.settings;
-    s.tone = match r.u()? {
+    let tone = r.u()?;
+    s.tone = match tone {
         0 => ToneMapping::None,
         1 => ToneMapping::Linear,
         2 => ToneMapping::Reinhard,
@@ -1156,6 +1161,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         5 => ToneMapping::AgX,
         _ => ToneMapping::Neutral,
     };
+    if tone == 7 {
+        s.toned = Some(read_shader(&mut r)?);
+    }
     s.exposure = or(r.f()?, 1.0);
     s.shadows = r.u()? != 0;
     s.shadow_map_size = match r.u()? {

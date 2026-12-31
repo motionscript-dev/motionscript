@@ -22,12 +22,13 @@ impl Renderer3D {
     pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D, lights: &Uses) {
         let t = self.target.as_ref().unwrap();
         let marks = t.marks.as_ref().filter(|_| plan.marks);
+        let toned = scene.settings.toned.as_ref().and_then(|s| Some((s, programs.get(&s.program)?)));
         let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
-            return self.present(enc, target, &present);
+            return self.present(enc, target, &present, toned, frame.viewport);
         };
         // The frame's samples as one linear picture, for its effects.
-        self.end(enc, passes::RESOLVE, &p.views[0], &Present { marks: None, ..present });
+        self.end(enc, passes::RESOLVE, &p.views[0], &Present { marks: None, ..present }, None);
         let terms = [eye.proj.z_axis.z, eye.proj.w_axis.z, if eye.ortho { 1.0 } else { 0.0 }, FAR];
         let distance = match &self.prepass {
             Some(d) if plan.late_depth => {
@@ -96,7 +97,7 @@ impl Renderer3D {
                 PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
             }
         }
-        self.present(enc, target, &Present { picture: Some(&p.views[cur]), area: None, ..present });
+        self.present(enc, target, &Present { picture: Some(&p.views[cur]), area: None, ..present }, toned, frame.viewport);
     }
 
     /// Draws `entry` of `post.wgsl` over `target`, reading `src` and `data` (view distance, or object ids, or how much of a mark
@@ -119,13 +120,26 @@ impl Renderer3D {
         cover(&self.device, enc, "r3d-depth", target, false, &self.shared.passes.layout(Over::Depth), &pipeline, &[(0, u.binding()), (1, wgpu::BindingResource::TextureView(depth))]);
     }
 
-    /// The frame on its canvas: tone mapped, encoded, premultiplied.
-    fn present(&self, enc: &mut Recorder, target: &wgpu::TextureView, from: &Present) {
-        self.end(enc, passes::end(from.picture.is_some(), from.marks.is_some(), self.format), target, from);
+    /// The frame on its canvas: tone mapped, encoded, premultiplied. `toned`: by an author's curve.
+    fn present(&self, enc: &mut Recorder, target: &wgpu::TextureView, from: &Present, toned: Option<(&ShaderUse, &Rc<crate::programs::Program3D>)>, [width, height, ..]: [f32; 4]) {
+        let over = passes::end(from.picture.is_some(), from.marks.is_some(), self.format);
+        let own = toned.and_then(|(shader, program)| {
+            let none = Uses::default();
+            let (buf, at, uses) = self.full_uniforms(program, shader, &none, bytemuck::cast_slice(&[width, height, shader.time, 0.0]));
+            let given = self.user_group(program, &uses, &buf, 16, &self.no_order)?;
+            Some((self.user_pipe(program, Stage::End(over))?, (given, at)))
+        });
+        self.end(enc, over, target, from, own);
     }
 
-    fn end(&self, enc: &mut Recorder, over: Over, target: &wgpu::TextureView, from: &Present) {
-        let Some(pipeline) = self.pipe(Program::Over(over)) else { return };
+    fn end(&self, enc: &mut Recorder, over: Over, target: &wgpu::TextureView, from: &Present, own: Option<(wgpu::RenderPipeline, (wgpu::BindGroup, [u32; 2]))>) {
+        let (pipeline, given) = match own {
+            Some((pipeline, given)) => (pipeline, Some(given)),
+            None => {
+                let Some(pipeline) = self.pipe(Program::Over(over)) else { return };
+                (pipeline, None)
+            }
+        };
         let u = self.scratch.push(bytemuck::cast_slice(&from.uniforms));
         let mut bindings = vec![(0, u.binding())];
         match from.picture {
@@ -133,7 +147,7 @@ impl Renderer3D {
             None => bindings.push((1, wgpu::BindingResource::TextureView(from.samples))),
         }
         bindings.extend(from.marks.map(|m| (2, wgpu::BindingResource::TextureView(m))));
-        cover_area(&self.device, enc, if over == passes::RESOLVE { "r3d-resolve" } else { "r3d-present" }, target, false, &self.shared.passes.layout(over), &pipeline, &bindings, from.area);
+        cover_area(&self.device, enc, if over == passes::RESOLVE { "r3d-resolve" } else { "r3d-present" }, target, false, &self.shared.passes.layout(over), &pipeline, &bindings, from.area, given.as_ref());
     }
 
     /// Draws which object each pixel shows, then a line where they change.

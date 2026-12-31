@@ -8,7 +8,7 @@ import type { BufferGeometry3D } from "@/render3d/geometry";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { LENS_DEFAULTS, resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
 import { isShadows3D, resolveShadows3D, type Shadows3D } from "@/render3d/scene-settings";
-import { toneOf, type ToneData3D } from "@/render3d/tone";
+import { lerpTone3D, toneOf, type ToneData3D } from "@/render3d/tone";
 import { withStage } from "@/render3d/stage";
 import { Scene3D } from "@/render3d/scene3d";
 import type { Canvas3DFillResolved } from "@/attributes/shape/fill/implementations/canvas3d";
@@ -95,7 +95,7 @@ export const state = {
     /** What stands near takes from the light all around, and what comes back off it. */
     indirect: indirectEntry(),
     /** How light brighter than a screen is brought onto one: `Tone.neutral()` while unset, `null` for light as it is. */
-    tone: Types.custom<ToneData3D | null | undefined>(undefined, { kind: "tone3d", resolve: toneOf }),
+    tone: Types.custom<ToneData3D | null | undefined>(undefined, { kind: "tone3d", resolve: toneOf, lerp: lerpTone3D }),
     /** In stops: +1 is twice as bright. */
     exposure: Types.number(0, { min: -10, max: 10, step: 0.25 }),
     post: postEntry(),

@@ -56,6 +56,19 @@ pub enum Fragment {
 /// Functions the hooks call, for the module that declares them (`user_*`, all renamed like the rest).
 pub const HOOK_NAMES: [&str; 5] = ["user_vertex", "user_surface", "user_shade", "user_instance_of", "engine"];
 
+/// The end of a frame with an author's `user_tone` in place of the renderer's curve; `tone_at` is the pixel it is asked about.
+pub fn toned() -> String {
+    let mut s = lf(PRESENT_WGSL);
+    let mut edit = |from: &str, to: &str, times: usize| {
+        assert_eq!(s.matches(from).count(), times, "the end of a frame changed under a hook: {from}");
+        s = s.replace(from, to);
+    };
+    edit("fn tone_map(c: vec3<f32>)", "fn our_curve(c: vec3<f32>)", 1);
+    edit("tone_map(", "user_tone(", 3);
+    edit("(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n", "(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n    tone_at = pos;\n", 5);
+    s + "\nvar<private> tone_at: vec4<f32>;\n"
+}
+
 /// The mesh module without what only built-in materials bind (between `// @maps` and `// @end`), which leaves the bindings
 /// to an author's own textures.
 pub fn without_maps() -> String {

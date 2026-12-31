@@ -46,7 +46,7 @@ impl Program {
             },
             Program::Indirect(_) => 4,
             Program::User(_, Stage::Sky | Stage::Post) => 3,
-            Program::Over(_) => 2,
+            Program::Over(_) | Program::User(_, Stage::End(_)) => 2,
             Program::Shadow(_) | Program::DressedShadow(..) | Program::User(_, Stage::Shadow(_)) => 1,
             // No picture waits for these.
             Program::Told(..) | Program::User(_, Stage::Told(..)) => 0,
@@ -63,6 +63,8 @@ pub(super) enum Stage {
     Told(Told, PipeKey),
     Sky,
     Post,
+    /// The end of a frame, by its tone curve.
+    End(Over),
 }
 
 /// An author's shader, itself.
@@ -270,6 +272,7 @@ impl Shared3D {
                     Stage::Told(asked, key) => self.make_id_pipeline(asked, key, &self.user_pipe_layout(p, key.slots()), Some(p)),
                     Stage::Sky => self.make_full(p, "ms_fs_sky", true),
                     Stage::Post => self.make_full(p, "ms_fs_post", false),
+                    Stage::End(over) => self.passes.make_toned(over, p),
                 });
             }
             Program::Draw(key) => self.make_pipeline(*key, &self.pipe_layout, None),

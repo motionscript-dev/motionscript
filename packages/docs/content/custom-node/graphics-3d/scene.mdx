@@ -410,6 +410,7 @@ Canvas3D({ tone: { type: 'agx' }, exposure: 0.5 })
 | `'reinhard'` | Gentle rolloff |
 | `'cineon'` | Film-style curve |
 | `'linear'` | Straight scale |
+| `Tone.shader(SOURCE)` | [Your own](./looks#tone), in WGSL |
 | `null` | The colours as they are; what is brighter than white is cut off |
 
 `exposure` brightens or darkens the whole picture before the mapping, in **stops** as on a camera: `1` is twice as bright, `-1` half, `0` the default. Fog keeps its exact colour whatever the exposure is.

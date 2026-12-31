@@ -43,6 +43,7 @@ pub const KIND_AIR: u32 = 10;
 pub const KIND_LIGHTING: u32 = 12;
 pub const KIND_LIGHT: u32 = 13;
 pub const KIND_MASK: u32 = 14;
+pub const KIND_TONE: u32 = 15;
 
 pub const FORMATS: [&str; 4] = ["rgba16float", "r32float", "rgba32float", "rgba8unorm"];
 
@@ -350,6 +351,7 @@ impl Program3D {
             KIND_LIGHTING => "lighting",
             KIND_LIGHT => "light",
             KIND_MASK => "mask",
+            KIND_TONE => "tone",
             _ => "surface",
         };
         let why = why.split_whitespace().collect::<Vec<_>>().join(" ");

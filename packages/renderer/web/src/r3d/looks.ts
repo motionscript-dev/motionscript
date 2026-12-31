@@ -41,6 +41,7 @@ export interface ReadLook3D {
     readonly does: number;
     /** The scripts of the lights on it. */
     readonly lights?: Look3D["lights"];
+    readonly tone?: Extract<Look3D, { kind: "frame" }>["tone"];
     readonly drawn: readonly Drawn[];
 }
 
@@ -48,11 +49,11 @@ export interface ReadLook3D {
 export function readLook3D(look: Look3D, file?: ModelFile | null): ReadLook3D {
     const does = look.kind === "frame" ? (look.fog ? 1 : 0) | (look.indirect ? 2 : 0) | (look.reflections ? 4 : 0) | (look.background ? 8 : 0) | (look.shadows ? 16 : look.shadows === false ? 128 : 0) | (look.lensBlur ? 256 : 0) | (look.bloom ? 512 : 0) | (look.softBoxes ? 1024 : look.softBoxes === false ? 2048 : 0) | (look.bounce ? 4096 : 0) : 0;
     const drawn = look.kind === "frame" ? [] : look.kind === "model" ? (file ? drawnOf(file, look.parts, look.copies, look.lighting) : []) : [look];
-    return { does, drawn, lights: look.lights };
+    return { does, drawn, lights: look.lights, ...(look.kind === "frame" && look.tone && { tone: look.tone }) };
 }
 
 /** `look` in the renderer's words. `host`: whose shaders it draws with, compiling those it doesn't have. */
-export function encodeLook3D({ does, drawn, lights = [] }: ReadLook3D, host?: ProgramHost): Uint32Array {
+export function encodeLook3D({ does, drawn, lights = [], tone }: ReadLook3D, host?: ProgramHost): Uint32Array {
     const w = new Writer();
     w.u(does);
     // Nothing is loaded for these, and what is wrong with a material is said where it is drawn.
@@ -61,6 +62,8 @@ export function encodeLook3D({ does, drawn, lights = [] }: ReadLook3D, host?: Pr
     const ctx: MaterialContext = { shaders: new ShaderWriter(w, host, undefined, () => w.u(0), () => 0, report), at: { node: "", time: 0 }, textures, report };
     w.u(lights.length);
     for (const light of lights) ctx.shaders.shader("light", light, ctx.at);
+    w.u(tone ? 1 : 0);
+    if (tone) ctx.shaders.shader("tone", tone, ctx.at);
     w.u(drawn.length);
     for (const { kind, material } of drawn) {
         w.u(KIND[kind]);

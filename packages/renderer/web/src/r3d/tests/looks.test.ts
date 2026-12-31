@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Mat, type Look3D } from "@motionscript/core";
+import { Mat, Tone, type Look3D } from "@motionscript/core";
 
 import type { Renderer } from "../../../pkg/ms_renderer.js";
 import { encodeLook3D, Pipelines3D, readLook3D } from "../looks";
@@ -8,9 +8,10 @@ const words = (look: Look3D) => [...encodeLook3D(readLook3D(look))];
 
 describe("a look", () => {
     it("is what a frame does, or a drawable's kind and its material", () => {
-        expect(words({ kind: "frame", fog: true, reflections: true })).toEqual([5, 0, 0]);
-        expect(words({ kind: "frame", shadows: true })).toEqual([16, 0, 0]);
-        expect(words({ kind: "sprite", material: Mat.lit({}) }).slice(0, 4)).toEqual([0, 0, 1, 3]);
+        expect(words({ kind: "frame", fog: true, reflections: true })).toEqual([5, 0, 0, 0]);
+        expect(words({ kind: "frame", shadows: true })).toEqual([16, 0, 0, 0]);
+        expect(words({ kind: "frame", tone: Tone.shader("fn tone") }).slice(0, 3)).toEqual([0, 0, 1]);
+        expect(words({ kind: "sprite", material: Mat.lit({}) }).slice(0, 5)).toEqual([0, 0, 0, 1, 3]);
     });
 
     it("differs by what compiles differently", () => {
@@ -20,7 +21,7 @@ describe("a look", () => {
     });
 
     it("of a model that isn't there is nothing to draw", () => {
-        expect(words({ kind: "model", src: "m.glb" })).toEqual([0, 0, 0]);
+        expect(words({ kind: "model", src: "m.glb" })).toEqual([0, 0, 0, 0]);
     });
 });
 

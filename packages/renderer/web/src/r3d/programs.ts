@@ -24,8 +24,8 @@ export interface ProgramHost {
 
 export const NONE = 0xffffffff;
 
-/** What a picture lacks where a shader of this kind isn't drawn: without a sky, an air, a lighting, a layer or a last pass over it the objects are still there. */
-export const shaderLacks = (scope: string): RenderIssue["lacks"] => (["sky", "post", "air", "lighting", "light", "mask"].includes(scope) ? "detail" : "object");
+/** What a picture lacks where a shader of this kind isn't drawn: without a sky, an air, a lighting, a layer, a tone curve or a last pass over it the objects are still there. */
+export const shaderLacks = (scope: string): RenderIssue["lacks"] => (["sky", "post", "air", "lighting", "light", "mask", "tone"].includes(scope) ? "detail" : "object");
 
 type InputTexture = Texture3D | GpuTextureRef3D;
 

@@ -142,10 +142,32 @@ Sphere3D({ radius: 1, fill: '#c9b79a', material: { layers: [
 
 It goes on a lit material and on a surface shader. Two layers with one source and other `uniforms` are one program.
 
-### Animate it
+## Tone
+
+The last step of a frame turns the scene's light, which has no brightest, into what a screen can show. `Tone.shader` on a stage's `tone` is that step in your words:
+
+```ts
+import { Canvas3D, Tone } from '@motionscript/sdk/v1';
+
+const TWO_INKS = `
+struct Params { paper: vec3f, ink: vec3f }
+
+fn tone(in: ToneIn) -> vec3f {
+  let light = dot(new_tone(in), vec3f(0.2126, 0.7152, 0.0722));
+  return mix(to_linear(u.ink), to_linear(u.paper), smoothstep(0.05, 0.6, light));
+}`;
+
+Canvas3D({ tone: Tone.shader(TWO_INKS, { uniforms: { paper: [0.96, 0.93, 0.86], ink: [0.1, 0.16, 0.35] } }) });
+```
+
+`fn tone(in: ToneIn) -> vec3f` answers in linear light, `1` the white of the page. **`new_tone(in)`** is what a stage without a `tone` has. `ToneIn` has `color` (the light, with the stage's `exposure` in it), `uv`, `pixel` and `time`. What is drawn with its own colour keeps it: an `unlit` surface, a material with `toneMapped: false`, the colour of the fog.
+
+At an edge it is asked for each side, and the two are blended after. For what reads its neighbours, use a [`Post.shader`](./shaders#post-passes) pass.
+
+## Animate it
 
 Put what changes in `uniforms`. They blend from one value to the next in a tween, and nothing is compiled again. Two scripts of different source change at the end of a tween.
 
-### When it is wrong
+## When it is wrong
 
-A script that does not compile is reported with its line and what to do. The scene is then lit as real light would light it without that lighting, without that light, and without the layer of that mask. While one compiles, the frame waits: no other look is ever shown in its place.
+A script that does not compile is reported with its line and what to do. The scene is then lit as real light would light it without that lighting, without that light, without the layer of that mask, and with the tone a stage has by itself. While one compiles, the frame waits: no other look is ever shown in its place.

@@ -161,6 +161,7 @@ fn write(program: &Program, overs: &[Over], shader: &impl Fn(&Of) -> Option<u32>
                 }
                 Stage::Sky => out.push(SKY),
                 Stage::Post => out.push(POST),
+                Stage::End(over) => out.extend([OVER, place(overs, over)?]),
             }
         }
     }
@@ -183,6 +184,7 @@ fn read(w: &mut Words, overs: &[Over], shader: &impl Fn(u32) -> Option<Of>) -> O
                 TOLD => Stage::Told(w.of(&TELLINGS)?, read_key(w)?),
                 SKY => Stage::Sky,
                 POST => Stage::Post,
+                OVER => Stage::End(w.of(overs)?),
                 _ => return None,
             };
             Program::User(of, stage)

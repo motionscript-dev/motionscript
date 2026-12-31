@@ -188,6 +188,8 @@ pub(super) struct Ahead {
     /// Whether they are scattered copies, too.
     looks: Vec<(DrawKind, MaterialDesc, bool)>,
     user_looks: Vec<UserLook>,
+    /// The tone curves of authors.
+    tones: Vec<std::rc::Weak<user_programs::Program3D>>,
     said: std::collections::HashSet<Vec<u32>>,
     does: u32,
     /// Something new is known since `take_news`.
@@ -259,7 +261,9 @@ impl Ahead {
         if let Some(format) = self.canvas.filter(|_| !looks.is_empty()) {
             // An effect may come later than what it is over.
             let from = if picture { &[false, true][..] } else { &[false] };
-            out.extend(from.iter().flat_map(|picture| passes.iter().map(|into| Program::Over(passes::end(*picture, *into == Into::Marked, format)))));
+            let ends: Vec<_> = from.iter().flat_map(|picture| passes.iter().map(|into| passes::end(*picture, *into == Into::Marked, format))).collect();
+            out.extend(ends.iter().map(|over| Program::Over(*over)));
+            out.extend(self.tones.iter().filter_map(|t| t.upgrade()).flat_map(|t| ends.iter().map(move |over| Program::User(Of(t.clone()), Stage::End(*over)))));
         }
         for (kind, m, look, program) in &looks {
             let own = mirrored(*kind, m);
@@ -321,7 +325,8 @@ impl Shared3D {
     pub fn prepare(&self, words: &[u32], programs: &Programs3D) -> Result<(), String> {
         let mut ahead = self.ahead.borrow_mut();
         ahead.user_looks.retain(|u| u.program.strong_count() > 0);
-        let does = read_looks(words, &mut |given, words, kind, mut m| {
+        ahead.tones.retain(|t| t.strong_count() > 0);
+        let (does, tones) = read_looks(words, &mut |given, words, kind, mut m| {
             m.gather_masks(programs, false);
             let lights = Uses(given.iter().filter_map(|l| Some((l.clone(), programs.get(&l.program)?.clone()))).collect());
             // Without its program it isn't drawn either.
@@ -336,6 +341,12 @@ impl Shared3D {
                 ahead.news = true;
             }
         })?;
+        for tone in tones.iter().filter_map(|t| programs.get(&t.program)) {
+            if !ahead.tones.iter().any(|t| std::ptr::eq(t.as_ptr(), Rc::as_ptr(tone))) {
+                ahead.tones.push(Rc::downgrade(tone));
+                ahead.news = true;
+            }
+        }
         ahead.learn(does);
         Ok(())
     }

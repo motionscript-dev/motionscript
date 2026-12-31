@@ -81,7 +81,7 @@ export { shadowCasts, shadowReceives } from "./transform";
 /** @internal */ export { shadowIssue3D } from "./transform";
 export { Tone } from "./tone";
 /** @internal */ export { TONE_TYPES, toneOf } from "./tone";
-export type { ToneData3D, ToneType3D } from "./tone";
+export type { CurveTone3D, ShaderTone3D, StageShaderTone3D, ToneData3D, ToneType3D } from "./tone";
 /** @internal */ export { environmentData3D } from "./environment";
 export type { Environment3D, EnvironmentLook3D, ImageEnvironment3D, ShaderEnvironment3D, StudioEnvironment3D } from "./environment";
 export type { Transform3D, Shadow3D, ShadowParts3D, Faces3D, Blend3D } from "./transform";

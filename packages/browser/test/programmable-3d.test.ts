@@ -108,6 +108,20 @@ describe("3D user shaders", () => {
         expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
     });
 
+    it("turn the scene's light into the screen's, and ours does where one is wrong", async () => {
+        const source = "struct Params { ink: vec3f }\nfn tone(in: ToneIn) -> vec3f { return u.ink * in.color.r; }";
+        const plane = probe((g3) => g3.plane({ width: 8, height: 8, fill: "#ffffff", roughness: 1 }));
+        const lit = (tone: object) => open(plane, { environment: null, lights: [{ type: "ambient", intensity: 1 }], tone });
+        const blue = await lit({ type: "shader", source, uniforms: { ink: [0, 0, 1] } });
+        const [r, g, b] = middle(await blue.frame(0));
+        expect([r, g]).toEqual([0, 0]);
+        expect(b).toBeGreaterThan(200);
+        expect(blue.issues).toEqual([]);
+        const wrong = await lit({ type: "shader", source: source.replace("in.color", "in.colour") });
+        expect(middle(await wrong.frame(0))).toEqual(middle(await (await lit({ type: "neutral" })).frame(0)));
+        expect(wrong.issues).toEqual([expect.objectContaining({ kind: "shader", message: expect.stringMatching(/line 2:/) })]);
+    });
+
     it("move vertices", async () => {
         const moved = await open(probe((g3) => g3.plane({ width: 1, height: 1, material: Mat.shader("fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position.x += 50.0; return v; }\nfn shade(in: SurfaceIn) -> vec4f { return vec4f(1.0); }", { reach: 50 }) })));
         expect(middle(await moved.frame(0))).toEqual([0x10, 0x14, 0x18]);

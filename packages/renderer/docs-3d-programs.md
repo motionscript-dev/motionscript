@@ -143,3 +143,4 @@ it on (`RESPONDS`, `BOUNCES`, `RELIT`, `SHINES`, `SHADES`; a mask's is `MASKED`)
 | `fn respond` | `author_respond`, in the loop over lights of `shade_fragment`: soft boxes and a studio's panels are in it too then |
 | `fn bounce` | `author_bounce`, where `shade_fragment` has the light from around with what is near taken off and given back |
 | `fn lighting` | `author_lighting`, at the same place, with every light's shadow found before it |
+| `fn tone` | in place of `tone_map` in the end of a frame (`hooks::toned` over `present.part.txt`): a program of its own (`Stage::End`), whose inputs are group 1 |

@@ -24,7 +24,7 @@ export type Look3D = LitBy3D & (
     /** A model's own materials, with what is different in them; `copies` of it, for `scatter`. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D; readonly copies?: true; readonly lighting?: LightingData3D }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean }
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean; readonly tone?: ShaderSource3D }
 );
 
 const PICTURE = "picture";
@@ -77,7 +77,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     if ("postEffects" in g3) {
         const post = new Set(g3.postEffects().map((p) => p.type));
         const lights = g3.ops().flatMap((op) => (op.kind === "light" ? [op.light.type] : []));
-        const indirect = g3.indirectSettings();
+        const indirect = g3.indirectSettings(), tone = g3.toneSettings()?.mapping;
         const frame = {
             ...(g3.fogDescriptor() && { fog: true }),
             ...(indirect && { indirect: true, bounce: (indirect.bounce ?? 1) > 0 }),
@@ -88,6 +88,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             // Said to have none, too: a clip may draw the same things with them.
             ...(g3.shadowSettings() !== null && { shadows: g3.shadowSettings() !== false }),
             ...(lights.length > 0 && { softBoxes: lights.includes("softBox") }),
+            ...(tone?.type === "shader" && { tone: bareInputs(tone) }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
         // The renderer draws the ground, as a shadow catcher.

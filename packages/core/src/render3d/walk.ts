@@ -154,6 +154,8 @@ function walk(
     if (air?.type === "volume") inputs(air);
     const sky = scene.environmentDescriptor()?.shader;
     if (sky) inputs(sky);
+    const tone = scene.toneSettings()?.mapping;
+    if (tone?.type === "shader") inputs(tone);
     for (const effect of scene.postEffects()) {
         inputs(effect as ShaderInputs3D);
     }

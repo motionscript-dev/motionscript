@@ -490,6 +490,24 @@ fn ms_vs_full(@builtin(vertex_index) i: u32) -> ms_FullOut {
 }
 ";
 
+const TONE_BRIDGE: &str = "struct ToneIn {
+    // linear light with the stage's exposure in it, as bright as it comes
+    color: vec3f,
+    uv: vec2f,
+    pixel: vec2f,
+    time: f32,
+}
+// What a stage that says no curve has.
+fn new_tone(in: ToneIn) -> vec3f {
+    return ms_neutral(in.color, 1.0);
+}
+struct ms_ToneEngine { size: vec2f, time: f32 }
+@group(1) @binding(1) var<uniform> ms_tone_engine: ms_ToneEngine;
+fn ms_user_tone(c: vec3f) -> vec3f {
+    return saturate(tone(ToneIn(c * ms_frame.tone.y, ms_tone_at.xy / ms_tone_engine.size, ms_tone_at.xy, ms_tone_engine.time)));
+}
+";
+
 const SKY_BRIDGE: &str = "@fragment
 fn ms_fs_sky(in: ms_FullOut) -> @location(0) vec4f {
     let phi = (in.uv.x - 0.5) * 6.2831853;
@@ -699,6 +717,13 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
                 out.push_str(AIR_BRIDGE);
             }
         }
+        KIND_TONE => {
+            need("tone", "(in: ToneIn) -> vec3f", "a tone curve")?;
+            out.push_str("@group(1) @binding(0) var<uniform> u: Params;\n");
+            inputs(1, 2, &mut out)?;
+            out.push_str(&prefixed(&hooks::toned(), &["user_tone"]));
+            out.push_str(TONE_BRIDGE);
+        }
         KIND_SKY => {
             need("sky", "(dir: vec3f) -> vec3f", "a sky")?;
             out.push_str("struct ms_SkyEngine { time: f32, pad: vec3f }\n@group(0) @binding(0) var<uniform> u: Params;\n@group(0) @binding(1) var<uniform> ms_sky_engine: ms_SkyEngine;\nfn time() -> f32 { return ms_sky_engine.time; }\n");
@@ -788,6 +813,7 @@ fn surface(in: SurfaceIn) -> Surface {
     #[test]
     fn every_other_kind_compiles() {
         ok(KIND_SKY, "fn sky(dir: vec3f) -> vec3f { return vec3f(dir.y, noise(dir.xz), time()); }");
+        assert_eq!(ok(KIND_TONE, "struct Params { ink: vec3f }\nfn tone(in: ToneIn) -> vec3f { return mix(u.ink, new_tone(in), step(noise(in.pixel + in.time), in.color.g)); }").uses, USES_TIME);
         ok(KIND_POST, "fn post(in: PostIn) -> vec4f { return vec4f(scene_color(in.uv) * scene_depth(in.uv), in.color.a); }");
         ok(KIND_VOLUME, "fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = fbm3(in.world); return m; }");
         ok(KIND_AIR, "fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = exp(-in.world.y); m.albedo = light_at(in.world); return m; }");
@@ -938,7 +964,7 @@ fn shade(in: SurfaceIn) -> vec4f { return vec4f(noise(in.uv), fbm(in.uv), 0.0, 1
 
     #[test]
     fn a_missing_entry_says_which() {
-        for (kind, word) in [(KIND_SURFACE, "fn surface"), (KIND_SKY, "fn sky"), (KIND_POST, "fn post"), (KIND_VOLUME, "fn medium"), (KIND_TEXEL, "fn texel"), (KIND_ELEMENT, "fn element"), (KIND_KERNEL, "@compute"), (KIND_DRAW, "@vertex")] {
+        for (kind, word) in [(KIND_SURFACE, "fn surface"), (KIND_SKY, "fn sky"), (KIND_TONE, "fn tone"), (KIND_POST, "fn post"), (KIND_VOLUME, "fn medium"), (KIND_TEXEL, "fn texel"), (KIND_ELEMENT, "fn element"), (KIND_KERNEL, "@compute"), (KIND_DRAW, "@vertex")] {
             let d = compile(kind, "fn other() {}").unwrap_err();
             assert!(d[0].message.contains(word), "{d:?}");
         }

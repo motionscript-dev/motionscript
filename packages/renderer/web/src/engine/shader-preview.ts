@@ -3,7 +3,7 @@
 // same compile path and draw as a session's, so what an author sees here is
 // what the canvas and an export show.
 
-import { Env, Fog, Graphics3D, Light, Lighting, Mask, Mat, Post, resolveStroke, Scene3D } from "@motionscript/core";
+import { Env, Fog, Graphics3D, Light, Lighting, Mask, Mat, Post, resolveStroke, Scene3D, Tone } from "@motionscript/core";
 import { drawRibbon } from "../adapter/brush/ribbon";
 import { spines } from "../adapter/brush/spine";
 import { loadRendererWasm, WgpuBackend } from "../backend-wgpu";
@@ -154,6 +154,16 @@ fn noise(p) -> f32                      // and all others of a surface's
 // You write:
 fn mask(in: SurfaceIn) -> f32           // how much of the layer there is, 0 to 1
 `,
+    tone: `// Provided to every tone curve:
+struct ToneIn {
+    color: vec3f,                       // linear light with the stage's exposure in it, as bright as it comes
+    uv: vec2f, pixel: vec2f, time: f32,
+}
+fn new_tone(in: ToneIn) -> vec3f        // what a stage that says no curve has
+
+// You write:
+fn tone(in: ToneIn) -> vec3f            // linear, 1 the white of the page
+`,
     volume: `// Provided to every volume:
 struct VolumeIn { world: vec3f, local: vec3f, uvw: vec3f, time: f32 }
 struct Medium { density: f32, albedo: vec3f, emission: vec3f, anisotropy: f32 }
@@ -212,7 +222,7 @@ fn main(@builtin(global_invocation_id) id: vec3u)
 };
 
 /** The scopes a preview draws: 2D's, and 3D's over a small scene of its own. */
-export type ShaderPreviewScope = "fill" | "effect" | "brush" | "surface" | "lighting" | "light" | "mask" | "sky" | "air" | "post";
+export type ShaderPreviewScope = "fill" | "effect" | "brush" | "surface" | "lighting" | "light" | "mask" | "sky" | "air" | "post" | "tone";
 
 export interface ShaderPreviewInput {
     scope: ShaderPreviewScope;
@@ -231,7 +241,7 @@ export interface ShaderPreviewInput {
     frame?: "full" | "inset";
     /** The content underneath, cover-fitted, in place of the test pattern (or of nothing, under a fill). */
     image?: ImageBitmap | null;
-    /** Before/after: left of `split × width` shows the content without the shader (a fill, an effect, a lighting, a light, fog, a post pass). */
+    /** Before/after: left of `split × width` shows the content without the shader (a fill, an effect, a lighting, a light, fog, a post pass, a tone curve). */
     split?: number | null;
     /** A fill's, a brush's or a 3D shader's texture (`sample_texture`). */
     texture?: ImageBitmap | null;
@@ -359,7 +369,7 @@ export class ShaderPreview {
             return doc;
         }
         if (input.scope !== "effect") {
-            const draws = ["lighting", "light", "air", "post"].includes(input.scope) ? split : 0;
+            const draws = ["lighting", "light", "air", "post", "tone"].includes(input.scope) ? split : 0;
             if (draws > 0) this.scene(doc, root, input, w, h, false);
             this.scene(doc, draws > 0 ? doc.group(root, { clip: { x: draws, y: 0, w: w - draws, h, r: 0 } }) : root, input, w, h, true);
             return doc;
@@ -405,7 +415,7 @@ export class ShaderPreview {
         });
     }
 
-    /** A 3D shader's scene: a surface on a ball, a mask with its layer on one, a sky behind a mirror ball, a lighting, a light, fog and a post pass over a still life. */
+    /** A 3D shader's scene: a surface on a ball, a mask with its layer on one, a sky behind a mirror ball, a lighting, a light, fog, a post pass and a tone curve over a still life. */
     private scene(doc: Doc, parent: Node, input: ShaderPreviewInput, w: number, h: number, applied: boolean): void {
         const scene = new Scene3D();
         scene.elapsed = input.time;
@@ -439,6 +449,7 @@ export class ShaderPreview {
                 if (input.scope === "lighting") scene.lighting(Lighting.shader(source, options));
                 else if (input.scope === "light") scene.light(Light.shader(source, { ...options, position: [-3, 5, 3.5], target: [0, 0.4, 0], angle: 40 }));
                 else if (input.scope === "air") scene.fog(Fog.volume(source, { ...options, reach: 24 }));
+                else if (input.scope === "tone") scene.tone({ mapping: Tone.shader(source, options) });
                 else scene.post([Post.shader(source, options)]);
             }
         }

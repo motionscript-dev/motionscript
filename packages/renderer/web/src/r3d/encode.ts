@@ -15,7 +15,7 @@ import {
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
     identity4, invert4, multiply4, onFolds3D, transformMatrix4,
     type Matrix4, type ScatterOp3D,
-    resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneType3D, type Transform3D,
+    resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneData3D, type Transform3D,
 } from "@motionscript/core";
 import { CopyTable } from "./copies";
 import type { ModelFile, ModelGeometry } from "./gltf";
@@ -30,7 +30,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 31;
+export const VERSION = 32;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -45,7 +45,7 @@ function vec(v: VecIn): Vec {
 
 const EULER: Record<string, number> = { XYZ: 0, YXZ: 1, ZXY: 2, ZYX: 3, YZX: 4, XZY: 5 };
 const NO_TONE = 0;
-const TONE: Record<ToneType3D, number> = { linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6 };
+const TONE: Record<ToneData3D["type"], number> = { linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6, shader: 7 };
 const BUFFER = 9, EDGES = 14, WIREFRAME = 15, REF = 16, GPU = 17;
 const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "outline", "ssr"]);
 const LIGHT: Record<LightType3D, number> = { ambient: 0, sky: 1, sun: 2, lamp: 3, spot: 4, softBox: 5, shader: 4 };
@@ -802,8 +802,9 @@ export function encodeScene3D(
     w.u(MAGIC);
     w.u(VERSION);
 
-    const tone = scene.toneSettings();
-    w.u(tone?.mapping === null ? NO_TONE : TONE[toneOf(tone?.mapping)?.type ?? "neutral"]);
+    const tone = scene.toneSettings(), curve = toneOf(tone?.mapping);
+    w.u(curve === null ? NO_TONE : TONE[curve?.type ?? "neutral"]);
+    if (curve?.type === "shader") shaders.shader("tone", curve, root);
     w.f(2 ** (tone?.exposure ?? 0));
     const shadows = scene.shadowSettings() || null;
     w.u(shadows ? 1 : 0);
