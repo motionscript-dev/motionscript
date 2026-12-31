@@ -68,6 +68,7 @@ export class ClipInstance {
             replica._sims.everyFrame = true;
             return replica;
         };
+        this.canvas._meshes = _scope.measurer?.meshes3D ?? null;
         this.canvas._sims = this._sims = new SimPast(this, _scope.fps, () => build(this._clip), () => clipAtRest(this._doc), build);
         this._indexRows();
     }

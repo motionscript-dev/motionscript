@@ -421,6 +421,7 @@ export type {
     BufferGeometry3D,
     GpuGeometry3D,
     GrassOptions3D,
+    On3D,
     ScatterGiven3D,
     ScatterMask3D,
     ScatterOptions3D,

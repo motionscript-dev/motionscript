@@ -22,7 +22,8 @@ import type {
 } from "@/components/factory/api";
 import { componentBase, finishComponent, lowering, type CoreSpec } from "@/components/factory/factory";
 import type { TypeDef } from "@/components/factory/type-def";
-import { childView, reading, setKeyLookup } from "@/components/factory/views";
+import { childView, setKeyLookup } from "@/components/factory/views";
+import { reading } from "@/components/trees/three/settled";
 import { PropWatch } from "@/props/watch";
 
 setKeyLookup((n) => getNodeDescriptor(n.constructor as new () => object)?.key);
@@ -137,21 +138,30 @@ export function component3d<
                 (ctx as Partial<Pick<Scene3D, "issues">>).issues?.push({ kind: "missing", feature: `3d:prop:${key}`, message, nodeId: this.id });
             }
             if (!s.render) return;
+            if (this.on && this._stands() && this._rendersCamera()) {
+                (ctx as Partial<Pick<Scene3D, "issues">>).issues?.push({ kind: "data", feature: "3d:on", message: "A camera can't stand `on` something: it stays where its `position` or orbit puts it. Put it inside a `group3d` that does.", nodeId: this.id });
+            }
             const c = this._ctx3d;
             const data = this._dataNow();
             if (data === null) return;
+            // A node that asks where another stands has the scene recorded once more, itself in it.
+            const before = c.target;
             c.data = data;
             c.target = ctx;
             try {
                 reading(() => s.render!(c, this._view as never));
             } finally {
-                c.target = null;
+                c.target = before;
             }
         }
 
         /** A node that stands a camera places the camera, not a group: its children stay in the parent's space. */
         protected override groupTransform(): Transform3D {
             return this._rendersCamera() ? {} : super.groupTransform();
+        }
+
+        override _stands(): boolean {
+            return !l.entries.has("on");
         }
 
         _rendersCamera(): boolean {

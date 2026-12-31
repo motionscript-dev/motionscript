@@ -156,7 +156,7 @@ export interface MaterialSurface3D extends Omit<ShaderOptions3D, "textures"> {
 export type MeshShorthand3D = Transform3D & MaterialShorthand3D;
 
 const TRANSFORM_KEYS = [
-    "position", "rotation", "quaternion", "scale", "lookAt",
+    "position", "rotation", "quaternion", "scale", "lookAt", "on",
     "visible", "shadow", "renderOrder",
 ] as const;
 
@@ -474,7 +474,7 @@ export class Graphics3D {
         /** Only this part of the surface. */
         part?: string;
         things: ScatterThing3D | readonly ScatterThing3D[];
-    } & Transform3D): this {
+    } & Omit<Transform3D, "on">): this {
         const { on, part, things, ...rest } = options;
         const own: Record<string, unknown> = {}, scattered = (Array.isArray(things) ? things : [things]).filter((t) => t !== undefined && t !== null).map(scatteredThing);
         rememberScatter3D(scattered, options);

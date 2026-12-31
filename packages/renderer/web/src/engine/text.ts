@@ -3,6 +3,7 @@
 
 import { type FontStyle, type MeasureContext2D, type Size2D, type TextBlockLayout, type TextState, withTextDescriptor } from "@motionscript/core";
 import { merge_rings, MsText } from "../../pkg/ms_renderer.js";
+import { hostMeshes } from "../r3d/scattered";
 import { type OutlineShaper, textOutlines } from "../svg/text-outlines";
 import type { Shaper, WgpuStorageAdapter } from "./storage";
 
@@ -43,6 +44,7 @@ export function measureContextFor(storage: WgpuStorageAdapter) {
     return {
         measureText: (...args: Parameters<MeasureContext2D["measureText"]>) => measureText(shaper, ...args),
         layoutTextBlock: (state: Partial<TextState>) => layoutTextBlock(shaper, state),
+        meshes3D: hostMeshes((solid) => storage.solids.mesh(solid, "", []), (src) => storage.model(src)),
     };
 }
 

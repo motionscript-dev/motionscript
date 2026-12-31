@@ -386,7 +386,7 @@ export interface Instances3DProps extends Mesh3DProps {
     colors: readonly Color[] | undefined;
 }
 
-export interface Scatter3DProps extends Node3DProps, ScatterOptions3D {
+export interface Scatter3DProps extends Omit<Node3DProps, "on">, ScatterOptions3D {
     /** The surface the copies stand on, in this node's own space. Unset, what the node around this one draws. */
     on: Geometry3D | undefined;
     /** Only this part of the surface. */

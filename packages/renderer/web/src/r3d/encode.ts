@@ -28,7 +28,7 @@ import { castsWritten, type ProgramHost, type ProgramTable, type ShaderScope3D, 
 import { namesHave, partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
 import { rowsPicture, type MaskPicture } from "./scatter";
 import { Nearby, Scopes } from "./nearby";
-import { levelsOf, meshIn, posed, ScatterTable, stand, type Drawn, type KeptCopies, type Reading } from "./scattered";
+import { hostMeshes, levelsOf, meshIn, posed, ScatterTable, stand, type Drawn, type KeptCopies, type Reading } from "./scattered";
 import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
@@ -892,6 +892,8 @@ export function encodeScene3D(
             materialIssue(report, here().node, `parts.${name}`, `\`parts.${name}\` is ${JSON.stringify(given)}, which is no material, and is left out.${instead}`);
         }
     };
+    // One that core recorded is settled already; this is for one made by hand.
+    scene._settle(hostMeshes((solid) => host?.solid?.(solid, "") ?? null, (src) => host?.model?.(src) ?? null));
     if (scene.issues.length > 0) (report.issues ??= []).push(...scene.issues);
     w.u(MAGIC);
     w.u(VERSION);

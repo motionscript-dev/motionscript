@@ -5,6 +5,7 @@ import type { LoaderFn } from "@/assets/record";
 import type { Graphics3D } from "./graphics3d";
 import { Scene3D } from "./scene3d";
 import type { Geometry3D } from "./geometry";
+import type { On3D } from "./on3d";
 import type { EnvironmentData3D } from "./scene-settings";
 import { isSurfaceTexture3D, resolveSurfaceSource, texture3DSource } from "./texture";
 import { canvas3DResourceKey, type Canvas3DResourceKind } from "./resources";
@@ -50,6 +51,7 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope,
     // What the node around draws may be what this one is scattered on, and only the frame knows.
     if (g3.ops().some((op) => op.kind === "scatter")) assets.loader(MODELER, loadModeler);
     for (const op of g3.ops()) {
+        if ("transform" in op && op.transform?.on) declareOn3D(op.transform.on, assets, `${owner}|${nth++}`);
         switch (op.kind) {
             case "mesh":
             case "points":
@@ -76,6 +78,14 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope,
 
     if (g3 instanceof Scene3D) declareEnvironment(g3.environmentDescriptor(), assets);
     for (const look of looksOf3D(g3)) declareLook(look, assets);
+}
+
+/** What something stands on, and the modeler: a plain shape is asked for its triangles too, that of a node it names as well as its own. */
+export function declareOn3D({ geometry, src }: On3D, assets: AssetScope, slot: string): void {
+    assets.loader(MODELER, loadModeler);
+    if (src) declareLoader("gltf", src, assets);
+    if (geometry?.type === "solid") declareSolid(solidOf(geometry), assets, slot, true);
+    else if (geometry?.type === "modelGeometry") declareLoader("gltf", geometry.src, assets);
 }
 
 /** An environment's panoramas, and those of the one it takes over from. A studio is painted and needs nothing. */

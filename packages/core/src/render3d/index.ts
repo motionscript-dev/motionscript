@@ -24,6 +24,9 @@ export type {
 /** @internal */ export { askedSurface, Boxes, framed, nearestOn, spread, steady, surfaceOf, upIn } from "./surface3d";
 /** @internal */ export type { AskedSurface, Surface, SurfaceMesh, SurfacePoint } from "./surface3d";
 
+export type { On3D } from "./on3d";
+/** @internal */ export type { Meshes3D } from "./on3d";
+
 export { Env, Fog, Geo, Mat, Post, Tex } from "./builders";
 export { Lighting, lightingIssue3D, lightingOf } from "./lighting";
 export type { LightingData3D, RealisticLighting3D, ShaderLighting3D, StageShaderLighting3D, ToonLighting3D, UnlitLighting3D } from "./lighting";

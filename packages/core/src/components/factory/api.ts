@@ -39,6 +39,7 @@ import type { LightData3D } from "@/render3d/light";
 import type { Removed } from "@/document/prop-evolution";
 import type { Environment3D } from "@/render3d/environment";
 import type { FogData3D } from "@/render3d/scene-settings";
+import type { On3D } from "@/render3d/on3d";
 import type { Shadow3D } from "@/render3d/transform";
 import type { Euler3, EulerOrder, Quaternion, Vector3, Vector3Input } from "@/render3d/vector3";
 
@@ -527,6 +528,7 @@ export interface Transform3DState {
     readonly scaleY: Type<number>;
     readonly scaleZ: Type<number>;
     readonly lookAt: Type<Vector3Input | undefined, Vector3 | undefined>;
+    readonly on: Type<On3D | null | undefined>;
     readonly visible: Type<boolean>;
     readonly shadow: Type<Shadow3D | undefined>;
     readonly renderOrder: Type<number>;

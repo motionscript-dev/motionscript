@@ -3,10 +3,10 @@
 
 import {
     evaluateParametric, framed, MOST_SCATTERED, multiply4, parseColor, resolveScatter3D, scatterLevels3D, solidOf, surfaceOf, transformMatrix4, upIn,
-    type BufferGeometry3D, type Geometry3D, type Material3D, type MaterialParts3D, type Matrix4, type Quaternion, type ScatterMask3D, type ScatterOp3D, type ScatterPlan3D, type Scene3DOp, type SurfaceMesh,
+    type BufferGeometry3D, type Geometry3D, type Material3D, type MaterialParts3D, type Matrix4, type Meshes3D, type Quaternion, type ScatterMask3D, type ScatterOp3D, type ScatterPlan3D, type Scene3DOp, type Solid, type SurfaceMesh,
 } from "@motionscript/core";
 import type { ModelFile } from "./gltf";
-import { poseModel } from "./model";
+import { modelGeometry, poseModel } from "./model";
 import { place, type CopySet, type Footprint, type MaskPicture, type MaskReading, type NearTo, type Scattered } from "./scatter";
 import { namesHave, partNames } from "./solids";
 
@@ -389,4 +389,20 @@ export function stand(table: ScatterTable, slot: string, op: ScatterOp3D, parent
 export function meshIn(g: Geometry3D | null): BufferGeometry3D | null {
     if (g?.type === "parametric") return evaluateParametric(g);
     return g?.type === "buffer" ? g : null;
+}
+
+/** The triangles things stand on and by, out of what a host has of solids and models. */
+export function hostMeshes(solid: (s: Solid) => Geometry3D | null, model: (src: string) => ModelFile | null): Meshes3D {
+    return {
+        geometry(g, parts) {
+            if (g.type === "solid") return meshIn(solid(parts ? solidOf(g).faced() : solidOf(g)));
+            if (g.type !== "modelGeometry") return meshIn(g);
+            const file = model(g.src);
+            return file && modelGeometry(file, g.node);
+        },
+        model(src) {
+            const file = model(src);
+            return file && modelMeshes(file).map((m) => m.mesh);
+        },
+    };
 }
