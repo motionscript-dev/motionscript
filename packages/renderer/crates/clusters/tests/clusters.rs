@@ -201,22 +201,41 @@ fn a_mesh_is_known_by_its_corners() {
     assert_ne!(key(&Mesh { uvs: &[], ..m.mesh() }), of);
 }
 
-/// A flat plate whose normals alone ripple: no place is off however few triangles are left.
-#[test]
-fn a_ripple_in_the_light_stays_while_it_shows() {
+/// Triangles a view `far` off draws of a flat plate of 51,200, whose vertices have what `with` says of their place on it.
+fn of_a_plate(far: f32, with: impl Fn(&mut Made, f32)) -> usize {
     let side = 161u32;
-    let at = |i: u32| ((i % side) as f32 / 160.0 - 0.5, (i / side) as f32 / 160.0 - 0.5);
-    let positions: Vec<[f32; 3]> = (0..side * side).map(at).map(|(x, y)| [x, y, 0.0]).collect();
-    let rippled = |turn: f32| -> Vec<[f32; 3]> { (0..side * side).map(at).map(|(x, _)| (turn * (x * 60.0).sin()).sin_cos()).map(|(s, c)| [s, 0.0, c]).collect() };
-    let indices: Vec<u32> = (0..side - 1).flat_map(|j| (0..side - 1).map(move |i| j * side + i)).flat_map(|v| [v, v + 1, v + side, v + side, v + 1, v + side + 1]).collect();
-    let drawn = |turn: f32, far: f32| {
-        let normals = rippled(turn);
-        let c = build(&Mesh { positions: &positions, normals: &normals, uvs: &[], indices: &indices }, 1);
-        cut(&c, Eye { at: [0.0, 0.0, far], scale: 1500.0 }, 0.25).iter().map(|i| c.clusters[*i as usize].triangles as usize).sum::<usize>()
+    let mut m = Made::default();
+    for (x, y) in (0..side * side).map(|i| ((i % side) as f32 / 160.0 - 0.5, (i / side) as f32 / 160.0 - 0.5)) {
+        m.positions.push([x, y, 0.0]);
+        m.normals.push([0.0, 0.0, 1.0]);
+        with(&mut m, x);
+    }
+    m.indices = (0..side - 1).flat_map(|j| (0..side - 1).map(move |i| j * side + i)).flat_map(|v| [v, v + 1, v + side, v + side, v + 1, v + side + 1]).collect();
+    let c = build(&m.mesh(), 1);
+    cut(&c, Eye { at: [0.0, 0.0, far], scale: 1500.0 }, 0.25).iter().map(|i| c.clusters[*i as usize].triangles as usize).sum()
+}
+
+/// No place is off however few triangles are left, but the light, the colour or a picture on it would be.
+#[test]
+fn what_a_flat_plate_shows_stays_while_it_is_seen() {
+    let ripple = |turn: f32| move |m: &mut Made, x: f32| {
+        let (s, c) = (turn * (x * 60.0).sin()).sin_cos();
+        *m.normals.last_mut().unwrap() = [s, 0.0, c];
     };
-    let all = indices.len() / 3;
-    assert!(drawn(0.0, 2.0) < all / 20);
-    assert!(drawn(0.3, 2.0) > all / 4, "{} of {all}", drawn(0.3, 2.0));
-    // A ripple is a sixth of a pixel wide from here.
-    assert!(drawn(0.3, 1000.0) < all / 20, "{}", drawn(0.3, 1000.0));
+    let stripes = |m: &mut Made, x: f32| m.colors.push([0.5 + 0.5 * (x * 60.0).sin(), 0.2, 0.2]);
+    let picture = |by: f32| move |m: &mut Made, x: f32| {
+        let y = m.positions.last().unwrap()[1];
+        m.uvs.push([x * 3.0 + y + by * (x * 60.0).sin(), y]);
+    };
+    let (all, few) = (51_200, 2_500);
+    assert!(of_a_plate(2.0, ripple(0.0)) < few);
+    assert!(of_a_plate(2.0, picture(0.0)) < few);
+    for (name, near, far) in [
+        ("light", of_a_plate(2.0, ripple(0.3)), of_a_plate(1000.0, ripple(0.3))),
+        ("colour", of_a_plate(2.0, stripes), of_a_plate(1000.0, stripes)),
+    ] {
+        assert!(near > all / 4 && far < few, "{name}: {near}, {far}");
+    }
+    let (near, far) = (of_a_plate(2.0, picture(0.03)), of_a_plate(1000.0, picture(0.03)));
+    assert!(near > few && far < few, "a picture: {near}, {far}");
 }

@@ -101,18 +101,18 @@ impl Session {
     }
 }
 
-/// The mesh, as four blobs that have to stay until `finish`: positions, normals, UVs and indices. Normals and UVs may be
-/// empty.
+/// The mesh, as five blobs that have to stay until `finish`: positions, normals, UVs, colours and indices. All but the first and last
+/// may be empty.
 ///
 /// # Safety
-/// All four are blobs of this module.
+/// All five are blobs of this module.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn cluster_start(positions: *const Vec<u32>, normals: *const Vec<u32>, uvs: *const Vec<u32>, indices: *const Vec<u32>) -> *mut Session {
+pub unsafe extern "C" fn cluster_start(positions: *const Vec<u32>, normals: *const Vec<u32>, uvs: *const Vec<u32>, colors: *const Vec<u32>, indices: *const Vec<u32>) -> *mut Session {
     unsafe fn list<T: Plain>(b: *const Vec<u32>) -> &'static [T] {
         let b: &'static Vec<u32> = unsafe { &*b };
         unsafe { std::slice::from_raw_parts(b.as_ptr() as *const T, b.len() * 4 / size_of::<T>()) }
     }
-    let mesh = unsafe { Mesh { positions: list(positions), normals: list(normals), uvs: list(uvs), indices: list(indices) } };
+    let mesh = unsafe { Mesh { positions: list(positions), normals: list(normals), uvs: list(uvs), colors: list(colors), indices: list(indices) } };
     let mut s = Session { plan: Plan::new(mesh, 1), edges: Vec::new(), shared: Vec::new(), parts: Vec::new(), packed: Vec::new(), done: [0; 2] };
     s.round();
     Box::into_raw(Box::new(s))
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn cluster_tiles(s: *const Session) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cluster_raw(s: *const Session, i: usize) -> *mut Vec<u32> {
     let r = unsafe { &*s }.plan.raw(i);
-    Out::default().list(&r.points).list(&r.normals).list(&r.uvs).list(&r.names).list(&r.tris).list(&r.tops).list(&r.samples).done()
+    Out::default().list(&r.points).list(&r.normals).list(&r.uvs).list(&r.colors).list(&r.names).list(&r.tris).list(&r.tops).list(&r.samples).done()
 }
 
 /// Takes the edge of tile `i`.
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn cluster_finish(s: *mut Session) {
 pub unsafe extern "C" fn cluster_open(raw: *mut Vec<u32>) -> *mut Tile {
     let raw = unsafe { Box::from_raw(raw) };
     let mut r = In(&raw);
-    let r = Raw { points: r.list(), normals: r.list(), uvs: r.list(), names: r.list(), tris: r.list(), tops: r.list(), samples: r.list() };
+    let r = Raw { points: r.list(), normals: r.list(), uvs: r.list(), colors: r.list(), names: r.list(), tris: r.list(), tops: r.list(), samples: r.list() };
     drop(raw);
     Box::into_raw(Box::new(Tile::open(r)))
 }

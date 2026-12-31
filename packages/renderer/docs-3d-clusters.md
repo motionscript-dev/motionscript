@@ -1,9 +1,9 @@
 # Mesh clusters
 
 A mesh of many triangles, split into clusters of 64 at every level of detail, so that a view draws each part of it as fine as its pixels
-show. It is a prototype: `crates/clusters` makes them, `renderer/clusters.rs` and `shaders/clusters.wgsl` draw them, and it is off unless
-`MS_CLUSTERS` says how many pixels of error a picture may have (an environment variable natively, `globalThis.MS_CLUSTERS` in a page, read
-when the renderer starts). 0.25 is the value to use.
+show. `crates/clusters` makes them, `renderer/clusters.rs` and `shaders/clusters.wgsl` draw them. It comes on by itself where a mesh is large or drawn
+many times, with an error of 0.25 pixels, and an author has nothing to set. For tests `MS_CLUSTERS` is another error, or 0 to draw every mesh whole (an environment
+variable natively, `globalThis.MS_CLUSTERS` in a page, read when the renderer starts).
 
 ## Against its limits
 
@@ -37,7 +37,11 @@ author's. An error is a distance to the original, asked at 64 of its points per 
 It is also no less than `TURN` (0.3) times the side of a triangle times the root of how far its normal is turned from the original's at those
 points, by root mean square. A flattened ripple is seen in the light before its height is. In the light a triangle of four pixels may be
 turned by about 2.5 degrees, and one of less than a pixel by any angle, as all of it is one colour there. Counting the side alone, and not the area, looked the same close by and drew
-1,000 statues in 5.2 ms. Where a corner has several normals, as on a hard edge or a mesh without smooth ones, only the distance counts. An unlit material gets the same clusters.
+1,000 statues in 5.2 ms. A colour in the vertices counts as the normal does. And how far a picture would slide on the surface, as its uvs say, counts as a distance:
+it costs a statue with uvs 3% more triangles, and the hard case, whose uvs are cut everywhere, up to twice as many.
+
+Where a corner has several normals, colours or uvs, as on a hard edge, that one isn't asked, but such an edge only loses corners along itself. A material
+gets the same clusters whatever it reads.
 
 A cluster is drawn when what it was made with is fine enough and its parent isn't:
 
@@ -66,9 +70,9 @@ renderer's own file has none of it.
 pipeline that compiles. A scene that holds still and could be drawn by clusters is drawn again when a preview becomes exact, and when its clusters
 come. Where the shader for drawing by clusters isn't compiled yet, a preview goes on drawing whole as well. Natively they are built in the frame that wants them, on six threads, and every frame is exact.
 
-**Which meshes** (`worth_clusters`): of 10,000 triangles or more, with 2 million or more in all its copies, that stays as it is. An exact frame may not
+**Which meshes** (`worth_clusters`): of 20,000 triangles or more (the processor takes as long to pick for one copy as the card to draw that many), with 2 million or more in all its copies, that stays as it is. An exact frame may not
 ask what was drawn before it, so there it takes the kinds that never change, solids and model files, or 16 copies and 16 million triangles of any mesh. A
-preview also takes a mesh that is the first its node draws, or has stayed for 30 frames; one a component fills anew every frame is never asked for.
+preview also takes a mesh that has stayed for 30 frames; one a component fills anew every frame is never asked for.
 
 ## How they are drawn
 
@@ -82,7 +86,7 @@ preview also takes a mesh that is the first its node draws, or has stayed for 30
   the device takes, the mesh is drawn whole.
 
 Drawn whole as before: small meshes and few copies, as above; blended, skinned or bending ones, parts with materials of their own, scattered copies,
-a surface with `fn vertex`, folds, heights, mirrors, and every shadow map.
+a surface with `fn vertex`, folds, heights, mirrors, a material lit facet by facet (`flat`), and every shadow map.
 
 ## What it gives
 
@@ -129,7 +133,7 @@ Tests: `crates/clusters/tests` (no cracks, the same bytes on any number of threa
     cargo run --release -p ms-clusters --example quality -- hard 0 0.25
     cargo run --release -p ms-clusters --example dump -- land 10000000 <folder> && node scripts/clusters-wasm.mjs <folder> 6
 
-With the switch off, the bench's 43 pictures are as before.
+Of the bench's 43 pictures only `b2` (statues) changes by it, and `b1` (land) at its two larger sizes. With `MS_CLUSTERS` 0 all are as before.
 
 ## Tried and dropped
 

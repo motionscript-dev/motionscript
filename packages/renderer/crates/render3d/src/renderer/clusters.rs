@@ -9,8 +9,8 @@ use super::*;
 use draws::Placed;
 use ms_clusters::pack::{CHUNK, Head, SLACK};
 
-/// Below as many triangles a mesh is drawn as it is.
-const LEAST: u32 = 10_000;
+/// Below as many triangles a mesh is drawn as it is: picking takes a processor as long for each copy as a card does to draw this many.
+const LEAST: u32 = 20_000;
 /// Nor where all its copies together are fewer: what they save is less than what picking costs.
 const MANY: u64 = 2_000_000;
 /// An exact frame waits for them. So many copies and triangles are worth it even for a mesh the next frame may not have again.
@@ -67,7 +67,10 @@ pub struct WantedClusters {
 
 impl WantedClusters {
     fn mesh(m: &MeshData) -> ms_clusters::Mesh<'_> {
-        ms_clusters::Mesh { positions: &m.positions, normals: &m.normals, uvs: if m.uvs.len() == m.positions.len() { &m.uvs } else { &[] }, indices: m.indices.as_deref().unwrap_or(&[]) }
+        fn all<'a, T>(m: &MeshData, list: &'a [T]) -> &'a [T] {
+            if list.len() == m.positions.len() { list } else { &[] }
+        }
+        ms_clusters::Mesh { positions: &m.positions, normals: &m.normals, uvs: all(m, &m.uvs), colors: all(m, m.colors.as_deref().unwrap_or(&[])), indices: m.indices.as_deref().unwrap_or(&[]) }
     }
 }
 
@@ -233,7 +236,7 @@ impl Renderer3D {
     /// Whether `it` is drawn in a way that is content with any of its mesh's levels, in any order.
     fn fits_clusters(&self, it: &Item, users: &[Option<UserDraw>]) -> bool {
         let p = &it.pipe;
-        (it.mesh.is_none() && it.field.is_none() && it.indirect.is_none() && it.folds.is_none() && it.mirror.is_none())
+        (it.mesh.is_none() && it.field.is_none() && it.indirect.is_none() && it.folds.is_none() && it.mirror.is_none() && !it.flat)
             && (p.shape == MESH_SHAPE && !p.lines && !p.background && !p.moved && p.blend == 0 && p.depth_write && p.depth_test)
             && it.range == (0, self.geoms[&it.geom].count)
             && it.user.is_none_or(|u| users[u].as_ref().is_some_and(|d| !d.program.uses(user_programs::HAS_VERTEX)))
@@ -248,7 +251,7 @@ impl Renderer3D {
     fn worth_clusters(&self, it: &Item) -> bool {
         let g = &self.geoms[&it.geom];
         let drawn = (g.count / 3) as u64 * it.instances as u64;
-        let stays = if self.shared.exact.get() { g.stays == Stays::Always || it.instances >= EXACT.0 && drawn >= EXACT.1 } else { g.stays != Stays::Unknown || self.frame_no - g.made >= STAYED };
+        let stays = if self.shared.exact.get() { g.stays || it.instances >= EXACT.0 && drawn >= EXACT.1 } else { g.stays || self.frame_no - g.made >= STAYED };
         stays && !self.clusters.never.contains(&it.geom)
     }
 

@@ -44,10 +44,10 @@ pub(super) struct GpuGeom {
     /// `inner` has the first two.
     pub(super) measured: bool,
     pub(super) used: u64,
-    /// The frame it is from, its def as it is, and what is expected of it.
+    /// The frame it is from, its def as it is, and whether it never changes.
     pub(super) made: u64,
     pub(super) def: Option<u32>,
-    pub(super) stays: Stays,
+    pub(super) stays: bool,
     /// Why there is nothing in it, or not all of it.
     pub(super) flaw: Option<String>,
     pub(super) deform: Option<DeformSource>,
@@ -443,7 +443,7 @@ impl Renderer3D {
             used: self.frame_no,
             made: self.frame_no,
             def: None,
-            stays: if let GeometryDesc::Buffer(b) = desc { b.stays } else { Stays::Unknown },
+            stays: matches!(desc, GeometryDesc::Buffer(b) if b.stays),
             flaw: built.flaw.clone(),
             // Points are copied into quads, so their vertices are no longer the geometry's.
             deform: match desc {

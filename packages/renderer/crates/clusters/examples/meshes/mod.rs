@@ -8,15 +8,16 @@ pub struct Made {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
+    pub colors: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
 }
 
 impl Made {
     pub fn mesh(&self) -> Mesh<'_> {
-        Mesh { positions: &self.positions, normals: &self.normals, uvs: &self.uvs, indices: &self.indices }
+        Mesh { positions: &self.positions, normals: &self.normals, uvs: &self.uvs, colors: &self.colors, indices: &self.indices }
     }
     pub fn bytes(&self) -> usize {
-        self.positions.len() * 12 + self.normals.len() * 12 + self.uvs.len() * 8 + self.indices.len() * 4
+        self.positions.len() * 12 + self.normals.len() * 12 + self.uvs.len() * 8 + self.colors.len() * 12 + self.indices.len() * 4
     }
     /// A sheet of `w` by `h` faces, its normals from the surface itself.
     fn sheet(&mut self, w: usize, h: usize, uvs: bool, f: &dyn Fn(f64, f64) -> [f64; 3]) {

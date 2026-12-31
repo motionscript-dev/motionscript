@@ -1,7 +1,7 @@
 //! One piece of the mesh, made on one core from nothing but itself and the places on its edge that others have too.
 
 use crate::groups::Links;
-use crate::reduce::{Corners, MANY, Reducer, Sample};
+use crate::reduce::{Corners, MANY, Reducer, Sample, tint};
 use crate::split::{At, split};
 use crate::{Cluster, Group, NONE, TRIANGLES};
 
@@ -11,6 +11,8 @@ pub struct Raw {
     pub points: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
+    /// `reduce::tint`.
+    pub colors: Vec<u32>,
     pub names: Vec<u32>,
     pub tris: Vec<[u32; 3]>,
     /// What earlier tiles left, whose triangles these are. None in the first round.
@@ -146,7 +148,7 @@ impl Tile {
                     let place = self.place[first as usize];
                     self.place[v] = place;
                     let mut o = last[place as usize];
-                    while o != NO && !(raw.normals.get(o as usize) == raw.normals.get(v) && raw.uvs.get(o as usize) == raw.uvs.get(v)) {
+                    while o != NO && !(raw.normals.get(o as usize) == raw.normals.get(v) && raw.uvs.get(o as usize) == raw.uvs.get(v) && raw.colors.get(o as usize) == raw.colors.get(v)) {
                         o = before[o as usize];
                     }
                     if o != NO {
@@ -226,7 +228,7 @@ impl Tile {
                 // Full clusters come of it, or as good as.
                 let most = (old.len() / 2).div_ceil(TRIANGLES) * TRIANGLES;
                 new.clear();
-                let corners = Corners { points: &self.raw.points, normals: &self.raw.normals, place: &self.place };
+                let corners = Corners { points: &self.raw.points, normals: &self.raw.normals, uvs: &self.raw.uvs, colors: &self.raw.colors, place: &self.place };
                 let floor = g.iter().map(|m| self.live[*m as usize].top.error).fold(0.0, f32::max);
                 let error = if most < old.len() {
                     reducer.reduce(&corners, &old, &old_samples, most / TRIANGLES * SAMPLES, floor, |p| owner[p as usize] == MANY || held[p as usize], most, force, &mut new)
@@ -509,6 +511,9 @@ impl Raw {
         }
         if !mesh.uvs.is_empty() {
             self.uvs = names.iter().map(|v| mesh.uvs[*v as usize]).collect();
+        }
+        if !mesh.colors.is_empty() {
+            self.colors = names.iter().map(|v| tint(mesh.colors[*v as usize])).collect();
         }
         self.names = names;
     }

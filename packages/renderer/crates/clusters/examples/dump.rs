@@ -22,6 +22,7 @@ fn main() {
     put(f, "positions", &m.positions);
     put(f, "normals", &m.normals);
     put(f, "uvs", &m.uvs);
+    put(f, "colors", &m.colors);
     put(f, "indices", &m.indices);
     put(f, "packed", &ms_clusters::pack::pack(&m.mesh(), &c));
 }

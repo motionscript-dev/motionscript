@@ -24,12 +24,13 @@ pub const TRIANGLES: usize = 64;
 /// No group: the mesh itself has no error, and what is left at the end has no parent.
 pub const NONE: u32 = u32::MAX;
 
-/// Corners as the mesh has them. Normals and UVs may be missing.
+/// Corners as the mesh has them. Normals, UVs and colours may be missing.
 #[derive(Clone, Copy, Default)]
 pub struct Mesh<'a> {
     pub positions: &'a [[f32; 3]],
     pub normals: &'a [[f32; 3]],
     pub uvs: &'a [[f32; 2]],
+    pub colors: &'a [[f32; 3]],
     pub indices: &'a [u32],
 }
 

@@ -60,6 +60,8 @@ pub(super) struct Item {
     pub(super) through: bool,
     /// Something an outline goes around.
     pub(super) solid: bool,
+    /// Each of its triangles is lit as a facet.
+    pub(super) flat: bool,
 }
 
 pub(super) struct ShadowCaster {
@@ -389,6 +391,7 @@ impl Renderer3D {
                 closed: false,
                 through: false,
                 solid: false,
+                flat: false,
             });
         }
 
@@ -651,6 +654,7 @@ impl Renderer3D {
                         closed,
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
+                        flat: flags & F_FLAT != 0,
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
                     stats.draws += 1;

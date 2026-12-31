@@ -534,14 +534,14 @@ fn wanted_features() -> wgpu::Features {
     shaders
 }
 
-/// How large an error of a mesh's clusters may be in pixels, from `MS_CLUSTERS`: natively in the environment, in a page of its globals.
-/// Without it no mesh is drawn by its clusters.
+/// How large an error of a mesh's clusters may be in pixels. For tests `MS_CLUSTERS` says another, or 0 to draw every mesh whole:
+/// natively in the environment, in a page of its globals.
 fn cluster_pixels() -> Option<f32> {
     #[cfg(target_arch = "wasm32")]
-    let said = js_sys::Reflect::get(&js_sys::global(), &"MS_CLUSTERS".into()).ok()?.as_f64()? as f32;
+    let said = js_sys::Reflect::get(&js_sys::global(), &"MS_CLUSTERS".into()).ok().and_then(|v| v.as_f64()).map(|v| v as f32);
     #[cfg(not(target_arch = "wasm32"))]
-    let said = std::env::var("MS_CLUSTERS").ok()?.parse::<f32>().ok()?;
-    (said > 0.0).then_some(said)
+    let said = std::env::var("MS_CLUSTERS").ok().and_then(|v| v.parse::<f32>().ok());
+    Some(said.unwrap_or(0.25)).filter(|p| *p > 0.0)
 }
 
 async fn shared_device() -> Result<SharedDevice, String> {

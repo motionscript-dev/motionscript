@@ -21,7 +21,7 @@ const take = (x, b) => {
 if (isMainThread) {
     const [folder, workers = '6', rounds = '3'] = process.argv.slice(2);
     const wasm = await WebAssembly.compile(readFileSync(fileURLToPath(new URL('../target/wasm32-unknown-unknown/release/ms_model.wasm', import.meta.url))));
-    const mesh = ['positions', 'normals', 'uvs', 'indices'].map((n) => { const b = readFileSync(`${folder}/${n}.bin`); return new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); });
+    const mesh = ['positions', 'normals', 'uvs', 'colors', 'indices'].map((n) => { const b = readFileSync(`${folder}/${n}.bin`); return new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); });
     const pool = await Promise.all(Array.from({ length: +workers }, () => new Promise((done) => { const w = new Worker(new URL(import.meta.url), { workerData: wasm }); w.once('message', () => done(w)); })));
     let best;
     for (let r = 0; r < +rounds; r++) {
@@ -61,7 +61,7 @@ if (isMainThread) {
         if (!best || all < best.all) best = { all, laps: laps.map(([n, t], i) => `${n} ${(t - (i ? laps[i - 1][1] : t0)).toFixed(0)}`), memory: memory(x).byteLength / 1e6 };
         if (Buffer.compare(Buffer.from(memory(x), at, words * 4), readFileSync(`${folder}/packed.bin`))) throw new Error("it is not what the native build makes");
     }
-    console.log(`${mesh[3].length / 3} triangles, ${workers} workers on ${cpus()[0].model.trim()}: ${(best.all / 1000).toFixed(2)} s, the same bytes as native; ${best.laps.join(', ')} ms; ${best.memory.toFixed(0)} MB held here`);
+    console.log(`${mesh[4].length / 3} triangles, ${workers} workers on ${cpus()[0].model.trim()}: ${(best.all / 1000).toFixed(2)} s, the same bytes as native; ${best.laps.join(', ')} ms; ${best.memory.toFixed(0)} MB held here`);
     process.exit(0);
 } else {
     const x = (await WebAssembly.instantiate(workerData)).exports, open = new Map();

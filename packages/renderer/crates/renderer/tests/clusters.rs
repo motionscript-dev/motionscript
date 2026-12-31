@@ -76,7 +76,7 @@ fn ball() -> BufferDesc {
             indices.extend([name(i, j), name(i, j + 1), name(i + 1, j + 1), name(i, j), name(i + 1, j + 1), name(i + 1, j)]);
         }
     }
-    BufferDesc { positions: places.iter().flat_map(|p| p.to_array()).collect(), indices: Some(indices), compute_normals: true, stays: Stays::Always, ..Default::default() }
+    BufferDesc { positions: places.iter().flat_map(|p| p.to_array()).collect(), indices: Some(indices), compute_normals: true, stays: true, ..Default::default() }
 }
 
 /// From close by to far off, turned, stretched and mirrored.
@@ -170,7 +170,7 @@ fn a_frame_hangs_on_its_view_alone() {
 
 /// What a worker sends back.
 fn made(w: &ms_render3d::WantedClusters) -> Vec<u32> {
-    let m = ms_clusters::Mesh { positions: &w.mesh.positions, normals: &w.mesh.normals, uvs: &w.mesh.uvs, indices: w.mesh.indices.as_ref().unwrap() };
+    let m = ms_clusters::Mesh { positions: &w.mesh.positions, normals: &w.mesh.normals, uvs: &w.mesh.uvs, colors: w.mesh.colors.as_deref().unwrap_or(&[]), indices: w.mesh.indices.as_ref().unwrap() };
     assert_eq!(ms_clusters::pack::key(&m), w.key);
     ms_clusters::pack::pack(&m, &ms_clusters::build(&m, 6))
 }

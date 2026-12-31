@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClusterCache, type ClusterMesh, type ClusterRenderer, Clusters3D, ClusterWorkers } from "../clusters";
 
 const list = (words: number) => new Uint32Array(words);
-const mesh = (key: string): ClusterMesh => ({ key, lists: () => [new Float32Array(9), new Float32Array(9), new Float32Array(6), new Uint32Array(3)] });
+const mesh = (key: string): ClusterMesh => ({ key, lists: () => [new Float32Array(9), new Float32Array(9), new Float32Array(6), new Float32Array(), new Uint32Array(3)] });
 
 describe("ClusterCache", () => {
     it("builds a mesh once however often it is asked for, and lets go of the oldest", async () => {
@@ -47,8 +47,8 @@ describe("Clusters3D", () => {
             wanted_clusters3d: () => {
                 const key = wanted.pop();
                 if (key === undefined) return undefined;
-                const [p, n, u, i] = mesh(key).lists();
-                return { key: () => key, positions: () => p, normals: () => n, uvs: () => u, indices: () => i, free: () => { freed++; } };
+                const [p, n, u, c, i] = mesh(key).lists();
+                return { key: () => key, positions: () => p, normals: () => n, uvs: () => u, colors: () => c, indices: () => i, free: () => { freed++; } };
             },
             awaits_clusters3d: () => exact && had.size < keys.length,
             put_clusters3d: (key, l) => { had.set(key, l); },

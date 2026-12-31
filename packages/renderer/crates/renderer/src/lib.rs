@@ -140,6 +140,9 @@ mod api {
         pub fn uvs(&self) -> js_sys::Float32Array {
             js_sys::Float32Array::from(self.0.mesh.uvs.as_flattened())
         }
+        pub fn colors(&self) -> js_sys::Float32Array {
+            js_sys::Float32Array::from(self.0.mesh.colors.as_deref().unwrap_or(&[]).as_flattened())
+        }
         pub fn indices(&self) -> js_sys::Uint32Array {
             js_sys::Uint32Array::from(self.0.mesh.indices.as_deref().unwrap_or(&[]))
         }

@@ -67,18 +67,8 @@ pub struct BufferDesc {
     pub joints: Vec<u32>,
     pub weights: Vec<f32>,
     pub morphs: Vec<MorphDesc>,
-    pub stays: Stays,
-}
-
-/// Whether the frames after this one are expected to draw the same mesh.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Stays {
-    #[default]
-    Unknown,
-    /// It is the first one its node draws there.
-    First,
-    /// A model file's or a solid's.
-    Always,
+    /// It is of a kind that never changes: a model file's or a solid's.
+    pub stays: bool,
 }
 
 /// What a morph target adds, empty where it adds nothing.
@@ -964,7 +954,7 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             if flags & 128 != 0 {
                 b.parts = r.list(|r| Ok(Group { start: r.u()?, count: r.u()?, part: r.text()? }))?;
             }
-            b.stays = if flags & 256 != 0 { Stays::Always } else if flags & 512 != 0 { Stays::First } else { Stays::Unknown };
+            b.stays = flags & 256 != 0;
             GeometryDesc::Buffer(b)
         }
         14 => {

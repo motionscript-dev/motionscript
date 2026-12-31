@@ -4,7 +4,7 @@
 use crate::{Cluster, Clusters, Mesh, NONE};
 
 /// Goes up when what `pack` writes changes, or what the builder makes of a mesh.
-const FORM: u32 = 0x4d43_0001;
+const FORM: u32 = 0x4d43_0002;
 /// How many clusters one workgroup looks at (`clusters.wgsl`).
 pub const CHUNK: usize = 64;
 /// Whoever picks leaves out what the card would, less what rounding may make of it.
@@ -130,6 +130,10 @@ pub fn key(mesh: &Mesh) -> u64 {
     take(&mut mesh.positions.iter().flatten().map(|v| v.to_bits()));
     take(&mut mesh.normals.iter().flatten().map(|v| v.to_bits()));
     take(&mut mesh.uvs.iter().flatten().map(|v| v.to_bits()));
+    // Left out where there are none, lest they and UVs were taken for each other.
+    if !mesh.colors.is_empty() {
+        take(&mut std::iter::once(NONE).chain(mesh.colors.iter().flatten().map(|v| v.to_bits())));
+    }
     take(&mut mesh.indices.iter().copied());
     lanes.iter().fold(0, |h, l| { let h = turn(h, *l); h ^ h >> 32 })
 }

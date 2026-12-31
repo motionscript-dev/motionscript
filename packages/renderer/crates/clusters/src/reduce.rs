@@ -78,6 +78,8 @@ impl Quadric {
 pub struct Corners<'a> {
     pub points: &'a [[f32; 3]],
     pub normals: &'a [[f32; 3]],
+    pub uvs: &'a [[f32; 2]],
+    pub colors: &'a [u32],
     pub place: &'a [u32],
 }
 
@@ -89,8 +91,49 @@ pub struct Sample {
     pub p: [f32; 3],
     /// The place it is near.
     pub at: u32,
-    /// The normal it had, or 0 where it had several.
-    pub normal: u32,
+    pub shown: Shown,
+}
+
+/// What is seen at a point besides where it is: each only where all vertices there agree on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+pub struct Shown {
+    /// `folded`, or 0.
+    normal: u32,
+    /// `tint`, or 0.
+    color: u32,
+    /// Or not a number.
+    uv: [f32; 2],
+}
+
+impl Default for Shown {
+    fn default() -> Shown {
+        Shown { normal: 0, color: 0, uv: [f32::NAN; 2] }
+    }
+}
+
+impl Shown {
+    fn meet(&mut self, o: Shown) {
+        if self.normal != o.normal {
+            self.normal = 0;
+        }
+        if self.color != o.color {
+            self.color = 0;
+        }
+        if self.uv != o.uv {
+            self.uv = [f32::NAN; 2];
+        }
+    }
+}
+
+/// A colour in light as eyes have it: the root of each channel in eight bits, with a mark on top that says there is one.
+pub fn tint(c: V3) -> u32 {
+    let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0).sqrt() * 255.0 + 0.5) as u32);
+    1 << 24 | b << 16 | g << 8 | r
+}
+
+fn tinted(c: u32) -> V3 {
+    [c, c >> 8, c >> 16].map(|v| (v & 255) as f32 / 255.0)
 }
 
 /// In 16 bits a side of the octahedron it is on, never 0.
@@ -124,6 +167,8 @@ pub struct Reducer {
     place_of: Vec<u16>,
     name: Vec<u32>,
     normal: Vec<V3>,
+    uv: Vec<[f32; 2]>,
+    color: Vec<V3>,
     /// Per vertex of the group, its place, and where it went this round.
     at: Vec<u16>,
     goes: Vec<u16>,
@@ -131,8 +176,7 @@ pub struct Reducer {
     p: Vec<V3>,
     /// As the tile has it.
     point: Vec<V3>,
-    /// Where all its vertices agree on one, `folded`.
-    shown: Vec<u32>,
+    shown: Vec<Shown>,
     kind: Vec<u8>,
     inside: Vec<bool>,
     line: Vec<[u16; 2]>,
@@ -206,6 +250,7 @@ impl Reducer {
     /// The group in numbers of its own, from its middle and in units of its size.
     fn take(&mut self, c: &Corners, tris: &[[u32; 3]]) -> (V3, f32) {
         (self.name.clear(), self.at.clear(), self.place.clear(), self.tris.clear(), self.normal.clear(), self.p.clear(), self.point.clear(), self.shown.clear());
+        (self.uv.clear(), self.color.clear());
         for t in tris {
             let t = t.map(|v| {
                 let n = &mut self.vertex_of[v as usize];
@@ -213,8 +258,11 @@ impl Reducer {
                     *n = self.name.len() as u16;
                     self.name.push(v);
                     let normal = c.normals.get(v as usize).copied().unwrap_or_default();
-                    let shown = if normal == [0.0; 3] { 0 } else { folded(normal) };
+                    let color = c.colors.get(v as usize).copied().unwrap_or_default();
+                    let shown = Shown { normal: if normal == [0.0; 3] { 0 } else { folded(normal) }, color, uv: c.uvs.get(v as usize).copied().unwrap_or([f32::NAN; 2]) };
                     self.normal.push(normal);
+                    self.uv.push(shown.uv);
+                    self.color.push(tinted(color));
                     let place = c.place[v as usize];
                     let n = &mut self.place_of[place as usize];
                     if *n == NO {
@@ -223,8 +271,8 @@ impl Reducer {
                         self.p.push(c.points[v as usize]);
                         self.point.push(c.points[v as usize]);
                         self.shown.push(shown);
-                    } else if self.shown[*n as usize] != shown {
-                        self.shown[*n as usize] = 0;
+                    } else {
+                        self.shown[*n as usize].meet(shown);
                     }
                     self.at.push(*n);
                 }
@@ -414,7 +462,8 @@ impl Reducer {
                     continue;
                 }
                 let turn = sub(self.normal[t[k] as usize], self.normal[t[l] as usize]);
-                let turn = SHADE * dot(turn, turn);
+                let tone = sub(self.color[t[k] as usize], self.color[t[l] as usize]);
+                let turn = SHADE * (dot(turn, turn) + dot(tone, tone));
                 let (pa, pb) = (self.p[a as usize], self.p[b as usize]);
                 let far = sub(pa, pb);
                 let far = dot(far, far);
@@ -586,11 +635,11 @@ impl Reducer {
         self.holds.clear();
         let gone = (0..self.p.len()).filter(|i| self.went[*i] as usize != *i).map(|i| (self.p[i], i as u16, self.point[i], self.shown[i]));
         let by = 1.0 / size;
-        let before = samples.iter().map(|s| (sub(s.p, middle).map(|v| v * by), self.place_of[s.at as usize], s.p, s.normal));
+        let before = samples.iter().map(|s| (sub(s.p, middle).map(|v| v * by), self.place_of[s.at as usize], s.p, s.shown));
         // Only the farthest counts, so what is nearer than another needn't be looked at closely.
         let mut most = floor * by * floor * by;
-        let (mut turned, mut asked) = (0.0f32, 0u32);
-        for (p, at, own, normal) in before.chain(gone) {
+        let (mut turned, mut slid) = ((0.0f32, 0u32), (0.0f32, 0u32));
+        for (p, at, own, shown) in before.chain(gone) {
             let (mut far, mut tri, mut at) = self.near(p, self.went[at as usize], most);
             if far > most {
                 if self.holds.is_empty() {
@@ -611,13 +660,23 @@ impl Reducer {
                 }
                 most = most.max(far);
             }
-            if normal != 0 {
+            if shown != Shown::default() {
                 let t = self.tris[tri as usize];
-                let (n, wide) = shown(p, t.map(|v| self.p[self.at[v as usize] as usize]), t.map(|v| self.normal[v as usize]));
-                turned += (2.0 - 2.0 * dot(n, unfolded(normal))).max(0.0) * wide * wide;
-                asked += 1;
+                let on = On::new(p, t.map(|v| self.p[self.at[v as usize] as usize]));
+                if shown.normal != 0 {
+                    let n = unit(on.mix(t.map(|v| self.normal[v as usize])));
+                    turned.0 += (2.0 - 2.0 * dot(n, unfolded(shown.normal))).max(0.0) * on.wide * on.wide;
+                }
+                if shown.color != 0 {
+                    let off = sub(on.mix(t.map(|v| self.color[v as usize])), tinted(shown.color));
+                    turned.0 += dot(off, off) * on.wide * on.wide;
+                }
+                turned.1 += (shown.normal != 0 || shown.color != 0) as u32;
+                if !shown.uv[0].is_nan() {
+                    slid = (slid.0 + on.slid(t.map(|v| self.uv[v as usize]), shown.uv), slid.1 + 1);
+                }
             }
-            found.push((far, tri, Sample { p: own, at: self.place[at as usize], normal }));
+            found.push((far, tri, Sample { p: own, at: self.place[at as usize], shown }));
         }
         if found.len() > room {
             let worst = room / 4;
@@ -653,8 +712,8 @@ impl Reducer {
         }
         self.found = found;
         // Always more than below it, by what rounding can't undo: a view that takes this one has to leave those.
-        let turned = TURN * (turned / asked.max(1) as f32).sqrt().sqrt();
-        (most.sqrt().max(turned) * size).max(floor * 1.001)
+        let mean = |(sum, of): (f32, u32)| (sum / of.max(1) as f32).sqrt();
+        (most.sqrt().max(TURN * mean(turned).sqrt()).max(mean(slid)) * size).max(floor * 1.001)
     }
 
     /// The samples kept that are nearest to a triangle of what was left.
@@ -706,14 +765,43 @@ fn around([a, b, c]: [V3; 3]) -> [f32; 4] {
     [m[0], m[1], m[2], r.sqrt() * 1.000_01]
 }
 
-/// The normal a triangle shows at `p`, and how large it is.
-fn shown(p: V3, [a, b, c]: [V3; 3], [na, nb, nc]: [V3; 3]) -> (V3, f32) {
-    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
-    let (d00, d01, d11, d20, d21) = (dot(ab, ab), dot(ab, ac), dot(ac, ac), dot(ap, ab), dot(ap, ac));
-    let all = (d00 * d11 - d01 * d01).max(f32::MIN_POSITIVE);
-    let v = ((d11 * d20 - d01 * d21) / all).clamp(0.0, 1.0);
-    let w = ((d00 * d21 - d01 * d20) / all).clamp(0.0, 1.0 - v);
-    (unit([0, 1, 2].map(|k| na[k] * (1.0 - v - w) + nb[k] * v + nc[k] * w)), all.sqrt())
+/// Where on a triangle a point is.
+struct On {
+    /// Its share of the second corner and of the third.
+    v: f32,
+    w: f32,
+    sides: [V3; 2],
+    /// Twice how large the triangle is.
+    wide: f32,
+}
+
+impl On {
+    fn new(p: V3, [a, b, c]: [V3; 3]) -> On {
+        let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+        let (d00, d01, d11, d20, d21) = (dot(ab, ab), dot(ab, ac), dot(ac, ac), dot(ap, ab), dot(ap, ac));
+        let all = (d00 * d11 - d01 * d01).max(f32::MIN_POSITIVE);
+        let v = ((d11 * d20 - d01 * d21) / all).clamp(0.0, 1.0);
+        let w = ((d00 * d21 - d01 * d20) / all).clamp(0.0, 1.0 - v);
+        On { v, w, sides: [ab, ac], wide: all.sqrt() }
+    }
+
+    fn mix(&self, [a, b, c]: [V3; 3]) -> V3 {
+        [0, 1, 2].map(|k| a[k] * (1.0 - self.v - self.w) + b[k] * self.v + c[k] * self.w)
+    }
+
+    /// How far a picture that lay with `uv` here has slid, squared.
+    fn slid(&self, [a, b, c]: [[f32; 2]; 3], uv: [f32; 2]) -> f32 {
+        let (ab, ac) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
+        let off = [0, 1].map(|k| uv[k] - a[k] - ab[k] * self.v - ac[k] * self.w);
+        let all = ab[0] * ac[1] - ab[1] * ac[0];
+        // No picture can be told apart where all of it is one point or line. Nor can it slide farther than off the triangle.
+        if all.abs() < 1e-12 {
+            return 0.0;
+        }
+        let (v, w) = ((off[0] * ac[1] - off[1] * ac[0]) / all, (ab[0] * off[1] - ab[1] * off[0]) / all);
+        let by = [0, 1, 2].map(|k| self.sides[0][k] * v + self.sides[1][k] * w);
+        dot(by, by).min(self.wide)
+    }
 }
 
 /// Squared distance.
