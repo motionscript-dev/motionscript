@@ -4,6 +4,8 @@ import type { ProjectDocument } from '@motionscript/core';
 import { NativeRenderer } from '@motionscript/renderer-native';
 import { createServerEngine, prepareModel3D } from '../index.js';
 
+process.env.MS_CLUSTERS = '0.25';
+
 /** Meshes the last picture drew by their clusters. */
 let clustered = 0;
 const CLUSTERED = 29;

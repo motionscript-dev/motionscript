@@ -1,9 +1,10 @@
 # Mesh clusters
 
 A mesh of many triangles, split into clusters of 64 at every level of detail, so that a view draws each part of it as fine as its pixels
-show. `crates/clusters` makes them, `renderer/clusters.rs` and `shaders/clusters.wgsl` draw them. It comes on by itself where a mesh is large or drawn
-many times, with an error of 0.25 pixels, and an author has nothing to set. For tests `MS_CLUSTERS` is another error, or 0 to draw every mesh whole (an environment
-variable natively, `globalThis.MS_CLUSTERS` in a page, read when the renderer starts).
+show. `crates/clusters` makes them, `renderer/clusters.rs` and `shaders/clusters.wgsl` draw them. **It is off for now**: `CLUSTER_PIXELS` in
+`crates/renderer/src/gpu.rs` is 0, and 0.25 turns it on where a mesh is large or drawn many times. An author has nothing to set. For tests
+`MS_CLUSTERS` is another error in pixels, or 0 to draw every mesh whole (an environment variable natively, `globalThis.MS_CLUSTERS` in a page, read
+when the renderer starts). Everything below is about it being on.
 
 ## Against its limits
 
@@ -20,7 +21,7 @@ A Ryzen 7 9700X with an RTX 5070 Ti, other programs open, Chrome at 1920x1080.
 - three.js takes 37.4 s on one core for that land and 6.3 s in tiles on six. One WASM worker takes 13.7 s.
 - The bytes are the same natively, as WASM, and on any number of threads.
 - 1.08x is 138 MB of clusters and the vertices they share, beside a mesh of 240 MB, in place of the mesh's own indices. With those kept as
-  well it is 1.58x. Nothing is written to disk yet: that is the size of what would be.
+  well it is 1.58x.
 - Building holds 800 MB for the 10 million in the module that hands out the work, beside what each worker holds.
 
 ## How they are made

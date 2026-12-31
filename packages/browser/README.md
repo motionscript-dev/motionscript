@@ -43,7 +43,8 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   model.
 - **Models**: `prepareModel3D(file)` saves in a `.glb` what its large meshes are drawn
   by (levels of detail, made in workers), so that it is ready as soon as it is loaded.
-  Call it once when a file is imported.
+  Call it once when a file is imported. Drawing by them is
+  still off (the renderer's `docs-3d-clusters.md`).
 - **Concat**: `concatVideoSegments` joins separately encoded MP4 (or WebM)
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
   `exportVideo({ frames: { start, end } })` (or `session.export({ frames })`):

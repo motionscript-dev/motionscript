@@ -341,8 +341,6 @@ Model3D({ src: 'robot.glb', position: [0, 0, 0], scale: 0.5 })
 
 Only glTF 2.0 loads, as `.glb` or as `.gltf` with its files beside it. Any other format is an issue that names the file and draws nothing: convert an OBJ or an FBX to `.glb` first. A file that fails to load (a wrong path, bytes that are not glTF) logs an error naming it and is reported with the frame.
 
-A model of millions of triangles is drawn only as fine as its pixels show. A host that imports such files can call `prepareModel3D(bytes)` from `@motionscript/browser` or `@motionscript/server` once and keep what it gives back: the same `.glb` with that worked out in it, which shows up to three times sooner.
-
 What is read:
 
 * **Meshes**: triangles, strips, fans, lines and points; vertex colours; quantized and sparse data; `EXT_mesh_gpu_instancing`.
