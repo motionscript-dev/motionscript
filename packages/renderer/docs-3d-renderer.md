@@ -86,6 +86,10 @@ Every scene then goes through the same passes, in linear light until the last.
   the whole opaque list is drawn over an empty canvas instead. A new kind of
   draw belongs in that rule. Copies in an instanced draw aren't compared for
   shared sides.
+- **The same frame twice may differ by a rounding step** on some GPUs. The commands and every byte sent are the same, but an NVIDIA GeForce RTX 5070 Ti
+  (driver 610.88, Chrome) rounds what is blended into 4 samples now one way, now the other: a few values of a picture are off by 1/255 where snow or
+  glass blends over a scene. A bare WebGPU page does the same without any of this renderer; without blending, with one sample, or on an AMD RDNA 2 GPU of the same
+  machine all frames are equal. So compare pictures from a GPU with a tolerance, and look for a cause here only where they differ by more.
 - **Depth comes before light** (`r3d-depth-first`, `Renderer3D::draw_first`): the vertices of the opaque scene are drawn once more without a
   fragment stage, before the first scene pass, which then shades only what is in front. The place is `@invariant`, the samples are the
   scene's and equal depth passes, so the picture is the same to the bit. What may leave out some of what it covers (`Look::firm`: a
