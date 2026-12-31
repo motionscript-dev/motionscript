@@ -1,4 +1,3 @@
-import { nearestWord } from "@/util/nearest-word";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { BufferGeometry3D, Geometry3D } from "./geometry";
 import { shape, Solid } from "./solid/solid";
@@ -10,7 +9,7 @@ import type {
 import type { GpuBufferRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialBasics3D, MaterialOptions3D, SurfaceOver3D, VolumeMaterial3D } from "./material";
 import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
-import { BESIDE_FILL, isBesideFill, MOVED_FROM_MESH, SURFACE_OVER } from "./material-table";
+import { BESIDE_FILL, isBesideFill, MOVED_FROM_MESH, SURFACE_OVER, writeInstead3D } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
 import type { ScatteredThing3D, ScatterOp3D, ScatterOptions3D, ScatterStance3D, ScatterThing3D } from "./scatter";
@@ -213,8 +212,7 @@ function guess(key: string, takes: ReadonlySet<string>, mesh: boolean): string {
     if (!known) guesses.set(takes, (known = new Map()));
     let out = known.get(key);
     if (out === undefined) {
-        const near = nearestWord(key, mesh ? [...MESH_KEYS, ...BESIDE_FILL, ...takes] : [...takes]);
-        known.set(key, (out = near === undefined ? "check its spelling." : `did you mean \`${near}\`?`));
+        known.set(key, (out = writeInstead3D(key, mesh ? [...MESH_KEYS, ...BESIDE_FILL, ...takes] : takes, "check its spelling.")));
     }
     return out;
 }

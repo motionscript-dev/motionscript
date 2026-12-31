@@ -1,4 +1,4 @@
-import { didYouMean } from "@/util/nearest-word";
+import { didYouMean, nearestWord } from "@/util/nearest-word";
 import type { PropertyEditor } from "@/attributes/properties/decorator";
 import type { Brushed3D, Coat3D, Film3D, Glass3D, MaterialBasics3D, MaterialCommon3D, MaterialMaps3D, MaterialOptions3D, Material3D, Mirror3D, Relief3D, Sheen3D, Subsurface3D, SurfaceOver3D } from "./material";
 
@@ -131,6 +131,9 @@ const MOVED: Readonly<Record<string, string | null>> = {
     roughnessMap: "maps.roughness",
     metalnessMap: "maps.metalness",
     emissionMap: "maps.emission",
+    emissiveMap: "maps.emission",
+    bumpMap: "maps.height",
+    bumpScale: "relief.height",
     displacementMap: "maps.height",
     displacementScale: "relief.height",
     displacementBias: "relief.level",
@@ -180,6 +183,11 @@ const SAID_DIFFERENTLY: Readonly<Record<string, string>> = {
     subsurfaceColor: "it is `subsurface: { color }`",
     subsurfaceRadius: "it is `subsurface: { radius }`",
     specularColor: "the colour of a metal's reflections is its `fill`",
+    emissive: "the light it gives off is `emission`",
+    emissiveIntensity: "it is `emissionStrength`",
+    side: "it is `faces`: \"front\", \"back\" or \"both\"",
+    flatShading: "it is `flat: true`",
+    blending: "it is `blend`: \"additive\", \"multiply\" and so on",
 };
 
 /** `a.b` as an author writes it. */
@@ -201,7 +209,32 @@ export const MOVED_FROM_MESH: Readonly<Record<string, string>> = {
     vertexColors: "a mesh that has colours of its own is drawn in them, so leave it out.",
     override: "it is now `parts`, by the same names.",
     ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a mesh answers light is its `lighting`: `Lighting.unlit()`, `Lighting.toon({ ramp })` or `Lighting.shader(SOURCE)`."])),
+    ...Object.fromEntries(["shininess", "specular", "specularIntensity", "specularColor", "emissive", "emissiveIntensity", "side", "flatShading", "blending"].map((key) => [key, `${SAID_DIFFERENTLY[key]}.`])),
 };
+
+const SHADOW = "it is `shadow`: true or false, and on a mesh `{ cast, receive }` too.";
+/** What other engines call something that isn't a material's: our word for it, and what to write. */
+const OTHER_NAMES: Readonly<Record<string, readonly [ours: string, write: string]>> = {
+    castShadow: ["shadow", SHADOW],
+    receiveShadow: ["shadow", SHADOW],
+    skyColor: ["sky", "it is `sky`."],
+    groundColor: ["ground", "it is `ground`."],
+    decay: ["intensity", "light fades with distance as real light does, so leave it out."],
+    focalLength: ["lens", "it is `lens`, in millimetres."],
+    filmGauge: ["sensor", "it is `sensor`, in millimetres."],
+    aperture: ["fStop", "it is `fStop`: 1.4 blurs a lot, 16 hardly anything."],
+    focusDistance: ["focus", "it is `focus`: a distance in metres, or a point."],
+};
+
+/** What to write for `key`, a name something in 3D that has the `words` doesn't have, or `orElse`. */
+export function writeInstead3D(key: string, words: Iterable<string>, orElse: string): string {
+    const own = new Set(words);
+    if (own.has("roughness") && own.has("material") && Object.hasOwn(MOVED_FROM_MESH, key)) return MOVED_FROM_MESH[key];
+    const other = Object.hasOwn(OTHER_NAMES, key) ? OTHER_NAMES[key] : undefined;
+    if (other && own.has(other[0])) return other[1];
+    const near = nearestWord(key, own);
+    return near === undefined ? orElse : `did you mean \`${near}\`?`;
+}
 
 /** Everything of a material that a mesh also takes beside its `fill`, as if it stood in its `material`: all but `visible`, which is the mesh's own. */
 export const BESIDE_FILL: ReadonlySet<string> = new Set([...GROUP_NAMES, ...Object.keys(OWN_FIELDS), ...Object.keys(COMMON_FIELDS).filter((key) => key !== "visible" && key !== "opacity")]);
@@ -244,11 +277,11 @@ export function unknownOfKind(material: Material3D, issue: (at: string, message:
 
 /** Kinds of material other engines have, with what to write instead. */
 export const MOVED_KINDS: Readonly<Record<string, string>> = {
-    basic: "write `Mat.lit({ shading: \"unlit\", … })`",
+    basic: "write `Mat.lit({ lighting: Lighting.unlit(), … })`",
     standard: "write `Mat.lit({ … })`",
     physical: "write `Mat.lit({ … })`, whose `coat`, `sheen`, `glass`, `brushed` and `film` are what it had",
     phong: "write `Mat.lit({ … })`; a tight highlight is a low `roughness`",
     lambert: "write `Mat.lit({ roughness: 1, … })`",
-    toon: "write `Mat.lit({ shading: \"toon\", … })`",
+    toon: "write `Mat.lit({ lighting: Lighting.toon({ ramp }), … })`",
     matcap: "write `Mat.shader(…)`, whose `fn shade` returns the picture's colour for `in.normal`",
 };

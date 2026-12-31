@@ -145,6 +145,7 @@ describe("resolveLitMaterial3D", () => {
 
     it("names a kind there is no more", () => {
         expect(materialKindIssue3D("physical")).toMatch(/^There is no "physical" material: write `Mat\.lit/);
+        expect(materialKindIssue3D("basic")).toContain("lighting: Lighting.unlit()");
         expect(materialKindIssue3D("wood")).toMatch(/the kinds are "lit", "normal"/);
         expect(materialKindIssue3D(undefined)).toBeUndefined();
         expect(movedOption("sparkle")).toBeUndefined();
