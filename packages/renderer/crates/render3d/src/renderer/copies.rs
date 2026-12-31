@@ -249,7 +249,7 @@ impl Renderer3D {
     pub(super) fn take_sets(&mut self, scene: &mut Scene) {
         for (id, set) in scene.copy_sets.drain(..) {
             let CopySetDesc { data, cells, bounds } = set;
-            let picked = self.shared.cluster_pixels.is_some();
+            let picked = self.shared.cluster_pixels.is_some() && self.shared.clusters_for_all;
             let usage = if picked { wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE } else { wgpu::BufferUsages::VERTEX };
             let buf = init_buffer(&self.device, &self.queue, "r3d-copies", bytemuck::cast_slice(&data), usage);
             let stands: Vec<Vec4> = data.chunks_exact(12).filter(|_| picked).map(|c| Vec4::new(c[0], c[1], c[2], c[3])).collect();

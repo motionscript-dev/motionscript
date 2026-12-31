@@ -9,6 +9,8 @@ export interface ModelGeometry extends BufferGeometry3D {
     /** Four joints a vertex, and their weights. */
     skin?: { joints: Uint16Array; weights: Float32Array };
     morphs?: { position?: Float32Array; normal?: Float32Array }[];
+    /** Its file has the clusters of its large meshes (`CLUSTERS`), so it is drawn by them. */
+    prepared?: boolean;
 }
 
 export interface ModelPrimitive {
@@ -312,6 +314,7 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
     // Copied, or they held on to all of the file.
     const clusters = ((json.extensions?.[CLUSTERS]?.meshes ?? []) as Json[]).filter((m) => typeof m.key === "string" && views[m.bufferView])
         .map(({ key, bufferView }): KeptClusters => ({ key, list: new Uint32Array(views[bufferView].slice().buffer, 0, views[bufferView].length >> 2) }));
+    if (clusters.length > 0) for (const { geometry } of meshes.flatMap((m) => m.primitives)) geometry.prepared = true;
     return { nodes, order, meshes, skins, clips, materials, unread, ...(clusters.length > 0 && { clusters }) };
 }
 

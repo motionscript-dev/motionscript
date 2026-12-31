@@ -50,6 +50,7 @@ pub(super) struct GpuGeom {
     pub(super) made: u64,
     pub(super) def: Option<u32>,
     pub(super) stays: bool,
+    pub(super) prepared: bool,
     /// A line is drawn whole: its width, its joins and its caps are its shape.
     pub(super) line: bool,
     /// Why there is nothing in it, or not all of it.
@@ -397,7 +398,7 @@ impl Renderer3D {
         }
         g.inner.take().iter().for_each(wgpu::Buffer::destroy);
         let is_box = bounds.is_some_and(|around| v.is_box_in(around));
-        let g = GpuGeom { bounds, middle: middle(bounds), closed: None, is_box, area: v.area(), bulges, measured: false, used: self.frame_no, made: self.frame_no, def: Some(id), stays: b.stays, ..g };
+        let g = GpuGeom { bounds, middle: middle(bounds), closed: None, is_box, area: v.area(), bulges, measured: false, used: self.frame_no, made: self.frame_no, def: Some(id), stays: b.stays, prepared: b.prepared, ..g };
         self.geoms.insert(key, g);
     }
 
@@ -472,6 +473,7 @@ impl Renderer3D {
             made: self.frame_no,
             def: None,
             stays: matches!(desc, GeometryDesc::Buffer(b) if b.stays),
+            prepared: matches!(desc, GeometryDesc::Buffer(b) if b.prepared),
             line: false,
             flaw,
             band,

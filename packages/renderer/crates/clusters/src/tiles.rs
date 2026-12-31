@@ -8,6 +8,8 @@ use crate::{Mesh, TRIANGLES, each};
 /// Triangles to a tile, about.
 const SIZE: usize = 1 << 17;
 const CHUNK: usize = 1 << 18;
+/// A few steps of a float as large as the mesh reaches.
+const NEAR: f32 = 1.0 / (1 << 20) as f32;
 const CELLS: f64 = (1 << 18) as f64;
 
 /// Which triangles are in which tile.
@@ -16,6 +18,8 @@ pub struct Tiling {
     /// Per run of triangles, those of each tile.
     chunks: Vec<Vec<Vec<u32>>>,
     pub tiles: usize,
+    /// How far apart two places may be that rounding alone keeps from being one.
+    pub near: f32,
 }
 
 impl Tiling {
@@ -57,6 +61,7 @@ pub fn tiling(mesh: &Mesh, threads: usize) -> Tiling {
     // Cells as near to cubes as can be.
     let wide = [0, 1, 2].map(|k| (hi[k] - lo[k]).max(0.0) as f64);
     let most = wide.into_iter().fold(0.0, f64::max).max(1e-30);
+    let near = lo.iter().chain(&hi).fold(0.0, |m: f32, v| m.max(v.abs())) * NEAR;
     let (mut few, mut many) = (1.0f64, CELLS);
     for _ in 0..40 {
         let n = (few + many) * 0.5;
@@ -93,7 +98,7 @@ pub fn tiling(mesh: &Mesh, threads: usize) -> Tiling {
         }
         of
     });
-    Tiling { chunks, tiles }
+    Tiling { chunks, tiles, near }
 }
 
 /// Cuts a box of cells until each part holds a tile or can't be cut.
@@ -134,16 +139,24 @@ fn pieces(count: &[u32], n: [usize; 3], b: [[usize; 2]; 3], all: usize, wide: [f
     pieces(count, n, r, all - left, wide, out, tiles);
 }
 
-/// Per tile, which of its `edge()` other tiles have too.
-pub fn shared(edges: &[Vec<[u32; 3]>]) -> Vec<Vec<bool>> {
-    if edges.len() == 1 {
-        return vec![vec![false; edges[0].len()]];
-    }
+/// Per tile, which of its `edge()` other tiles have too, or are the other side of a seam that is closed but for rounding: each side would
+/// be thinned its own way, which opens it.
+pub fn shared(edges: &[Vec<[u32; 3]>], near: f32) -> Vec<Vec<bool>> {
     let mut all: Vec<([u32; 3], u32, u32)> = edges.iter().enumerate().flat_map(|(t, e)| e.iter().enumerate().map(move |(i, p)| (*p, t as u32, i as u32))).collect();
     all.sort_unstable();
     let mut out: Vec<Vec<bool>> = edges.iter().map(|e| vec![false; e.len()]).collect();
     for same in all.chunk_by(|a, b| a.0 == b.0).filter(|s| s.len() > 1) {
         same.iter().for_each(|(_, t, i)| out[*t as usize][*i as usize] = true);
+    }
+    // Along a line that is askew to what meshes are laid out by, so that few others are as far.
+    let mut along: Vec<(f32, [f32; 3], u32)> = all.iter().enumerate().map(|(n, (p, ..))| (p.map(f32::from_bits), n as u32)).map(|(p, n)| (p[0] * 0.36 + p[1] * 0.48 + p[2] * 0.8, p, n)).collect();
+    along.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    for (i, (far, p, n)) in along.iter().enumerate() {
+        for (_, q, m) in along[i + 1..].iter().take(64).take_while(|o| o.0 - far <= near * 2.0) {
+            if p != q && (0..3).all(|k| (p[k] - q[k]).abs() <= near) {
+                [n, m].iter().map(|n| all[**n as usize]).for_each(|(_, t, i)| out[t as usize][i as usize] = true);
+            }
+        }
     }
     out
 }

@@ -244,8 +244,6 @@ export class WgpuBackend {
     shaders!: UserShaders;
     private pipelines3d!: Pipelines3D;
     private clusters3d!: Clusters3D;
-    /** What is drawn is an export's: a frame waits for all it is drawn with at last, where a preview shows a large mesh whole. */
-    exact = false;
     private effectPrograms!: EffectPrograms;
     private stopped = false;
     /** Has what is going to be drawn in 3D compiled ahead of it. */
@@ -1088,7 +1086,6 @@ export class WgpuBackend {
      * something, and this settles once it is worth syncing and preparing again.
      */
     prepare(): Promise<void> | null {
-        this.clusters3d.begin(this.exact);
         let whole = this.r.prepare();
         if (!whole) {
             const wanted = this.r.wanted_images();

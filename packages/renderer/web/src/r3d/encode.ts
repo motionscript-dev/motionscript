@@ -215,9 +215,9 @@ function shortOf(b: BufferGeometry3D): (keyof typeof EACH)[] {
 /** `lit`: its normals are worked out where it has none. `stays`: it is of a kind that never changes, a model file's or a solid's. */
 function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true, stays = false): void {
     const n = Math.floor(b.position.length / 3);
-    const { skin, morphs } = b as ModelGeometry;
+    const { skin, morphs, prepared } = b as ModelGeometry;
     const flags = (b.normal ? 1 : 0) | (b.uv ? 2 : 0) | (b.color ? 4 : 0) | (b.index ? 8 : 0)
-        | (lit && !b.normal ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0) | (stays ? 256 : 0);
+        | (lit && !b.normal ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0) | (stays ? 256 : 0) | (prepared ? 512 : 0);
     w.u(BUFFER);
     w.u(flags);
     w.u(n);

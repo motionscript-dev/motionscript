@@ -2,10 +2,15 @@
 
 A mesh of many triangles, split into clusters of 64 at every level of detail, so that a view draws each part of it as fine as its pixels
 show. `crates/clusters` makes them, `renderer/clusters.rs`,
-`renderer/crowd.rs`, `shaders/stands.wgsl` and `shaders/clusters.wgsl` draw them. **It is off for now**: `CLUSTER_PIXELS` in
-`crates/renderer/src/gpu.rs` is 0, and 0.25 turns it on where a mesh is large or drawn many times. An author has nothing to set. For tests
-`MS_CLUSTERS` is another error in pixels, or 0 to draw every mesh whole (an environment variable natively, `globalThis.MS_CLUSTERS` in a page, read
-when the renderer starts). Everything below is about it being on.
+`renderer/crowd.rs`, `shaders/stands.wgsl` and `shaders/clusters.wgsl` draw them.
+
+**On by itself for a prepared model file**: one that `prepareModel3D` saved the clusters in, where a mesh of it has 2 million triangles or more in all its
+copies. Any other mesh is drawn whole, however large: building clusters while the first frame waits costs seconds, and whether a frame had them
+may not hang on when they are ready. So what a frame looks like hangs on the document and its files alone.
+
+`MS_CLUSTERS` overrides it (an environment variable natively, `globalThis.MS_CLUSTERS` in a page, read when the renderer starts): 0 draws every mesh
+whole, and a number is the error in pixels (0.25 unless said) for every large mesh, prepared or not, whose clusters a frame then waits for. What is said
+below about solids, components' meshes and scattered copies is about that.
 
 ## Against its limits
 
@@ -31,6 +36,8 @@ A Ryzen 7 9700X with an RTX 5070 Ti, other programs open, Chrome at 1920x1080.
 2. In a tile, triangles are split into clusters of at most 64, near each other and facing alike.
 3. About 16 neighbouring clusters (24 at most) are a group. Its triangles are halved, its outer edges locked, and split into clusters again.
    Four levels on, tiles are cut anew elsewhere, so that no edge stays locked for good. It ends with one group, or where nothing more can go.
+   A seam whose two sides differ by rounding alone, as an exporter may leave one, does stay (`shared` in `tiles.rs`): each side would lose
+   other corners, and the background shows through between them.
 4. A group keeps a sphere around all it was made from, and an error no smaller than theirs.
 
 Simplifying moves a corner onto a neighbour's, never to a new place: every level uses the mesh's own vertices, and uvs and normals stay the
@@ -57,7 +64,7 @@ the camera and the picture's size alone: no fades, nothing remembered from the f
 `crates/clusters` is in the modeler's file (`ms_model.wasm`), which a page loads for them in a worker and nowhere else. It adds 45 KB gzip there; the
 renderer's own file has none of it.
 
-- `Renderer3D` finds a mesh worth it and has no clusters of it: it draws the mesh whole and puts it on a list (`wanted_clusters`), once.
+- `Renderer3D` finds a mesh worth it and has no clusters of it: it puts the mesh on a list (`wanted_clusters`), once, and the frame is none to show (`awaits_clusters`).
 - After a frame is prepared, `Clusters3D` (`web/src/r3d/clusters.ts`) copies the mesh out and asks the page's cache by the mesh's content
   (`pack::key`), so the same mesh in another player or after an edit elsewhere is not built again.
 - One worker holds the mesh and hands its tiles to up to six more, started once there is more than one tile. Meshes go one after the other. The workers go
@@ -68,20 +75,17 @@ renderer's own file has none of it.
   call when a file is imported (`web/src/r3d/model-file.ts`). They are found by the mesh's key, so a mesh that was edited since has none in the file and gets new ones, as
   after a change of the builder (`FORM` is in the key). A list that says what can't be is refused (`Head::read`), and its mesh is drawn whole. It has
   each primitive with normals and no joints or morphs of 20,000 triangles or more; not a node's primitives taken as one (`Geo.model`).
-- Such lists stay in the page's memory while the file is loaded, beside the cache's. A preview then draws by clusters from its first frame. A native renderer is told
+- Such lists stay in the page's memory while the file is loaded, beside the cache's. A native renderer is told
   of them before scenes are sent (`keep_clusters3d`) and reads them where they lie; the stream of a native export has none, so its replay makes them.
 - The cache keeps 256 MB of lists, least recently used first out, or one larger than that. On the card they are as large again.
 
-**A preview** draws a mesh whole until its clusters are there; then the next frame is drawn by them. At 0.25 pixels that is no jump, as below.
+**Every frame waits**, a preview's as an export's: `prepare()` gives a promise, as it does for a pipeline that compiles. So a preview, a scrub back and an
+export show the same. Natively missing clusters are built in the frame that wants them, on six threads. A prepared file has them, so its frame waits for nothing but the
+load. Its pipelines are compiled ahead as those of a whole mesh are (kind 6 in `web/src/r3d/looks.ts`); one that was guessed wrong only compiles later.
 
-**An exact frame** (`exact` on the backend: what `setDecodePolicy` made exact, so stills and exports) waits: `prepare()` gives a promise, as it does for a
-pipeline that compiles. A scene that holds still and could be drawn by clusters is drawn again when a preview becomes exact, and when its clusters
-come. Where the shader for drawing by clusters isn't compiled yet, a preview goes on drawing whole as well. Natively they are built in the frame that wants them, on six threads, and every frame is exact.
-
-**Which meshes** (`worth_clusters`): of 20,000 triangles or more (the processor takes as long to pick for one copy as the card to draw that many), with 2 million or more in all its copies, or half a million of
-them in one part, that stays as it is. An exact frame may not
-ask what was drawn before it, so there it takes the kinds that never change, solids and model files, or 16 copies and 16 million triangles of any mesh. A
-preview also takes a mesh that has stayed for 30 frames; one a component fills anew every frame is never asked for.
+**Which meshes** (`many`, `worth_clusters`): of 20,000 triangles or more (the processor takes as long to pick for one copy as the card to draw that many), with 2 million or more in all its copies, or half a million of
+them in one part, that came with their clusters (`BufferDesc.prepared`) and aren't scattered. With `MS_CLUSTERS` also solids and any model file, which never change, scattered
+copies, and 16 copies and 16 million triangles of any mesh. A frame may not ask what was drawn before it, so a mesh that a component fills can't be told from one it will fill anew.
 
 ## How they are drawn
 
@@ -127,7 +131,7 @@ The picture picks twice where a pass before the wide view draws it too.
   longest edge for this. In a storm near copies are drawn almost whole, and where that is more than a buffer holds, all of them are.
 
 Drawn whole as before: small meshes and few copies, as above; lines (`GpuGeom.line`), whose width, joins and caps are their shape; a mesh of a scene that is sent
-anew as its vertices alone (`GeometryDesc::Moved`), as one that moves would need new clusters each frame, until it has stood still for a while in a preview; blended, skinned or bending ones, scattered solids and grass, which have simpler versions of their own, `fn vertex` that says no `reach`, the surface of a
+anew as its vertices alone (`GeometryDesc::Moved`), as one that moves would need new clusters each frame; blended, skinned or bending ones, scattered solids and grass, which have simpler versions of their own, `fn vertex` that says no `reach`, the surface of a
 planar mirror, a material lit facet by facet (`flat`), and outlines.
 
 ## What it gives
@@ -144,14 +148,26 @@ PSNR is against the whole mesh drawn at four times the size and shrunk: far off,
 truth than the mesh itself, which flickers with triangles smaller than a pixel. Close by (50 statues, 10 million triangles) the mesh has 38.3 dB in 1.93 ms, clusters 38.1 in 1.50;
 by distance alone they had 37.1, with ripples in the marble visibly flattened.
 
-**A model file with its clusters** takes about 16 bytes more for a triangle, 0.6 of its size, and its first frame natively, all of the load in it:
+**One prepared model**, with shadows and indirect light at 1920x1080, ms: the graphics card's time on the RTX 5070 Ti, and the whole frame on a processor's own graphics.
 
-| | File | First frame, made then | Saved |
-|---|---|---|---|
-| 2 million triangles | 53 to 84 MiB | 1.52 s | 0.77 s |
-| 8 million triangles | 214 to 336 MiB | 4.02 s | 1.51 s |
+| | RTX, whole | Clusters | Integrated, whole | Clusters | Memory for clusters |
+|---|---|---|---|---|---|
+| 2 million triangles | 1.88 | 0.85 | 119 | 63 | 55 MiB |
+| 4 million | 2.84 | 0.89 | 186 | 59 | 94 MiB |
+| 8 million | 4.64 | 0.90 | | | 219 MiB |
 
-Preparing them took 1.0 and 3.1 s.
+Under 2 million there is little to gain, and without shadows and indirect light 1 million loses, so that is where it begins.
+
+**Its first frame**, all of the load in it, in seconds, least of several with other work on the machine, so a few tenths either way say nothing. It takes
+as long as the whole mesh does; clusters made while it waits take seconds more, which is why only a prepared file has them:
+
+| | File | Chrome, whole | Saved | Made then | Native, whole | Saved |
+|---|---|---|---|---|---|---|
+| 2 million triangles | 53 to 84 MiB | 1.2 | 1.3 | 4.1 | 1.5 | 1.7 |
+| 4 million | 107 to 168 MiB | 1.2 | 1.2 | 5.4 | 2.3 | 2.8 |
+| 8 million | 214 to 336 MiB | 1.8 | 1.8 | 9.0 | 1.9 | 1.8 |
+
+Preparing them took 2.1, 3.3 and 6.3 s then, and 1.0 and 3.1 s for 2 and 8 million on a quiet machine.
 
 **With shadows and indirect light**, which a scene has unless it says otherwise, every view counts:
 
@@ -194,7 +210,7 @@ the next, root mean square of 255:
 
 The bound is broken by up to 1.8 times, as errors are asked at points and not everywhere.
 
-Tests: `crates/clusters/tests` (no cracks, the same bytes on any number of threads, levels, cones, all that is drawn is looked at and has room),
+Tests: `crates/clusters/tests` (no cracks, nor along a seam closed but for rounding, the same bytes on any number of threads, levels, cones, all that is drawn is looked at and has room),
 `crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, light as it is written, motion blur, lines and refilled meshes whole, scattered copies, a crowd picked
 on the card against one picked by the processor, the same frame twice, who waits), and
 `packages/browser/test/clusters-3d.test.ts`, which has a page's own workers make them.
@@ -204,7 +220,7 @@ on the card against one picked by the processor, the same frame twice, who waits
     cargo run --release -p ms-clusters --example quality -- hard 0 0.25
     cargo run --release -p ms-clusters --example dump -- land 10000000 <folder> && node scripts/clusters-wasm.mjs <folder> 6
 
-Of the bench's 43 pictures only `b2` (statues) changes by it, and `b1` (land) at its two larger sizes. With `MS_CLUSTERS` 0 all are as before.
+None of the bench's 43 pictures draws a prepared model file, so none changes by itself. With `MS_CLUSTERS` 0.25 `b2` (statues) does, and `b1` (land) at its two larger sizes.
 
 ## Tried and dropped
 
@@ -236,5 +252,5 @@ In the order to take them. Size is of the work: small is a file, large is a part
 | Far trees | Separate leaves don't simplify into fewer. Needs pictures of a tree from many sides. | Memory for each kind of tree, and a level that is not a mesh | large |
 | Tiny triangles in compute | Under two pixels the card's own rasterizer wastes most of its work. Needs 64-bit atomics, which WebGPU lacks, or two passes of 32 bits, and materials read from ids. | Every material a second way | large |
 
-Known gaps besides: vertices that differ in the last bit along a seam of an imported mesh are an open edge, which stays locked. Stats and the choice of
+Known gaps besides: such a seam stays as fine as it is however far off the mesh is. Stats and the choice of
 a depth pass first still count the whole mesh.

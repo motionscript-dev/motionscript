@@ -4,8 +4,6 @@ import type { ProjectDocument } from '@motionscript/core';
 import { NativeRenderer } from '@motionscript/renderer-native';
 import { createServerEngine, prepareModel3D } from '../index.js';
 
-process.env.MS_CLUSTERS = '0.25';
-
 /** Meshes the last picture drew by their clusters. */
 let clustered = 0;
 const CLUSTERED = 29;
@@ -76,14 +74,15 @@ async function drawn(file: Uint8Array): Promise<{ bytes: Uint8Array; clustered: 
 
 const adapter = await drawn(hills()).then(() => true, (cause: Error) => (console.warn(`prepared models skipped: ${cause.message}`), false));
 
-it.skipIf(!adapter)('a model is drawn by what its file has saved, the same as without', async () => {
+it.skipIf(!adapter)('a model is drawn by what its file has saved, and whole where it has nothing', async () => {
     const file = hills(), saved = await prepareModel3D(file);
     expect(saved.length).toBeGreaterThan(file.length * 1.5);
     expect(await prepareModel3D(saved)).toBe(saved);
     const [plain, prepared] = [await drawn(file), await drawn(saved)];
-    expect(plain.clustered).toBeGreaterThan(0);
-    expect(prepared.clustered).toBe(plain.clustered);
-    expect(Buffer.from(prepared.bytes).equals(Buffer.from(plain.bytes))).toBe(true);
+    expect(plain.clustered).toBe(0);
+    expect(prepared.clustered).toBeGreaterThan(0);
+    // Another renderer finds the same.
+    expect(Buffer.from((await drawn(saved)).bytes).equals(Buffer.from(prepared.bytes))).toBe(true);
     // A list that is none is of no use, and only shows that the file's was taken.
     const list = new DataView(saved.buffer), json = JSON.parse(new TextDecoder().decode(saved.subarray(20, 20 + list.getUint32(12, true)))) as { bufferViews: { byteOffset: number }[] };
     list.setUint32(28 + list.getUint32(12, true) + json.bufferViews.at(-1)!.byteOffset, 1, true);

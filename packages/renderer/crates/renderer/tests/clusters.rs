@@ -26,14 +26,14 @@ fn gpu() -> Option<Gpu> {
 
 impl Gpu {
     fn renderer(&self, pixels: Option<f32>) -> Renderer3D {
-        self.renderer_of(pixels, false, true)
+        self.renderer_of(pixels, false)
     }
 
-    fn renderer_of(&self, pixels: Option<f32>, by_host: bool, exact: bool) -> Renderer3D {
+    fn renderer_of(&self, pixels: Option<f32>, by_host: bool) -> Renderer3D {
         let mut shared = Shared3D::new(&self.device, &self.queue, FORMAT);
         shared.cluster_pixels = pixels;
+        shared.clusters_for_all = true;
         shared.clusters_by_host = by_host;
-        shared.exact.set(exact);
         self.renderer_with(shared)
     }
 
@@ -497,6 +497,7 @@ fn clusters_that_came_with_a_file_are_taken() {
     let pictures = [Some(list.clone()), Some(vec![1; 40]), None].map(|kept| {
         let mut shared = Shared3D::new(&gpu.device, &gpu.queue, FORMAT);
         shared.cluster_pixels = Some(0.25);
+        shared.clusters_for_all = true;
         shared.clusters_by_host = false;
         if let Some(kept) = kept {
             shared.kept_clusters.borrow_mut().insert(own.key, std::rc::Rc::new(kept));
@@ -511,37 +512,60 @@ fn clusters_that_came_with_a_file_are_taken() {
 }
 
 #[test]
-fn an_exact_frame_waits_for_clusters_and_a_preview_does_not() {
+fn only_what_came_with_its_clusters_is_drawn_by_them_unasked() {
+    let Some(gpu) = gpu() else { return };
+    let none = Programs3D::new();
+    let now = |prepared: bool| {
+        let mut scene = scene(lit(), 0.3, CameraKind::Perspective);
+        scene.geometry_defs[0].1 = GeometryDesc::Buffer(BufferDesc { prepared, ..ball() });
+        scene
+    };
+    let whole = gpu.picture(&mut gpu.renderer(None), now(true), &none);
+    let by_clusters = gpu.picture(&mut gpu.renderer(Some(0.25)), now(true), &none);
+    for (prepared, expected) in [(false, &whole), (true, &by_clusters)] {
+        let mut shared = Shared3D::new(&gpu.device, &gpu.queue, FORMAT);
+        shared.cluster_pixels = Some(0.25);
+        shared.clusters_by_host = false;
+        let mut r = gpu.renderer_with(shared);
+        assert!(gpu.picture(&mut r, now(prepared), &none) == *expected);
+        assert_eq!(r.cluster_bytes() > 0, prepared);
+        // Too few of them for it to pay.
+        let mut few = now(prepared);
+        few.draws[0].instances.truncate(20);
+        gpu.picture(&mut r, few, &none);
+        assert_eq!(r.stats.clustered, 0);
+    }
+}
+
+#[test]
+fn a_frame_waits_for_clusters() {
     let Some(gpu) = gpu() else { return };
     let none = Programs3D::new();
     let now = || scene(lit(), 0.3, CameraKind::Perspective);
     let whole = gpu.picture(&mut gpu.renderer(None), now(), &none);
     let by_clusters = gpu.picture(&mut gpu.renderer(Some(0.25)), now(), &none);
     assert!(whole != by_clusters);
-    for exact in [true, false] {
-        let mut r = gpu.renderer_of(Some(0.25), true, exact);
-        let first = gpu.picture(&mut r, now(), &none);
-        assert_eq!(r.awaits_clusters(), exact);
-        assert!(first == whole);
-        let wanted = r.wanted_clusters().unwrap();
-        assert!(r.wanted_clusters().is_none(), "it is asked for once");
+    let mut r = gpu.renderer_of(Some(0.25), true);
+    gpu.picture(&mut r, now(), &none);
+    assert!(r.awaits_clusters());
+    let wanted = r.wanted_clusters().unwrap();
+    assert!(r.wanted_clusters().is_none(), "it is asked for once");
+    gpu.picture(&mut r, now(), &none);
+    assert!(r.awaits_clusters() && r.wanted_clusters().is_none());
+    let list = made(&wanted);
+    r.put_clusters(wanted.key, Some((list.len(), &mut |at| list[at].to_vec())));
+    assert!(gpu.picture(&mut r, now(), &none) == by_clusters);
+    assert!(!r.awaits_clusters());
+    // What can't be had, or is no list of clusters, is drawn whole and never waited for.
+    for list in [None, Some(vec![1u32; 40])] {
+        let mut r = gpu.renderer_of(Some(0.25), true);
         gpu.picture(&mut r, now(), &none);
-        assert!(r.awaits_clusters() == exact && r.wanted_clusters().is_none());
-        let list = made(&wanted);
-        r.put_clusters(wanted.key, Some((list.len(), &mut |at| list[at].to_vec())));
-        assert!(gpu.picture(&mut r, now(), &none) == by_clusters);
-        assert!(!r.awaits_clusters());
-        // What can't be had, or is no list of clusters, is drawn whole and never waited for.
-        for list in [None, Some(vec![1u32; 40])] {
-            let mut r = gpu.renderer_of(Some(0.25), true, exact);
-            gpu.picture(&mut r, now(), &none);
-            let wanted = r.wanted_clusters().unwrap();
-            match list {
-                Some(l) => r.put_clusters(wanted.key, Some((l.len(), &mut |at| l[at].to_vec()))),
-                None => r.put_clusters(wanted.key, None),
-            };
-            assert!(gpu.picture(&mut r, now(), &none) == whole);
-            assert!(!r.awaits_clusters() && r.wanted_clusters().is_none());
-        }
+        let wanted = r.wanted_clusters().unwrap();
+        match list {
+            Some(l) => r.put_clusters(wanted.key, Some((l.len(), &mut |at| l[at].to_vec()))),
+            None => r.put_clusters(wanted.key, None),
+        };
+        assert!(gpu.picture(&mut r, now(), &none) == whole);
+        assert!(!r.awaits_clusters() && r.wanted_clusters().is_none());
     }
 }

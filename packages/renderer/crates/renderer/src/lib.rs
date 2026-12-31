@@ -335,11 +335,6 @@ mod api {
             self.core.gpu.lacking3d()
         }
 
-        /// Whether what is drawn from now on is an export's: its frames wait for clusters where a preview draws a mesh whole.
-        pub fn set_exact3d(&mut self, exact: bool) {
-            self.core.gpu.set_exact3d(exact);
-        }
-
         /// A mesh whose clusters are to be made away from the page, and given with `put_clusters3d`. Each is told once.
         pub fn wanted_clusters3d(&mut self) -> Option<WantedClusters3D> {
             self.core.gpu.wanted_clusters3d().map(WantedClusters3D)
