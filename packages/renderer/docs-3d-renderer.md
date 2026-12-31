@@ -43,7 +43,8 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
    standard Z, each fitted to what is in it.
 3. Lights (`lights`): 16 beside the ambient ones, of which 4 cast: those whose
    author asked before a sky's sun, then the strongest (`strength`: what it gives where it is measured). `shadows` fits
-   their maps, see [Shadows](#shadows). The ground (`renderer/ground.rs`) is a draw of the frame's own, after all else is
+   their maps, see [Shadows](#shadows). Of more than 16, the lamps and spots that need no place among them, up to 240, go
+   to a grid: see [Many lamps](#many-lamps). The ground (`renderer/ground.rs`) is a draw of the frame's own, after all else is
    placed: a shadow catcher as wide as the shadows of its bodies reach, and a tenth more to each side to fade out in. Its
   level is the encoder's (`web/src/r3d/ground.ts`): 0, or under what reaches lower in the clip as its document writes it,
   before a command moves anything, so it lies still while things go through it. A scene of no clip goes by its frame.
@@ -485,6 +486,20 @@ Every scene then goes through the same passes, in linear light until the last.
   close to the ground the inner penumbra is slightly wide, and along the edge of one
   shadow inside another single pixels can be dark, or let a little light in. What is lower
   than 0.7 of a texel casts no sharp shadow.
+
+### Many lamps
+
+A scene of 16 lights or fewer has them in the frame's uniform, and its shaders know of no others. Of more (`lamps::split`):
+
+- Those that need a place there keep one: suns, skies, soft boxes, lights with a script, the strongest lamp (`main_light`),
+  lamps that ask for a shadow, and the strongest 8 of those that cast by themselves, twice as many as get a map.
+- The other lamps and spots, 240 at most, lie in the buffer of the material layers, behind those, with a grid of at most 4096
+  cells over the space they reach. A cell has a bit for each lamp that reaches it, 20 in a float; the outermost cells have no
+  end, so there is no outside. `frame.env_turn[1].w` says where it starts.
+- A lamp without a `distance` reaches to where its light, by the exposure, is 1/4096 of white, and fades out over the last fifth.
+- `PipeKey.many` turns on `MANY`, with which each loop over the lights (`shade.wgsl`, `light.wgsl`, `subsurface.wgsl`, a
+  script's) goes on with those of the point's cell, by `next_lamp` and `light_by` (`mesh/lamps.wgsl`). Air and post passes have
+  the same switch. A clip's looks say whether its scene has so many (`manyLights`), so either is compiled ahead.
 
 ### A material's pictures
 

@@ -15,6 +15,7 @@ pub(super) struct Frame<'a> {
     pub(super) standins: wgpu::BindGroup,
     pub(super) shadows: bool,
     pub(super) areas: bool,
+    pub(super) many: bool,
     /// Depth comes before light.
     pub(super) first: bool,
 }
@@ -36,6 +37,7 @@ impl Frame<'_> {
             reflections,
             shadows: self.shadows && it.pipe.shadows,
             areas: self.areas && it.pipe.areas,
+            many: self.many && it.pipe.many,
             cuts: it.pipe.cuts || how.flip,
             ..it.pipe
         };

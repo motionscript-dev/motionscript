@@ -68,10 +68,15 @@ pub(super) struct FrameU {
     pub(super) shadow_layers: [ShadowLayerU; MAX_SHADOW_LAYERS],
 }
 
+/// What the picture's light is multiplied by.
+pub(super) fn exposed(settings: &Settings) -> f32 {
+    if settings.tone == ToneMapping::None || settings.exposure <= 0.0 { 1.0 } else { settings.exposure }
+}
+
 impl FrameU {
     pub(super) fn new(settings: &Settings, eye: &Eye, lighting: &Lighting, around: Option<&environment::Surroundings>, width: u32, height: u32) -> FrameU {
         let fog = if settings.fog > 0 { Vec3::from_array(settings.fog_color.to_array().map(srgb_to_linear)) } else { Vec3::ZERO };
-        let exposed = if settings.tone == ToneMapping::None || settings.exposure <= 0.0 { 1.0 } else { settings.exposure };
+        let exposed = exposed(settings);
         FrameU {
             view: mat(eye.view),
             proj: mat(eye.proj),

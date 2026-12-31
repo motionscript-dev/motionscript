@@ -239,8 +239,19 @@ struct Inside {
 fn inside(n: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> Inside {
     let even = body_front + (1.0 - body_front) * body_tint;
     var out = Inside(vec3<f32>(0.0), frame.ambient.rgb * (even - 1.0));
-    for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
-        let light = frame.lights[i];
+    let count = u32(frame.tone.w);
+    var near = 0u;
+    if (MANY) {
+        near = lamps_near(p);
+    }
+    for (var i = 0u; i < count + u32(MANY) * NO_LIGHT; i = i + 1u) {
+        if (MANY && i >= count) {
+            i = next_lamp(near, i);
+            if (i == NO_LIGHT) {
+                break;
+            }
+        }
+        let light = light_by(i, p);
         if (for_others(light.position.w)) {
             continue;
         }
@@ -332,10 +343,22 @@ fn blurred_tilt(uv: vec2<f32>, side: u32, p: vec3<f32>, reach: f32) -> vec3<f32>
 // `light.direct` of a matt surface as a body: what comes through it too.
 fn body_matt(direct: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> vec3<f32> {
     var through = vec3<f32>(0.0);
-    for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
-        if (frame.lights[i].info.x > 1.0 && !for_others(frame.lights[i].position.w)) {
-            let incident = incident_light(frame.lights[i], p);
-            let mapped = SHADOWS && shadows_on && frame.lights[i].info.y >= 0.0;
+    let count = u32(frame.tone.w);
+    var near = 0u;
+    if (MANY) {
+        near = lamps_near(p);
+    }
+    for (var i = 0u; i < count + u32(MANY) * NO_LIGHT; i = i + 1u) {
+        if (MANY && i >= count) {
+            i = next_lamp(near, i);
+            if (i == NO_LIGHT) {
+                break;
+            }
+        }
+        let light = light_by(i, p);
+        if (light.info.x > 1.0 && !for_others(light.position.w)) {
+            let incident = incident_light(light, p);
+            let mapped = SHADOWS && shadows_on && light.info.y >= 0.0;
             let behind = 0.5 * faces_away(turned_to(incident.direction));
             if (behind > 0.0 && any(incident.color > vec3<f32>(0.0))) {
                 through = through + incident.color * behind * come_through(left_of(i, p, incident.direction, mapped, 1.0));

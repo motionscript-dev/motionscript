@@ -28,7 +28,7 @@ fn luminance(c: Vec3) -> f32 {
 }
 
 /// How bright a light is on what faces it, where its strength is measured.
-fn strength(l: &Light) -> f32 {
+pub(super) fn strength(l: &Light) -> f32 {
     luminance(l.color) / l.measured
 }
 
@@ -146,7 +146,34 @@ impl Written {
     }
 }
 
+impl LightU {
+    /// A lamp or a spot, without its shadow.
+    pub(super) fn lamp(l: &Light) -> LightU {
+        let mut u = LightU { color: v4(l.color, 0.0), ..Default::default() };
+        u.info[0] = if l.kind == LightKind::Point { 3.0 } else { 4.0 };
+        u.position = v4(l.position, 1.0);
+        u.direction = v4((l.position - l.target).normalize_or_zero(), 0.0);
+        // Nearer than its own size a lamp gets no brighter.
+        u.params = [l.distance, (l.size * l.size * 0.25).max(l.measured * 1e-6), l.angle.cos(), (l.angle * (1.0 - l.penumbra)).cos()];
+        if l.angle >= std::f32::consts::PI {
+            // No cone at all.
+            (u.params[2], u.params[3]) = (-3.0, -2.0);
+        }
+        u
+    }
+}
+
 impl Lighting {
+    /// Puts `lamps` and their grid behind the frame's material layers, and says where for `FrameU.env_turn`.
+    pub(super) fn lay(&self, lamps: &[Light], stack: &mut Vec<[f32; 4]>, exposure: f32) -> f32 {
+        if lamps.is_empty() {
+            return 0.0;
+        }
+        let at = stack.len() + 1;
+        stack.extend(lamps::grid(lamps, exposure, |l| Self::list(&self.only, l)));
+        at as f32
+    }
+
     /// A bit for each list that doesn't have the op at `op`, where `for_others` in `mesh/frame.wgsl` looks for them.
     pub(super) fn for_others(&self, op: u32) -> u32 {
         self.only.iter().enumerate().filter(|(_, only)| only.binary_search(&op).is_err()).fold(0, |all, (i, _)| all | 1 << (8 + i))
@@ -157,7 +184,8 @@ impl Lighting {
         light.only.as_ref().and_then(|l| only.iter().position(|o| o == l)).map_or(0, |i| i as u32 + 1)
     }
 
-    pub(super) fn new(scene: &Scene, written: &Written, studio: &[Light], sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
+    /// `lamps`: those taken out of the scene's lights ([`lamps::split`]).
+    pub(super) fn new(scene: &Scene, lamps: &[Light], written: &Written, studio: &[Light], sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
         let mut lights = [LightU::default(); MAX_LIGHTS];
         let ambient = scene.lights.iter().filter(|l| l.kind == LightKind::Ambient).map(|l| l.color).sum();
         let lit: Vec<&Light> = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).collect();
@@ -165,7 +193,7 @@ impl Lighting {
         if lit.len() > MAX_LIGHTS {
             let over = lit.len() - MAX_LIGHTS;
             let last = if over == 1 { "the last is".into() } else { format!("the last {over} are") };
-            issues.push(format!("a scene takes {MAX_LIGHTS} lights beside its ambient ones, and this one has {}: {last} left out", lit.len()));
+            issues.push(format!("a scene takes {MAX_LIGHTS} suns, skies, soft boxes and lights with a script, and this one has {}: {last} left out", lit.len()));
         }
         let count = lit.len().min(MAX_LIGHTS);
         let lit: Vec<&Light> = lit.into_iter().take(count).chain(studio).take(MAX_LIGHTS).collect();
@@ -185,7 +213,7 @@ impl Lighting {
         let mut layers = Vec::new();
         let mut slots = [None; MAX_LIGHTS];
         let mut taken = 0;
-        let mut without = 0;
+        let mut without = lamps.iter().filter(|l| scene.settings.shadows && l.shadow == Casts::Asked).count();
         let mut bare = Vec::new();
         for i in casting {
             let l = lit[i];
@@ -237,11 +265,12 @@ impl Lighting {
             issues.push(format!("{MAX_SHADOWS} lights of a scene can cast shadows, and {} ask to: the {without} weakest cast none: turn `shadow` off on the ones that matter least", MAX_SHADOWS + without));
         }
 
-        let only = lists(lit.iter().copied());
+        let only = lists(lit.iter().copied().chain(lamps));
         for (i, l) in lit.iter().enumerate() {
             let to_light = (l.position - l.target).normalize_or_zero();
             let mut u = LightU { color: v4(l.color, 0.0), ..Default::default() };
             match l.kind {
+                LightKind::Point | LightKind::Spot => u = LightU::lamp(l),
                 LightKind::Hemisphere => {
                     u.info[0] = 1.0;
                     u.position = v4(l.position.normalize_or_zero(), 0.0);
@@ -250,17 +279,6 @@ impl Lighting {
                 LightKind::Directional | LightKind::Studio => {
                     u.info[0] = if l.kind == LightKind::Studio { 6.0 } else { 2.0 };
                     u.position = v4(to_light, 0.0);
-                }
-                LightKind::Point | LightKind::Spot => {
-                    u.info[0] = if l.kind == LightKind::Point { 3.0 } else { 4.0 };
-                    u.position = v4(l.position, 1.0);
-                    u.direction = v4(to_light, 0.0);
-                    // Nearer than its own size a lamp gets no brighter.
-                    u.params = [l.distance, (l.size * l.size * 0.25).max(l.measured * 1e-6), l.angle.cos(), (l.angle * (1.0 - l.penumbra)).cos()];
-                    if l.angle >= std::f32::consts::PI {
-                        // No cone at all.
-                        (u.params[2], u.params[3]) = (-3.0, -2.0);
-                    }
                 }
                 LightKind::Area => {
                     // RectAreaLight: centre and half extents (world space).

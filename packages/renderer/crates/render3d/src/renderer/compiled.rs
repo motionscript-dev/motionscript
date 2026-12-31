@@ -45,7 +45,7 @@ impl Program {
                 _ => 3,
             },
             Program::Indirect(_) => 4,
-            Program::User(_, Stage::Sky | Stage::Post) => 3,
+            Program::User(_, Stage::Sky | Stage::Post(_)) => 3,
             Program::Over(_) | Program::User(_, Stage::End(_)) => 2,
             Program::Shadow(_) | Program::DressedShadow(..) | Program::User(_, Stage::Shadow(_)) => 1,
             // Few pictures wait for these.
@@ -62,7 +62,8 @@ pub(super) enum Stage {
     Shadow(VertexShape),
     Told(Told, PipeKey),
     Sky,
-    Post,
+    /// Over the picture, with what `PipeKey.many` says.
+    Post(bool),
     /// The end of a frame, by its tone curve.
     End(Over),
 }
@@ -274,8 +275,8 @@ impl Shared3D {
                     Stage::Draw(key) => self.make_user_pipeline(p, key),
                     Stage::Shadow(shape) => self.make_user_shadow(p, shape),
                     Stage::Told(asked, key) => self.make_id_pipeline(asked, key, &self.user_pipe_layout(p, key.slots()), Some(p)),
-                    Stage::Sky => self.make_full(p, "ms_fs_sky", true),
-                    Stage::Post => self.make_full(p, "ms_fs_post", false),
+                    Stage::Sky => self.make_full(p, "ms_fs_sky", None),
+                    Stage::Post(many) => self.make_full(p, "ms_fs_post", Some(many)),
                     Stage::End(over) => self.passes.make_toned(over, p),
                 });
             }

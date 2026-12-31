@@ -82,7 +82,8 @@ struct FrameU {
     wide: vec4<f32>,
     // from its texels to view space at a distance of one: scale, offset
     wide_rays: vec4<f32>,
-    // world to panorama directions, columns
+    // world to panorama directions, columns; w of the second: where the lamps past the first sixteen lights start in `stack`, from 1
+    // on, 0 for none
     env_turn: array<vec4<f32>, 3>,
     // its light on matt surfaces (`environment.wgsl`'s `basis`)
     env_light: array<vec4<f32>, 9>,
@@ -247,6 +248,8 @@ override SCATTER: bool;
 override CUTS: bool;
 // It is drawn for scattered copies: `VsIn` holds a set's (`stood`).
 override COPIES: bool;
+// There may be more than sixteen lights (`lamps.wgsl`).
+override MANY: bool;
 // Its vertices come by clusters, whose stage has no room for `felt`.
 override CLUSTERED: bool;
 
@@ -267,6 +270,8 @@ override CLUSTERED: bool;
 // Depths as they are.
 @group(0) @binding(11) var depth_sampler: sampler;
 @group(1) @binding(0) var<uniform> draw: DrawU;
+// The frame's material layers (paint_stack; their pictures are an atlas in the ramp's slot), and after them its lamps (lamps.wgsl).
+@group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;
 @group(2) @binding(1) var map_sampler: sampler;
 @group(2) @binding(2) var ramp_tex: texture_2d<f32>;
@@ -290,8 +295,6 @@ override CLUSTERED: bool;
 @group(2) @binding(15) var cover_color_sampler: sampler;
 @group(2) @binding(16) var cover_data: texture_2d_array<f32>;
 @group(2) @binding(17) var cover_data_sampler: sampler;
-// The frame's material layers (paint_stack); their pictures are an atlas in the ramp's slot.
-@group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
 // Where the mesh folds (`folds.rs`).
 @group(1) @binding(2) var<storage, read> folds: array<vec4<u32>>;
 // What `near_folds` says at each of its vertices, if anybody asked (`felt.wgsl`).

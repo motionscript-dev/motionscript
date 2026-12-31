@@ -84,6 +84,7 @@ impl Look {
                 // A normal, a depth or a colour of its own takes no light.
                 shadows: matches!(shading, 1 | 3 | 5),
                 areas: matches!(shading, 1 | 3 | 5),
+                many: matches!(shading, 1 | 3 | 5),
                 lit: shading == 1,
                 toon: shading == 5,
                 ground: shading == 3,
@@ -134,6 +135,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     reflections: false,
     shadows: false,
     areas: false,
+    many: false,
     lit: false,
     toon: false,
     ground: false,
@@ -177,6 +179,9 @@ pub(super) mod does {
     /// Indirect light with a bounce.
     pub const BOUNCE: u32 = 4096;
     pub const MOTION_BLUR: u32 = 8192;
+    /// Has more than sixteen lights, and no more than that.
+    pub const MANY: u32 = 16384;
+    pub const FEW: u32 = 32768;
 }
 
 /// Something that is going to be drawn with an author's shader. The renderer that added the shader lets go of it.
@@ -231,7 +236,8 @@ impl Ahead {
         let with = |pipe: PipeKey| {
             let areas = ways(on(does::AREAS) && pipe.areas, on(does::NO_AREAS));
             let shadows = (on(does::SHADOWS) && pipe.shadows, on(does::UNSHADOWED));
-            areas.flat_map(move |areas| ways(shadows.0, shadows.1).map(move |shadows| PipeKey { shadows, areas, ..pipe }))
+            let many = (on(does::MANY) && pipe.many, on(does::FEW));
+            areas.flat_map(move |areas| ways(shadows.0, shadows.1).flat_map(move |shadows| ways(many.0, many.1).map(move |many| PipeKey { shadows, areas, many, ..pipe })))
         };
         let marks = on(does::MARKS | does::FOG) || looks.iter().any(|(_, _, l, _)| l.marked);
         let mut passes = Vec::new();

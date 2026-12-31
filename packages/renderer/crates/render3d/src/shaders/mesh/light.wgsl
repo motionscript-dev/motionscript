@@ -129,20 +129,32 @@ fn matt_light(p: vec3<f32>, n: vec3<f32>, shadows_on: bool) -> MattLight {
     var open = luminance(around);
     var gone = vec3<f32>(0.0);
     let count = u32(frame.tone.w);
-    for (var i = 0u; i < count + u32(max(frame.places.w, 0.0)); i = i + 1u) {
-        let light = frame.lights[i];
+    let own = count + u32(max(frame.places.w, 0.0));
+    var near = 0u;
+    if (MANY) {
+        near = lamps_near(p);
+    }
+    for (var i = 0u; i < own + u32(MANY) * NO_LIGHT; i = i + 1u) {
+        if (MANY && i >= own) {
+            i = next_lamp(near, i);
+            if (i == NO_LIGHT) {
+                break;
+            }
+        }
+        let light = light_by(i, p);
         if (for_others(light.position.w)) {
             continue;
         }
-        if (i < count && light.info.x == 1.0) {
+        // Past the lights, a studio's panels, which are in the environment.
+        let panel = i >= count && !(MANY && i >= MAX_LIGHTS);
+        if (light.info.x == 1.0) {
             let own = mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5) * RECIPROCAL_PI;
             around = around + own;
             open = open + luminance(own);
             continue;
         }
-        // Past the lights, a studio's panels, which are in the environment.
         var incident = Incident(light.position.xyz, light.color.rgb * PI);
-        if (i < count) {
+        if (!panel) {
             incident = incident_light(light, p);
         }
         let own = incident.color * (saturate(dot(n, incident.direction)) * RECIPROCAL_PI);
@@ -151,7 +163,7 @@ fn matt_light(p: vec3<f32>, n: vec3<f32>, shadows_on: bool) -> MattLight {
         if (SHADOWS && shadows_on && slot >= 0 && any(own > vec3<f32>(0.0))) {
             lit = rough_shadow(slot, p, n);
         }
-        if (i < count) {
+        if (!panel) {
             direct = direct + own * lit;
             open = open + luminance(own);
         } else {
@@ -175,8 +187,19 @@ fn ground_light(p: vec3<f32>, n: vec3<f32>, indirect: Indirect) -> f32 {
         }
     }
     here = here * indirect.visibility + luminance(indirect.bounce);
-    for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
-        let light = frame.lights[i];
+    let count = u32(frame.tone.w);
+    var near = 0u;
+    if (MANY) {
+        near = lamps_near(p);
+    }
+    for (var i = 0u; i < count + u32(MANY) * NO_LIGHT; i = i + 1u) {
+        if (MANY && i >= count) {
+            i = next_lamp(near, i);
+            if (i == NO_LIGHT) {
+                break;
+            }
+        }
+        let light = light_by(i, p);
         let kind = u32(light.info.x);
         if (kind == 1u || for_others(light.position.w)) {
             continue;

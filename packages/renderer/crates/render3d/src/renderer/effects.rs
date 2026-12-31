@@ -59,7 +59,8 @@ impl Renderer3D {
             let program = &if program.uses(user_programs::READS_LIGHTS) { program.with(&self.device, lights.0.iter().map(|l| l.1.clone()).collect()) } else { program.clone() };
             let (buf, at, uses) = self.full_uniforms(program, shader, lights, engine_bytes(&engine));
             let Some(group) = self.user_group(program, &uses, &buf, ENGINE_SIZE, &self.no_order) else { return };
-            let Some(pipeline) = self.user_pipe(program, Stage::Post) else { return };
+            let many = plan.many && program.uses(user_programs::READS_LIGHTS);
+            let Some(pipeline) = self.user_pipe(program, Stage::Post(many)) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, asked.map_or(&self.shared.no_layers, |a| &a.view));
             let mut pass = enc.over(label, &p.views[1 - *cur], false);
             pass.set_pipeline(&pipeline);
