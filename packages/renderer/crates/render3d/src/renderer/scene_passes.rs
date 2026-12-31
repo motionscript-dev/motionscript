@@ -258,7 +258,7 @@ impl Renderer3D {
         self.scene_pass(encoder, f, begin, &groups.all, &items, how, |it| mirrors(it) || traces(it));
     }
 
-    /// Whether all that draws `it` by clusters in the picture is compiled, which is asked for where it isn't.
+    /// Whether all that draws `it` by clusters in the picture is compiled, which the host is asked for where it isn't.
     pub(super) fn clustered_ready(&self, f: &Frame, plan: &Plan, it: &Item) -> bool {
         let mirrored = plan.mirror.is_some_and(|m| m.shows_in(it));
         let into = if plan.marks { Into::Marked } else { Into::Scene };
@@ -273,6 +273,7 @@ impl Renderer3D {
             };
             match self.shared.known(&program) {
                 Some(made) => ready &= made.is_ok(),
+                None if !self.shared.hosted() => {}
                 None => {
                     self.shared.want(program);
                     ready = false;
