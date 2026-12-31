@@ -260,7 +260,8 @@ fn post(in: PostIn) -> vec4f {
     let way = f32(i) * 0.2618;
     glow += sample_shapes(in.uv + vec2f(cos(way), sin(way)) * 0.03).a / 24.0;
   }
-  return in.color + vec4f(1.0, 0.7, 0.3, 0.0) * glow * (1.0 - sample_shapes(in.uv).a);
+  glow *= 1.0 - sample_shapes(in.uv).a;
+  return vec4f(in.color.rgb + vec3f(1.0, 0.7, 0.3) * glow, max(in.color.a, glow));
 }`;
 
 const hero = Gpu.program({
