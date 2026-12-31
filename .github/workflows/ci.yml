@@ -470,10 +470,15 @@ jobs:
         working-directory: packages/renderer
         run: cargo test --locked --workspace
 
-      - name: Native replay (feature native; no GPU)
+      # Kept pictures draw on lavapipe: without an adapter their tests skip themselves.
+      - name: Install a software Vulkan adapter
+        if: steps.passed.outputs.cache-hit != 'true' || inputs.full
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+
+      - name: Native replay and kept pictures (feature native)
         if: steps.passed.outputs.cache-hit != 'true' || inputs.full
         working-directory: packages/renderer
-        run: cargo test --locked -p ms-renderer --features native --lib replay
+        run: cargo test --locked -p ms-renderer --features native --lib -- replay keep::
 
       - name: THIRD_PARTY_NOTICES.txt is current
         if: steps.passed.outputs.cache-hit != 'true' || inputs.full

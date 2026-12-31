@@ -49,7 +49,8 @@ and a WASM build rewrites them; commit the change when the Rust API moves.
 CI's `renderer` job (`.github/workflows/ci.yml`) installs the pinned
 toolchain and runs `cargo test --locked --workspace` (with
 `crates/renderer/tests/wgsl_modules.rs`, which runs every WGSL module the
-renderer ships through naga's validation), `pnpm notices:check`, the three
+renderer ships through naga's validation), the replay and kept picture tests
+on lavapipe (`--features native`), `pnpm notices:check`, the three
 WASM builds, a check that the committed `.d.ts` files are current, lint,
 typecheck, and the e2e wgpu lane (`packages/e2e`, `pnpm test:wgpu`: scenes
 drawn by this renderer's native build through `server`, diffed against
