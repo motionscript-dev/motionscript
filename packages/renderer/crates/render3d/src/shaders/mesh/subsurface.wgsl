@@ -251,10 +251,10 @@ fn inside(n: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> Inside {
                 break;
             }
         }
-        if (for_others(i)) {
+        let light = light_by(i, p);
+        if (for_others(i, light.position.w)) {
             continue;
         }
-        let light = light_by(i, p);
         if (light.info.x == 1.0) {
             out.around = out.around + body_sky(light.position.xyz, light.color.rgb, light.ground.rgb) - mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5);
             continue;
@@ -356,7 +356,7 @@ fn body_matt(direct: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> vec3<f32> {
             }
         }
         let light = light_by(i, p);
-        if (light.info.x > 1.0 && !for_others(i)) {
+        if (light.info.x > 1.0 && !for_others(i, light.position.w)) {
             let incident = incident_light(light, p);
             let mapped = SHADOWS && shadows_on && light.info.y >= 0.0;
             let behind = 0.5 * faces_away(turned_to(incident.direction));

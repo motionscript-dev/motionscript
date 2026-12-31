@@ -57,20 +57,13 @@ fn nth_lamp(near: u32, n: u32) -> u32 {
     return i;
 }
 
-// The `position.w` of light `i`.
-fn list_of(i: u32) -> f32 {
-    if (MANY && i >= MAX_LIGHTS) {
-        return stack[u32(frame.env_turn[1].w) + 1u + 4u * (i - MAX_LIGHTS)].w;
-    }
-    return frame.lights[i].position.w;
-}
-
-// Whether light `light` is for other objects than this one.
-fn for_others(light: u32) -> bool {
-    var bit = 8u + light;
+// Whether light `i`, whose `position.w` is `list`, is for other objects than this one.
+// `list` comes from the light a loop has at hand: looked up here, Direct3D's older compiler takes minutes over the loop of the shadows.
+fn for_others(i: u32, list: f32) -> bool {
+    var bit = 8u + i;
     if (MANY) {
         // The eighth bit, for a light that is for all, is never set.
-        bit = 7u + u32(list_of(light));
+        bit = 7u + u32(list);
     }
     return ((draw.feat.w >> bit) & 1u) != 0u;
 }
