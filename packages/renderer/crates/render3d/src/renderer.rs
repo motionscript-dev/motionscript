@@ -24,7 +24,7 @@ use crate::within::Within;
 use bytemuck::{Pod, Zeroable};
 use glam::{BVec3, Mat3, Mat4, Vec2, Vec3, Vec4};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -33,8 +33,10 @@ mod aside;
 mod bands;
 mod camera;
 mod casters;
+mod clusters;
 mod compiled;
 mod copies;
+mod crowd;
 mod deform;
 mod drawn;
 mod draws;
@@ -71,6 +73,7 @@ use bands::{BandSource, Canvas};
 use casters::{Stops, boxed};
 use compiled::{Compiled, Program, Stage};
 pub use compiled::Lacking;
+pub use clusters::WantedClusters;
 pub use drawn::Drawn;
 use deform::{DeformSource, Deformed};
 use felt::{FeltKey, GpuFelt};
@@ -90,7 +93,7 @@ use packs::Packs;
 use pipelines::{HEIGHTS_BY_PIXELS, Into, OWN_SLOTS, PipeKey, Switches, Told};
 use plan::{Plan, SceneGroups};
 use scene_passes::Frame;
-pub use shared::Shared3D;
+pub use shared::{KeptClusters, Shared3D};
 use sight::{Culled, Run, View, Views};
 use shared::{FRAME_TEXTURES, upload_rgba};
 use stack::Stacks;
@@ -142,6 +145,10 @@ pub struct Stats {
     pub shadow_maps: u32,
     /// Scattered copies drawn in the picture.
     pub copies: u32,
+    /// Meshes it draws by their clusters, each for every view: the picture, a mirror's, the wide one.
+    pub clustered: u32,
+    /// Casters its shadow maps draw by their clusters, each for every map it is in.
+    pub clustered_shadows: u32,
     pub geometries: u32,
     pub pipelines: u32,
 }
@@ -207,6 +214,7 @@ pub struct Renderer3D {
     /// Geometry of the last frame that can't be drawn, or not as asked: the def, and why.
     pub shape_errors: Vec<(u32, String)>,
     geoms: HashMap<u64, GpuGeom>,
+    clusters: clusters::Clustered,
     /// Geometry the last frame stopped drawing, whose buffers a geometry of the
     /// same sizes takes over (an animated surface is a new def every frame).
     spare: Vec<GpuGeom>,
@@ -259,6 +267,7 @@ impl Drop for Renderer3D {
         self.stacks.destroy();
         self.packs.destroy();
         self.covers.destroy();
+        self.clusters.destroy();
         for id in &self.uploaded {
             self.textures[id].texture().destroy();
         }
@@ -328,7 +337,7 @@ impl Renderer3D {
         let draw_cap = 64 * UNIFORM_STRIDE;
         let draw_buf = buffer(device, "r3d-draws", draw_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let inst_cap = 256 * std::mem::size_of::<InstanceU>() as u64;
-        let inst_buf = buffer(device, "r3d-instances", inst_cap, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
+        let inst_buf = buffer(device, "r3d-instances", inst_cap, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         let shadow_pass_buf = buffer(
             device,
             "r3d-shadow-pass",
@@ -389,6 +398,7 @@ impl Renderer3D {
             refusals: Default::default(),
             shape_errors: Vec::new(),
             geoms: HashMap::new(),
+            clusters: Default::default(),
             spare: Vec::new(),
             laid: HashMap::new(),
             folded: HashMap::new(),
@@ -432,7 +442,7 @@ impl Renderer3D {
                     *left -= 1;
                     let old = if *left == 0 && !live.contains(&of) { self.defs.remove(&of) } else { self.defs.get(&of).cloned() };
                     match old {
-                        Some(GeometryDesc::Buffer(b)) => GeometryDesc::Buffer(BufferDesc { positions, normals, ..b }),
+                        Some(GeometryDesc::Buffer(b)) => GeometryDesc::Buffer(BufferDesc { positions, normals, stays: false, ..b }),
                         _ => GeometryDesc::Unsupported(19),
                     }
                 }
@@ -508,6 +518,7 @@ impl Renderer3D {
         let gone = self.stacks.retire(self.frame_no, None, &mut self.textures);
         self.forget_textures(&gone);
         self.stand_out(&mut scene);
+        self.begin_clusters();
         self.run_programs(&scene, programs, (width, height));
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
@@ -617,7 +628,10 @@ impl Renderer3D {
         let sh = self.shared.clone();
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
         let first = self.shared.depth_first && self.depth_first(&draws, &placed, &eye, plan.shadows, (width, height));
-        let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows, areas: plan.areas, first };
+        let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: plan.shadows, areas: plan.areas, first };
+        let views = [Some((View::Picture, &frame, height)), wide.as_ref().zip(plan.wide.as_ref()).map(|(w, v)| (View::Wide, w, v.size.1)), mirrored.as_ref().map(|m| (View::Mirror, m, height))];
+        f.cuts = self.cut_clusters(&f, &plan, moves.as_ref(), &placed, &views.into_iter().flatten().collect::<Vec<_>>(), &lighting.layers);
+        (stats.clustered, stats.clustered_shadows) = f.cuts.counts();
 
         self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {
@@ -721,7 +735,7 @@ impl Renderer3D {
         let inst_bytes = (draws.instances.len().max(1) * std::mem::size_of::<InstanceU>()) as u64;
         if inst_bytes > self.inst_cap {
             self.inst_cap = inst_bytes.next_power_of_two();
-            let grown = buffer(&self.device, "r3d-instances", self.inst_cap, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
+            let grown = buffer(&self.device, "r3d-instances", self.inst_cap, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
             std::mem::replace(&mut self.inst_buf, grown).destroy();
         }
         if !draws.instances.is_empty() {
@@ -750,6 +764,7 @@ impl Renderer3D {
         let swept: Vec<u64> = self.geoms.iter().filter(|(_, g)| g.used != frame_no).map(|(k, _)| *k).collect();
         for k in swept {
             let g = self.geoms.remove(&k).unwrap();
+            self.clusters.forget(k);
             self.spare.push(g);
         }
         self.spare_laid.drain(..).for_each(|b| b.destroy());

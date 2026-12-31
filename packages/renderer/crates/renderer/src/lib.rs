@@ -123,6 +123,44 @@ mod api {
         PANIC_LISTENER.with(|l| *l.borrow_mut() = listener);
     }
 
+    /// A mesh for the cluster builder, copied out list by list.
+    #[wasm_bindgen]
+    pub struct WantedClusters3D(ms_render3d::WantedClusters);
+
+    #[wasm_bindgen]
+    impl WantedClusters3D {
+        /// What `put_clusters3d` knows it by, the same for the same mesh.
+        pub fn key(&self) -> String {
+            format!("{:016x}", self.0.key)
+        }
+        pub fn positions(&self) -> js_sys::Float32Array {
+            js_sys::Float32Array::from(self.0.mesh.positions.as_flattened())
+        }
+        pub fn normals(&self) -> js_sys::Float32Array {
+            js_sys::Float32Array::from(self.0.mesh.normals.as_flattened())
+        }
+        pub fn uvs(&self) -> js_sys::Float32Array {
+            js_sys::Float32Array::from(self.0.mesh.uvs.as_flattened())
+        }
+        pub fn colors(&self) -> js_sys::Float32Array {
+            js_sys::Float32Array::from(self.0.mesh.colors.as_deref().unwrap_or(&[]).as_flattened())
+        }
+        /// Whether it is one part of a mesh.
+        pub fn part(&self) -> bool {
+            self.0.part()
+        }
+        pub fn indices(&self) -> js_sys::Uint32Array {
+            js_sys::Uint32Array::from(self.0.mesh.indices.as_deref().unwrap_or(&[]))
+        }
+    }
+
+    /// What the clusters of a model file's mesh are made of, for keeping them in the file; `words` as the scene stream has a buffer
+    /// geometry. Nothing for one that is always drawn whole.
+    #[wasm_bindgen]
+    pub fn mesh_for_clusters3d(words: &[u32]) -> Option<WantedClusters3D> {
+        ms_render3d::WantedClusters::of(words).map(WantedClusters3D)
+    }
+
     /// See `paths::merged_rings`.
     #[wasm_bindgen]
     pub fn merge_rings(points: &[f32], counts: &[u32]) -> Vec<f32> {
@@ -295,6 +333,29 @@ mod api {
         /// How many pipelines the last frame, or `scene3d_at`, still waits for.
         pub fn lacking3d(&mut self) -> usize {
             self.core.gpu.lacking3d()
+        }
+
+        /// Whether what is drawn from now on is an export's: its frames wait for clusters where a preview draws a mesh whole.
+        pub fn set_exact3d(&mut self, exact: bool) {
+            self.core.gpu.set_exact3d(exact);
+        }
+
+        /// A mesh whose clusters are to be made away from the page, and given with `put_clusters3d`. Each is told once.
+        pub fn wanted_clusters3d(&mut self) -> Option<WantedClusters3D> {
+            self.core.gpu.wanted_clusters3d().map(WantedClusters3D)
+        }
+
+        /// Whether the scene last prepared waits for some.
+        pub fn awaits_clusters3d(&self) -> bool {
+            self.core.gpu.awaits_clusters3d()
+        }
+
+        /// The clusters of the mesh `key`; nothing where they can't be had, and it is drawn whole.
+        pub fn put_clusters3d(&mut self, key: &str, list: Option<js_sys::Uint32Array>) {
+            let Ok(key) = u64::from_str_radix(key, 16) else { return };
+            let mut part = |r: std::ops::Range<usize>| list.as_ref().unwrap().subarray(r.start as u32, r.end as u32).to_vec();
+            let len = list.as_ref().map(|l| l.length() as usize);
+            self.core.gpu.put_clusters3d(key, len.map(|n| (n, &mut part as _)));
         }
 
         pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {

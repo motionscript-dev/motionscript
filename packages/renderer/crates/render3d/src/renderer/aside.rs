@@ -184,7 +184,10 @@ impl Renderer3D {
         let sh = self.shared.clone();
         let shadow = self.shadow_maps.as_ref().filter(|_| maps > 0).map_or_else(|| sh.no_shadow.clone(), |m| m.view.clone());
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
-        let f = Frame { draws: &draws, users: &users, standins, shadows: scene.settings.shadows, areas: scene.lights.iter().any(|l| l.kind == LightKind::Area), first: false };
+        let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: scene.settings.shadows, areas: scene.lights.iter().any(|l| l.kind == LightKind::Area), first: false };
+        self.clusters.aside = true;
+        f.cuts = self.cut_clusters(&f, &Plan::default(), None, &placed, &[(View::Picture, &uniform, height)], &lighting.layers);
+        self.clusters.aside = false;
         if maps > 0 {
             self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);
         }

@@ -195,22 +195,29 @@ impl Renderer3D {
 
     /// The same, with other uniforms than its own.
     pub(super) fn draw_told_by(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told, uniform: u32) {
-        match it.user.filter(|_| it.own) {
+        // Of what the picture was, whose depth it is held against.
+        let cut = f.cuts.of(it.uniform, View::Picture).filter(|_| matches!(asked, Told::Motion | Told::Seen));
+        let pipe = it.pipe.clustered(cut.is_some());
+        let user = it.user.filter(|_| it.own);
+        match user {
             Some(u) => {
                 let Some(d) = &f.users[u] else { return };
-                let key = asked.key(it.pipe, false);
+                let key = asked.key(pipe, false);
                 let Some(pipeline) = self.user_pipe(&d.program, Stage::Told(asked, key)) else { return };
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
                 pass.set_bind_group(2, &self.user_map_group(it.maps, key.slots()), &[]);
             }
             None => {
-                let Some(pipeline) = self.pipe(Program::Told(asked, asked.key(it.pipe, true))) else { return };
+                let Some(pipeline) = self.pipe(Program::Told(asked, asked.key(pipe, true))) else { return };
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
             }
         }
-        self.draw_mesh_by(pass, f, it, View::Picture, uniform);
+        match cut {
+            Some(cut) => cut.draw(pass, f, user, uniform),
+            None => self.draw_mesh_by(pass, f, it, View::Picture, uniform),
+        }
     }
 
     fn traced_group(&self, frame: &FrameU) -> wgpu::BindGroup {
@@ -336,7 +343,7 @@ impl Renderer3D {
         let back = picture.inverse();
         self.cull(&mut draws, &placed, &Views { eye: &eye, picture, wide: None, mirror: None, maps: &[], size: 1, lowest: 0.0, height });
         let frame = FrameU { proj: mat(proj), ..FrameU::new(&scene.settings, &eye, &lighting, None, side, side) };
-        let f = Frame { draws: &draws, users: &users, standins: self.traced_group(&frame), shadows: false, areas: false, first: false };
+        let f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins: self.traced_group(&frame), shadows: false, areas: false, first: false };
         let told = target(&self.device, (side, side), 1, Told::Material.format(), wgpu::TextureUsages::COPY_SRC);
         let deep = target(&self.device, (side, side), 1, DEPTH_FORMAT, wgpu::TextureUsages::COPY_SRC);
         {

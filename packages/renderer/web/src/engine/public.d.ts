@@ -23,6 +23,12 @@ export declare function solidMesh(solid: Solid, storage: WgpuStorageAdapter): Bu
 /** A model file's size at rest and its parts' materials, for `sceneParts3D`; `null` until it has loaded. */
 export declare function modelInfo3D(src: string, storage: WgpuStorageAdapter): ModelInfo3D | null;
 
+/** The clusters of a geometry of the scene stream, and what they are known by (`mesh_for_clusters3d`, `@motionscript/renderer-native`'s `meshClusters3D`); `null` for one that is always drawn whole. */
+export type MeshClusters = (words: Uint32Array) => { key: string; list: Uint32Array } | null | Promise<{ key: string; list: Uint32Array } | null>;
+
+/** A model file with what its large meshes are drawn by saved in it, for a platform's `prepareModel3D`; the same bytes where there is nothing to save. */
+export declare function withClusters(file: Uint8Array, clustersOf: MeshClusters): Promise<Uint8Array>;
+
 export interface GlbFile {
     bytes: Uint8Array;
     /** What of the scene is not in it, in words. */
@@ -64,6 +70,8 @@ export interface WgpuRenderer {
     createStorageAdapter(deps: PlatformDeps): WgpuStorageAdapter;
     createRenderContext(storage: WgpuStorageAdapter, options?: RenderContextOptions): WgpuSurfaceContext;
     createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D;
+    /** `withClusters` in workers of the page. */
+    prepareModel?(file: Uint8Array): Promise<Uint8Array>;
     dispose?(): void;
 }
 

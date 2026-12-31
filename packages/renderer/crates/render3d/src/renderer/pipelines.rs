@@ -82,12 +82,13 @@ pub(super) struct Switches {
     pub scatter: bool,
     pub cuts: bool,
     pub copies: bool,
+    pub clustered: bool,
 }
 
 impl Switches {
     /// For what is drawn for its place alone, or for where its colour lets light through (`base_color`), whichever material it has.
     pub fn colour(shape: VertexShape) -> Switches {
-        Switches { reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, scatter: false, cuts: true, copies: shape.copies }
+        Switches { reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, scatter: false, cuts: true, copies: shape.copies, clustered: shape.clustered }
     }
 
     /// The same for what an author draws, who says its colour.
@@ -97,11 +98,11 @@ impl Switches {
 
     /// For an author's pass over the picture, which may light what it likes.
     pub fn all() -> Switches {
-        Switches { reflections: true, shadows: true, areas: true, lit: true, toon: true, ground: true, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, scatter: true, cuts: true, copies: false }
+        Switches { reflections: true, shadows: true, areas: true, lit: true, toon: true, ground: true, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, scatter: true, cuts: true, copies: false, clustered: false }
     }
 
     /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
-    pub fn told(&self, prefix: &str) -> [(String, bool); 24] {
+    pub fn told(&self, prefix: &str) -> [(String, bool); 25] {
         [
             ("REFLECTIONS", self.reflections),
             ("SHADOWS", self.shadows),
@@ -127,6 +128,7 @@ impl Switches {
             ("SCATTER", self.scatter),
             ("CUTS", self.cuts),
             ("COPIES", self.copies),
+            ("CLUSTERED", self.clustered),
         ]
         .map(|(name, on)| (format!("{prefix}{name}"), on))
     }
@@ -242,13 +244,17 @@ impl PipeKey {
 
     fn switches(self) -> Switches {
         let PipeKey { reflections, shadows, areas, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, shape, .. } = self;
-        Switches { reflections, shadows, areas, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, copies: shape.copies }
+        Switches { reflections, shadows, areas, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, copies: shape.copies, clustered: shape.clustered }
     }
 
     /// The pictures it binds in an author's shader (bits by slot), which has its own beside them: a stage reads sixteen at most.
     pub(super) fn slots(&self) -> u16 {
         let of = |on: bool, slots: &[usize]| if on { slots.iter().map(|s| 1 << s).sum() } else { 0 };
         OWN_SLOTS | of(self.mapped, &[S_NORMAL, S_ORM, S_EMISSION]) | of(self.brushed || self.filmed, &[S_FINISH]) | of(self.moved || self.sunk, &[S_HEIGHT]) | of(self.sunk, &[HEIGHTS_BY_PIXELS.trailing_zeros() as usize]) | of(self.rich, &[S_COVER_COLOR, S_COVER_DATA])
+    }
+
+    pub(super) fn clustered(self, is: bool) -> PipeKey {
+        PipeKey { shape: self.shape.by_clusters(is), ..self }
     }
 
     /// Without what only the scene's own light asks.
@@ -297,7 +303,8 @@ impl Shared3D {
     pub(super) fn make_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> wgpu::RenderPipeline {
         let prefix = if program.is_some() { "ms_" } else { "" };
         let layouts = user::vertex_layouts(key.shape);
-        let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background { &[] } else { &layouts };
+        let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background || key.shape.clustered { &[] } else { &layouts };
+        let clustered = key.shape.clustered.then(|| self.clustered_layout(program, key.slots()));
         let target = |format, blend| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
         let color = target(HDR_FORMAT, blend_state(key.blend));
         let (entry, targets) = match key.into {
@@ -311,13 +318,13 @@ impl Shared3D {
         };
         let told = key.switches().told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let vertex = format!("{prefix}{}", if key.background { "vs_background" } else { "vs_main" });
+        let vertex = format!("{prefix}{}", if key.background { "vs_background" } else if key.shape.clustered { "vs_clusters" } else { "vs_main" });
         let entry = format!("{prefix}{entry}");
         let entries = [&vertex[..], &entry];
         let module = self.stage(program, &told, &entries[..if key.into == Into::First { 1 } else { 2 }]);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mesh"),
-            layout: Some(layout),
+            layout: Some(clustered.as_ref().unwrap_or(layout)),
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some(&vertex),
@@ -383,15 +390,16 @@ impl Shared3D {
         // One where the thing asked about is, 0 where another is in front of it.
         let counted = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Constant, dst_factor: wgpu::BlendFactor::Zero, operation: wgpu::BlendOperation::Add };
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let (vertex, fragment) = (format!("{prefix}vs_main"), format!("{prefix}{fs}"));
+        let clustered = key.shape.clustered.then(|| self.clustered_layout(program, key.slots()));
+        let (vertex, fragment) = (format!("{prefix}{}", if key.shape.clustered { "vs_clusters" } else { "vs_main" }), format!("{prefix}{fs}"));
         // `told.part.txt` has only that of a vertex.
         let entries: &[&str] = if bare { &[&vertex, "world_pos"] } else { &[&vertex, &fragment] };
         let module = if program.is_some() || bare { self.stage(program, &told, entries) } else { self.telling_module(asked, &told, entries) };
         let written = if bare { (self.told_module(), fs) } else { (&module, &fragment[..]) };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-ids"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some(&vertex), compilation_options: Default::default(), buffers: &layouts },
+            layout: Some(clustered.as_ref().unwrap_or(layout)),
+            vertex: wgpu::VertexState { module: &module, entry_point: Some(&vertex), compilation_options: Default::default(), buffers: if key.shape.clustered { &[] } else { &layouts } },
             primitive: wgpu::PrimitiveState {
                 topology: if key.lines { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
@@ -437,15 +445,16 @@ impl Shared3D {
     pub(super) fn make_shadow_pipeline(&self, shape: VertexShape) -> wgpu::RenderPipeline {
         {
             let (stride, position) = shape.gpu.map_or((32, 0), |g| (g.0 as u64, g.1 as u64));
+            let layout = if shape.clustered { self.clustered_shadow_layouts().0 } else { &self.shadow_pipe_layout };
             let geom = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: position, shader_location: 0 }];
             const INST: [wgpu::VertexAttribute; 4] =
                 wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
             self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("r3d-shadow"),
-                layout: Some(&self.shadow_pipe_layout),
+                layout: Some(layout),
                 vertex: wgpu::VertexState {
                     module: &self.shadow_module,
-                    entry_point: Some("vs_shadow"),
+                    entry_point: Some(if shape.clustered { "vs_shadow_clusters" } else { "vs_shadow" }),
                     compilation_options: Default::default(),
                     buffers: &[
                         Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &geom }),
@@ -454,7 +463,7 @@ impl Shared3D {
                             step_mode: wgpu::VertexStepMode::Instance,
                             attributes: &INST,
                         }),
-                    ],
+                    ][if shape.clustered { 2 } else { 0 }..],
                 },
                 // Both sides: what is nearest to the light blocks it, whichever way it faces.
                 primitive: Default::default(),

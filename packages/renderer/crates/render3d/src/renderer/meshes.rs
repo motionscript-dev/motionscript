@@ -46,6 +46,12 @@ pub(super) struct GpuGeom {
     /// `inner` has the first two.
     pub(super) measured: bool,
     pub(super) used: u64,
+    /// The frame it is from, its def as it is, and whether it never changes.
+    pub(super) made: u64,
+    pub(super) def: Option<u32>,
+    pub(super) stays: bool,
+    /// A line is drawn whole: its width, its joins and its caps are its shape.
+    pub(super) line: bool,
     /// Why there is nothing in it, or not all of it.
     pub(super) flaw: Option<String>,
     pub(super) deform: Option<DeformSource>,
@@ -248,12 +254,17 @@ impl Renderer3D {
     /// `folds`: the materials on it, which may lie where it folds, and how long its units are.
     pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, shadows: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
         let defs = std::mem::take(&mut self.defs);
-        let keys = self.ensure_geometry_of(&defs, desc, mode, unit, shadows && mode == Mode::Tri, inner && mode == Mode::Tri, folds.filter(|_| mode == Mode::Tri), pushed && mode == Mode::Tri);
+        let mut built = None;
+        let keys = self.ensure_geometry_of(&mut built, &defs, desc, mode, unit, shadows && mode == Mode::Tri, inner && mode == Mode::Tri, folds.filter(|_| mode == Mode::Tri), pushed && mode == Mode::Tri);
         self.defs = defs;
+        if let Some(m) = built.filter(|_| mode == Mode::Tri && self.geoms.get(&keys.geom).is_some_and(|g| g.made == self.frame_no && !g.line)) {
+            self.built_mesh(keys.geom, m);
+        }
         keys
     }
 
-    fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
+    #[allow(clippy::too_many_arguments)]
+    fn ensure_geometry_of(&mut self, built: &mut Option<MeshData>, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
         let of = if let GeometryDesc::Line { source, .. } = desc { source } else { desc };
@@ -274,7 +285,6 @@ impl Renderer3D {
             };
             if pushed { m.pushed() } else { m }
         };
-        let mut built = None;
         if let (GeometryDesc::Ref(id), Some(GeometryDesc::Buffer(b)), Mode::Tri, false) = (desc, def, mode, pushed || self.geoms.contains_key(&key)) {
             self.move_geometry(defs, *id, b, key, bulges);
         }
@@ -284,13 +294,15 @@ impl Renderer3D {
                 g.bulges = true;
                 let m = build();
                 fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(m.vertices(), true)));
-                built = Some(m);
+                *built = Some(m);
             }
         } else {
             let m = build();
-            let g = self.new_geometry(def.unwrap_or(desc), &m, mode, bulges);
+            let mut g = self.new_geometry(def.unwrap_or(desc), &m, mode, bulges);
+            g.line = matches!(desc, GeometryDesc::Line { .. });
+            g.def = id.filter(|_| !pushed && !g.line);
             self.geoms.insert(key, g);
-            built = Some(m);
+            *built = Some(m);
         }
         let g = &self.geoms[&key];
         // Folds stay where they are on a body that moves.
@@ -304,7 +316,7 @@ impl Renderer3D {
                     (v.at, v.facing) = (m.positions[i], octahedral(Vec3::from(*m.normals.get(i).unwrap_or(&[0.0; 3]))));
                 }
             }
-            let buf = init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX);
+            let buf = init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE);
             let g = self.geoms.get_mut(&key).unwrap();
             g.measured = inner;
             // This frame may have drawn with the one before.
@@ -338,7 +350,7 @@ impl Renderer3D {
         }
         // The host sees by itself that there are none.
         let uvless = matches!(def.unwrap_or(desc), GeometryDesc::Buffer(b) if b.uvs.is_none());
-        let measured = charts::measure(&built.unwrap_or_else(build), unit);
+        let measured = charts::measure(built.get_or_insert_with(build), unit);
         let data: &[u8] = bytemuck::cast_slice(&measured.verts);
         let buf = match self.spare_laid.iter().position(|b| b.size() == padded_size(data)) {
             Some(i) => {
@@ -378,13 +390,14 @@ impl Renderer3D {
             return;
         }
         let mut g = self.geoms.remove(&old).unwrap();
+        self.clusters.forget(old);
         fill_buffer(&self.queue, &g.vbuf, bytemuck::cast_slice(&laid));
         if bulges || g.bulges {
             fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(v, bulges)));
         }
         g.inner.take().iter().for_each(wgpu::Buffer::destroy);
         let is_box = bounds.is_some_and(|around| v.is_box_in(around));
-        let g = GpuGeom { bounds, middle: middle(bounds), closed: None, is_box, area: v.area(), bulges, measured: false, used: self.frame_no, ..g };
+        let g = GpuGeom { bounds, middle: middle(bounds), closed: None, is_box, area: v.area(), bulges, measured: false, used: self.frame_no, made: self.frame_no, def: Some(id), stays: b.stays, ..g };
         self.geoms.insert(key, g);
     }
 
@@ -429,7 +442,7 @@ impl Renderer3D {
                 let dev = &self.device;
                 (
                     init_buffer(dev, &self.queue, "r3d-vertices", vdata, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
-                    init_buffer(dev, &self.queue, "r3d-colors", cdata, wgpu::BufferUsages::VERTEX),
+                    init_buffer(dev, &self.queue, "r3d-colors", cdata, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
                     init_buffer(dev, &self.queue, "r3d-indices", idata, wgpu::BufferUsages::INDEX),
                 )
             }
@@ -456,6 +469,10 @@ impl Renderer3D {
             inner: None,
             measured: false,
             used: self.frame_no,
+            made: self.frame_no,
+            def: None,
+            stays: matches!(desc, GeometryDesc::Buffer(b) if b.stays),
+            line: false,
             flaw,
             band,
             middles: (m.middles.len() == m.positions.len() && !m.middles.is_empty())

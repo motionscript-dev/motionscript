@@ -106,6 +106,13 @@ impl Renderer {
         ms_renderer::native::release_device();
     }
 
+    /// Clusters that came with a model file, by the key of the mesh they are of, or that they are gone with it.
+    #[napi(js_name = "keepClusters3D")]
+    pub fn keep_clusters3d(&mut self, key: String, list: Option<Uint32Array>) -> Result<()> {
+        self.r_mut()?.keep_clusters3d(&key, list.map(|l| std::rc::Rc::new(l) as _));
+        Ok(())
+    }
+
     #[napi]
     pub fn adapter_info(&self) -> Result<String> {
         Ok(self.r()?.adapter_info().to_string())
@@ -650,4 +657,18 @@ pub fn resize_image(rgba: &[u8], from_width: u32, from_height: u32, width: u32, 
     let src = rgba_image(rgba, from_width, from_height)?;
     let out = image::imageops::resize(&src, width.max(1), height.max(1), image::imageops::FilterType::Lanczos3);
     Ok(Pixels { width: out.width(), height: out.height(), data: out.into_raw().into() })
+}
+
+/// What a model file keeps of one large mesh.
+#[napi(object)]
+pub struct MeshClusters {
+    pub key: String,
+    pub list: Uint32Array,
+}
+
+/// The clusters of a buffer geometry as the scene stream has it; nothing for one that is always drawn whole.
+#[napi(js_name = "meshClusters3D")]
+pub fn mesh_clusters3d(words: &[u32]) -> Option<MeshClusters> {
+    let of = ms_render3d::WantedClusters::of(words)?;
+    Some(MeshClusters { key: format!("{:016x}", of.key), list: Uint32Array::new(of.build()) })
 }

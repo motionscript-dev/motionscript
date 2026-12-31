@@ -3,6 +3,7 @@
 use super::*;
 use crate::scene::AirDesc;
 
+#[derive(Default)]
 pub(super) struct Plan<'a> {
     /// The opaque scene at half size, for indirect light and the soft boxes' pictures.
     pub(super) wide: Option<WideView>,

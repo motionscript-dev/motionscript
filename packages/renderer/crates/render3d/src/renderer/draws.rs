@@ -63,6 +63,10 @@ pub(super) struct Item {
     pub(super) through: bool,
     /// Something an outline goes around.
     pub(super) solid: bool,
+    /// Each of its triangles is lit as a facet.
+    pub(super) flat: bool,
+    /// How far its shader moves a vertex at most, in the mesh's own units; infinite where nothing says.
+    pub(super) reach: f32,
     /// A line whose width is in pixels.
     pub(super) line: bool,
 }
@@ -80,6 +84,8 @@ pub(super) struct ShadowCaster {
     /// A built-in material whose heights move it, or that is cut out: its draw uniform and maps, and whether it is cut out.
     pub(super) dressed: Option<(u32, MapKey, bool)>,
     pub(super) shape: VertexShape,
+    /// How far its shader or its heights move a vertex at most, as an [`Item`]'s.
+    pub(super) reach: f32,
     pub(super) field: Option<usize>,
     pub(super) list: Option<u32>,
     pub(super) indirect: Option<wgpu::Buffer>,
@@ -415,6 +421,8 @@ impl Renderer3D {
                 closed: false,
                 through: false,
                 solid: false,
+                flat: false,
+                reach: 0.0,
                 line: false,
             });
         }
@@ -623,6 +631,11 @@ impl Renderer3D {
                     flags |= F_DASHED;
                 }
                 let reads_lay = laid.is_some() && m.reads_lay();
+                let reach = match &m.surface {
+                    Some(s) if s.reach <= 0.0 && item_uses & user_programs::HAS_VERTEX != 0 => f32::INFINITY,
+                    Some(_) => m.reach(),
+                    None => (m.reach() / d.unit).max_element(),
+                };
                 let inner = g.inner.clone().filter(|_| (m.scatters(lines) || m.folds(lines) && g.deform.is_some()) && shape.gpu.is_none());
                 let shape = VertexShape { laid: reads_lay, within: inner.is_some(), ..shape };
                 let look = Look::new(m, d.kind, lines, shape, item_uses);
@@ -716,6 +729,8 @@ impl Renderer3D {
                         closed,
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
+                        flat: flags & F_FLAT != 0,
+                        reach,
                         line: band.is_some(),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
@@ -744,6 +759,7 @@ impl Renderer3D {
                         instances: copies,
                         range,
                         user: moves.map(|u| (u, pending[u].engine + UNIFORM_STRIDE as u32)),
+                        reach,
                         dressed: (moves.is_none() && (cut || field.is_some() || d.kind == DrawKind::Mesh && m.moves(lines))).then(|| (uniforms.len() as u32 - 1, dressed.keys, cut)),
                         shape,
                         field,
@@ -807,7 +823,7 @@ fn what_no_part_covers_is_drawn_with_the_meshs_own_material() {
 
 #[test]
 fn a_lamp_gets_past_the_copies_that_let_it_out() {
-    let caster = |spares: &[(u32, u32)]| ShadowCaster { geom: 0, placed: 0, laid: None, inner: None, first_instance: 0, instances: 9, range: (0, 3), user: None, dressed: None, shape: MESH_SHAPE, field: None, list: None, indirect: None, mesh: None, scatters: false, spares: spares.to_vec() };
+    let caster = |spares: &[(u32, u32)]| ShadowCaster { geom: 0, placed: 0, laid: None, inner: None, first_instance: 0, instances: 9, range: (0, 3), user: None, dressed: None, shape: MESH_SHAPE, reach: 0.0, field: None, list: None, indirect: None, mesh: None, scatters: false, spares: spares.to_vec() };
     let runs = |c: &ShadowCaster, light: usize, seen: Option<&[Run]>| c.copies(light, seen).iter().map(|r| (r.first, r.count)).collect::<Vec<_>>();
     let seen = [Run { first: 0, count: 3 }, Run { first: 5, count: 4 }];
     assert_eq!(runs(&caster(&[]), 0, None), [(0, 9)]);

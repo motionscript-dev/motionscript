@@ -75,6 +75,8 @@ pub struct BufferDesc {
     pub joints: Vec<u32>,
     pub weights: Vec<f32>,
     pub morphs: Vec<MorphDesc>,
+    /// It is of a kind that never changes: a model file's or a solid's.
+    pub stays: bool,
 }
 
 /// What a morph target adds, empty where it adds nothing.
@@ -1191,6 +1193,7 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             if flags & 128 != 0 {
                 b.parts = r.list(|r| Ok(Group { start: r.u()?, count: r.u()?, part: r.text()? }))?;
             }
+            b.stays = flags & 256 != 0;
             GeometryDesc::Buffer(b)
         }
         14 => {
@@ -1415,6 +1418,11 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32
         each(&lights, &words[from..r.i], kind, material);
     }
     Ok((does, tones))
+}
+
+/// One geometry by itself.
+pub(crate) fn decode_geometry(words: &[u32]) -> Result<GeometryDesc, String> {
+    read_geometry(&mut Reader { refs: Vec::new(), w: words, i: 0 })
 }
 
 pub fn decode(words: &[u32]) -> Result<Scene, String> {

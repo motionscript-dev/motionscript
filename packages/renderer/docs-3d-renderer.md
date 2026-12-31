@@ -87,6 +87,10 @@ Every scene then goes through the same passes, in linear light until the last.
   the whole opaque list is drawn over an empty canvas instead. A new kind of
   draw belongs in that rule. Copies in an instanced draw aren't compared for
   shared sides.
+- **The same frame twice may differ by a rounding step** on some GPUs. The commands and every byte sent are the same, but an NVIDIA GeForce RTX 5070 Ti
+  (driver 610.88, Chrome) rounds what is blended into 4 samples now one way, now the other: a few values of a picture are off by 1/255 where snow or
+  glass blends over a scene. A bare WebGPU page does the same without any of this renderer; without blending, with one sample, or on an AMD RDNA 2 GPU of the same
+  machine all frames are equal. So compare pictures from a GPU with a tolerance, and look for a cause here only where they differ by more.
 - **Depth comes before light** (`r3d-depth-first`, `Renderer3D::draw_first`): the vertices of the opaque scene are drawn once more without a
   fragment stage, before the first scene pass, which then shades only what is in front. The place is `@invariant`, the samples are the
   scene's and equal depth passes, so the picture is the same to the bit. What may leave out some of what it covers (`Look::firm`: a
@@ -893,6 +897,7 @@ map see, by the boxes around them. Passes ask `Draws::seen` for the runs to draw
   copies off at the picture's edge.
 - **No simpler meshes far off**, as scattered things have. By the same rule (0.6 pixels) they gain nothing on a forest: of a tree of
   separate needles, half a percent of the triangles can go at 0.07 m, and no view of a valley of them allows so much.
+  Levels within a large mesh are picked by its clusters: [docs-3d-clusters.md](docs-3d-clusters.md).
 
 ## Scattered copies
 

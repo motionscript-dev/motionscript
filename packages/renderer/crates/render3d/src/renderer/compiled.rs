@@ -138,6 +138,10 @@ impl Shared3D {
         self.compiled.hosted.set(on);
     }
 
+    pub(super) fn hosted(&self) -> bool {
+        self.compiled.hosted.get()
+    }
+
     /// What has been drawn without since the last call: that picture isn't whole.
     pub fn lacked(&self) -> Lacking {
         let lacking = std::mem::take(&mut *self.compiled.lacking.borrow_mut());

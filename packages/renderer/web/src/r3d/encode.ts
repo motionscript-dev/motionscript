@@ -213,12 +213,12 @@ function shortOf(b: BufferGeometry3D): (keyof typeof EACH)[] {
     return (Object.keys(EACH) as (keyof typeof EACH)[]).filter((k) => b[k] && b[k].length < n * EACH[k]);
 }
 
-/** `lit`: its normals are worked out where it has none. */
-function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true): void {
+/** `lit`: its normals are worked out where it has none. `stays`: it is of a kind that never changes, a model file's or a solid's. */
+function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true, stays = false): void {
     const n = Math.floor(b.position.length / 3);
     const { skin, morphs } = b as ModelGeometry;
     const flags = (b.normal ? 1 : 0) | (b.uv ? 2 : 0) | (b.color ? 4 : 0) | (b.index ? 8 : 0)
-        | (lit && !b.normal ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0);
+        | (lit && !b.normal ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0) | (stays ? 256 : 0);
     w.u(BUFFER);
     w.u(flags);
     w.u(n);
@@ -241,6 +241,13 @@ function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true): void {
         }
     }
     if (b.parts?.length) writeParts(w, b.parts);
+}
+
+/** One geometry by itself, as a scene has it. */
+export function geometryWords(b: BufferGeometry3D): Uint32Array {
+    const w = new Writer();
+    writeBuffer(w, b);
+    return w.result();
 }
 
 const NOTHING: BufferGeometry3D = { type: "buffer", position: [] };
@@ -505,7 +512,7 @@ export class GeometryTable {
 
     /** The def id for a mesh that never changes: a model file's, or a solid's. */
     model(g: BufferGeometry3D, kind = "mesh"): number {
-        return this.once(g, "", () => writeBuffer(this.defs, g, takesLight(kind)));
+        return this.once(g, "", () => writeBuffer(this.defs, g, takesLight(kind), true));
     }
 
     private once(of: BufferGeometry3D, as: string, write: () => void): number {

@@ -100,6 +100,11 @@ impl Motion {
         };
         Some(Motion { uniform, items })
     }
+
+    /// Whether the `k`th of the frame's items is drawn for how it moves.
+    pub(super) fn draws(&self, k: usize) -> bool {
+        self.items.iter().any(|(i, _)| *i == k)
+    }
 }
 
 impl Renderer3D {

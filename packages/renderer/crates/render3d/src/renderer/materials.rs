@@ -196,14 +196,15 @@ impl Shared3D {
                 immediate_size: 0,
             })
         });
+        let (layout, entry) = if shape.clustered { (self.clustered_shadow_layouts().1, "vs_dressed_clusters") } else { (layout, "vs_dressed_shadow") };
         let layouts = user::vertex_layouts(shape);
         let told = Switches::colour(shape).told("");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let module = self.mesh_module(&told, if cut { &["vs_dressed_shadow", "fs_cut_shadow"] } else { &["vs_dressed_shadow"] });
+        let module = self.mesh_module(&told, &[entry, "fs_cut_shadow"][..1 + cut as usize]);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-dressed-shadow"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_dressed_shadow"), compilation_options: Default::default(), buffers: &layouts },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), buffers: if shape.clustered { &[] } else { &layouts } },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,

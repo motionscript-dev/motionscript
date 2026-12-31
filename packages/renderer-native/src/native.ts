@@ -16,6 +16,7 @@ export interface PassTime {
 
 export interface NativeRendererHandle {
     adapterInfo(): string;
+    keepClusters3D(key: string, list?: Uint32Array | null): void;
     apply(words: Uint32Array): void;
     resize(width: number, height: number): void;
     registerFont(bytes: Uint8Array, family: string): number;
@@ -111,6 +112,12 @@ export interface NativeText {
     textOnPath(text: string, runs: Float32Array, families: string, lineHeight: number, align: number, points: Float32Array): number[];
 }
 
+/** What a model file keeps of one large mesh: what it is known by, and the numbers. */
+export interface MeshClusters {
+    key: string;
+    list: Uint32Array;
+}
+
 /** What the solid modeler makes of a recipe: no buffers where `told` has issues. */
 export interface BuiltSolid {
     positions: Float32Array;
@@ -131,6 +138,7 @@ export interface NativeModule {
     };
     MsText: new () => NativeText;
     buildSolid(recipe: string): BuiltSolid;
+    meshClusters3D(words: Uint32Array): MeshClusters | null;
     measureUvs(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array, unit: number[]): Float32Array;
     mergeRings(points: Float32Array, counts: Uint32Array): number[];
     validateShader(kind: number, source: string): string;

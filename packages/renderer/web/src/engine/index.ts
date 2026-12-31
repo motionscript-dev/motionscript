@@ -5,6 +5,9 @@ import type { MeasureContext2D, PlatformDeps, PrepareShadersOptions, ShaderList,
 import { HostRenderContext, type HostSurface, NativeExportContext } from "../native/context";
 import { StreamWriter } from "../native/recorder";
 import { loadRendererWasm, prewarmDevice } from "../backend-wgpu";
+import { mesh_for_clusters3d } from "../../pkg/ms_renderer.js";
+import { clusters } from "../r3d/clusters";
+import { withClusters } from "../r3d/model-file";
 import { type BuildSolid, setModelerUrl } from "../r3d/modeler";
 import { type LocalBytes, type Shaper, WgpuStorageAdapter } from "./storage";
 import type { ImageDecoder } from "./images";
@@ -14,6 +17,8 @@ import { type RenderContextOptions, WgpuSurfaceContext } from "./surface";
 import { measureContextFor } from "./text";
 
 export { modelInfo3D, sceneGlb, solidMesh } from "./scene";
+export { withClusters } from "../r3d/model-file";
+export type { MeshClusters } from "../r3d/model-file";
 export type { GlbFile } from "../r3d/glb";
 export { onWgpuEvent } from "./faults";
 export type { WgpuEvent } from "./faults";
@@ -44,6 +49,8 @@ export interface WgpuRenderer {
     createRenderContext(storage: WgpuStorageAdapter, options?: RenderContextOptions): WgpuSurfaceContext;
     createMeasureContext(storage: WgpuStorageAdapter): MeasureContext2D;
     prepareShaders?(list: ShaderList, options?: PrepareShadersOptions): Promise<void>;
+    /** See `@motionscript/browser`'s `prepareModel3D`. */
+    prepareModel?(file: Uint8Array): Promise<Uint8Array>;
     dispose?(): void;
 }
 
@@ -86,6 +93,14 @@ export async function createWgpuRenderer(options: WgpuRendererOptions): Promise<
             return measureContextFor(storage);
         },
         prepareShaders: (list, options) => ahead.prepare(list, options),
+        prepareModel: (file) => withClusters(file, async (words) => {
+            const mesh = mesh_for_clusters3d(words);
+            if (!mesh) return null;
+            const key = mesh.key(), made = clusters.get({ key, part: mesh.part(), lists: () => [mesh.positions(), mesh.normals(), mesh.uvs(), mesh.colors(), mesh.indices()] });
+            mesh.free();
+            const list = await made;
+            return list && { key, list };
+        }),
         dispose: () => ahead.stop(),
     };
 }

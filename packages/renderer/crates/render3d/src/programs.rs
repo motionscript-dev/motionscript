@@ -127,6 +127,11 @@ impl ProgramSource {
         }
     }
 
+    /// Whether its module reads what the renderer's own materials bind (`hooks::Fragment`).
+    pub(crate) fn has_maps(&self) -> bool {
+        !matches!(self.kind, KIND_SURFACE | KIND_VOLUME) || self.uses & IS_LIT != 0
+    }
+
     fn each(&self) -> u64 {
         16 + self.params_size.max(16).next_multiple_of(16) as u64
     }

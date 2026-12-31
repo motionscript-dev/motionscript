@@ -67,6 +67,64 @@ fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {
     return seen_vertex(v);
 }
 
+// The clusters a view draws (`clusters.wgsl`): of which copy each is, and where its vertices are named.
+@group(1) @binding(4) var<storage, read> cluster_slots: array<vec2<u32>>;
+@group(1) @binding(5) var<storage, read> cluster_corners: array<u32>;
+// what the vertex buffers hold: positions, normals and uvs; colours; and eight a copy, or three of a scattered one
+@group(1) @binding(6) var<storage, read> cluster_vertices: array<f32>;
+@group(1) @binding(7) var<storage, read> cluster_colors: array<vec4<f32>>;
+@group(1) @binding(8) var<storage, read> cluster_copies: array<vec4<f32>>;
+
+// @maps
+// what `VsIn` has from its `lay` on, six and seven numbers a vertex, or those of one where nothing asks
+@group(1) @binding(9) var<storage, read> cluster_lays: array<u32>;
+@group(1) @binding(10) var<storage, read> cluster_bodies: array<f32>;
+// @end
+
+var<private> copy_here: u32;
+
+// The same mesh from its clusters: `at` is a slot, and in its last eight bits which of the vertices there.
+@vertex
+fn vs_clusters(@builtin(vertex_index) at: u32) -> VsOut {
+    return seen_vertex(cluster_vertex(at));
+}
+
+fn cluster_vertex(at: u32) -> VsIn {
+    let slot = cluster_slots[at >> 8u];
+    vertex_here = cluster_corners[slot.y + (at & 0xffu)];
+    copy_here = slot.x;
+    let p = vertex_here * 8u;
+    var v: VsIn;
+    v.position = vec3<f32>(cluster_vertices[p], cluster_vertices[p + 1u], cluster_vertices[p + 2u]);
+    v.normal = vec3<f32>(cluster_vertices[p + 3u], cluster_vertices[p + 4u], cluster_vertices[p + 5u]);
+    v.uv = vec2<f32>(cluster_vertices[p + 6u], cluster_vertices[p + 7u]);
+    v.color = cluster_colors[vertex_here];
+    if (COPIES) {
+        v.m0 = cluster_copies[copy_here * 3u];
+        v.m1 = cluster_copies[copy_here * 3u + 1u];
+        v.m2 = cluster_copies[copy_here * 3u + 2u];
+    } else {
+        let c = copy_here * 8u;
+        v.m0 = cluster_copies[c];
+        v.m1 = cluster_copies[c + 1u];
+        v.m2 = cluster_copies[c + 2u];
+        v.m3 = cluster_copies[c + 3u];
+        v.n0 = cluster_copies[c + 4u];
+        v.n1 = cluster_copies[c + 5u];
+        v.n2 = cluster_copies[c + 6u];
+        v.icolor = cluster_copies[c + 7u];
+    }
+    // @maps
+    let l = min(vertex_here, arrayLength(&cluster_lays) / 6u - 1u) * 6u;
+    v.lay = bitcast<vec4<f32>>(vec4<u32>(cluster_lays[l], cluster_lays[l + 1u], cluster_lays[l + 2u], cluster_lays[l + 3u]));
+    v.tangent = vec4<f32>(unpack2x16snorm(cluster_lays[l + 4u]), unpack2x16snorm(cluster_lays[l + 5u]));
+    let b = min(vertex_here, arrayLength(&cluster_bodies) / 7u - 1u) * 7u;
+    v.body = vec4<f32>(cluster_bodies[b], cluster_bodies[b + 1u], cluster_bodies[b + 2u], cluster_bodies[b + 3u]);
+    v.still = vec3<f32>(cluster_bodies[b + 4u], cluster_bodies[b + 5u], cluster_bodies[b + 6u]);
+    // @end
+    return v;
+}
+
 fn seen_vertex(raw: VsIn) -> VsOut {
     let v = stood(raw);
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
@@ -140,7 +198,10 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.still_normal = vec4<f32>(select(raw.normal, unfolded(v.body.zw), moves), select(v.n0.w, raw.m2.w * 977.0, COPIES));
     if (WORN) {
         // As one that doesn't know, where nobody asked.
-        let f = select(vec4<u32>(0u, UNKNOWN, 0u, UNKNOWN), felt[vertex_here + 1u], felt[0].x > 0u);
+        var f = vec4<u32>(0u, UNKNOWN, 0u, UNKNOWN);
+        if (!CLUSTERED) {
+            f = select(f, felt[vertex_here + 1u], felt[0].x > 0u);
+        }
         out.felt = vec3<f32>(unpack2x16float(f.x), bitcast<f32>(f.y)).xzy;
         out.body.z = unpack2x16float(f.z).x;
         out.body.w = bitcast<f32>(f.w);
@@ -179,6 +240,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
 }
 
 // ─── Scattered copies ───────────────────────────────────────────────────────
+// @copies
 
 // The least share of tall things and of round ones that is left far off (`LEAST` in renderer/copies.rs).
 const LEAST_TALL: f32 = 0.0625;
@@ -400,6 +462,15 @@ struct DressedShadowU {
 // The shadow pass of a mesh its heights move, or that is cut out: the same vertices the main pass draws.
 @vertex
 fn vs_dressed_shadow(v: VsIn) -> VsOut {
+    return dressed(v);
+}
+
+@vertex
+fn vs_dressed_clusters(@builtin(vertex_index) at: u32) -> VsOut {
+    return dressed(cluster_vertex(at));
+}
+
+fn dressed(v: VsIn) -> VsOut {
     light_view = dressed_shadow.view_proj;
     from_light = true;
     var out = seen_vertex(v);

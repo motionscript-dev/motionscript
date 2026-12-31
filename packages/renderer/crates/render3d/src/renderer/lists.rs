@@ -115,7 +115,7 @@ impl Renderer3D {
                 fill_buffer(&self.queue, &b, data);
                 b
             }
-            None => init_buffer(&self.device, &self.queue, "r3d-list", data, wgpu::BufferUsages::VERTEX),
+            None => init_buffer(&self.device, &self.queue, "r3d-list", data, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
         });
     }
 

@@ -247,6 +247,8 @@ override SCATTER: bool;
 override CUTS: bool;
 // It is drawn for scattered copies: `VsIn` holds a set's (`stood`).
 override COPIES: bool;
+// Its vertices come by clusters, whose stage has no room for `felt`.
+override CLUSTERED: bool;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;

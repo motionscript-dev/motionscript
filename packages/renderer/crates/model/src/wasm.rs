@@ -5,6 +5,9 @@
 
 use crate::{Built, Issue};
 
+/// Clusters are built in the same workers, from the same file.
+pub use ms_clusters::wasm::*;
+
 pub struct Outcome {
     built: Option<Built>,
     /// See `told`.

@@ -73,8 +73,12 @@ pub fn toned() -> String {
 /// The mesh module without what only built-in materials bind (between `// @maps` and `// @end`), which leaves the bindings
 /// to an author's own textures.
 pub fn without_maps() -> String {
+    without_maps_in(MESH_WGSL)
+}
+
+fn without_maps_in(mesh: &str) -> String {
     let mut out = String::new();
-    let mut rest = MESH_WGSL;
+    let mut rest = mesh;
     while let Some((before, after)) = rest.split_once("// @maps\n") {
         out.push_str(before);
         rest = after.split_once("// @end\n").expect("mesh shaders: @maps without @end").1;
@@ -99,16 +103,24 @@ pub fn hooked(fragment: Fragment) -> String {
             if ours { "stood(raw)" } else { "user_vertex(stood(raw), ii, vi)" }
         ),
     );
+    let seen = match fragment {
+        Fragment::Ours => "raw",
+        Fragment::Shade => "v",
+        Fragment::Surface => "v, raw",
+    };
     edit(
         "    return seen_vertex(v);",
         &format!(
-            "    var out = seen_vertex({});\n    out.user_local = raw.position;\n    \
-             out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
-            match fragment {
-                Fragment::Ours => "raw",
-                Fragment::Shade => "v",
-                Fragment::Surface => "v, raw",
-            }
+            "    var out = seen_vertex({seen});\n    out.user_local = raw.position;\n    \
+             out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;"
+        ),
+    );
+    edit(
+        "    return seen_vertex(cluster_vertex(at));",
+        &format!(
+            "    let raw = cluster_vertex(at);\n    let v = {};\n    var out = seen_vertex({seen});\n    out.user_local = raw.position;\n    \
+             out.user_instance = user_instance_of(copy_here);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
+            if ours { "stood(raw)" } else { "user_vertex(stood(raw), copy_here, vertex_here)" }
         ),
     );
     if ours {
@@ -156,6 +168,10 @@ pub fn hooked(fragment: Fragment) -> String {
         "\n@vertex\nfn vs_shadow(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {\n    \
          let v = user_vertex(stood_in(raw, engine.shadow_vp), ii, vi);\n    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);\n    return onto_map(engine.shadow_vp, model * vec4<f32>(v.position, 1.0));\n}\n",
     );
+    s.push_str(
+        "\n@vertex\nfn vs_shadow_clusters(@builtin(vertex_index) at: u32) -> @builtin(position) vec4<f32> {\n    \
+         let v = user_vertex(stood_in(cluster_vertex(at), engine.shadow_vp), copy_here, vertex_here);\n    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);\n    return onto_map(engine.shadow_vp, model * vec4<f32>(v.position, 1.0));\n}\n",
+    );
     s
 }
 
@@ -177,10 +193,9 @@ fn numbered() -> String {
     let mut edit = |from: &str, to: &str| hook(&mut s, from, to, 1);
     edit("    @location(6) model_scale: vec3<f32>,\n};", "    @location(6) model_scale: vec3<f32>,\n    @location(7) @interpolate(flat) object: u32,\n};");
     edit("fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {\n", "fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {\n");
-    edit(
-        "    return seen_vertex(v);",
-        "    var out = seen_vertex(v);\n    out.object = select(draw.flags.z >> 8u, ii + 1u, draw.flags.z < 256u);\n    return out;",
-    );
+    let told = |at: &str| format!("    out.object = select(draw.flags.z >> 8u, {at} + 1u, draw.flags.z < 256u);\n    return out;");
+    edit("    return seen_vertex(v);", &format!("    var out = seen_vertex(v);\n{}", told("ii")));
+    edit("    return seen_vertex(cluster_vertex(at));", &format!("    var out = seen_vertex(cluster_vertex(at));\n{}", told("copy_here")));
     s
 }
 
@@ -190,6 +205,20 @@ pub fn told() -> String {
     let source = bare!(concat!(include_str!("shaders/mesh/frame.wgsl"), include_str!("shaders/shown.part.txt"), include_str!("shaders/moved.part.txt"), include_str!("shaders/told.part.txt")));
     // It reads none, and a pipeline has to say what each there is stands for.
     source.lines().filter(|line| !line.starts_with("override ")).flat_map(|line| [line, "\n"]).collect()
+}
+
+/// What picks clusters (`renderer/clusters.rs`).
+pub const CLUSTERS_WGSL: &str = bare!(concat!(include_str!("shaders/cut.wgsl"), include_str!("shaders/clusters.wgsl")));
+
+/// What picks the copies whose clusters a view draws (`renderer/crowd.rs`): where they stand is asked of what the vertex stage asks.
+pub fn stands() -> String {
+    let changed = "the mesh shaders changed under the copies";
+    let vertex = without_maps_in(bare!(include_str!("shaders/mesh/vertex.wgsl")));
+    let input = vertex.split_once("struct VsIn {").and_then(|(_, after)| after.split_once("\n};\n")).expect(changed).0;
+    // The file's last but for what is between `@maps`.
+    let copies = vertex.split_once("// @copies\n").expect(changed).1;
+    let frame = bare!(include_str!("shaders/mesh/frame.wgsl")).lines().filter(|line| !line.starts_with("override ") || line.contains("COPIES")).flat_map(|line| [line, "\n"]).collect::<String>();
+    [frame.as_str(), "struct VsIn {", input, "\n};\n", copies, bare!(concat!(include_str!("shaders/cut.wgsl"), include_str!("shaders/stands.wgsl")))].concat()
 }
 
 /// The mesh module whose fragments write which of their materials shows, or how much of one (`traced.part.txt`): only its
