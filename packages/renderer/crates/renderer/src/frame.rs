@@ -206,6 +206,12 @@ impl Frame {
         t.bounds.push(self.cur_rect);
     }
 
+    /// Every image it is drawn from, 3D scenes and surfaces included.
+    pub fn images(&self) -> impl Iterator<Item = u32> + '_ {
+        let user = self.user_paints.iter().flatten().flat_map(|u| std::iter::once(u.texture).chain(u.more.iter().copied()));
+        self.paint_images.iter().copied().chain(user).chain(self.effects.iter().map(|e| e.aux)).filter(|&id| id != NONE)
+    }
+
     pub fn op_count(&self) -> usize {
         self.targets.iter().map(|t| t.ops.len()).sum()
     }

@@ -163,6 +163,10 @@ export class SolidStore {
         this.waiting.clear();
     }
 
+    playing(): boolean {
+        return this.host.playing();
+    }
+
     /** Settles once all is built that the last frame showed an older mesh for; null if there was none. */
     pending(): Promise<void> | null {
         return this.waiting.size === 0 ? null : Promise.all(this.waiting).then(() => {});

@@ -10,7 +10,7 @@ mod place;
 #[cfg(feature = "boolean")]
 pub use ms_solid::sculpt::stitch::Kept;
 #[cfg(feature = "boolean")]
-pub use place::shared;
+pub use place::{shared, shared_by};
 
 use crate::boolean::Limits;
 use crate::fields::{Fields, Is, LEAST, list, nearest};
@@ -23,10 +23,16 @@ use ms_solid::noise::Noise;
 use ms_solid::sculpt::field::{Mode, Picture};
 use ms_solid::sculpt::form::Form;
 #[cfg(feature = "boolean")]
+use ms_solid::sculpt::tris::Tris;
+#[cfg(feature = "boolean")]
+use std::sync::Arc;
+#[cfg(feature = "boolean")]
 use ms_solid::sculpt::stitch::{Made, USUAL, mesh, steps};
 
 #[derive(Clone, Debug)]
 pub struct Sculpt {
+    /// The step that is a solid to start from.
+    pub of: Option<usize>,
     edits: Vec<Edit>,
     /// The axis its two sides differ in.
     symmetry: Option<usize>,
@@ -84,6 +90,19 @@ enum Solid {
 struct Spot {
     at: Option<Result<D3, Drawn>>,
     soft: f64,
+    masks: Vec<Mask>,
+}
+
+/// Where in there, by how the surface runs. What isn't said goes by the solid or by the edit.
+#[derive(Clone, Copy, Debug)]
+struct Mask {
+    /// Into `MASKS`.
+    kind: usize,
+    width: Option<f64>,
+    spread: Option<f64>,
+    softness: Option<f64>,
+    /// How many features to a metre, and which. None is a clean border.
+    noise: Option<(Option<f64>, u32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +123,16 @@ enum What {
 
 const FORMS: [&str; 9] = ["sphere", "box", "capsule", "cylinder", "torus", "lathe", "tube", "extrude", "group"];
 const WORK: [&str; 10] = ["pull", "inflate", "flatten", "pinch", "groove", "crease", "smooth", "noise", "stamp", "paint"];
+const MASKS: [&str; 5] = ["edges", "creases", "top", "bottom", "noise"];
+/// Masks of a layer that a solid can't have.
+const UNSEEN: [(&str, &str); 4] = [
+    ("rim", "goes by the camera, and a solid is the same from everywhere"),
+    ("facing", "goes by the camera, and a solid is the same from everywhere"),
+    ("picture", "lies on UVs, which a solid has none of yet; press it on with a `stamp`"),
+    ("shader", "is worked out where a pixel is drawn, after the solid is made; use it in a material's `layers`"),
+];
+/// Work that takes a `mask`.
+const MASKED: [&str; 4] = ["inflate", "noise", "smooth", "paint"];
 const SIDES: [&str; 7] = ["right", "left", "top", "bottom", "front", "back", "nearest"];
 const AXES: [&str; 3] = ["x", "y", "z"];
 /// Words for what has another one here.
@@ -125,12 +154,12 @@ const OTHERS: [(&str, &str); 13] = [
 const MOST_EDITS: usize = 20_000;
 const DEEPEST: usize = 8;
 
-pub fn read(f: &mut Fields) -> Sculpt {
+pub fn read(f: &mut Fields, of: Option<usize>) -> Sculpt {
     let detail = f.maybe("detail", Is::Length);
     let blend = f.maybe("blend", Is::Size);
     let symmetry = symmetry(f);
     let mut left = MOST_EDITS;
-    Sculpt { edits: edits(f, blend, 0, &mut left), symmetry, detail }
+    Sculpt { of, edits: edits(f, blend, 0, &mut left), symmetry, detail }
 }
 
 fn symmetry(f: &mut Fields) -> Option<usize> {
@@ -268,7 +297,7 @@ fn edit(f: &mut Fields, said: String, around: Option<f64>, deep: usize, left: &m
     };
     if nothing {
         // It is read as strictly, but does nothing.
-        let everywhere = Spot { at: None, soft: 1.0 };
+        let everywhere = Spot { at: None, soft: 1.0, masks: Vec::new() };
         return Some(Edit { said, name, what: What::Inflate { at: everywhere, amount: 0.0 }, place: Affine::HOME, onto: None, of: None, align, once, part, detail, hash: 0 });
     }
     Some(Edit { said, name, what, place: place.unwrap_or(Affine::HOME), onto, of, align, once, part, detail, hash: 0 })
@@ -319,7 +348,8 @@ fn drawn(f: &mut Fields) -> Drawn {
 }
 
 fn spot(op: &str, f: &mut Fields) -> Spot {
-    let everywhere = matches!(op, "noise" | "inflate" | "smooth");
+    let masks = if MASKED.contains(&op) { masks(f) } else { Vec::new() };
+    let everywhere = matches!(op, "noise" | "inflate" | "smooth") || !masks.is_empty();
     let line = f.get("points").is_some();
     let at = if line {
         if f.has("position") {
@@ -335,7 +365,69 @@ fn spot(op: &str, f: &mut Fields) -> Spot {
     if !line && matches!(op, "groove" | "crease") {
         f.fail(format!("a {op} needs `points`, the line it runs along"));
     }
-    Spot { at, soft: soft.max(0.02) }
+    Spot { at, soft: soft.max(0.02), masks }
+}
+
+/// One mask or a list of them, all of which have to say so.
+fn masks(f: &mut Fields) -> Vec<Mask> {
+    let given = match f.newer("mask") {
+        None => return Vec::new(),
+        Some(Json::List(l)) => &l[..],
+        Some(one) => std::slice::from_ref(one),
+    };
+    let mut out = Vec::new();
+    for each in given {
+        let Json::Map(map) = each else {
+            f.fail(format!("`mask` must be an object such as {{\"type\": \"edges\"}}, or a list of them, but it is {}", each.kind()));
+            continue;
+        };
+        let within = format!("{}`mask`: ", f.within);
+        let mut g = Fields::new(f.r, "a mask", &within, map);
+        let kind = map.iter().find(|(k, _)| k == "type").map(|(_, v)| v);
+        if let Some(why) = UNSEEN.iter().find(|u| matches!(kind, Some(Json::Text(t)) if t == u.0)) {
+            g.fail(format!("\"{}\" {}; use one of {}", why.0, why.1, list(&MASKS)));
+            continue;
+        }
+        let kind = g.choice("type", &MASKS, None);
+        let mut m = Mask { kind, width: None, spread: None, softness: None, noise: Some((None, 0)) };
+        if kind < 2 {
+            m.width = g.maybe("width", Is::Length);
+        }
+        if kind < 4 {
+            m.spread = g.maybe("spread", Is::Within(0.0, 1.0));
+        }
+        if kind < 3 {
+            m.softness = g.maybe("softness", Is::Within(0.0, 1.0));
+            m.noise = match g.get("noise") {
+                None => m.noise,
+                Some(Json::Null) => {
+                    g.r.hash.word(1);
+                    None
+                }
+                Some(Json::Map(map)) => {
+                    let within = format!("{}`noise`: ", g.within);
+                    let mut n = Fields::new(g.r, "a noise", &within, map);
+                    let noise = pattern(&mut n);
+                    n.done();
+                    Some(noise)
+                }
+                Some(other) => {
+                    let kind = other.kind();
+                    g.fail(format!("`noise` must be an object such as {{\"scale\": 4}}, or null for a clean border, but it is {kind}"));
+                    None
+                }
+            };
+        } else if kind == 4 {
+            m.noise = Some(pattern(&mut g));
+        }
+        g.done();
+        out.push(m);
+    }
+    out
+}
+
+fn pattern(f: &mut Fields) -> (Option<f64>, u32) {
+    (f.maybe("scale", Is::Length), f.count("seed", Some(0), 0, 1_000_000))
 }
 
 fn picture(f: &mut Fields) -> Vec<Vec<f64>> {
@@ -455,11 +547,17 @@ impl Sculpt {
     /// About how much surface it has, if nobody says how fine that is.
     #[cfg(feature = "boolean")]
     pub fn open_area(&self) -> Option<f64> {
-        self.detail.is_none().then(|| place::area(self))
+        (self.detail.is_none() && self.of.is_none()).then(|| place::area(self, &[]))
+    }
+
+    /// Whether it starts from a solid and nobody says how fine it is.
+    #[cfg(feature = "boolean")]
+    pub fn is_open(&self) -> bool {
+        self.detail.is_none() && self.of.is_some()
     }
 
     pub fn is_nothing(&self) -> bool {
-        self.edits.is_empty()
+        self.of.is_none() && self.edits.is_empty()
     }
 
     /// Names it gives to parts, for later steps.
@@ -476,6 +574,15 @@ impl Sculpt {
         all(&self.edits, &mut out);
         out
     }
+}
+
+/// The solid a sculpture starts from: each of its pieces, with what tells it from others.
+#[cfg(feature = "boolean")]
+#[derive(Clone, Default)]
+pub struct Start {
+    pub pieces: Vec<(Arc<Tris>, u128)>,
+    /// What parts its triangles are of, from the second on.
+    pub parts: Vec<Option<String>>,
 }
 
 /// The mesh of a sculpture.
@@ -496,25 +603,29 @@ const MOST_LARGER: f64 = 6.0;
 /// Makes it, but for what is kept of an earlier one.
 #[cfg(feature = "boolean")]
 pub fn sculpt(s: &Sculpt, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
-    sculpt_among(s, 0.0, kept, limits)
+    sculpt_among(s, &Start::default(), 0.0, kept, limits)
 }
 
 /// One of many in a model, which needn't have triangles shorter than `least`.
 #[cfg(feature = "boolean")]
-pub fn sculpt_among(s: &Sculpt, least: f64, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
+pub fn sculpt_among(s: &Sculpt, start: &Start, least: f64, kept: &mut Kept, limits: &mut Limits) -> Result<Sculpted, String> {
     kept.turn += 1;
-    let first = s.detail.unwrap_or_else(|| place::among(place::usual(s), least));
+    let first = s.detail.unwrap_or_else(|| {
+        let usual = place::usual(s, &start.pieces);
+        // Of those that start from a solid it is known how many there are, and not how large they are.
+        place::among(usual, if s.of.is_some() { least * usual } else { least })
+    });
     let mut cell = first;
     // What there is may have to do for more than this one.
     let share = steps(limits) / 3 * 2;
     let usual = USUAL.min(share);
     let mut laying = place::Laying::new(cell, share);
-    let mut placed = place::place(s, cell, &mut laying, kept)?;
+    let mut placed = place::place(s, start, cell, &mut laying, kept)?;
     // Triangles get larger for as long as nothing is lost by that, and where that isn't enough, some more.
     let mut lost = placed.lost;
     let Made { mesh: m, parts, mut notes, short, most } = loop {
         let larger = place::coarser(cell);
-        let next = if s.detail.is_some() || larger > MOST_LARGER * first { None } else { Some(place::place(s, larger, &mut laying, kept)?) };
+        let next = if s.detail.is_some() || larger > MOST_LARGER * first { None } else { Some(place::place(s, start, larger, &mut laying, kept)?) };
         let usual = usual.max(laying.cost() + usual / 2);
         let fine = next.as_ref().is_some_and(|n| n.lost <= lost);
         match (mesh(placed, kept, limits, (usual, if fine { usual } else { u64::MAX })), next) {

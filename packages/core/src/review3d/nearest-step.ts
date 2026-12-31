@@ -38,6 +38,7 @@ export function nearestStep3D(solid: Solid, point: Vector3, material?: MaterialA
                 const at = { op: String(edit.op), ...(name && { step: name }), edit: i, ...(typeof edit.name === "string" && { name: edit.name }) };
                 if (off < (best?.off ?? Infinity)) best = { at, off };
             });
+            if (f.of !== undefined) visit(f.of as Solid, p, undefined, part);
             return;
         }
         const inner = [f.of, f.from, f.cut].flatMap((v) => (Array.isArray(v) ? v : v === undefined ? [] : [v])) as Solid[];

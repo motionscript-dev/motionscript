@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { base64 } from "./base64";
+import { basisAnywhere } from "./basis";
 
 const external = /^@motionscript\/core(\/.*)?$/;
 const WASM = "ms_renderer_bg.wasm";
@@ -55,7 +56,7 @@ function dracoAnywhere(): Plugin {
 export default defineConfig({
     root: fileURLToPath(new URL(".", import.meta.url)),
     publicDir: false,
-    plugins: [wasmBeside(), base64(), dracoAnywhere()],
+    plugins: [wasmBeside(), base64(), dracoAnywhere(), basisAnywhere()],
     build: {
         outDir: fileURLToPath(new URL("../dist", import.meta.url)),
         emptyOutDir: true,

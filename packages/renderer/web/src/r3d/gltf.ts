@@ -84,7 +84,7 @@ const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 
 const READ = new Set([
     "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
     "KHR_materials_volume", "KHR_materials_sheen", "KHR_materials_anisotropy", "KHR_materials_iridescence", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression",
-    "KHR_meshopt_compression", "KHR_draco_mesh_compression", "EXT_texture_webp", "EXT_texture_avif",
+    "KHR_meshopt_compression", "KHR_draco_mesh_compression", "EXT_texture_webp", "EXT_texture_avif", "KHR_texture_basisu",
 ]);
 
 /** A `data:` address's bytes. */
@@ -195,7 +195,7 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
     const texture = async (info: Json | undefined, colorSpace: "srgb" | "linear"): Promise<Texture3D | undefined> => {
         if (!info) return undefined;
         const t = json.textures[info.index] as Json;
-        const image = t.extensions?.EXT_texture_avif?.source ?? t.extensions?.EXT_texture_webp?.source ?? t.source;
+        const image = t.extensions?.EXT_texture_avif?.source ?? t.extensions?.EXT_texture_webp?.source ?? t.source ?? t.extensions?.KHR_texture_basisu?.source;
         if (image === undefined) return undefined;
         const sampler = (json.samplers?.[t.sampler] ?? {}) as Json;
         const wrap = (w: number | undefined) => (w === 33071 ? "clamp" : w === 33648 ? "mirror" : "repeat") as "clamp" | "mirror" | "repeat";

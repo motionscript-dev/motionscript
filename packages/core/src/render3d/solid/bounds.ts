@@ -75,8 +75,10 @@ function namedBox(solid: Solid, name: string, unnamed?: string): Box3 | null {
             box = unionBox3(box, at ?? whole);
         }
     } else if (solid.op === "sculpt") {
-        const { whole, parts } = sculptBoxes(f);
-        box = called === name ? whole : parts.get(name) ?? null;
+        const { whole, parts, out } = sculptBoxes(f);
+        // What it starts from keeps its names.
+        const before = f.of === undefined ? null : grown(namedBox(f.of as Solid, name, called), out);
+        box = called === name ? whole : unionBox3(parts.get(name) ?? null, before);
     } else if (solid.op === "subtract") {
         const from = f.from as Solid;
         box = namedBox(from, name, called);

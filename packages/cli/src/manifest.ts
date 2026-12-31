@@ -27,7 +27,7 @@ export interface ScannedAssets {
 /** The family every text without one of its own is set in. */
 export const DEFAULT_FAMILY = 'Inter';
 
-const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp']);
+const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp', '.ktx2']);
 const VIDEO = new Set(['.mp4', '.mov', '.webm', '.mkv', '.m4v']);
 const AUDIO = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac', '.opus']);
 const FONT = new Set(['.ttf', '.otf', '.woff', '.woff2']);
@@ -295,6 +295,7 @@ function sniffImage(b: Buffer): string | null {
     if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return '.webp';
     if (b.toString('ascii', 0, 3) === 'GIF') return '.gif';
     if (b.toString('ascii', 4, 8) === 'ftyp' && /^avi[fs]$/.test(b.toString('ascii', 8, 12))) return '.avif';
+    if (b.toString('latin1', 1, 7) === 'KTX 20') return '.ktx2';
     return null;
 }
 
@@ -325,6 +326,8 @@ function sizeAs(bytes: Buffer, ext: string): { width: number; height: number } |
                 return svgSize(bytes.toString('utf8'));
             case '.avif':
                 return avifSize(bytes);
+            case '.ktx2':
+                return bytes.toString('latin1', 1, 7) === 'KTX 20' ? { width: bytes.readUInt32LE(20), height: bytes.readUInt32LE(24) } : null;
             default:
                 return null;
         }

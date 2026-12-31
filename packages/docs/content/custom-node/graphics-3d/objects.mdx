@@ -346,9 +346,9 @@ What is read:
 * **Meshes**: triangles, strips, fans, lines and points; vertex colours; quantized and sparse data; `EXT_mesh_gpu_instancing`.
 * **Materials**: metallic-roughness with its maps, normal, occlusion and emissive maps, alpha cut-out and blending, both faces, `KHR_texture_transform` (one for all of a material's pictures), and the unlit, emissive strength, clearcoat, transmission, ior, volume, sheen, anisotropy and iridescence extensions.
 * **Motion**: node animation, skins of four joints a vertex, and morph targets.
-* **Compression**: meshopt and Draco. The decoder is fetched the first time a file needs it.
+* **Compression**: meshopt and Draco, and pictures in KTX2 (Basis Universal). The decoder is fetched the first time a file needs it.
 
-Textures in KTX2 are not read, and neither are a second set of texture coordinates, the specular extension, sheen's colour and roughness textures or iridescence's strength texture. A file that *requires* an extension that isn't read fails by name rather than drawing wrong; one that merely uses it draws without, and the frame reports it. Cameras and lights in a file are not used: the stage has its own.
+A second set of texture coordinates is not read, and neither are the specular extension, sheen's colour and roughness textures or iridescence's strength texture. A file that *requires* an extension that isn't read fails by name rather than drawing wrong; one that merely uses it draws without, and the frame reports it. Cameras and lights in a file are not used: the stage has its own.
 
 | Prop | Type | Description |
 |---|---|---|

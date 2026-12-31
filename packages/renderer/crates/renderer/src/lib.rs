@@ -331,6 +331,12 @@ mod api {
             self.core.prepare(true)
         }
 
+        /// The images `prepare` lacked: let go of once 3D had its maps of them, and now read by something else. `upload_image` them
+        /// and prepare again.
+        pub fn wanted_images(&mut self) -> Vec<u32> {
+            self.core.gpu.wanted_images()
+        }
+
         /// Shows the scene last prepared on the canvas.
         pub fn render(&mut self) -> Result<(), JsValue> {
             let t0 = core_renderer::now();

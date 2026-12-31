@@ -81,7 +81,7 @@ export class Solid {
     static extrude(o: ExtrudeShape3D & SolidShapeOptions<"front" | "back" | "side">): Solid { return shape("extrude", o); }
     static sweep(o: SweepShape3D & SolidShapeOptions<Ends>): Solid { return shape("sweep", o); }
     static loft(o: LoftShape3D & SolidShapeOptions<Ends>): Solid { return shape("loft", o); }
-    /** What has no edges to cut: animals, people, bones, fruit, rocks. Forms that flow into each other, then work on their surface, in order. */
+    /** What has no edges to cut: animals, people, bones, fruit, rocks. Forms that flow into each other, then work on their surface, in order. For what starts from a solid, `solid.sculpt(…)`. */
     static sculpt(o: SculptShape3D): Solid { return step("sculpt", o); }
 
     /** One solid out of all of them. */
@@ -204,6 +204,8 @@ export class Solid {
     /** Moves its surface by noise: rock, bark, hammered metal. */
     displace(o: SolidDisplaceOptions): Solid { return this.then("displace", o); }
     simplify(o: SolidSimplifyOptions): Solid { return this.then("simplify", o); }
+    /** Works on it as {@link Solid.sculpt} does, starting from what it is: chips on its edges (`mask: Mask.edges()`), a weld in its creases, carving, dents. Its parts stay. It needs a closed solid, and leaves no textures. */
+    sculpt(o: SculptShape3D): Solid { return this.then("sculpt", o); }
 
     // The whole model
 

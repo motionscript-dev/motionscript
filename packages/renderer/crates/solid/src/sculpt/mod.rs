@@ -4,5 +4,7 @@
 pub mod blocks;
 pub mod field;
 pub mod form;
+pub mod mask;
 mod quick;
 pub mod stitch;
+pub mod tris;
