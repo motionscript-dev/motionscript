@@ -238,4 +238,22 @@ describe.skipIf(!adapter)("bounced light by rays", () => {
         expect(Math.max(...at(await one.draw(scene(["no one"])), 0.4, 0.75))).toBeLessThan(0.002);
         one.free();
     });
+
+    // The second lies turned, so that its spots do too.
+    it.each(["full", "balanced"] as const)("goes on evenly where one box lies flush with the next: %s", { timeout: 60_000 }, async (rays) => {
+        const SIZE = 192, one = lab(SIZE);
+        one.preview(rays);
+        const step = async (laid: (g: Graphics3D) => Graphics3D) => {
+            const px = await one.draw(new Scene3D().perspective({ position: [0, 0, 5], target: [0, 0, 0], fov: 40 }).tone({ mapping: null }).environment(grey(0)).indirect({ rays: true }).draw(laid(new Graphics3D()
+                .box({ width: 0.5, height: 1.5, depth: 0.5, position: [-2.6, 0.4, 1], material: glow("#ffffff") }).box({ width: 0.2, height: 4, depth: 4, position: [2.2, 0, 1], material: matt("#d04020") }))));
+            // Between the columns beside the seam, over a hundred rows.
+            const column = (x: number) => Array.from({ length: 100 }, (_, i) => px[((i + 46) * SIZE + x) * 4]!).reduce((a, b) => a + b, 0) / 100;
+            return Math.abs(column(SIZE / 2 + 1) - column(SIZE / 2 - 2));
+        };
+        const wall = { height: 4, depth: 0.2, material: matt("#ffffff") };
+        const [whole, two] = [await step((g) => g.box({ ...wall, width: 5, position: [0, 0, 0] })),
+            await step((g) => g.box({ ...wall, width: 2.7, position: [-1.35, 0, 0] }).box({ ...wall, width: 4, height: 2.3, position: [1.15, 0, 0], rotation: [0, 0, 90] }))];
+        expect(two).toBeLessThan(whole + 0.5);
+        one.free();
+    });
 });

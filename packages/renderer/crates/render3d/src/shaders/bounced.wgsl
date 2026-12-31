@@ -68,8 +68,8 @@ override ODD: u32 = 0u;
 
 // As in renderer/bounced.rs: how many there may be of each, and where they lie in `spots`.
 const MOST = array<u32, 3>(65536u, 32768u, 131072u);
-const FIRST = array<u32, 3>(0u, 589824u, 753664u);
-const WORDS = array<u32, 3>(9u, 5u, 5u);
+const FIRST = array<u32, 3>(0u, 655360u, 819200u);
+const WORDS = array<u32, 3>(10u, 5u, 5u);
 const SEEN_RAYS: u32 = 256u;
 const COARSE_RAYS: u32 = 64u;
 // Two by two texels of each coloured spot, so many in a row.
@@ -1038,6 +1038,32 @@ fn opens(open: u32, to: vec2<f32>) -> bool {
     return dot(abs(to), select(1.0 / (ends * 4.0 + 0.02), vec2<f32>(0.0), ends == vec2<f32>(1.0))) < 1.0;
 }
 
+// What goes on where a thing ends: walls and floors are often laid of several. The spot, from 1, that lies nearest to the middle of a
+// cell beside `s` its thing has none in, on another that lies flush with it there; 0 where there is none.
+fn flush_with(s: Spot, c: Cell) -> u32 {
+    let axis = axis_of(c.kind);
+    let size = size_of(c.kind);
+    let side = side_of(c.kind);
+    let start = back(c.copy, unled(vec3<f32>((f32(c.at.x) + 0.5 + side * 1.5) * 0.5 - ASIDE.x, vec2<f32>(c.at.yz) + 0.5 - ASIDE.yz) * size, axis));
+    let down = way_back(c.copy, unled(vec3<f32>(-side * 1.5 * size, 0.0, 0.0), axis));
+    let met = meet(start, down, 1.0);
+    if (met.copy == RAY_NOTHING || met.copy == c.copy) {
+        return 0u;
+    }
+    let p = start + down * met.t;
+    let there = surface_at(met.copy, met.triangle, p, normalize(down));
+    if (there.rear || dot(there.face, s.face) < 0.95) {
+        return 0u;
+    }
+    return find(cell_at(SEEN, met.copy, onto(met.copy, p), normal_onto(met.copy, there.face), i32(c.kind >> 5u) - 128));
+}
+
+// Which of a spot's links the cell so far across from its own has: only the eight around it have one.
+fn link_of(to: vec2<i32>) -> u32 {
+    let k = u32((to.y + 1) * 3 + to.x + 1);
+    return select(k, k - 1u, k > 4u);
+}
+
 // The shares of the rays evened out: five by five spots with half of each border are four by four, which have all of them. Where
 // something is near, what comes from it changes from spot to spot, and fewer count.
 @compute @workgroup_size(64)
@@ -1057,6 +1083,8 @@ fn blend(@builtin(global_invocation_id) id: vec3<u32>) {
     var sky = kept(w + 4u).rgb;
     var more = bitcast<vec3<f32>>(own.xyz);
     var all = 1.0;
+    // Sixteen bits each: spots of other things in the cells around it.
+    var links = vec4<u32>(0u);
     if (s.cell.copy != UNMET) {
         let q = onto(s.cell.copy, s.p);
         let n = normal_onto(s.cell.copy, s.face);
@@ -1067,16 +1095,26 @@ fn blend(@builtin(global_invocation_id) id: vec3<u32>) {
             if (k == 12 || !opens(own.w, vec2<f32>(to))) {
                 continue;
             }
-            let j = find(cell_beside(SEEN, s.cell.copy, q, n, level, axis, s.cell.at.yz + to));
-            if (j == 0u) {
-                continue;
+            let c = cell_beside(SEEN, s.cell.copy, q, n, level, axis, s.cell.at.yz + to);
+            var j = find(c);
+            if (j == 0u || kept(first_of(SEEN, j - 1u) + 2u).w <= 0.0) {
+                j = flush_with(s, c);
+                if (j == 0u || kept(first_of(SEEN, j - 1u) + 2u).w <= 0.0) {
+                    continue;
+                }
+                if (max(abs(to.x), abs(to.y)) == 1) {
+                    let link = link_of(to);
+                    links[link / 2u] = links[link / 2u] | ((j & 0xffffu) << ((link & 1u) * 16u));
+                }
             }
             let o = spot_of(SEEN, j - 1u);
             let v = first_of(SEEN, j - 1u);
-            if (o.off <= 0.0) {
-                continue;
+            var there = unpack2x16unorm(spots[v + 4u].w) * 4.0;
+            if (o.cell.copy != s.cell.copy) {
+                // It may lie turned.
+                there = vec2<f32>(max(there.x, there.y));
             }
-            let apart = dot(vec2<f32>(abs(to)), max(changes, unpack2x16unorm(spots[v + 4u].w) * 4.0));
+            let apart = dot(vec2<f32>(abs(to)), max(changes, there));
             let e = select(vec2<f32>(1.0), vec2<f32>(0.5), abs(to) == vec2<i32>(2));
             let k2 = e.x * e.y * saturate(1.5 - 2.0 * apart) * saturate(dot(o.round, s.round) * 4.0 - 3.0);
             met = met + kept(v + 3u) * k2;
@@ -1088,6 +1126,7 @@ fn blend(@builtin(global_invocation_id) id: vec3<u32>) {
     keep(w + 6u, met / all);
     keep(w + 7u, vec4<f32>(sky / all, 0.0));
     keep(w + 8u, vec4<f32>(more / all, 0.0));
+    spots[w + 9u] = links;
 }
 
 struct Read {
@@ -1105,19 +1144,35 @@ fn read_at(copy: u32, p: vec3<f32>, face: vec3<f32>, round: vec3<f32>, level: i3
     let corner = floor(c);
     let part = c - corner;
     var out = Read(vec4<f32>(0.0), vec3<f32>(0.0), 0.0);
+    var around = vec4<u32>(0u);
+    for (var k = 0; k < 4; k = k + 1) {
+        let j = find(cell_beside(SEEN, copy, q, n, level, axis, vec2<i32>(corner) + vec2<i32>(k & 1, k >> 1u)));
+        if (j != 0u && kept(first_of(SEEN, j - 1u) + 2u).w > 0.0) {
+            around[k] = j;
+        }
+    }
+    let own = around;
     for (var k = 0; k < 4; k = k + 1) {
         let to = vec2<i32>(k & 1, k >> 1u);
-        let j = find(cell_beside(SEEN, copy, q, n, level, axis, vec2<i32>(corner) + to));
-        if (j == 0u) {
+        for (var m = 0; m < 4 && around[k] == 0u; m = m + 1) {
+            if (own[m] != 0u) {
+                let link = link_of(to - vec2<i32>(m & 1, m >> 1u));
+                around[k] = (spots[first_of(SEEN, own[m] - 1u) + 9u][link / 2u] >> ((link & 1u) * 16u)) & 0xffffu;
+            }
+        }
+        if (around[k] == 0u) {
             continue;
         }
-        let w = first_of(SEEN, j - 1u);
-        if (kept(w + 2u).w <= 0.0) {
-            continue;
+        let w = first_of(SEEN, around[k] - 1u);
+        var e = select(1.0 - part, part, to == vec2<i32>(1));
+        var past = 1.0;
+        if (own[k] != 0u) {
+            past = select(1e-3, 1.0, opens(spots[w + 5u].w, part - vec2<f32>(to)));
+        } else {
+            // It lies in cells of its own.
+            e = max(1.0 - abs(c - (led(onto(copy, kept(w + 2u).xyz), axis).yz / exp2(f32(level)) + ASIDE.yz - 0.5)), vec2<f32>(0.0));
         }
-        let e = select(1.0 - part, part, to == vec2<i32>(1));
         let there = unpacked_way(spots[w + 1u].w);
-        let past = select(1e-3, 1.0, opens(spots[w + 5u].w, part - vec2<f32>(to)));
         let weight = (e.x * e.y + 1e-4) * past * max(saturate(dot(there, round) * 2.0 - 1.0), 1e-3);
         // Turned from how the spot faces to how this does.
         let met = kept(w + 6u);

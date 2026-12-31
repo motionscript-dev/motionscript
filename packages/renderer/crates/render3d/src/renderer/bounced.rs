@@ -15,7 +15,7 @@ const ROUNDS: u32 = 8;
 const AGAIN: u32 = 3;
 /// As in shaders/bounced.wgsl.
 const PLACES: u64 = 524_288;
-const SPOT_WORDS: u64 = 753_664 + 131_072 * 5;
+const SPOT_WORDS: u64 = 819_200 + 131_072 * 5;
 const RAYS: u64 = 65_536 * 256 + 32_768 * 64;
 const COLOURED: u32 = 131_072;
 const ROW: u32 = 512;

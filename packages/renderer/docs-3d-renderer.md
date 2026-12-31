@@ -216,6 +216,8 @@ bit however it was reached.
 3. `send` writes where each ray ends, and puts down a coloured spot there. `stand_coloured` and `join` keep a spot from the far side of a wall.
 4. The coloured ones are drawn, a square of 2 by 2 pixels each; `bounce` hands light on between the coarse ones; `gather` adds up what the seen ones get, and
    `blend` evens the 16 shares out over 5 by 5 of them, less where what is near grows or shrinks from one to the next, and never past a wall.
+   Where a thing ends, `flush_with` looks for another that goes on level with it, by a short ray down in each cell beside: a wall laid of several boxes is
+   lit as one. Its nearest spot counts as the neighbour, there and in `show` (the spot's `links`); no spot is added for it.
 5. `show` reads the four spots around each texel. The sky's own light goes to layer 1, and `sky_seen` puts it in place of the environment's nine colours.
    Under a studio those stay, since its panels' shadows are taken off them.
 
