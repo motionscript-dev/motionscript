@@ -82,7 +82,7 @@ export function writeRecord(target: CopyTarget, record: KitsRecord): void {
 /** What a part of a kind that is not a component is used as. */
 export const VALUE_USES: Record<string, string> = {
     fill: 'a `fill`', effect: 'one of a node\'s `effects`', brush: 'a stroke\'s `brush`', surface: 'a 3D object\'s `surface`', stroke: 'a `stroke`, with a `fill` of its own', grade: 'the `preset` of an image or video fill',
-    easing: 'a command\'s `ease`', path: 'props of a `path` node', macro: 'commands', layers: 'nodes and commands', environment3d: 'props of a `canvas3d`', rig3d: 'props of a `canvas3d`', camera3d: 'props of a `canvas3d`', material3d: 'props of a 3D object',
+    easing: 'the `args` of a command\'s `easing`, with `kind: "custom"`', path: 'props of a `path` node', macro: 'commands', layers: 'nodes and commands', environment3d: 'props of a `canvas3d`', rig3d: 'props of a `canvas3d`', camera3d: 'props of a `canvas3d`', material3d: 'props of a 3D object',
 };
 
 /** What a part holds as a scene takes it, and what it is used as; `null` for one only the app can use. */

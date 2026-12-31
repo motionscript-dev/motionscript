@@ -45,7 +45,8 @@ export async function add(ctx: Context): Promise<Outcome> {
         if (!await ctx.io.ask('Add it?')) return { json: { added: [] }, text: 'Nothing was added.', exitCode: 1 };
     }
 
-    const added = work.flatMap(({ kit, held, fresh, loose, changes, shared }) => {
+    const left = work.flatMap(({ appOnly }) => appOnly.map(({ id, name, kind }) => ({ id, name, kind })));
+    const added = work.flatMap(({ kit, held, fresh, loose, changes, shared, appOnly }) => {
         for (const change of changes) if (change.state === 'new') apply(target, change);
         if (fresh.length > 0) {
             const next: KitRecord = held ?? { from: kit.from, parts: {} };
@@ -54,7 +55,7 @@ export async function add(ctx: Context): Promise<Outcome> {
             for (const { part, files } of fresh) next.parts[part.key] = recorded(files, part.version);
             record.kits[kit.id] = next;
         }
-        return kit.asked.map((part): Added => {
+        return kit.asked.filter((part) => !appOnly.includes(part)).map((part): Added => {
             const isNew = fresh.some((each) => each.part === part);
             const copy = loose.get(part);
             const version = copy?.version ?? held?.parts[part.key]?.version;
@@ -76,9 +77,10 @@ export async function add(ctx: Context): Promise<Outcome> {
     }
     const type = added.find((each) => each.type && !each.alreadyHere)?.type;
     return {
-        json: { added },
+        json: { added, ...(left.length > 0 && { left }) },
         text: [
             ...added.map(line),
+            ...left.map(({ name, kind }) => `Left out ${name}: a ${kind} only the Motionscript app can use.`),
             ...(type ? ['', target.mode === 'code' ? `Give the engine \`nodes\` from ./${target.dir}. The code is this project's own: change it freely.` : `\`motionscript nodes ${type}\` shows its props and commands. The copy is this project's own: change its code freely.`] : []),
         ].join('\n'),
     };
@@ -99,6 +101,8 @@ interface Planned {
     loose: Map<SourcePart, { origin: string; version: string }>;
     shared: Record<string, Buffer>;
     changes: FileChange[];
+    /** What the rest of the kit goes without here. */
+    appOnly: SourcePart[];
 }
 
 function planned(target: CopyTarget, kit: OpenedKit, held: KitRecord | undefined, own: readonly ScannedComponent[]): Planned {
@@ -109,11 +113,10 @@ function planned(target: CopyTarget, kit: OpenedKit, held: KitRecord | undefined
         const copy = held?.parts[part.key] ? undefined : own.find((each) => readKitRecord(each.config)?.id === part.id);
         return copy ? [[part, { origin: copy.origin, version: readKitRecord(copy.config)!.version }] as const] : [];
     }));
-    const fresh = kit.asked.filter((part) => !held?.parts[part.key] && !loose.has(part)).map((part) => {
-        const files = filesOf(target, kit.id, part, kitRecord(part));
-        if (Object.keys(files).length === 0) throw new CliError(`${part.id} is a ${part.kind} only the Motionscript app can use.`, 'Add it there, or write the look yourself.', 'NOT_SUPPORTED');
-        return { part, files };
-    });
+    const missing = kit.asked.filter((part) => !held?.parts[part.key] && !loose.has(part)).map((part) => ({ part, files: filesOf(target, kit.id, part, kitRecord(part)) }));
+    const fresh = missing.filter(({ files }) => Object.keys(files).length > 0);
+    const appOnly = missing.flatMap(({ part, files }) => (Object.keys(files).length === 0 ? part : []));
+    if (appOnly.length === kit.asked.length) throw new CliError(`${appOnly[0].id} is a ${appOnly[0].kind} only the Motionscript app can use.`, 'Add it there, or write the look yourself.', 'NOT_SUPPORTED');
     const shared = sharedFilesOf(target, kit);
     // The parts of a kit are on one version of what they share: a new part cannot bring another.
     if (fresh.some(({ part }) => part.shared) && held?.shared && held.shared.version !== versionOf(kit.shared!)) {
@@ -126,7 +129,7 @@ function planned(target: CopyTarget, kit: OpenedKit, held: KitRecord | undefined
         const holder = part.kind === 'component' && own.find((each) => each.key === part.key);
         if (holder) throw new CliError(`${holder.origin}/ already declares the node type "${part.key}".`, 'Rename that component and its key, then add the part again.', 'ALREADY_EXISTS');
     }
-    return { kit, held, fresh, loose, shared, changes };
+    return { kit, held, fresh, loose, shared, changes, appOnly };
 }
 
 /** One repository at another tag is still the same kit. */

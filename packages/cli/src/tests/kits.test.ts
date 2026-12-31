@@ -184,6 +184,14 @@ describe('motionscript kits', () => {
         expect((await run('kits', 'rain')).json.results[0].parts).toEqual([]);
     });
 
+    it('adds a whole kit without what only the app can use, and says so', async () => {
+        publish([part('garden/dusk', 'grade', {}), sound()]);
+        const { json, code } = await run('add', 'garden');
+        expect(code).toBe(0);
+        expect(json.added.map((each: { id: string }) => each.id)).toEqual(['garden/rain']);
+        expect(json.left).toEqual([{ id: 'garden/dusk', name: 'dusk', kind: 'grade' }]);
+    });
+
     it('works with no network once a part was fetched', async () => {
         publish([gauge()]);
         await run('kits', 'garden/rainGauge');
