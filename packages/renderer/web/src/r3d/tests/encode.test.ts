@@ -296,6 +296,26 @@ describe("what a mesh was given that it can't use", () => {
         expect(sent(Geo.buffer({ position }))).toBe(1);
     });
 
+    it("sends a mesh whose vertices alone moved with those alone", () => {
+        const n = 500, position = new Float32Array(n * 3), normal = new Float32Array(n * 3).fill(1), uv = new Float32Array(n * 2), index = Uint32Array.from({ length: 1500 }, (_, i) => i % n), table = new GeometryTable();
+        let revision = 0;
+        const words = () => {
+            position[5]++;
+            return encodeScene3D(new Scene3D().draw(new Graphics3D().mesh(Geo.buffer({ position, normal, uv, index, revision: ++revision, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: revision, y: 1, z: 1 } } }))), undefined, undefined, table).length;
+        };
+        // Twice whole: only what changes is worth remembering.
+        const whole = words();
+        expect(words()).toBe(whole);
+        const moved = words();
+        expect(moved).toBe(whole - 2500);
+        uv[3] = 1;
+        expect(words()).toBe(whole);
+        expect(words()).toBe(moved);
+        index[7] = 0;
+        expect(words()).toBe(whole);
+        expect(words()).toBe(moved);
+    });
+
     it("sends a computed surface again when what it lists changes, or its code does", () => {
         const table = new GeometryTable();
         const land = (height: number, changes: readonly unknown[] | undefined, vertex = (u: number, v: number): [number, number, number] => [u, height, v]) => {

@@ -12,6 +12,8 @@ export interface PropCells {
     layout: PropLayout;
     /** Field → its slot, by {@link layout} index: what the prop accessors read. */
     list: (PropSlot<any> | undefined)[];
+    /** How often any of them was written to or bound: at the same count, one that isn't bound holds what it did. */
+    writes: number;
     /** Field → how it interpolates, for props a numeric lerp cannot cover. */
     tweens?: Map<string, TweenFn<any>>;
     /** Field → external prop value to internal slot value, for fields that need it. */
@@ -32,5 +34,5 @@ export function getPropSlot(obj: PropHost, name: string): PropSlot<any> | undefi
 /** The host's slots, created on first use. @internal */
 export function ensureCells(obj: PropHost): PropCells {
     // Every field from the start, so all cells share one shape and the prop accessors' reads of them stay monomorphic.
-    return obj.__cells ??= { slots: new Map(), layout: PropLayout.of(Object.getPrototypeOf(obj) as object), list: [], tweens: undefined, mappers: undefined };
+    return obj.__cells ??= { slots: new Map(), layout: PropLayout.of(Object.getPrototypeOf(obj) as object), list: [], writes: 0, tweens: undefined, mappers: undefined };
 }

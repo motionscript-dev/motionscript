@@ -13,7 +13,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 34;
+pub const VERSION: u32 = 35;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -48,6 +48,8 @@ pub enum GeometryDesc {
     Line { source: Box<GeometryDesc>, line: LineDesc },
     /// The unit quad three's `Sprite` shares.
     SpriteQuad,
+    /// The buffer def `of` with its vertices elsewhere (v35), which the renderer puts together (`Renderer3D::take_defs`).
+    Moved { of: u32, positions: Vec<f32>, normals: Option<Vec<f32>> },
     /// A geometry def the renderer keeps across frames (v3), by id.
     Ref(u32),
     /// A buffer a GPU program fills (v5), drawn as it lies, and the box its author says it stays in (v14).
@@ -344,8 +346,60 @@ pub struct Draw {
 /// A list of copies as an author gives it: where each stands, and its linear colour where they have one.
 #[derive(Clone, Debug, Default)]
 pub struct ListDesc {
-    pub copies: Vec<Mat4>,
+    pub places: Places,
     pub colors: Vec<Vec3>,
+}
+
+/// Where the copies of a list stand.
+#[derive(Clone, Debug)]
+pub enum Places {
+    Each(Vec<Mat4>),
+    /// As flat numbers (v35): three a copy, but for `scales`, which are none, one or three. No `turns` is none turned; they are degrees about x, y and z.
+    Flat { at: Vec<f32>, turns: Vec<f32>, scales: Vec<f32> },
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        Places::Each(Vec::new())
+    }
+}
+
+impl Places {
+    pub fn len(&self) -> usize {
+        match self {
+            Places::Each(all) => all.len(),
+            Places::Flat { at, .. } => at.len() / 3,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Every copy's place in `world`.
+    pub fn within(&self, world: Mat4) -> Vec<Mat4> {
+        let moved = world != Mat4::IDENTITY;
+        match self {
+            Places::Each(all) if !moved => all.clone(),
+            Places::Each(all) => all.iter().map(|at| world * *at).collect(),
+            Places::Flat { at, turns, scales } => {
+                let three = |of: &[f32], k: usize| Vec3::new(of[k * 3], of[k * 3 + 1], of[k * 3 + 2]);
+                let mut turning = Turning::default();
+                (0..self.len())
+                    .map(|k| {
+                        let scale = match scales.len() {
+                            0 => Vec3::ONE,
+                            n if n == at.len() => three(scales, k),
+                            _ => Vec3::splat(scales[k]),
+                        };
+                        let turn = if turns.is_empty() { Quat::IDENTITY } else { turning.by(three(turns, k)) };
+                        let own = Mat4::from_scale_rotation_translation(scale, turn, three(at, k));
+                        if moved { world * own } else { own }
+                    })
+                    .collect()
+            }
+        }
+    }
 }
 
 /// Scattered copies: twelve numbers each (position, size, a quaternion, a linear colour, a rank from 0 to 1), those that
@@ -669,6 +723,43 @@ pub(crate) fn linear_rgb(c: Vec4) -> Vec3 {
 }
 
 /// three's `Quaternion.setFromEuler`: order "ABC" composes qA·qB·qC.
+/// `turned` for many one after another: most of a crowd is turned alike about one axis or two, and those are worked out once.
+#[derive(Default)]
+struct Turning {
+    by: Vec3,
+    x: Quat,
+    y: Quat,
+    xy: Quat,
+    z: Quat,
+}
+
+impl Turning {
+    fn by(&mut self, by: Vec3) -> Quat {
+        let d = std::f32::consts::PI / 180.0;
+        let (x, y) = (by.x != self.by.x, by.y != self.by.y);
+        if x {
+            self.x = Quat::from_rotation_x(by.x * d);
+        }
+        if y {
+            self.y = Quat::from_rotation_y(by.y * d);
+        }
+        if x || y {
+            self.xy = self.x * self.y;
+        }
+        if by.z != self.by.z {
+            self.z = Quat::from_rotation_z(by.z * d);
+        }
+        self.by = by;
+        self.xy * self.z
+    }
+}
+
+/// By degrees about x, y and z.
+fn turned(by: Vec3, order: u32) -> Quat {
+    let d = std::f32::consts::PI / 180.0;
+    euler_quat(by.x * d, by.y * d, by.z * d, order)
+}
+
 pub fn euler_quat(x: f32, y: f32, z: f32, order: u32) -> Quat {
     let (qx, qy, qz) = (Quat::from_rotation_x(x), Quat::from_rotation_y(y), Quat::from_rotation_z(z));
     match order {
@@ -747,7 +838,7 @@ impl Reader<'_> {
     fn floats(&mut self, n: usize) -> Result<Vec<f32>, String> {
         let s = self.w.get(self.i..self.i + n).ok_or("scene stream truncated")?;
         self.i += n;
-        Ok(s.iter().map(|b| f32::from_bits(*b)).collect())
+        Ok(bytemuck::cast_slice(s).to_vec())
     }
     fn words(&mut self, n: usize) -> Result<Vec<u32>, String> {
         let s = self.w.get(self.i..self.i + n).ok_or("scene stream truncated")?;
@@ -889,8 +980,7 @@ impl Transform {
         } else if let Some(q) = self.quaternion {
             q
         } else if let Some((r, order)) = self.rotation {
-            let d = std::f32::consts::PI / 180.0;
-            euler_quat(r.x * d, r.y * d, r.z * d, order)
+            turned(r, order)
         } else {
             Quat::IDENTITY
         };
@@ -1005,6 +1095,16 @@ fn lined(source: GeometryDesc, line: LineDesc) -> GeometryDesc {
     if matches!(source, GeometryDesc::Gpu { .. } | GeometryDesc::Unsupported(_)) { source } else { GeometryDesc::Line { source: Box::new(source), line } }
 }
 
+fn read_places(r: &mut Reader) -> Result<Places, String> {
+    if r.u()? == 0 {
+        return Ok(Places::Each(r.list(|r| Ok(Transform::read(r)?.local(&Mat4::IDENTITY, false)))?));
+    }
+    let (n, scale, turned) = (r.u()? as usize, r.u()? as usize, r.flag()?);
+    let at = r.floats(n * 3)?;
+    let turns = if turned { r.floats(n * 3)? } else { Vec::new() };
+    Ok(Places::Flat { at, turns, scales: r.floats(n * scale)? })
+}
+
 fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
     let from = r.i;
     let ty = r.u()?;
@@ -1072,6 +1172,10 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
                 Some(vertices) => GeometryDesc::Gpu { vertices, indices, count, bounds },
                 None => GeometryDesc::Unsupported(17),
             }
+        }
+        19 => {
+            let (of, n, facing) = (r.u()?, r.u()? as usize, r.flag()?);
+            GeometryDesc::Moved { of, positions: r.floats(n * 3)?, normals: if facing { Some(r.floats(n * 3)?) } else { None } }
         }
         other => GeometryDesc::Unsupported(other),
     })
@@ -1464,18 +1568,19 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     list = Some(r.u()?).filter(|id| *id != 0);
                     scene.list_refs.extend(list);
                     if r.flag()? {
-                        for _ in 0..r.u()? {
-                            copies.copies.push(Transform::read(&mut r)?.local(&Mat4::IDENTITY, false));
-                        }
+                        copies.places = read_places(&mut r)?;
                         for _ in 0..r.u()? {
                             copies.colors.push(linear_rgb(r.v4()?));
+                        }
+                        if list.is_none() && copies.places.is_empty() {
+                            continue;
                         }
                         if let Some(id) = list {
                             scene.lists.push((id, std::mem::take(&mut copies)));
                         }
                     }
                 }
-                let ListDesc { copies: instances, colors: instance_colors } = copies;
+                let (instances, instance_colors) = (copies.places.within(Mat4::IDENTITY), copies.colors);
                 if !(top.1 && !t.hidden) {
                     continue;
                 }

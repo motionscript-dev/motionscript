@@ -1009,8 +1009,8 @@ export class WgpuBackend {
                 this.drawn3d.set(img.id, report.drawn);
                 // A scene handed over again unchanged (every frame, when the
                 // caller rebuilds its document) keeps what is already drawn.
-                // One that sends geometry has changed, and its words are many: they aren't read through.
-                const sig = geometries.sent > 0 ? `sent:${this.sent3d++}` : `${pw}x${ph}:${words.length}:${hashWords(words)}`;
+                // One that sends geometry or copies has changed, and its words are many: they aren't read through.
+                const sig = geometries.sent + geometries.copies.sent > 0 ? `sent:${this.sent3d++}` : `${pw}x${ph}:${words.length}:${hashWords(words)}`;
                 this.encode3dMs += performance.now() - t0;
                 this.words3d += words.length;
                 if (this.scene3dSigs.get(img.id) !== sig) {

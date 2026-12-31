@@ -1,5 +1,6 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { BufferGeometry3D, Geometry3D } from "./geometry";
+import { instancesIssue3D, type Instances3DInput } from "./copies";
 import { shape, Solid } from "./solid/solid";
 import { shapeWords } from "./solid/shapes";
 import type {
@@ -8,7 +9,7 @@ import type {
 } from "./solid/steps";
 import type { GpuBufferRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialBasics3D, MaterialOptions3D, SurfaceOver3D, VolumeMaterial3D } from "./material";
-import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
+import { isBasicLit, isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
 import { BESIDE_FILL, isBesideFill, MOVED_FROM_MESH, SURFACE_OVER, writeInstead3D } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
@@ -65,8 +66,8 @@ export type Graphics3DOp =
         parts?: MaterialParts3D;
         misfits?: Readonly<Record<string, unknown>>;
         strays?: Strays;
-        /** Per-instance placement. Length drives the instance count. The same array is taken to hold the same placements: give a new one when they change. */
-        instances: readonly Transform3D[];
+        /** Per-instance placement. Length drives the instance count. The same arrays are taken to hold the same placements: give new ones when they change. */
+        instances: Instances3DInput;
         /** Per-instance tint. Needs a material that reads instance colour. */
         colors?: readonly Color[];
         transform?: Transform3D;
@@ -326,6 +327,19 @@ export function scatteredThing(thing: ScatterThing3D): ScatteredThing3D {
 export class Graphics3D {
     private _ops: Graphics3DOp[] = [];
 
+    /** How many of the ops were looked at, and whether those are plain meshes. */
+    private _looked = 0;
+    private _bare = true;
+
+    /** Whether it is all plain colours on forms, which read no picture and no GPU program. @internal */
+    bare(): boolean {
+        for (; this._looked < this._ops.length; this._looked++) {
+            const op = this._ops[this._looked];
+            this._bare &&= (op.kind === "mesh" || op.kind === "instances") && op.parts === undefined && (op.geometry.type === "solid" || op.geometry.type === "buffer") && isLitMaterial3D(op.material) && isBasicLit(op.material);
+        }
+        return this._bare;
+    }
+
     private record(op: Graphics3DOp): void {
         this._ops.push(op);
     }
@@ -420,15 +434,17 @@ export class Graphics3D {
      * wouldn't keep up. The rest is a mesh's, and places all of them together.
      *
      *   g.instances(bolt, { instances: places, material: steel })
+     *   g.instances(fish, { instances: { positions, rotations }, material: scales })
      */
     instances(geometry: Geometry3D, options: MeshShorthand3D & {
-        /** Where each copy stands. The same array is taken to hold the same places: give a new one when they change. */
-        instances: readonly Transform3D[];
+        /** Where each copy stands: a list, or flat arrays where thousands move. The same arrays are taken to hold the same places: give new ones when they change. */
+        instances: Instances3DInput;
         /** A colour for each copy, which its material's is multiplied by. */
         colors?: readonly Color[];
     }): this {
         oneObject("instances", arguments.length, options, "instances: places, material");
-        if (!Array.isArray(options?.instances)) throw new TypeError("Graphics3D.instances needs `instances`, a list with a place for each copy: write `g.instances(geometry, { instances: places, material })`.");
+        const wrong = instancesIssue3D(options?.instances);
+        if (wrong) throw new TypeError(wrong);
         noTransform("A set of instances", options, "`instances`");
         this.record({
             kind: "instances",

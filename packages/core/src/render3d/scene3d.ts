@@ -59,14 +59,23 @@ export class Scene3D extends RenderContext3D {
     private _tone: ToneSettings3D | null = null;
     private _lighting: LightingData3D | null = null;
     private _post: PostEffect3D[] = [];
+    private _reads = false;
     /** Open `push` count, so {@link assertBalanced} can report a leak. */
     private _depth = 0;
     /** The `shadow` of each open node scope, innermost last; what a drawable stating none of its own takes. */
     private _shadowScopes: (Shadow3D | undefined)[] = [];
 
+    /** Whether anything drawn in it may read a picture or a GPU program. @internal */
+    reads(): boolean {
+        return this._reads;
+    }
+
     override begin(state: Node3DRenderState): void {
         // The node's id rides on the transform's `key` (the renderer's identity slot), so a group is cached against the node that opened it, not its index among siblings.
-        this._ops.push({ kind: "push", transform: { ...state.transform, key: state.id, ...(state.time !== undefined && { time: state.time }), ...(state.motionBlur && { motionBlur: state.motionBlur }) } });
+        const transform: Transform3D = { ...state.transform, key: state.id };
+        if (state.time !== undefined) transform.time = state.time;
+        if (state.motionBlur) transform.motionBlur = state.motionBlur;
+        this._ops.push({ kind: "push", transform });
         this._shadowScopes.push(state.transform?.shadow);
         this._depth++;
     }
@@ -82,7 +91,7 @@ export class Scene3D extends RenderContext3D {
 
     override recorded(id: string, record: () => void, told: (error: unknown) => string): void {
         const { _camera, _fog, _environment, _shadows, _ground, _tone, _lighting } = this;
-        const [ops, post] = [this._ops.length, this._post.length];
+        const ops = this._ops.length, post = this._post.length;
         try {
             record();
         } catch (error) {
@@ -98,6 +107,7 @@ export class Scene3D extends RenderContext3D {
     /** Splices what a node draws into the scene at the current scope. Ops are copied: a `Graphics3D` is rebuilt every frame and the renderer walks a flat list. A drawable stating no `shadow` takes its node scope's, since a renderer reads casting/receiving off the mesh, never a group; a `shadow` on the op wins. */
     override draw(graphics: Graphics3D): this {
         const ops = graphics.ops();
+        this._reads ||= !graphics.bare();
         const scope = this._shadowScopes[this._shadowScopes.length - 1];
         for (let i = 0; i < ops.length; i++) {
             const op = ops[i];
@@ -247,6 +257,7 @@ export class Scene3D extends RenderContext3D {
         const seen = new Scene3D();
         seen.elapsed = this.elapsed;
         seen.#origin = this.#origin;
+        seen._reads = this._reads;
         seen._ops = this._ops.filter((op) => op.kind !== "camera");
         seen._environment = this._environment;
         seen._shadows = this._shadows;

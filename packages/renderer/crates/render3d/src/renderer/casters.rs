@@ -371,7 +371,14 @@ impl Renderer3D {
 
 /// The box a box is inside once `world` has moved it.
 pub(super) fn boxed((lo, hi): (Vec3, Vec3), world: &Mat4) -> (Vec3, Vec3) {
-    shadows::corners(lo, hi).map(|c| world.transform_point3(c)).iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(*p), b.max(*p)))
+    // As of its corners one by one: which way each axis goes says which of them are least and most.
+    let ends = |axis: Vec4, lo: f32, hi: f32| {
+        let (a, b) = (axis.truncate() * lo, axis.truncate() * hi);
+        (a.min(b), a.max(b))
+    };
+    let (x, y, z) = (ends(world.x_axis, lo.x, hi.x), ends(world.y_axis, lo.y, hi.y), ends(world.z_axis, lo.z, hi.z));
+    let at = world.w_axis.truncate();
+    (x.0 + y.0 + z.0 + at, x.1 + y.1 + z.1 + at)
 }
 
 #[cfg(test)]

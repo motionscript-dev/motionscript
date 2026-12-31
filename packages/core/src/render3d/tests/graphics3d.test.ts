@@ -204,6 +204,18 @@ describe('Graphics3D', () => {
         expect(g3.ops()[0]).toMatchObject({ kind: 'instances', instances: placements });
     });
 
+    it('instances() takes its places as flat arrays, and says what is wrong with them', () => {
+        const flat = (instances: unknown) => () => new Graphics3D().instances(Solid.box(), { instances, material: Mat.lit() } as never);
+        const positions = [0, 0, 0, 1, 2, 3];
+        expect(flat({ positions, rotations: new Float32Array(6), scales: [1, 2] })().ops()[0]).toMatchObject({ kind: 'instances', instances: { positions } });
+        expect(flat({ positions, scales: positions })).not.toThrow();
+        expect(flat({ positions: [0, 0] })).toThrow("three numbers a copy, and 2 don't come out in threes");
+        expect(flat({ positions, rotations: [0, 90] })).toThrow('6 for these 2, not 2');
+        expect(flat({ positions, scales: [1, 2, 3] })).toThrow('2 or 6 for these 2, not 3');
+        expect(flat({ rotations: [0, 0, 0] })).toThrow('flat arrays');
+        expect(flat(undefined)).toThrow('a list with a place for each copy');
+    });
+
     it('instances() carries per-instance colours and the node transform, and omits them when absent', () => {
         const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }, { position: [2, 0, 0] }] as const;
         const tinted = new Graphics3D().instances(Solid.box(), { instances: placements, material: Mat.lit(), colors: ['red', 'green', 'blue'], position: [0, 5, 0] });
