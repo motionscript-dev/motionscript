@@ -75,6 +75,7 @@ describe("what a renderer compiles for a scene", () => {
         expect(layers({ fill: "red" }, { roughness: 0.2 })).toBe(layers({ fill: "blue", metalness: 1 }));
         expect(new Set([layers({ fill: "red" }), layers({ coat: {} }), layers({ glass: {} }), layers({ maps: { color: "a.png" } })]).size).toBe(4);
         expect(lit({ strength: 0.5, layers: [{ material: { fill: "red" } }] })).not.toBe(layers({ fill: "red" }));
+        expect(new Set([{}, { ior: 1 }, { emission: "red" }].map((more) => lit({ ...more, layers: [{ material: { fill: "red" } }] }))).size).toBe(3);
         const under = (mask: unknown, more: object = {}) => lit({ layers: [{ mask, material: { metalness: 1 }, ...more }] } as LitMaterial3D);
         expect(new Set([under(null), under([Mask.rim(), Mask.facing()]), under([Mask.top(), Mask.edges(), Mask.rim()]), under(Mask.top())]).size).toBe(4);
         expect(under([Mask.rim(), Mask.facing(), Mask.bottom()])).toBe(under(Mask.noise(), { height: 0.01 }));
@@ -126,8 +127,9 @@ describe("what a renderer compiles for a scene", () => {
         expect(looksOf3D(new Scene3D().shadows().ground(true))).toEqual([{ kind: "frame", shadows: true }, { kind: "mesh", material: { type: "shadow", depthWrite: false } }]);
         expect(looksOf3D(new Scene3D())).toEqual([]);
         const lights = (...types: ("softBox" | "lamp")[]) => looksOf3D(types.reduce((s, type) => s.light({ type }), new Scene3D()));
-        expect(lights("lamp", "softBox")).toEqual([{ kind: "frame", softBoxes: true }]);
-        expect(lights("lamp")).toEqual([{ kind: "frame", softBoxes: false }]);
+        expect(lights("lamp", "softBox")).toEqual([{ kind: "frame", softBoxes: true, manyLights: false }]);
+        expect(lights("lamp")).toEqual([{ kind: "frame", softBoxes: false, manyLights: false }]);
+        expect(lights(...Array<"lamp">(17).fill("lamp"))).toMatchObject([{ manyLights: true }]);
     });
 
     it("keeps `polygonOffset` to a few steps, whole numbers up to 8 among them", () => {

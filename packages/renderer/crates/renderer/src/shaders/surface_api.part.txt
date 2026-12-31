@@ -105,8 +105,7 @@ fn billboard(corner: vec3f, center: vec3f, size: f32) -> vec3f {
 
 // One light at a point: the direction to it, the light there on what faces it (1 makes white as white as the page), and
 // how much of that nothing is in the way of; `in_air`: a point of no surface.
-fn ms_light(i: u32, world: vec3f, normal: vec3f, pixel: vec2f, in_air: bool) -> Light {
-    let light = ms_frame.lights[i];
+fn ms_light(light: ms_LightU, world: vec3f, normal: vec3f, pixel: vec2f, in_air: bool) -> Light {
     let kind = u32(light.info.x);
     var out = Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     if (kind == 1u) {
@@ -149,8 +148,8 @@ fn main_light(in: SurfaceIn) -> Light {
     if (i < 0) {
         return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     }
-    var l = ms_light(u32(i), in.world, in.normal, in.pixel * ms_frame.pixel.x, false);
-    if (ms_passes_by(u32(i))) {
+    var l = ms_light(ms_frame.lights[u32(i)], in.world, in.normal, in.pixel * ms_frame.pixel.x, false);
+    if (ms_passes_by(u32(i), ms_frame.lights[u32(i)].position.w)) {
         l.color = vec3f(0.0);
     }
     return l;
@@ -164,16 +163,26 @@ fn ms_around() -> vec3f {
 // All the light arriving at a point in space, shadows included: what fog and smoke scatter.
 fn light_at(world: vec3f) -> vec3f {
     var sum = ms_around();
-    for (var i = 0u; i < ms_light_count(); i++) {
-        if (ms_passes_by(i)) {
+    var near = 0u;
+    if (ms_MANY) {
+        near = ms_lamps_near(world);
+    }
+    for (var i = 0u; i < ms_light_count() + u32(ms_MANY) * ms_NO_LIGHT; i++) {
+        if (ms_MANY && i >= ms_light_count()) {
+            i = ms_next_lamp(near, i);
+            if (i == ms_NO_LIGHT) {
+                break;
+            }
+        }
+        let light = ms_light_by(i, world);
+        if (ms_passes_by(i, light.position.w)) {
             continue;
         }
-        let light = ms_frame.lights[i];
         if (u32(light.info.x) == 1u) {
             sum += mix(light.ground.rgb, light.color.rgb, 0.5) * 0.31830988;
             continue;
         }
-        let l = ms_light(i, world, vec3f(0.0), vec2f(0.0), true);
+        let l = ms_light(light, world, vec3f(0.0), vec2f(0.0), true);
         sum += l.color * l.shadow;
     }
     return sum;
@@ -185,7 +194,7 @@ fn shadow_at(world: vec3f) -> f32 {
     if (i < 0) {
         return 1.0;
     }
-    return ms_light(u32(i), world, vec3f(0.0), vec2f(0.0), true).shadow;
+    return ms_light(ms_frame.lights[u32(i)], world, vec3f(0.0), vec2f(0.0), true).shadow;
 }
 
 // The light from the scene's environment in a direction.

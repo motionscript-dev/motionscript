@@ -84,6 +84,7 @@ impl Look {
                 // A normal, a depth or a colour of its own takes no light.
                 shadows: matches!(shading, 1 | 3 | 5),
                 areas: matches!(shading, 1 | 3 | 5),
+                many: matches!(shading, 1 | 3 | 5),
                 lit: shading == 1,
                 toon: shading == 5,
                 ground: shading == 3,
@@ -107,6 +108,11 @@ impl Look {
                 cuts: m.cuts(),
             },
         }
+    }
+
+    /// As `Item::bends` has it, of a mesh.
+    fn bends(&self, uses: u32) -> bool {
+        self.pipe.glassy && self.pipe.lit && self.blend == 1 && !self.pipe.lines && !self.pipe.shape.copies && uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH) == 0
     }
 
     /// The pipeline of one of its `sides`; `cw`: its triangles wind the other way.
@@ -135,6 +141,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     reflections: false,
     shadows: false,
     areas: false,
+    many: false,
     lit: false,
     toon: false,
     ground: false,
@@ -179,6 +186,12 @@ pub(super) mod does {
     /// Indirect light with a bounce.
     pub const BOUNCE: u32 = 4096;
     pub const MOTION_BLUR: u32 = 8192;
+    /// The first or the second is found by rays.
+    pub const LIT_BY_RAYS: u32 = 16384;
+    pub const MIRRORED_BY_RAYS: u32 = 32768;
+    /// Has more than sixteen lights, and no more than that.
+    pub const MANY: u32 = 65536;
+    pub const FEW: u32 = 131072;
 }
 
 /// Whether a mesh comes as scattered copies, and whether by its clusters.
@@ -244,7 +257,8 @@ impl Ahead {
         let with = |pipe: PipeKey| {
             let areas = ways(on(does::AREAS) && pipe.areas, on(does::NO_AREAS));
             let shadows = (on(does::SHADOWS) && pipe.shadows, on(does::UNSHADOWED));
-            areas.flat_map(move |areas| ways(shadows.0, shadows.1).map(move |shadows| PipeKey { shadows, areas, ..pipe }))
+            let many = (on(does::MANY) && pipe.many, on(does::FEW));
+            areas.flat_map(move |areas| ways(shadows.0, shadows.1).flat_map(move |shadows| ways(many.0, many.1).map(move |many| PipeKey { shadows, areas, many, ..pipe })))
         };
         let marks = on(does::MARKS | does::FOG) || looks.iter().any(|(_, _, l, _)| l.marked);
         let mut passes = Vec::new();
@@ -260,9 +274,25 @@ impl Ahead {
             let read = m.surface.as_ref().is_some_and(|s| s.mirror) && uses(program, user_programs::USES_MIRROR);
             mirrored(*kind, m).then_some(m.mirror.fade > 0.0).or(read.then_some(false))
         });
+        // As `Plan::marches` has it.
+        let bent = |kind: DrawKind, look: &Look, program: &Option<Of>| on(does::MIRRORED_BY_RAYS) && kind == DrawKind::Mesh && look.bends(program.as_ref().map_or(0, |p| p.0.source.uses));
+        let bends = looks.iter().any(|(kind, _, look, program)| bent(*kind, look, program));
+        let marches = on(does::REFLECTIONS) && (!on(does::MIRRORED_BY_RAYS) || looks.iter().any(|(kind, m, look, program)| look.glossy && (look.reads || m.transparent) && !bent(*kind, look, program)));
         let mut out = Vec::new();
         if on(does::INDIRECT) {
             out.extend(indirect::passes(on(does::BOUNCE)).into_iter().map(Program::Indirect));
+        }
+        if on(does::LIT_BY_RAYS | does::MIRRORED_BY_RAYS) {
+            let any = |is: &dyn Fn(&MaterialDesc, &Look, u32) -> bool| looks.iter().any(|(kind, m, look, p)| *kind == DrawKind::Mesh && is(m, look, p.as_ref().filter(|_| m.surface.is_some()).map_or(0, |p| p.0.source.uses)));
+            out.extend(ray_passes::passes(ray_passes::Takes {
+                lit: on(does::LIT_BY_RAYS),
+                mirrored: on(does::MIRRORED_BY_RAYS),
+                smeared: on(does::MOTION_BLUR),
+                glass: any(&|_, look, uses| look.bends(uses)),
+                through: any(&|m, look, _| (look.reads || m.transparent) && look.blend < 3),
+                moved: any(&|_, look, uses| look.pipe.moved || uses & user_programs::HAS_VERTEX != 0),
+                cut: any(&|_, look, uses| look.pipe.cuts || uses & user_programs::DISCARDS != 0),
+            }).into_iter().map(Program::Ray));
         }
         if on(does::BACKGROUND) {
             out.extend(passes.iter().map(|into| Program::Draw(PipeKey { into: *into, ..BACKGROUND })));
@@ -273,6 +303,7 @@ impl Ahead {
         }
         if on(does::MOTION_BLUR) {
             out.extend(passes::MOTION.map(Program::Over));
+            out.extend(passes::SLID.map(Program::Over).into_iter().filter(|_| on(does::MIRRORED_BY_RAYS)));
         }
         if on(does::BLOOM) {
             out.extend(passes::BLOOM.map(Program::Over));
@@ -300,7 +331,13 @@ impl Ahead {
             for (side, _) in look.sides {
                 let pipe = look.pipe(*side, false);
                 let traces = on(does::REFLECTIONS) && look.glossy && !own;
-                for into in &passes {
+                let bent = !own && bent(*kind, look, program);
+                if bent {
+                    out.extend(passes.iter().flat_map(|into| with(pipe).map(|pipe| draw(PipeKey { into: *into, reflections: look.glossy, ..pipe.laid_over() }))));
+                    out.extend(passes.iter().flat_map(|into| [true, false].map(|lays| plain(pipe.clears(*into == Into::Marked, lays)))));
+                    out.push(draw(pipe.facing_glass(false)));
+                }
+                for into in passes.iter().filter(|_| !bent) {
                     for pipe in with(pipe) {
                         if own || traces {
                             out.push(draw(PipeKey { into: *into, reflections: true, ..pipe }));
@@ -318,8 +355,34 @@ impl Ahead {
                 if look.through && on(does::LENS_BLUR) {
                     out.push(plain(pipe.through()));
                 }
-                if look.prepass && on(does::REFLECTIONS) {
+                if look.prepass && marches {
                     out.push(plain(pipe.prepass()));
+                }
+                if look.prepass && on(does::LIT_BY_RAYS) {
+                    out.push(plain(pipe.wide(false)));
+                }
+                if look.prepass && on(does::MIRRORED_BY_RAYS) {
+                    out.push(if look.glossy { draw(pipe.facing(false)) } else { plain(pipe.facing(true)) });
+                }
+                if look.prepass && bends {
+                    out.push(plain(pipe.facing_glass(true)));
+                }
+                let opaque = !look.reads && !m.transparent;
+                // As `Item::met` has it.
+                if on(does::LIT_BY_RAYS | does::MIRRORED_BY_RAYS) && *kind == DrawKind::Mesh && !look.pipe.lines && !look.pipe.shape.copies && (opaque || on(does::MIRRORED_BY_RAYS) && look.blend < 3) {
+                    if on(does::MIRRORED_BY_RAYS) {
+                        out.extend(with(pipe).map(|pipe| draw(pipe.hit(if opaque { Into::Hit } else { Into::HitThrough }))));
+                    }
+                    if opaque && on(does::LIT_BY_RAYS) {
+                        let told = uses(program, user_programs::SHINES | user_programs::MASKS);
+                        out.extend(with(pipe).map(|pipe| if told { draw(pipe.hit(Into::HitMatt)) } else { plain(pipe.hit(Into::HitMatt)) }));
+                    }
+                    if look.pipe.cuts || made_of.is_some_and(|p| p.0.uses(user_programs::DISCARDS)) {
+                        out.push(plain(pipe.hit(Into::Cells)));
+                    }
+                    if look.pipe.moved || made_of.is_some_and(|p| p.0.uses(user_programs::HAS_VERTEX)) {
+                        out.push(plain(pipe.stand()));
+                    }
                 }
                 if look.prepass && on(does::INDIRECT) {
                     let lit = on(does::BOUNCE);

@@ -311,7 +311,7 @@ pub fn compile(kind: u32, packed: &str) -> Result<Compiled, Vec<Diagnostic>> {
         out
     })?;
     let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities(&requires));
-    validator.validate(&module).map_err(|e| {
+    let info = validator.validate(&module).map_err(|e| {
         let message = wrong_call(&module, e.as_inner()).unwrap_or_else(|| chain(e.as_inner()));
         let mut out: Vec<Diagnostic> = e.spans().map(|(span, label)| at(&wgsl, user_at, *span, message_with(&message, label))).collect();
         // The innermost span in the author's code is the one to show first, and they come from the function inwards.
@@ -323,6 +323,10 @@ pub fn compile(kind: u32, packed: &str) -> Result<Compiled, Vec<Diagnostic>> {
         out.truncate(1);
         out
     })?;
+    let world = module.global_variables.iter().find(|(_, v)| assembly.uses & ms_render3d::programs::TRACES != 0 && v.name.as_deref() == Some("ms_ray_world"));
+    if world.is_some_and(|(h, _)| module.entry_points.iter().enumerate().any(|(i, e)| e.stage == naga::ShaderStage::Vertex && !info.get_entry_point(i)[h].is_empty())) {
+        return Err(vec![outside("`trace` is not known yet where a vertex is moved: what rays go through is made of the moved ones. Call it where the surface is shaded".into())]);
+    }
     let unbindable = author_bindings(&module, &wgsl, user_at);
     if !unbindable.is_empty() {
         return Err(unbindable);
@@ -576,7 +580,7 @@ pub(crate) fn declared_names(source: &str) -> Vec<String> {
 }
 
 /// The identifier tokens of WGSL `src` (comments skipped), with byte offsets.
-fn tokens(src: &str) -> Vec<(usize, &str)> {
+pub(crate) fn tokens(src: &str) -> Vec<(usize, &str)> {
     let b = src.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -780,12 +784,13 @@ fn type_name(module: &naga::Module, ty: naga::Handle<naga::Type>) -> String {
 const AUTHORS: &str = "// ── the author's code ──\n";
 
 /// What takes an author's code to run it.
-const RUN: [&str; 8] = ["ms_vs_main", "ms_fs_main", "ms_own_here", "ms_own_respond", "ms_own_bounce", "ms_own_lighting", "ms_own_light", "ms_own_shadow"];
+const RUN: [&str; 10] = ["ms_vs_main", "ms_fs_main", "ms_vs_full", "ms_fs_post", "ms_own_here", "ms_own_respond", "ms_own_bounce", "ms_own_lighting", "ms_own_light", "ms_own_shadow"];
 
 /// `wgsl` as far as naga or a browser has to read it to say what is wrong with the author's code. A surface's is a module of 160 KB, which
-/// takes either 30 ms, and its pipelines have their own.
+/// takes either 30 ms, and its pipelines have their own. A browser refuses the whole one, too: with its switches open, a toon edge's
+/// `fwidth` hangs on which light it is.
 fn checkable(wgsl: &str) -> std::borrow::Cow<'_, str> {
-    if !wgsl.contains("fn ms_fs_main(") || wgsl.contains("fn ms_fs_post(") {
+    if !wgsl.contains("fn ms_fs_main(") {
         return wgsl.into();
     }
     let off = three::mesh_switched_off(wgsl);
@@ -858,9 +863,23 @@ fn fill(in: FillIn) -> vec4f {
             let said = compile(three::KIND_SURFACE, &format!("{source}\n{wrong}")).unwrap_err();
             assert_eq!(said[0].line, line, "{said:?}");
         }
-        for flat in [compile(KIND_FILL, "fn fill(in: FillIn) -> vec4f { return vec4f(1.0); }"), compile(three::KIND_POST, "fn post(in: PostIn) -> vec4f { return in.color; }")] {
-            let whole = flat.unwrap().wgsl;
-            assert_eq!(checkable(&whole), whole);
+        let flat = compile(KIND_FILL, "fn fill(in: FillIn) -> vec4f { return vec4f(1.0); }").unwrap().wgsl;
+        assert_eq!(checkable(&flat), flat);
+    }
+
+    #[test]
+    fn what_a_browser_checks_has_no_switch_left_open() {
+        let sources = [
+            (three::KIND_POST, "fn post(in: PostIn) -> vec4f { return in.color * in.shadow + vec4f(light_at(in.normal), 0.0); }"),
+            (three::KIND_AIR, "fn medium(in: VolumeIn) -> Medium { return new_medium(in); }"),
+            (three::KIND_VOLUME, "fn medium(in: VolumeIn) -> Medium { return new_medium(in); }"),
+            (three::KIND_LIGHTING, "fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { return s.color * light_here(0u).color; }"),
+        ];
+        for (kind, source) in sources {
+            let whole = compile(kind, source).unwrap().wgsl;
+            let left = checkable(&whole);
+            assert!(left.contains(source) && left.len() < whole.len(), "{kind}");
+            assert!(!left.contains("override ") && !left.contains("fwidth("), "{kind}: {:?}", left.lines().find(|l| l.contains("override ") || l.contains("fwidth(")));
         }
     }
 

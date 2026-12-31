@@ -319,8 +319,9 @@ impl Renderer3D {
         let still = crate::sample::Sample3D::default();
         let eye = Eye::new(&scene, &still, extent.span, width, height);
         let none = Written::default();
-        let lighting = Lighting::new(&scene, &none, &[], &still, &shadows::Stage { bodies: &[], shot: &eye, all: false, size: scene.settings.shadow_map_size, filter: shadows::Filter::Few });
+        let lighting = Lighting::new(&scene, &[], &none, &[], &still, &shadows::Stage { bodies: &[], shot: &eye, all: false, size: scene.settings.shadow_map_size, filter: shadows::Filter::Few });
         let mut draws = self.collect(&mut enc, &scene, programs, &placed, &eye, Canvas::new((width, height), (width, height)), &lighting, &none.uses, false, &mut Stats::default());
+        self.sent_through = None;
         let users = self.user_draws(&mut draws);
         let Draws { opaque, readers, transparent, uniforms, .. } = &mut draws;
         let mut made = Vec::new();
@@ -343,7 +344,7 @@ impl Renderer3D {
         let back = picture.inverse();
         self.cull(&mut draws, &placed, &Views { eye: &eye, picture, wide: None, mirror: None, maps: &[], size: 1, lowest: 0.0, height });
         let frame = FrameU { proj: mat(proj), ..FrameU::new(&scene.settings, &eye, &lighting, None, side, side) };
-        let f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins: self.traced_group(&frame), shadows: false, areas: false, first: false };
+        let f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins: self.traced_group(&frame), shadows: false, areas: false, many: false, first: false };
         let told = target(&self.device, (side, side), 1, Told::Material.format(), wgpu::TextureUsages::COPY_SRC);
         let deep = target(&self.device, (side, side), 1, DEPTH_FORMAT, wgpu::TextureUsages::COPY_SRC);
         {

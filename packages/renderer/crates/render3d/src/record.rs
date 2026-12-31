@@ -1,6 +1,8 @@
 //! How a 3D frame records its passes: every one of them begins at a [`Recorder`], which writes GPU timestamps around
 //! it when the device was asked for `TIMESTAMP_QUERY` and is only the encoder otherwise.
 
+use crate::pace::Tile;
+
 /// Passes one frame can time; the rest are drawn untimed.
 const MAX_PASSES: u32 = 512;
 const BYTES: u64 = MAX_PASSES as u64 * 2 * 8;
@@ -73,9 +75,17 @@ fn times(labels: &[String], ticks: &[u64], ms: f64) -> Vec<PassTime> {
     labels.iter().zip(ticks.chunks_exact(2)).map(|(label, t)| PassTime { label: label.clone(), start: at(t[0]), end: at(t[1].max(t[0])) }).collect()
 }
 
+/// How a frame in parts is sent: see [`crate::pace`].
+struct Apart {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    tiles: Vec<Tile>,
+}
+
 pub struct Recorder<'a> {
     pub encoder: &'a mut wgpu::CommandEncoder,
     timers: Option<&'a mut Timers>,
+    apart: Option<Apart>,
 }
 
 impl<'a> Recorder<'a> {
@@ -84,7 +94,24 @@ impl<'a> Recorder<'a> {
         if let Some(t) = &mut timers {
             t.labels.clear();
         }
-        Recorder { encoder, timers }
+        Recorder { encoder, timers, apart: None }
+    }
+
+    /// From here on, passes over the picture are drawn in `tiles`.
+    pub fn part(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tiles: Vec<Tile>) {
+        self.apart = (tiles.len() > 1).then(|| Apart { device: device.clone(), queue: queue.clone(), tiles });
+    }
+
+    /// What a pass over the picture is drawn in: nothing where it is drawn whole. [`next`](Self::next) goes before each.
+    pub fn tiles(&self) -> Vec<Option<Tile>> {
+        self.apart.as_ref().map_or_else(|| vec![None], |a| a.tiles.iter().copied().map(Some).collect())
+    }
+
+    /// Sends what is recorded, in a frame in parts.
+    pub fn next(&mut self) {
+        let Some(a) = &self.apart else { return };
+        let next = a.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("r3d-part") });
+        a.queue.submit([std::mem::replace(self.encoder, next).finish()]);
     }
 
     fn slot(&mut self, label: &str) -> Option<(&wgpu::QuerySet, u32)> {

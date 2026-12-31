@@ -244,7 +244,7 @@ fn shadows_by_clusters_look_the_same() {
 fn indirect_light_and_mirrors_by_clusters_look_the_same() {
     let Some(gpu) = gpu() else { return };
     let mut indirect = on_a_floor(lit(), LightKind::Directional);
-    indirect.settings.indirect = Some(IndirectDesc { reach: 0.0, own_reach: 1.0, strength: 1.0, bounce: 1.0 });
+    indirect.settings.indirect = Some(IndirectDesc { reach: 0.0, own_reach: 1.0, strength: 1.0, bounce: 1.0, rays: false });
     let mut mirror = on_a_floor(lit(), LightKind::Directional);
     mirror.draws[1].materials[0].mirror = Reflect { amount: 1.0, fade: 0.0 };
     for (name, scene) in [("indirect", indirect), ("mirror", mirror)] {
@@ -367,7 +367,7 @@ fn clusters_take_light_as_it_is_written() {
     warm.lights[0].script = Some(uses[2].clone());
     // What reads the light beside the picture draws it by the renderer's own shader.
     let mut indirect = on(written(lit()));
-    indirect.settings.indirect = Some(IndirectDesc { reach: 0.0, own_reach: 1.0, strength: 1.0, bounce: 1.0 });
+    indirect.settings.indirect = Some(IndirectDesc { reach: 0.0, own_reach: 1.0, strength: 1.0, bounce: 1.0, rays: false });
     let copies = CopiesDesc { set: 5, error: 0.0, simpler: 0.0, base: -1.0, height: 2.0, high: 0.7, fine: 0.05, tall: false, blades: 0.0, grow: 1.0, wind: WindDesc { way: 30.0, strength: 0.0, speed: 2.0, gust: 5.0, time: 1.3 } };
     for (name, scene, least) in [
         ("lighting", on(written(lit())), 38.0),

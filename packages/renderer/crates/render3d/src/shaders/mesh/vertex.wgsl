@@ -202,7 +202,10 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     if (WORN) {
         // As one that doesn't know, where nobody asked.
         var f = vec4<u32>(0u, UNKNOWN, 0u, UNKNOWN);
-        if (!CLUSTERED) {
+        if (HIT) {
+            f = felt_again(vertex_here);
+        }
+        if (!HIT && !CLUSTERED) {
             f = select(f, felt[vertex_here + 1u], felt[0].x > 0u);
         }
         out.felt = vec3<f32>(unpack2x16float(f.x), bitcast<f32>(f.y)).xzy;
@@ -427,14 +430,14 @@ fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, model: mat4x4<f32>)
     let unit = draw.unit.xyz;
     let len = length(normal / unit);
     let n = select(vec3<f32>(0.0), normal / unit / len, len > 0.0);
-    var h: f32;
+    var h = 0.0;
     var bent = normal;
     if (NOISY && feat(G_NOISE << 3u)) {
         let k = pattern(3u, p * unit);
         h = k.x;
         let g = k.yzw * draw.disp.x;
         bent = select(normal, normalize(n - (g - n * dot(n, g))) * unit * len, len > 0.0);
-    } else {
+    } else if (!HIT) {
         // Faces meeting at a hard edge read a picture at different places: the edge stays put.
         if (!(PROJECTED && has(F_PROJECTED)) && dot(normal, normal) > 2.25) {
             return Displaced(p, bent);

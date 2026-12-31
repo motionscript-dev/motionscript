@@ -59,16 +59,22 @@ impl Renderer3D {
             let program = &if program.uses(user_programs::READS_LIGHTS) { program.with(&self.device, lights.0.iter().map(|l| l.1.clone()).collect()) } else { program.clone() };
             let (buf, at, uses) = self.full_uniforms(program, shader, lights, engine_bytes(&engine));
             let Some(group) = self.user_group(program, &uses, &buf, ENGINE_SIZE, &self.no_order) else { return };
-            let Some(pipeline) = self.user_pipe(program, Stage::Post) else { return };
+            let many = plan.many && program.uses(user_programs::READS_LIGHTS);
+            let Some(pipeline) = self.user_pipe(program, Stage::Post(many)) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, asked.map_or(&self.shared.no_layers, |a| &a.view));
-            let mut pass = enc.over(label, &p.views[1 - *cur], false);
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &read, &[]);
-            pass.set_bind_group(1, &self.draw_group, &[0]);
-            pass.set_bind_group(2, &self.user_map_group(NO_MAPS, OWN_SLOTS), &[]);
-            pass.set_bind_group(3, &group, &at);
-            pass.draw(0..3, 0..1);
-            drop(pass);
+            for (k, tile) in enc.tiles().into_iter().enumerate() {
+                enc.next();
+                let mut pass = enc.over(label, &p.views[1 - *cur], k > 0);
+                if let Some([x, y, w, h]) = tile {
+                    pass.set_scissor_rect(x, y, w, h);
+                }
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &read, &[]);
+                pass.set_bind_group(1, &self.draw_group, &[0]);
+                pass.set_bind_group(2, &self.user_map_group(NO_MAPS, OWN_SLOTS), &[]);
+                pass.set_bind_group(3, &group, &at);
+                pass.draw(0..3, 0..1);
+            }
             *cur = 1 - *cur;
         };
         if let Some(air) = plan.air {

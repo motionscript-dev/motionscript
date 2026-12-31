@@ -17,8 +17,8 @@ pub(super) struct Lighting {
     /// The light a shader means by the main one: the strongest sun, else the strongest lamp, spot or soft box. One for some objects
     /// only comes after those for all.
     pub(super) main: Option<usize>,
-    /// For what each light is, where that isn't everything.
-    pub(super) only: Vec<(u32, Arc<Vec<u32>>)>,
+    /// What some of the lights are for, each by its bit in a draw: the light's place, or where there are many of them that of the list.
+    only: Vec<(u32, Arc<Vec<u32>>)>,
     /// What a light asked for and didn't get.
     pub(super) issues: Vec<String>,
 }
@@ -28,7 +28,7 @@ fn luminance(c: Vec3) -> f32 {
 }
 
 /// How bright a light is on what faces it, where its strength is measured.
-fn strength(l: &Light) -> f32 {
+pub(super) fn strength(l: &Light) -> f32 {
     luminance(l.color) / l.measured
 }
 
@@ -99,6 +99,28 @@ pub(super) fn keep_written(lights: &mut Vec<Light>, programs: &Programs3D) {
     lights.iter_mut().for_each(|l| l.shade = l.shade.take().filter(there));
 }
 
+/// How many different lists of objects a scene's many lights may be for: the bits a draw has left for them.
+const MOST_LISTS: usize = 24;
+
+fn lists<'a>(lights: impl Iterator<Item = &'a Light>) -> Vec<Arc<Vec<u32>>> {
+    let mut out: Vec<Arc<Vec<u32>>> = Vec::new();
+    for only in lights.filter_map(|l| l.only.as_ref()) {
+        if !out.contains(only) {
+            out.push(only.clone());
+        }
+    }
+    out
+}
+
+/// Leaves out the lights that are for a list of objects too many.
+pub(super) fn keep_listed(lights: &mut Vec<Light>, issues: &mut Vec<String>) {
+    let only = lists(lights.iter());
+    if only.len() > MOST_LISTS {
+        issues.push(format!("the lights of a scene can have {MOST_LISTS} different lists in `only`, and these have {}: the lights with the last {} are left out", only.len(), only.len() - MOST_LISTS));
+        lights.retain(|l| l.only.as_ref().is_none_or(|o| only[..MOST_LISTS].contains(o)));
+    }
+}
+
 /// The scripts of the scene's lights, each with the values of all that have it.
 #[derive(Default)]
 pub(super) struct Written {
@@ -124,13 +146,46 @@ impl Written {
     }
 }
 
+impl LightU {
+    /// A lamp or a spot, without its shadow.
+    pub(super) fn lamp(l: &Light) -> LightU {
+        let mut u = LightU { color: v4(l.color, 0.0), ..Default::default() };
+        u.info[0] = if l.kind == LightKind::Point { 3.0 } else { 4.0 };
+        u.position = v4(l.position, 1.0);
+        u.direction = v4((l.position - l.target).normalize_or_zero(), 0.0);
+        // Nearer than its own size a lamp gets no brighter.
+        u.params = [l.distance, (l.size * l.size * 0.25).max(l.measured * 1e-6), l.angle.cos(), (l.angle * (1.0 - l.penumbra)).cos()];
+        if l.angle >= std::f32::consts::PI {
+            // No cone at all.
+            (u.params[2], u.params[3]) = (-3.0, -2.0);
+        }
+        u
+    }
+}
+
 impl Lighting {
-    /// A bit for each light that doesn't light what the op at `op` draws, where `for_others` in `mesh/frame.wgsl` looks for them.
+    /// Puts `lamps` and their grid behind the frame's material layers, and says where for `FrameU.env_turn`.
+    pub(super) fn lay(&self, lamps: &[Light], stack: &mut Vec<[f32; 4]>, exposure: f32) -> f32 {
+        if lamps.is_empty() {
+            return 0.0;
+        }
+        let at = stack.len() + 1;
+        stack.extend(lamps::grid(lamps, exposure, |l| Self::list(&self.only, l)));
+        at as f32
+    }
+
+    /// A bit for each of `only` that doesn't have the op at `op`, where `for_others` in `mesh/frame.wgsl` looks for them.
     pub(super) fn for_others(&self, op: u32) -> u32 {
         self.only.iter().filter(|(_, only)| only.binary_search(&op).is_err()).fold(0, |all, (i, _)| all | 1 << (8 + i))
     }
 
-    pub(super) fn new(scene: &Scene, written: &Written, studio: &[Light], sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
+    /// Which list a light is for, from 1 on; 0 where that is everything.
+    fn list(only: &[(u32, Arc<Vec<u32>>)], light: &Light) -> u32 {
+        light.only.as_ref().and_then(|l| only.iter().position(|(_, o)| o == l)).map_or(0, |i| i as u32 + 1)
+    }
+
+    /// `lamps`: those taken out of the scene's lights ([`lamps::split`]).
+    pub(super) fn new(scene: &Scene, lamps: &[Light], written: &Written, studio: &[Light], sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
         let mut lights = [LightU::default(); MAX_LIGHTS];
         let ambient = scene.lights.iter().filter(|l| l.kind == LightKind::Ambient).map(|l| l.color).sum();
         let lit: Vec<&Light> = scene.lights.iter().filter(|l| l.kind != LightKind::Ambient).collect();
@@ -138,7 +193,7 @@ impl Lighting {
         if lit.len() > MAX_LIGHTS {
             let over = lit.len() - MAX_LIGHTS;
             let last = if over == 1 { "the last is".into() } else { format!("the last {over} are") };
-            issues.push(format!("a scene takes {MAX_LIGHTS} lights beside its ambient ones, and this one has {}: {last} left out", lit.len()));
+            issues.push(format!("a scene takes {MAX_LIGHTS} suns, skies, soft boxes and lights with a script, and this one has {}: {last} left out", lit.len()));
         }
         let count = lit.len().min(MAX_LIGHTS);
         let lit: Vec<&Light> = lit.into_iter().take(count).chain(studio).take(MAX_LIGHTS).collect();
@@ -158,7 +213,7 @@ impl Lighting {
         let mut layers = Vec::new();
         let mut slots = [None; MAX_LIGHTS];
         let mut taken = 0;
-        let mut without = 0;
+        let mut without = lamps.iter().filter(|l| scene.settings.shadows && l.shadow == Casts::Asked).count();
         let mut bare = Vec::new();
         for i in casting {
             let l = lit[i];
@@ -210,10 +265,16 @@ impl Lighting {
             issues.push(format!("{MAX_SHADOWS} lights of a scene can cast shadows, and {} ask to: the {without} weakest cast none: turn `shadow` off on the ones that matter least", MAX_SHADOWS + without));
         }
 
+        let only = if lamps.is_empty() {
+            lit.iter().enumerate().filter_map(|(i, l)| Some((i as u32, l.only.clone()?))).collect::<Vec<_>>()
+        } else {
+            (0..).zip(lists(lit.iter().copied().chain(lamps))).collect()
+        };
         for (i, l) in lit.iter().enumerate() {
             let to_light = (l.position - l.target).normalize_or_zero();
             let mut u = LightU { color: v4(l.color, 0.0), ..Default::default() };
             match l.kind {
+                LightKind::Point | LightKind::Spot => u = LightU::lamp(l),
                 LightKind::Hemisphere => {
                     u.info[0] = 1.0;
                     u.position = v4(l.position.normalize_or_zero(), 0.0);
@@ -222,17 +283,6 @@ impl Lighting {
                 LightKind::Directional | LightKind::Studio => {
                     u.info[0] = if l.kind == LightKind::Studio { 6.0 } else { 2.0 };
                     u.position = v4(to_light, 0.0);
-                }
-                LightKind::Point | LightKind::Spot => {
-                    u.info[0] = if l.kind == LightKind::Point { 3.0 } else { 4.0 };
-                    u.position = v4(l.position, 1.0);
-                    u.direction = v4(to_light, 0.0);
-                    // Nearer than its own size a lamp gets no brighter.
-                    u.params = [l.distance, (l.size * l.size * 0.25).max(l.measured * 1e-6), l.angle.cos(), (l.angle * (1.0 - l.penumbra)).cos()];
-                    if l.angle >= std::f32::consts::PI {
-                        // No cone at all.
-                        (u.params[2], u.params[3]) = (-3.0, -2.0);
-                    }
                 }
                 LightKind::Area => {
                     // RectAreaLight: centre and half extents (world space).
@@ -254,10 +304,9 @@ impl Lighting {
                     u.direction = v4(to_light, l.share);
                 }
             }
-            u.position[3] = l.only.is_some() as u32 as f32;
+            u.position[3] = Self::list(&only, l) as f32;
             lights[i] = u;
         }
-        let only = lit.iter().enumerate().filter_map(|(i, l)| Some((i as u32, l.only.clone()?))).collect();
         let panels = !sample.active && lit.iter().zip(&slots).any(|(l, slot)| l.kind == LightKind::Area && slot.is_some());
         Lighting { lights, count, studio: lit.len() - count, shadows, layers, panels, ambient, main, only, issues }
     }

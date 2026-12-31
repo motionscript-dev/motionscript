@@ -11,18 +11,24 @@ type Create = (descriptor: object) => unknown;
 /** What of a `GPUDevice` compiling takes. */
 export interface CompilingDevice {
     createRenderPipeline: Create;
+    createComputePipeline: Create;
     createRenderPipelineAsync(descriptor: object): Promise<unknown>;
+    createComputePipelineAsync(descriptor: object): Promise<unknown>;
 }
+
+const CREATES = ["createRenderPipeline", "createComputePipeline"] as const;
 
 /** Has `device` answer with `create` while `run` does. */
 function answering<T>(device: CompilingDevice, create: Create, run: () => T): T {
-    const own = Object.getOwnPropertyDescriptor(device, "createRenderPipeline");
-    Object.defineProperty(device, "createRenderPipeline", { value: create, configurable: true, writable: true });
+    const own = CREATES.map((name) => Object.getOwnPropertyDescriptor(device, name));
+    for (const name of CREATES) Object.defineProperty(device, name, { value: create, configurable: true, writable: true });
     try {
         return run();
     } finally {
-        if (own) Object.defineProperty(device, "createRenderPipeline", own);
-        else delete (device as Partial<CompilingDevice>).createRenderPipeline;
+        CREATES.forEach((name, i) => {
+            if (own[i]) Object.defineProperty(device, name, own[i]);
+            else delete (device as Partial<CompilingDevice>)[name];
+        });
     }
 }
 
@@ -84,7 +90,7 @@ export class Compiler {
 
     /** One pipeline, now: call it from a job. */
     make(descriptor: object): Promise<unknown> {
-        return this.device.createRenderPipelineAsync(descriptor);
+        return "compute" in descriptor ? this.device.createComputePipelineAsync(descriptor) : this.device.createRenderPipelineAsync(descriptor);
     }
 
     /** Runs `job` once there is room. */

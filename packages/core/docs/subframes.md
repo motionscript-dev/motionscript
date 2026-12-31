@@ -21,7 +21,7 @@ does the smearing: `web/src/adapter/motion.ts` for 2D, `motion.rs` for 3D
 that move as one are smeared as one, so a scene that pans costs one pass.
 
 What it can't know, and leaves sharp or straight: letters moving inside a text, a
-shape that changes, what a shadow or a reflection does, and in 3D the copies of an
+shape that changes, what a shadow does, a reflection (but one [by rays](../../renderer/docs-3d-renderer.md#reflections-by-rays) shows what passes in it smeared), and in 3D the copies of an
 instanced mesh, bones and the parts of a model, which move with their node only.
 A smear is straight, so something that turns more than about 45° in one looks better Exact.
 

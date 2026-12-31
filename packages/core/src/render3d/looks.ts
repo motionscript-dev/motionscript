@@ -24,7 +24,7 @@ export type Look3D = LitBy3D & (
     /** A model's own materials, with what is different in them; `copies` of it, for `scatter`. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D; readonly copies?: true; readonly lighting?: LightingData3D }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean; readonly tone?: ShaderSource3D }
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean; readonly manyLights?: boolean; readonly litByRays?: boolean; readonly mirroredByRays?: boolean; readonly tone?: ShaderSource3D }
 );
 
 const PICTURE = "picture";
@@ -85,14 +85,14 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
         const indirect = g3.indirectSettings(), tone = g3.toneSettings()?.mapping;
         const frame = {
             ...(g3.fogDescriptor() && { fog: true }),
-            ...(indirect && { indirect: true, bounce: (indirect.bounce ?? 1) > 0 }),
-            ...(post.has("ssr") && { reflections: true }),
+            ...(indirect && (indirect.rays ? { litByRays: true } : { indirect: true, bounce: (indirect.bounce ?? 1) > 0 })),
+            ...(post.has("ssr") && { reflections: true, ...(g3.postEffects().some((p) => p.type === "ssr" && p.rays) && { mirroredByRays: true }) }),
             ...(g3.environmentDescriptor()?.background && { background: true }),
             ...(post.has("bloom") && { bloom: true }),
             ...(lensBlurs(g3) && { lensBlur: true }),
             // Said to have none, too: a clip may draw the same things with them.
             ...(g3.shadowSettings() !== null && { shadows: g3.shadowSettings() !== false }),
-            ...(lights.length > 0 && { softBoxes: lights.includes("softBox") }),
+            ...(lights.length > 0 && { softBoxes: lights.includes("softBox"), manyLights: lights.filter((type) => type !== "ambient").length > 16 }),
             ...(tone?.type === "shader" && { tone: bareInputs(tone) }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
@@ -228,7 +228,8 @@ function bareLit(material: LitMaterial3D, scene: LightingData3D | null): LitMate
         ...(m.brushed.amount !== 0 && { brushed: brush ? { map: bareTexture(brush) } : {} }),
         ...(m.film.amount > 0 && { film: film ? { map: bareTexture(film) } : {} }),
         ...(m.mirror.amount > 0 && { mirror: m.mirror.fade > 0 ? { fade: 1 } : {} }),
-        ...(m.layers.length > 0 && { layers: [bareLayers(material, m.layers)] }),
+        // What a layer goes over takes the longer program for these.
+        ...(m.layers.length > 0 && { layers: [bareLayers(material, m.layers)], ...(m.ior !== 1.5 && { ior: 1.4 }), ...(m.emission !== undefined && !isBlack(m.emission) && { emission: "#ffffff" }) }),
     } as LitMaterial3D;
     const { lighting } = bareLighting(m.lighting);
     if (lighting?.type !== "shader") return lighting ? { ...bare, lighting } : bare;

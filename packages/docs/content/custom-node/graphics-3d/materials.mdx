@@ -176,7 +176,7 @@ With `by: 'pixels'` the mesh stays as it is, and each pixel finds where its line
 Plane3D({ width: 4, height: 3, maps: { color, normal, height, size: 1.2 }, relief: { height: 0.02, by: 'pixels' } })
 ```
 
-The outline of the mesh stays straight, and so does its shadow on other things. Use `'pixels'` for what is shallow and seen from in front: walls, floors, bark. Use `'vertices'` where the relief shows against the background, or is deep.
+The outline of the mesh stays straight, and so does its shadow on other things. A reflection found by `rays` shows the wall in its colours, but flat. Use `'pixels'` for what is shallow and seen from in front: walls, floors, bark. Use `'vertices'` where the relief shows against the background, or is deep.
 
 ## Coat
 

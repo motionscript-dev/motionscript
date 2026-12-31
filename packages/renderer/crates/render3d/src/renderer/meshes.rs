@@ -318,7 +318,7 @@ impl Renderer3D {
                     (v.at, v.facing) = (m.positions[i], octahedral(Vec3::from(*m.normals.get(i).unwrap_or(&[0.0; 3]))));
                 }
             }
-            let buf = init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE);
+            let buf = init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
             let g = self.geoms.get_mut(&key).unwrap();
             g.measured = inner;
             // This frame may have drawn with the one before.
@@ -360,7 +360,7 @@ impl Renderer3D {
                 fill_buffer(&self.queue, &b, data);
                 b
             }
-            None => init_buffer(&self.device, &self.queue, "r3d-laid", data, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
+            None => init_buffer(&self.device, &self.queue, "r3d-laid", data, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC),
         };
         self.laid.insert(laid, GpuLaid { buf, used: self.frame_no, flaw: measured.flaw().filter(|_| !uvless) });
         Kept { geom: key, laid: Some(laid), folds }
@@ -496,7 +496,7 @@ fn middle(bounds: Option<(Vec3, Vec3)>) -> Vec3 {
 
 /// Each vertex's colour and how far its faces bulge, 0 without `bulges`. One with second uvs has them for its green and blue, its
 /// colour in one number, eight bits of each root, and -1 less the bulge for that, which none else has (`mesh/vertex.wgsl`).
-fn colors(m: Vertices, bulges: bool) -> Vec<f32> {
+pub(super) fn colors(m: Vertices, bulges: bool) -> Vec<f32> {
     let mut out = [1.0, 1.0, 1.0, 0.0].repeat(m.positions.len());
     if let Some(colors) = m.colors {
         out.chunks_exact_mut(4).zip(colors).for_each(|(v, c)| v[..3].copy_from_slice(c));

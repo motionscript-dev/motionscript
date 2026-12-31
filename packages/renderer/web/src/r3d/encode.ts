@@ -32,7 +32,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 39;
+export const VERSION = 40;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -943,8 +943,8 @@ export function encodeScene3D(
     if (ground !== null) {
         w.f(ground !== "auto" ? ground : undefined);
     }
-    // v17: indirect light. v19: its reach, and how much of the renderer's own comes on top.
-    w.u(indirect ? 1 : 0);
+    // v17: indirect light. v19: its reach, and how much of the renderer's own comes on top. 2: found by rays.
+    w.u(indirect ? (indirect.rays ? 2 : 1) : 0);
     if (indirect) {
         const { reach, ownReach = reach === undefined ? 1 : 0, strength, bounce } = indirect;
         for (const v of [reach ?? 0, ownReach, strength, bounce]) w.f(v);
@@ -969,7 +969,7 @@ export function encodeScene3D(
         if (p.type === "shader") { w.u(0); shaders.shader("post", p, root); }
         else if (p.type === "bloom") { w.u(1); w.f(p.threshold); w.f(p.strength); w.f(p.radius); }
         else if (p.type === "outline") { w.u(4); w.color(p.color); w.f((p.thickness ?? 2) * (host?.pixelRatio ?? 1)); }
-        else if (p.type === "ssr") { w.u(5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
+        else if (p.type === "ssr") { w.u(p.rays ? 6 : 5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
     }
 
     // v28: motion blur.

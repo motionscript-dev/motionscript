@@ -62,6 +62,11 @@ pub(super) struct FrameU {
     /// Where the wide view lies (`Indirect::frames`).
     pub(super) wide: [f32; 4],
     pub(super) wide_rays: [f32; 4],
+    /// Whether rays found the sky's light; a hit pass' squares, in pixels; from 1, the layer with what rays found is reflected; the
+    /// first of the wide view's layers with what lights what light goes through.
+    pub(super) rays: [f32; 4],
+    /// From 1, the layers with what rays found behind the glass, and with what it reflects.
+    pub(super) glass: [f32; 4],
     pub(super) env_turn: [[f32; 4]; 3],
     /// Filled on the GPU (`Surroundings::light`).
     pub(super) env_light: [[f32; 4]; 9],
@@ -70,10 +75,15 @@ pub(super) struct FrameU {
     pub(super) shadow_layers: [ShadowLayerU; MAX_SHADOW_LAYERS],
 }
 
+/// What the picture's light is multiplied by.
+pub(super) fn exposed(settings: &Settings) -> f32 {
+    if settings.tone == ToneMapping::None || settings.exposure <= 0.0 { 1.0 } else { settings.exposure }
+}
+
 impl FrameU {
     pub(super) fn new(settings: &Settings, eye: &Eye, lighting: &Lighting, around: Option<&environment::Surroundings>, width: u32, height: u32) -> FrameU {
         let fog = if settings.fog > 0 { Vec3::from_array(settings.fog_color.to_array().map(srgb_to_linear)) } else { Vec3::ZERO };
-        let exposed = if settings.tone == ToneMapping::None || settings.exposure <= 0.0 { 1.0 } else { settings.exposure };
+        let exposed = exposed(settings);
         FrameU {
             view: mat(eye.view),
             proj: mat(eye.proj),
@@ -93,6 +103,8 @@ impl FrameU {
             under: settings.under.map_or([0.0; 4], |c| v4(Vec3::from_array(c.truncate().to_array().map(srgb_to_linear)) / exposed, c.w)),
             wide: [-1.0, 0.0, 1.0, 1.0],
             wide_rays: [0.0; 4],
+            rays: [0.0; 4],
+            glass: [0.0; 4],
             env_turn: turned(around.map_or(Mat3::IDENTITY, |a| a.rotation), 0.0),
             env_light: [[0.0; 4]; 9],
             lights: lighting.lights,
@@ -137,6 +149,8 @@ pub(super) struct DrawU {
     /// Where the colour picture lies by itself (`F_FILL`): rows of a 3x2, from uvs or (`F_FILL_OBJECT`) the mesh's own metres.
     pub(super) fill0: [f32; 4],
     pub(super) fill1: [f32; 4],
+    /// Which of the frame's items it is, for the rays that met it.
+    pub(super) ray: [u32; 4],
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.
@@ -183,6 +197,8 @@ pub(super) const F_OPEN: u32 = 1 << 27;
 /// Its colour picture lies by itself, and over the mesh's box.
 pub(super) const F_FILL: u32 = 1 << 28;
 pub(super) const F_FILL_OBJECT: u32 = 1 << 29;
+/// Its reflections are found by rays, where any are.
+pub(super) const F_FACING: u32 = 1 << 30;
 
 pub(super) fn mat(m: Mat4) -> [[f32; 4]; 4] {
     m.to_cols_array_2d()

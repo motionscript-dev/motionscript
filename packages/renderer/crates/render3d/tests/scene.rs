@@ -298,9 +298,9 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     // The sun turns and brightens with its sky, and casts a shadow.
     assert!(lights[0].shadow == scene::Casts::Default && lights[0].kind == LightKind::Directional);
     assert!(lights[0].position.abs_diff_eq(-Vec3::Z, 1e-6) && lights[0].color.abs_diff_eq(Vec3::new(3.0, 1.5, 0.0), 1e-6));
-    assert_eq!(s.indirect, Some(scene::IndirectDesc { reach: 0.8, own_reach: 0.25, strength: 1.0, bounce: 0.5 }));
+    assert_eq!(s.indirect, Some(scene::IndirectDesc { reach: 0.8, own_reach: 0.25, strength: 1.0, bounce: 0.5, rays: false }));
     assert_eq!(s.post[0], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
-    assert!(matches!(s.post[1], PostDesc::Ssr { strength, reach, thickness } if strength == 1.0 && reach == 6.0 && thickness.is_nan()));
+    assert!(matches!(s.post[1], PostDesc::Ssr { strength, reach, thickness, rays: false } if strength == 1.0 && reach == 6.0 && thickness.is_nan()));
 }
 
 #[test]
