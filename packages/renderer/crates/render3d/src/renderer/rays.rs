@@ -12,7 +12,7 @@ pub(super) const CORNERS: [Option<wgpu::VertexBufferLayout<'static>>; 1] =
     [Some(wgpu::VertexBufferLayout { array_stride: 4, step_mode: wgpu::VertexStepMode::Vertex, attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 0, shader_location: 0 }] })];
 
 /// `COPY_WORDS` in mesh/trace.wgsl.
-const COPY_WORDS: usize = 15;
+const COPY_WORDS: usize = 14;
 type V4 = [f32; 4];
 type MeshKey = (u64, (u32, u32));
 
@@ -253,7 +253,7 @@ impl Renderer3D {
         worked.works.clear();
         worked.tops.clear();
         worked.texels = 0;
-        let mut at = (1 + copies.len() * COPY_WORDS) as u32;
+        let mut at = (1 + copies.len() * COPY_WORDS + copies.len() - solid) as u32;
         let roots = trees.each_ref().map(|t| { let from = at; at += t.nodes.len() as u32 * 4; from });
         let mut lists: Vec<Vec<u32>> = Vec::new();
         let mut listed = |list: Vec<u32>, at: &mut u32| { let from = *at; *at += vec4s(list.len()); lists.push(list); from };
@@ -330,8 +330,8 @@ impl Renderer3D {
             words.push(ids([c.item, c.ii, c.flags, steps(&c.model)]));
             words.push(ids(c.more));
             words.extend_from_slice(bytemuck::cast_slice::<InstanceU, V4>(&[c.instance]));
-            words.push(c.glass);
         }
+        words.extend(order[solid..].iter().map(|i| copies[*i].glass));
         for (tree, before) in trees.iter().zip([0, solid as u32]) {
             words.extend(tree.nodes.iter().flat_map(|n| {
                 let moved = |child: u32| if child & LEAF != 0 { child + before } else { child };

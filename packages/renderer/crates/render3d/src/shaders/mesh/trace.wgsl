@@ -1,9 +1,10 @@
 // ─── What a ray meets ───────────────────────────────────────────────────────
-// `ray_world` (renderer/rays.rs): one vec4 that says where the tree of things begins, the things, that tree, then each mesh's tree,
-// triangles, vertices and colours. A thing is `COPY_WORDS` vec4s: three rows into its own space, where its mesh lies, what it is
-// drawn as, where the rest that is known of it lies, its instance, and what it is as glass. What light goes through has a tree of its own.
+// `ray_world` (renderer/rays.rs): one vec4 that says where the tree of things begins, the things, what some are as glass, that tree, then
+// each mesh's tree, triangles, vertices and colours. A thing is `COPY_WORDS` vec4s: three rows into its own space, where its mesh lies, what it is
+// drawn as, where the rest that is known of it lies, and its instance (15 of them slow every ray by an eighth). What light goes through comes last, and has a
+// tree of its own.
 
-const COPY_WORDS: u32 = 15u;
+const COPY_WORDS: u32 = 14u;
 const RAY_NOTHING: u32 = 0xffffffffu;
 const RAY_LEAF: u32 = 0x80000000u;
 
@@ -42,9 +43,10 @@ fn ray_more(copy: u32) -> vec4<u32> {
     return bitcast<vec4<u32>>(ray_world[1u + copy * COPY_WORDS + 5u]);
 }
 
-// Its ior, how often its tint is taken for each metre, that tint and its colour, each as the root of what it is.
+// Of what light goes through: its ior, how often its tint is taken for each metre, that tint and its colour, each as the root of what it is.
 fn ray_glass(copy: u32) -> vec4<f32> {
-    return ray_world[1u + copy * COPY_WORDS + 14u];
+    let heads = bitcast<vec4<u32>>(ray_world[0]);
+    return ray_world[1u + heads.y * COPY_WORDS + copy - heads.w];
 }
 
 fn copy_instance(copy: u32) -> u32 {
@@ -237,7 +239,7 @@ fn surface_at(copy: u32, triangle: u32, p: vec3<f32>, way: vec3<f32>) -> Surface
     let n = turn * (corner_normal(ids.z + bitcast<u32>(r0.w) * 2u) * (1.0 - v - w) + corner_normal(ids.z + bitcast<u32>(r1.w) * 2u) * v + corner_normal(ids.z + bitcast<u32>(r2.w) * 2u) * w);
     let long = length(n);
     var round = flat_n;
-    if (long > 0.0 && (ray_drawn(copy).z & RAY_FLAT) == 0u) {
+    if (long > 0.0) {
         round = n / long;
         round = select(round, -round, dot(round, flat_n) < 0.0);
     }

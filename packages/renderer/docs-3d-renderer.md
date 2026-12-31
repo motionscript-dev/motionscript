@@ -240,6 +240,7 @@ kept layers: what it reflects, found as above, and what is seen through it.
 - **What rays don't know** and glass whose script reads the scene's colour or depth march and show the capture, as without rays.
 - **Behind the nearest glass** others bend light and tint it, but show no glint of their own. A mirror or a rough wall shows glass unbent, and light that bounces goes by it.
 - **Where the nearest glass fades** other glass right behind it shows what the nearest bends.
+- An RTX 5070 Ti takes 3.4 ms more for a glass ball at 1440 x 1440, and 6.3 for five things of glass that fill a quarter of the picture.
 
 ### Indirect light
 

@@ -175,7 +175,10 @@ fn bend(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) l
             left = left * left_after(here, met.t * here.dense);
         }
         let q = start + way * met.t;
-        let s = surface_at(met.copy, met.triangle, q, way);
+        var s = surface_at(met.copy, met.triangle, q, way);
+        if ((ray_drawn(met.copy).z & RAY_FLAT) != 0u) {
+            s.round = s.face;
+        }
         var other = RAY_NOTHING;
         var known = false;
         for (var j = 0u; j < deep; j = j + 1u) {
