@@ -452,6 +452,15 @@ struct DressedShadowU {
 // The shadow pass of a mesh its heights move, or that is cut out: the same vertices the main pass draws.
 @vertex
 fn vs_dressed_shadow(v: VsIn) -> VsOut {
+    return dressed(v);
+}
+
+@vertex
+fn vs_dressed_clusters(@builtin(vertex_index) at: u32) -> VsOut {
+    return dressed(cluster_vertex(at));
+}
+
+fn dressed(v: VsIn) -> VsOut {
     light_view = dressed_shadow.view_proj;
     from_light = true;
     var out = seen_vertex(v);

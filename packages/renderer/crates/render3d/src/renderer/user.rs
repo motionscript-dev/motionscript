@@ -54,6 +54,13 @@ pub(super) struct VertexShape {
     pub clustered: bool,
 }
 
+impl VertexShape {
+    /// Of its clusters, where `is` so. It has no vertex buffers then, whose strides would be another pipeline's.
+    pub(super) fn by_clusters(self, is: bool) -> VertexShape {
+        VertexShape { clustered: is, laid: self.laid && !is, within: self.within && !is, ..self }
+    }
+}
+
 pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false, within: false, copies: false, clustered: false };
 
 /// What a program keeps a pipeline under.
@@ -69,15 +76,15 @@ impl Shared3D {
     }
 
     pub(super) fn make_user_shadow(&self, program: &Program3D, shape: VertexShape) -> wgpu::RenderPipeline {
-        let layout = self.user_pipe_layout(program);
+        let (layout, entry) = if shape.clustered { (self.clustered_layout(Some(program)), "ms_vs_shadow_clusters") } else { (self.user_pipe_layout(program), "ms_vs_shadow") };
         let layouts = vertex_layouts(shape);
         let told = Switches::colour(shape).told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let module = program.module(&self.device, &told, &["ms_vs_shadow"]);
+        let module = program.module(&self.device, &told, &[entry]);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("user-shadow"),
             layout: Some(&layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("ms_vs_shadow"), compilation_options: Default::default(), buffers: &layouts },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), buffers: if shape.clustered { &[] } else { &layouts } },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,

@@ -1,6 +1,6 @@
 //! Draws a mesh of many triangles by its clusters (`ms_clusters`): a compute pass picks, of every copy, those that are as fine as the
 //! picture shows, and one indirect call draws them all with the material's own shader. Only where `Shared3D::cluster_pixels` says so,
-//! and only the picture: shadows, mirrors and the wide view draw the whole mesh. See docs-3d-clusters.md.
+//! and each view by itself, the shadow maps too. See docs-3d-clusters.md.
 //!
 //! Until a mesh has them it is drawn whole. In a page a worker makes them, asked through `Renderer3D::wanted_clusters`; natively they are
 //! made in the frame that wants them.
@@ -106,6 +106,7 @@ pub(super) struct Clustered {
     asks: bool,
     /// Large meshes built this frame, in case it wants their clusters.
     built: HashMap<u64, MeshData>,
+    /// What a view's are picked in, one for each it draws: the next view's go over them.
     work: Vec<Work>,
 }
 
@@ -114,6 +115,12 @@ struct Work {
     slots: wgpu::Buffer,
     indices: wgpu::Buffer,
     args: wgpu::Buffer,
+}
+
+impl Work {
+    fn destroy(&self) {
+        [&self.tally, &self.slots, &self.indices, &self.args].iter().for_each(|b| b.destroy());
+    }
 }
 
 impl Clustered {
@@ -125,9 +132,7 @@ impl Clustered {
 
     pub(super) fn destroy(&mut self) {
         self.meshes.drain().for_each(|(_, m)| m.destroy());
-        for w in self.work.drain(..) {
-            [w.tally, w.slots, w.indices, w.args].iter().for_each(wgpu::Buffer::destroy);
-        }
+        self.work.drain(..).for_each(|w| w.destroy());
     }
 
     pub(super) fn forget(&mut self, geom: u64) {
@@ -146,7 +151,8 @@ impl GpuClusters {
     }
 }
 
-/// What draws one item by its clusters.
+/// What draws one item or caster by its clusters.
+#[derive(Clone)]
 pub(super) struct Cut {
     group: wgpu::BindGroup,
     indices: wgpu::Buffer,
@@ -156,23 +162,114 @@ pub(super) struct Cut {
 impl Cut {
     /// With the pipeline that is set, one of a [`PipeKey::clustered`].
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass, it: &Item) {
-        pass.set_bind_group(1, &self.group, &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
+        self.draw_with(pass, &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
+    }
+
+    pub(super) fn draw_with(&self, pass: &mut wgpu::RenderPass, offsets: &[u32]) {
+        pass.set_bind_group(1, &self.group, offsets);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed_indirect(&self.args, 0);
     }
 }
 
-/// A frame's, by the uniforms of what they draw.
-#[derive(Default)]
-pub(super) struct Cuts(HashMap<u32, Cut>);
+/// How a view chooses clusters: what it holds, from where, and how large an error it shows.
+struct Through {
+    sides: [[f32; 4]; 5],
+    from: Vec3,
+    ortho: bool,
+    /// Pixels a length of one takes up at a distance of one, or anywhere in an orthographic view.
+    scale: f32,
+    pixels: f32,
+}
 
-impl Cuts {
-    pub(super) fn count(&self) -> u32 {
-        self.0.len() as u32
+impl Through {
+    /// What `f` is drawn with, `lines` high.
+    fn frame(f: &FrameU, lines: u32, pixels: f32) -> Through {
+        let (view, proj, [x, y, z, ortho]) = (Mat4::from_cols_array_2d(&f.view), Mat4::from_cols_array_2d(&f.proj), f.camera);
+        Through { sides: sides(proj * view), from: Vec3::new(x, y, z), ortho: ortho > 0.5, scale: proj.y_axis.y * lines as f32 * 0.5, pixels }
     }
 
-    pub(super) fn of(&self, it: &Item, view: View) -> Option<&Cut> {
-        self.0.get(&it.uniform).filter(|_| view == View::Picture)
+    /// A light's map, `size` texels across.
+    fn map(map: &shadows::Layer, size: u32, pixels: f32) -> Through {
+        let rows = map.view_proj.transpose();
+        let ortho = rows.w_axis.truncate() == Vec3::ZERO;
+        // Where all lines through a lamp's map meet.
+        let at = map.view_proj.inverse().z_axis;
+        Through { sides: sides(map.view_proj), from: if ortho { Vec3::ZERO } else { at.truncate() / at.w }, ortho, scale: rows.y_axis.truncate().length() * size as f32 * 0.5, pixels }
+    }
+}
+
+/// What a view is to draw by clusters.
+struct Subject<'a> {
+    instances: &'a [Mat4],
+    runs: &'a [Run],
+    first_instance: u32,
+    list: Option<u32>,
+    reach: f32,
+    /// Which way its front winds, where its back isn't drawn.
+    front: Option<bool>,
+}
+
+/// The copies a view looks at and the 64 clusters it looks at of each; and at most so many triangles.
+struct Chosen {
+    places: Vec<PlaceU>,
+    items: Vec<[u32; 2]>,
+    triangles: u64,
+}
+
+impl Chosen {
+    /// How large its buffers are, in the order [`Work`] has them.
+    fn sizes(&self) -> [u64; 4] {
+        let count = self.items.len() as u64;
+        [count * 16 + count.div_ceil(BLOCK as u64) * 8, count * CHUNK as u64 * 8, self.triangles * 12, 20]
+    }
+}
+
+/// What reads the clusters' vertices.
+#[derive(Clone, Copy)]
+enum Reads<'a> {
+    Item(&'a Item),
+    Caster(&'a draws::ShadowCaster),
+}
+
+impl Reads<'_> {
+    fn drawn(&self) -> Drawn {
+        match self {
+            Reads::Item(it) => (it.geom, it.range),
+            Reads::Caster(c) => (c.geom, c.range),
+        }
+    }
+}
+
+/// The views clusters are chosen for beside the shadow maps: what each is drawn with, and how many lines high.
+pub(super) type Seen<'a> = (View, &'a FrameU, u32);
+
+/// One item or caster of a view: its place among the frame's, and what it is known by where it is drawn, an item's uniform.
+struct Picked {
+    at: usize,
+    name: u32,
+    chosen: Chosen,
+    through: Through,
+}
+
+/// What of a frame's views is drawn by clusters, by the views' places.
+#[derive(Default)]
+pub(super) struct Cuts {
+    picked: HashMap<usize, Vec<Picked>>,
+    /// Those of the view that is being drawn.
+    now: std::cell::RefCell<(Option<usize>, HashMap<u32, Cut>)>,
+}
+
+impl Cuts {
+    /// Items, each for every view that isn't a light's, and casters, each for every map.
+    pub(super) fn counts(&self) -> (u32, u32) {
+        let count = |shadows: bool| self.picked.iter().filter(|(v, _)| (**v >= View::Shadow(0).index()) == shadows).map(|(_, p)| p.len() as u32).sum();
+        (count(false), count(true))
+    }
+
+    pub(super) fn of(&self, name: u32, view: View) -> Option<Cut> {
+        let now = self.now.borrow();
+        (now.0 == Some(view.index())).then(|| now.1.get(&name).cloned())?
     }
 }
 
@@ -180,7 +277,11 @@ pub(super) struct Passes {
     draw_layout: wgpu::BindGroupLayout,
     /// Without what only the renderer's own materials read, as an author's bring buffers too.
     user_layout: wgpu::BindGroupLayout,
+    /// Only where vertices are, which is all a plain shadow asks.
+    shadow_layout: wgpu::BindGroupLayout,
     pipe_layout: wgpu::PipelineLayout,
+    shadow_pipe_layout: wgpu::PipelineLayout,
+    dressed_shadow_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
     /// In the order they run.
     steps: [wgpu::ComputePipeline; 4],
@@ -204,11 +305,11 @@ impl Shared3D {
             let vertices = |all: std::ops::Range<u32>| all.map(|i| storage(i, S::VERTEX, true));
             let user_layout = layout_of(draw[..3].iter().copied().chain(vertices(4..9)).collect());
             let draw_layout = layout_of(draw.into_iter().chain(vertices(4..11)).collect());
-            let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("r3d-clustered"),
-                bind_group_layouts: &[Some(&self.frame_layout), Some(&draw_layout), Some(&self.maps_layout)],
-                immediate_size: 0,
-            });
+            let shadow_layout = layout_of(vertices(0..4).collect());
+            let piped = |groups: &[Option<&wgpu::BindGroupLayout>]| device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-clustered"), bind_group_layouts: groups, immediate_size: 0 });
+            let pipe_layout = piped(&[Some(&self.frame_layout), Some(&draw_layout), Some(&self.maps_layout)]);
+            let shadow_pipe_layout = piped(&[Some(&self.shadow_layout), Some(&shadow_layout)]);
+            let dressed_shadow_layout = piped(&[Some(&self.frame_layout), Some(&draw_layout), Some(&self.maps_layout), Some(&self.shadow_layout)]);
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("r3d-clusters"),
                 entries: &std::iter::once(uniform(0, S::COMPUTE, false)).chain((1..8).map(|i| storage(i, S::COMPUTE, i < 4))).collect::<Vec<_>>(),
@@ -218,8 +319,14 @@ impl Shared3D {
             let steps = ["mark", "add", "total", "write"].map(|entry| {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("r3d-clusters"), layout: Some(&own), module: &module, entry_point: Some(entry), compilation_options: Default::default(), cache: None })
             });
-            Passes { draw_layout, user_layout, pipe_layout, layout, steps }
+            Passes { draw_layout, user_layout, shadow_layout, pipe_layout, shadow_pipe_layout, dressed_shadow_layout, layout, steps }
         })
+    }
+
+    /// The layouts of a plain shadow and of one with its material.
+    pub(super) fn clustered_shadow_layouts(&self) -> (&wgpu::PipelineLayout, &wgpu::PipelineLayout) {
+        let passes = self.cluster_passes();
+        (&passes.shadow_pipe_layout, &passes.dressed_shadow_layout)
     }
 
     pub(super) fn clustered_layout(&self, program: Option<&user_programs::Program3D>) -> wgpu::PipelineLayout {
@@ -252,57 +359,115 @@ impl Renderer3D {
         }
     }
 
+    /// Whether vertices of this kind come by clusters, in any order; `user`: whose shader reads them.
+    fn takes_clusters(&self, shape: VertexShape, reach: f32, user: Option<usize>, users: &[Option<UserDraw>]) -> bool {
+        // The vertex stage has five for the clusters and one for an author's order of particles.
+        let buffers = |d: &UserDraw| 6 + d.program.source.bindings.iter().filter(|b| matches!(b.kind, user_programs::BindingKind::Buffer)).count() as u32;
+        VertexShape { laid: false, within: false, ..shape } == MESH_SHAPE && reach.is_finite() && user.is_none_or(|u| users[u].as_ref().is_some_and(|d| buffers(d) <= self.device.limits().max_storage_buffers_per_shader_stage))
+    }
+
     /// Whether `it` is drawn in a way that is content with any of its mesh's levels, in any order.
     fn fits_clusters(&self, it: &Item, users: &[Option<UserDraw>]) -> bool {
         let p = &it.pipe;
-        // The vertex stage has five for the clusters and one for an author's order of particles.
-        let buffers = |d: &UserDraw| 6 + d.program.source.bindings.iter().filter(|b| matches!(b.kind, user_programs::BindingKind::Buffer)).count() as u32;
-        (it.mesh.is_none() && it.field.is_none() && it.indirect.is_none() && it.mirror.is_none() && !it.flat && it.reach.is_finite())
-            && (VertexShape { laid: false, within: false, ..p.shape } == MESH_SHAPE && !p.lines && !p.background && p.blend == 0 && p.depth_write && p.depth_test)
-            && it.user.is_none_or(|u| users[u].as_ref().is_some_and(|d| buffers(d) <= self.device.limits().max_storage_buffers_per_shader_stage))
+        (it.mesh.is_none() && it.field.is_none() && it.indirect.is_none() && it.mirror.is_none() && !it.flat)
+            && (!p.lines && !p.background && p.blend == 0 && p.depth_write && p.depth_test)
+            && self.takes_clusters(p.shape, it.reach, it.user, users)
     }
 
-    fn many(&self, it: &Item) -> bool {
-        let drawn = |corners: u32| (corners / 3) as u64 * it.instances as u64;
-        it.range.1 / 3 >= LEAST && drawn(self.geoms[&it.geom].count) >= MANY && drawn(it.range.1) >= MANY / PARTS
+    fn casts_by_clusters(&self, c: &draws::ShadowCaster, users: &[Option<UserDraw>]) -> bool {
+        c.mesh.is_none() && c.field.is_none() && c.indirect.is_none() && self.takes_clusters(c.shape, c.reach, c.user.map(|u| u.0), users)
     }
 
-    /// Whether clusters pay for `it`, which has `many`. In an exact frame that hangs on the frame alone.
-    fn worth_clusters(&self, it: &Item) -> bool {
-        let g = &self.geoms[&it.geom];
-        let drawn = (it.range.1 / 3) as u64 * it.instances as u64;
-        let stays = if self.shared.exact.get() { g.stays || it.instances >= EXACT.0 && drawn >= EXACT.1 } else { g.stays || self.frame_no - g.made >= STAYED };
-        stays && !self.clusters.never.contains(&drawn_of(it))
+    fn many(&self, (geom, range): Drawn, instances: u32) -> bool {
+        let drawn = |corners: u32| (corners / 3) as u64 * instances as u64;
+        range.1 / 3 >= LEAST && drawn(self.geoms[&geom].count) >= MANY && drawn(range.1) >= MANY / PARTS
     }
 
-    /// Records which clusters the picture's items are drawn with, and asks for those there are none of.
-    pub(super) fn cut_clusters(&mut self, encoder: &mut Recorder, f: &Frame, plan: &Plan, placed: &[Placed], eye: &Eye, height: u32) -> Cuts {
+    /// Whether clusters pay for what has `many`. In an exact frame that hangs on the frame alone.
+    fn worth_clusters(&self, of: Drawn, instances: u32) -> bool {
+        let g = &self.geoms[&of.0];
+        let drawn = (of.1.1 / 3) as u64 * instances as u64;
+        let stays = if self.shared.exact.get() { g.stays || instances >= EXACT.0 && drawn >= EXACT.1 } else { g.stays || self.frame_no - g.made >= STAYED };
+        stays && !self.clusters.never.contains(&of)
+    }
+
+    /// Chooses what each of `views` and the shadow maps draws by clusters, and asks for those there are none of.
+    pub(super) fn cut_clusters(&mut self, f: &Frame, plan: &Plan, placed: &[Placed], views: &[Seen], maps: &[shadows::Layer]) -> Cuts {
         let mut cuts = Cuts::default();
         (self.clusters.awaited, self.clusters.asks) = (false, false);
         let Some(pixels) = self.shared.cluster_pixels else { return cuts };
-        let mut items: Vec<&Item> = f.draws.items().filter(|it| self.many(it) && self.fits_clusters(it, f.users)).collect();
-        self.clusters.asks = !items.is_empty();
-        items.retain(|it| self.worth_clusters(it));
-        for it in &items {
-            if !self.clusters.meshes.contains_key(&drawn_of(it)) {
-                self.want_clusters(drawn_of(it));
+        let mut items: Vec<(usize, &Item)> = f.draws.items().enumerate().filter(|(_, it)| self.many(drawn_of(it), it.instances) && self.fits_clusters(it, f.users)).collect();
+        let mut casters: Vec<(usize, &draws::ShadowCaster)> = f.draws.casters.iter().enumerate().filter(|(_, c)| self.many((c.geom, c.range), c.instances) && self.casts_by_clusters(c, f.users)).collect();
+        self.clusters.asks = !(items.is_empty() && casters.is_empty());
+        items.retain(|(_, it)| self.worth_clusters(drawn_of(it), it.instances));
+        casters.retain(|(_, c)| self.worth_clusters((c.geom, c.range), c.instances));
+        for of in items.iter().map(|(_, it)| drawn_of(it)).chain(casters.iter().map(|(_, c)| (c.geom, c.range))) {
+            if !self.clusters.meshes.contains_key(&of) {
+                self.want_clusters(of);
             }
         }
         self.clusters.built.clear();
-        let mut work = std::mem::take(&mut self.clusters.work);
         let shared = self.shared.clone();
         // Their pipelines are asked for beside them. A preview doesn't wait for those either.
-        items.retain(|it| self.clustered_ready(f, plan, it) || shared.exact.get());
-        for it in items.into_iter().filter(|it| self.clusters.meshes.contains_key(&drawn_of(it))) {
-            let Some(at) = it.placed else { continue };
-            let at_work = cuts.0.len();
-            if let Some((cut, w)) = self.cut(encoder, f.draws, it, &placed[at], eye, height as f32, pixels, shared.cluster_passes(), work.get(at_work)) {
-                cuts.0.insert(it.uniform, cut);
-                if at_work < work.len() { work[at_work] = w } else { work.push(w) }
+        casters.retain(|(_, c)| self.clustered_shadow_ready(f, c) || shared.exact.get());
+        let mut sizes: Vec<[u64; 4]> = Vec::new();
+        let mut pick = |view: View, p: Picked| {
+            let picked = cuts.picked.entry(view.index()).or_default();
+            let own = p.chosen.sizes();
+            match sizes.get_mut(picked.len()) {
+                Some(s) => *s = std::array::from_fn(|n| s[n].max(own[n])),
+                None => sizes.push(own),
+            }
+            picked.push(p);
+        };
+        for (view, frame, lines) in views {
+            for (at, it) in &items {
+                let (Some(placed), Some(m)) = (it.placed.map(|p| &placed[p]), self.clusters.meshes.get(&drawn_of(it))) else { continue };
+                let passes = self.passes_of(plan, it, *view);
+                if passes.is_empty() || !(self.clustered_ready(f, it, &passes) || shared.exact.get()) {
+                    continue;
+                }
+                let through = Through::frame(frame, *lines, pixels);
+                let all = [Run { first: 0, count: it.instances }];
+                let runs = f.draws.seen(it.field, it.placed, *view).unwrap_or(&all);
+                // A pass of the wide view shows what is turned away.
+                let one_sided = it.pipe.cull == 1 && !passes.iter().any(|(how, _)| how.into == Into::FarSides);
+                let subject = Subject { instances: &placed.instances, runs, first_instance: it.first_instance, list: it.list, reach: it.reach, front: one_sided.then_some(it.pipe.cw) };
+                if let Some(chosen) = self.choose(m, &subject, &through) {
+                    pick(*view, Picked { at: *at, name: it.uniform, chosen, through });
+                }
             }
         }
-        self.clusters.work = work;
+        for (k, map) in maps.iter().enumerate() {
+            for (at, c) in &casters {
+                let Some(m) = self.clusters.meshes.get(&(c.geom, c.range)) else { continue };
+                let through = Through::map(map, self.shadow_maps.as_ref().unwrap().texture.width() >> map.halved as u32, pixels);
+                let runs = c.copies(map.light, f.draws.seen(c.field, Some(c.placed), View::Shadow(k)));
+                let subject = Subject { instances: &placed[c.placed].instances, runs: &runs, first_instance: c.first_instance, list: c.list, reach: c.reach, front: None };
+                if let Some(chosen) = self.choose(m, &subject, &through) {
+                    pick(View::Shadow(k), Picked { at: *at, name: *at as u32, chosen, through });
+                }
+            }
+        }
+        let mut before = std::mem::take(&mut self.clusters.work).into_iter();
+        self.clusters.work = sizes.into_iter().map(|s| self.work(s, before.next())).collect();
+        before.for_each(|w| w.destroy());
         cuts
+    }
+
+    /// Records which clusters `view` draws, right before it does: into the same buffers as the view before it.
+    pub(super) fn cut_view(&self, encoder: &mut Recorder, f: &Frame, view: View) {
+        let mut now = f.cuts.now.borrow_mut();
+        if now.0 == Some(view.index()) {
+            return;
+        }
+        *now = (Some(view.index()), HashMap::new());
+        let Some(picked) = f.cuts.picked.get(&view.index()) else { return };
+        let items: Vec<&Item> = f.draws.items().collect();
+        for (p, work) in picked.iter().zip(&self.clusters.work) {
+            let reads = if matches!(view, View::Shadow(_)) { Reads::Caster(&f.draws.casters[p.at]) } else { Reads::Item(items[p.at]) };
+            now.1.insert(p.name, self.cut(encoder, p, reads, work));
+        }
     }
 
     fn want_clusters(&mut self, of: Drawn) {
@@ -397,62 +562,72 @@ impl Renderer3D {
         Some(GpuClusters { mesh: on_gpu("r3d-clusters", &head.mesh, None), corners: on_gpu("r3d-cluster-corners", &head.corners, names), head })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn cut(&self, encoder: &mut Recorder, draws: &Draws, it: &Item, placed: &Placed, eye: &Eye, height: f32, pixels: f32, passes: &Passes, before: Option<&Work>) -> Option<(Cut, Work)> {
-        let m = &self.clusters.meshes[&drawn_of(it)];
+    /// Which copies and parts of the mesh the card looks at. Nothing where that is more than it takes.
+    fn choose(&self, m: &GpuClusters, s: &Subject, t: &Through) -> Option<Chosen> {
         let [x, y, z, reach] = m.head.sphere;
-        let (reach, moved) = (reach + it.reach, it.reach);
+        let (reach, moved) = (reach + s.reach, s.reach);
         let middle = Vec3::new(x, y, z);
-        let scale = eye.proj.y_axis.y * height * 0.5;
-        let from = eye.position();
-        let all = [Run { first: 0, count: it.instances }];
-        let (mut places, mut items, mut triangles): (Vec<PlaceU>, Vec<[u32; 2]>, u64) = Default::default();
-        for k in draws.seen(it.field, it.placed, View::Picture).unwrap_or(&all).iter().flat_map(|r| r.first..r.first + r.count) {
-            let world = &placed.instances[k as usize];
+        let mut out = Chosen { places: Vec::new(), items: Vec::new(), triangles: 0 };
+        for k in s.runs.iter().flat_map(|r| r.first..r.first + r.count) {
+            let world = &s.instances[k as usize];
             let axes = Mat3::from_mat4(*world);
             let size = axes.x_axis.length().max(axes.y_axis.length()).max(axes.z_axis.length());
-            let (off, reach) = (world.transform_point3(middle).distance(from), reach * size);
+            let (off, reach) = (world.transform_point3(middle).distance(t.from), reach * size);
             // The errors a pixel's worth is where the copy is nearest and farthest.
-            let worth = |far: f32| pixels / (scale * size).max(f32::MIN_POSITIVE) * if eye.ortho { 1.0 } else { far.max(0.0) };
-            let had = items.len();
-            let place = places.len() as u32;
-            triangles += m.head.chosen(worth(off - reach) / SLACK - moved, (worth(off + reach) * SLACK - moved).max(0.0), |chunk| items.push([place, chunk])) as u64;
-            if items.len() == had {
+            let worth = |far: f32| t.pixels / (t.scale * size).max(f32::MIN_POSITIVE) * if t.ortho { 1.0 } else { far.max(0.0) };
+            let had = out.items.len();
+            let place = out.places.len() as u32;
+            out.triangles += m.head.chosen(worth(off - reach) / SLACK - moved, (worth(off + reach) * SLACK - moved).max(0.0), |chunk| out.items.push([place, chunk])) as u64;
+            if out.items.len() == had {
                 continue;
             }
             let rows = world.transpose();
-            let one_sided = moved == 0.0 && it.pipe.cull == 1 && !eye.ortho && (axes.determinant() < 0.0) == it.pipe.cw && axes.determinant() != 0.0;
-            places.push(PlaceU {
+            let one_sided = moved == 0.0 && !t.ortho && s.front == Some(axes.determinant() < 0.0) && axes.determinant() != 0.0;
+            out.places.push(PlaceU {
                 rows: [rows.x_axis, rows.y_axis, rows.z_axis].map(|r| r.to_array()),
-                eye: if one_sided { world.inverse().transform_point3(from).to_array() } else { [0.0; 3] },
+                eye: if one_sided { world.inverse().transform_point3(t.from).to_array() } else { [0.0; 3] },
                 size,
-                instance: it.first_instance + k,
+                instance: s.first_instance + k,
                 one_sided: one_sided as u32,
                 pad: [0; 2],
             });
         }
-        let count = items.len() as u32;
-        let blocks = count.div_ceil(BLOCK);
-        let sizes = [count as u64 * 16 + blocks as u64 * 8, count as u64 * CHUNK as u64 * 8, triangles * 12, 20];
-        let copies = self.copies_buf(it.list);
         let most = self.device.limits().max_storage_buffer_binding_size;
-        if count == 0 || count as u64 * CHUNK as u64 > SLOTS || sizes.iter().chain([&copies.size()]).any(|s| *s > most) {
-            return None;
-        }
+        let copies = self.copies_buf(s.list).size();
+        let count = out.items.len() as u64;
+        (count > 0 && count * CHUNK as u64 <= SLOTS && out.sizes().into_iter().chain([copies]).all(|s| s <= most)).then_some(out)
+    }
+
+    /// Buffers of at least `sizes`, the ones there were where they do.
+    fn work(&self, sizes: [u64; 4], before: Option<Work>) -> Work {
         use wgpu::BufferUsages as B;
+        let most = self.device.limits().max_storage_buffer_binding_size;
         let room = |k: usize, label, usage: B| {
-            let had = before.map(|w| [&w.tally, &w.slots, &w.indices, &w.args][k]);
+            let had = before.as_ref().map(|w| [&w.tally, &w.slots, &w.indices, &w.args][k]);
             match had.filter(|b| b.size() >= sizes[k]) {
                 Some(b) => b.clone(),
                 None => {
                     had.iter().for_each(|b| b.destroy());
-                    buffer(&self.device, label, sizes[k].next_power_of_two().min(most), usage | B::STORAGE)
+                    // A little more, lest every step nearer makes another.
+                    let step = (sizes[k].next_power_of_two() / 8).max(256);
+                    buffer(&self.device, label, sizes[k].next_multiple_of(step).min(most), usage | B::STORAGE)
                 }
             }
         };
-        let work = Work { tally: room(0, "r3d-cluster-tally", B::empty()), slots: room(1, "r3d-cluster-slots", B::empty()), indices: room(2, "r3d-cluster-indices", B::INDEX), args: room(3, "r3d-cluster-args", B::INDIRECT) };
-        let u = CutU { sides: sides(eye.proj * eye.view), eye: from.to_array(), scale, pixels, across: eye.ortho as u32, items: count, clusters: m.head.clusters, groups_at: m.head.groups_at, triangles_at: m.head.triangles_at, moved, pad: 0 };
-        let (u, places, items) = (self.scratch.push(bytemuck::bytes_of(&u)), self.scratch.push(bytemuck::cast_slice(&places)), self.scratch.push(bytemuck::cast_slice(&items)));
+        Work { tally: room(0, "r3d-cluster-tally", B::empty()), slots: room(1, "r3d-cluster-slots", B::empty()), indices: room(2, "r3d-cluster-indices", B::INDEX), args: room(3, "r3d-cluster-args", B::INDIRECT) }
+    }
+
+    fn cut(&self, encoder: &mut Recorder, Picked { chosen, through: t, .. }: &Picked, reads: Reads, work: &Work) -> Cut {
+        let m = &self.clusters.meshes[&reads.drawn()];
+        let moved = match reads {
+            Reads::Item(it) => it.reach,
+            Reads::Caster(c) => c.reach,
+        };
+        let passes = self.shared.cluster_passes();
+        let count = chosen.items.len() as u32;
+        let blocks = count.div_ceil(BLOCK);
+        let u = CutU { sides: t.sides, eye: t.from.to_array(), scale: t.scale, pixels: t.pixels, across: t.ortho as u32, items: count, clusters: m.head.clusters, groups_at: m.head.groups_at, triangles_at: m.head.triangles_at, moved, pad: 0 };
+        let (u, places, items) = (self.scratch.push(bytemuck::bytes_of(&u)), self.scratch.push(bytemuck::cast_slice(&chosen.places)), self.scratch.push(bytemuck::cast_slice(&chosen.items)));
         let entries = [u.binding(), places.binding(), items.binding(), m.mesh.as_entire_binding(), work.tally.as_entire_binding(), work.slots.as_entire_binding(), work.indices.as_entire_binding(), work.args.as_entire_binding()];
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-clusters"), layout: &passes.layout, entries: &bound(entries) });
         let mut pass = encoder.compute("r3d-clusters");
@@ -463,20 +638,30 @@ impl Renderer3D {
             pass.dispatch_workgroups(x, y, 1);
         }
         drop(pass);
-        let g = &self.geoms[&it.geom];
-        let draw = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.draw_buf, offset: 0, size: wgpu::BufferSize::new(std::mem::size_of::<DrawU>() as u64) });
-        let folds = it.folds.map_or(&self.shared.no_folds, |(k, _)| &self.folded[&k].buf);
-        let mut read = vec![(1, &self.stacks.buf), (2, folds), (4, &work.slots), (5, &m.corners), (6, &g.vbuf), (7, &g.cbuf), (8, copies)];
-        if it.user.is_none() {
-            // What its vertices have of the folds is for small triangles, and these may be large: each pixel looks for itself.
-            let (laid, inner) = (it.laid.as_ref().unwrap_or(&self.shared.no_lay), it.inner.as_ref().unwrap_or(&self.shared.solid));
-            read.extend([(3, &self.shared.no_folds), (9, laid), (10, inner)]);
-        }
-        let read = read.into_iter().map(|(binding, b)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() });
-        let entries: Vec<_> = std::iter::once(wgpu::BindGroupEntry { binding: 0, resource: draw }).chain(read).collect();
-        let layout = if it.user.is_none() { &passes.draw_layout } else { &passes.user_layout };
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-clustered"), layout, entries: &entries });
-        Some((Cut { group, indices: work.indices.clone(), args: work.args.clone() }, work))
+        let (geom, list, own, laid, inner, folds) = match reads {
+            Reads::Item(it) => (it.geom, it.list, it.user.is_none(), &it.laid, &it.inner, it.folds),
+            Reads::Caster(c) => (c.geom, c.list, c.user.is_none(), &c.laid, &c.inner, None),
+        };
+        let (g, copies) = (&self.geoms[&geom], self.copies_buf(list));
+        let bind = |layout, entries: &[(u32, wgpu::BindingResource)]| {
+            let entries: Vec<_> = entries.iter().map(|(binding, b)| wgpu::BindGroupEntry { binding: *binding, resource: b.clone() }).collect();
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-clustered"), layout, entries: &entries })
+        };
+        let group = if matches!(reads, Reads::Caster(c) if c.user.is_none() && c.dressed.is_none()) {
+            bind(&passes.shadow_layout, &[(0, work.slots.as_entire_binding()), (1, m.corners.as_entire_binding()), (2, g.vbuf.as_entire_binding()), (3, copies.as_entire_binding())])
+        } else {
+            let draw = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.draw_buf, offset: 0, size: wgpu::BufferSize::new(std::mem::size_of::<DrawU>() as u64) });
+            let folds = folds.map_or(&self.shared.no_folds, |(k, _)| &self.folded[&k].buf);
+            let mut read = vec![(0, draw)];
+            read.extend([(1, &self.stacks.buf), (2, folds), (4, &work.slots), (5, &m.corners), (6, &g.vbuf), (7, &g.cbuf), (8, copies)].map(|(i, b)| (i, b.as_entire_binding())));
+            if own {
+                // What its vertices have of the folds is for small triangles, and these may be large: each pixel looks for itself.
+                let (laid, inner) = (laid.as_ref().unwrap_or(&self.shared.no_lay), inner.as_ref().unwrap_or(&self.shared.solid));
+                read.extend([(3, &self.shared.no_folds), (9, laid), (10, inner)].map(|(i, b)| (i, b.as_entire_binding())));
+            }
+            bind(if own { &passes.draw_layout } else { &passes.user_layout }, &read)
+        };
+        Cut { group, indices: work.indices.clone(), args: work.args.clone() }
     }
 }
 

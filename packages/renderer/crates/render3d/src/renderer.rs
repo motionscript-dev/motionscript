@@ -139,8 +139,10 @@ pub struct Stats {
     pub shadow_maps: u32,
     /// Scattered copies drawn in the picture.
     pub copies: u32,
-    /// Meshes the picture draws by their clusters.
+    /// Meshes it draws by their clusters, each for every view: the picture, a mirror's, the wide one.
     pub clustered: u32,
+    /// Casters its shadow maps draw by their clusters, each for every map it is in.
+    pub clustered_shadows: u32,
     pub geometries: u32,
     pub pipelines: u32,
 }
@@ -568,8 +570,9 @@ impl Renderer3D {
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
         let first = self.shared.depth_first && self.depth_first(&draws, &placed, &eye, plan.shadows, (width, height));
         let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: plan.shadows, areas: plan.areas, first };
-        f.cuts = self.cut_clusters(encoder, &f, &plan, &placed, &eye, height);
-        stats.clustered = f.cuts.count();
+        let views = [Some((View::Picture, &frame, height)), wide.as_ref().zip(plan.wide.as_ref()).map(|(w, v)| (View::Wide, w, v.size.1)), mirrored.as_ref().map(|m| (View::Mirror, m, height))];
+        f.cuts = self.cut_clusters(&f, &plan, &placed, &views.into_iter().flatten().collect::<Vec<_>>(), &lighting.layers);
+        (stats.clustered, stats.clustered_shadows) = f.cuts.counts();
 
         self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {

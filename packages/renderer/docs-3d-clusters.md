@@ -86,7 +86,15 @@ preview also takes a mesh that has stayed for 30 frames; one a component fills a
 - The index buffer has room for the finest cut the chosen chunks allow, so it can't run over. Where a buffer would be larger than
   the device takes, the mesh is drawn whole.
 
-**Kinds of mesh** (`fits_clusters`). What isn't named here is drawn as any other mesh is.
+**Every view picks its own** (`cut_view`): the picture, what a planar mirror shows, the wide view that indirect light reads, and each shadow map. Each goes by
+its own pixels, or by its map's texels, with the light as the eye. A map hangs on its light and what it is fitted to, as before, so one that is held still gets the
+same clusters every frame. The surface and its shadow may be of different levels: both are off by a quarter of a pixel or texel at most, which is less than the
+shadows' own bias.
+
+Views are drawn one after another, so they pick into the same buffers (`Clustered.work`), one set for each mesh a view draws, as large as the largest view wants.
+The picture picks twice where a pass before the wide view draws it too.
+
+**Kinds of mesh** (`takes_clusters`, `fits_clusters`). What isn't named here is drawn as any other mesh is.
 
 - A part with a material of its own has clusters of its own, by its range of corners. Its open edges stay as they are (`Mesh.part`), as the next part goes on
   there, and its names of vertices are turned into the mesh's own when they arrive, so both parts read the same vertices.
@@ -96,8 +104,8 @@ preview also takes a mesh that has stayed for 30 frames; one a component fills a
 - Heights, and `fn vertex` where the material says its `reach`, move a vertex by at most so much. That is added to every error and to every sphere, and what faces
   away is not left out. So such a mesh is thinned only where its heights are under the error themselves.
 
-Drawn whole as before: small meshes and few copies, as above; blended, skinned or bending ones, scattered copies, `fn vertex` that says no `reach`, mirrors, a material
-lit facet by facet (`flat`), and every shadow map.
+Drawn whole as before: small meshes and few copies, as above; blended, skinned or bending ones, scattered copies, `fn vertex` that says no `reach`, the surface of a
+planar mirror, a material lit facet by facet (`flat`), and outlines.
 
 ## What it gives
 
@@ -112,6 +120,16 @@ Frame, GPU and CPU in ms, least of alternating rounds; the triangles of one fram
 PSNR is against the whole mesh drawn at four times the size and shrunk: far off, clusters are nearer the
 truth than the mesh itself, which flickers with triangles smaller than a pixel. Close by (50 statues, 10 million triangles) the mesh has 38.3 dB in 1.93 ms, clusters 38.1 in 1.50;
 by distance alone they had 37.1, with ripples in the marble visibly flattened.
+
+**With shadows and indirect light**, which a scene has unless it says otherwise, every view counts:
+
+| | Whole | Clusters | Memory for clusters |
+|---|---|---|---|
+| 50 statues | 5.95 | 3.66 | 132 MiB |
+| 1,000 statues | 71.9 | 7.45 | 326 MiB |
+| land, 10 million | 6.69 | 2.69 | 282 MiB |
+
+That memory is on the graphics card, most of it room for the indices of the finest cut. Without shadows and indirect light it is 100, 198 and 282 MiB.
 
 **One big mesh gains less.** The land of 10 million goes from 2.0 ms a frame to 0.94 (on the GPU 1.8 to 0.52), the one of 4 million
 from 1.14 to 0.77 (0.78 to 0.48). The one of 1 million loses: 0.66 to 0.86 (0.35 to 0.40).
@@ -162,9 +180,8 @@ In the order to take them. Size is of the work: small is a file, large is a part
 | Step | Why | What it costs, by estimate | Size |
 |---|---|---|---|
 | Save them with an asset | A model would be ready when loaded. | 1.08x its size | small |
-| Shadows | They draw the whole mesh. The same pass with the light as the eye. | A cut a map (picking alone was 0.1 to 0.6 ms for the statues); a caster and the picture at different levels need a bias | medium |
 | What is hidden | Draw some, make a depth pyramid, ask the rest of it. Which are first must come from this frame alone, or be shown never to change the picture. | A second cut and draw, and the pyramid, before it gains | large |
-| All kinds of mesh | Parts with their own material, tangents, folds, heights, `fn vertex` with a `reach`, skinned meshes with stated bounds. | Storage buffers: the vertex stage uses 6 of the 8 a device must have | medium |
+| Skinned meshes | A pose moves a cluster's vertices apart, so its sphere and error need bounds from its joints. | A pass over the clusters for each pose | medium |
 | Copies picked on the GPU | The CPU goes through the copies in view. A thousand are 0.8 ms, so 100 thousand don't fit. | One more pass | medium |
 | Far trees | Separate leaves don't simplify into fewer. Needs pictures of a tree from many sides. | Memory for each kind of tree, and a level that is not a mesh | large |
 | Tiny triangles in compute | Under two pixels the card's own rasterizer wastes most of its work. Needs 64-bit atomics, which WebGPU lacks, or two passes of 32 bits, and materials read from ids. | Every material a second way | large |

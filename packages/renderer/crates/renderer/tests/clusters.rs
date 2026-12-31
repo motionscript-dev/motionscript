@@ -198,6 +198,64 @@ fn every_kind_of_mesh_looks_the_same_by_its_clusters() {
     assert_eq!(r.stats.clustered, 0);
 }
 
+/// Over a floor that shows what shadows they cast, by `kind` of light.
+fn on_a_floor(material: MaterialDesc, kind: LightKind) -> Scene {
+    let mut s = scene(material, 0.4, CameraKind::Perspective);
+    let (wide, low) = (400.0, -3.2);
+    let floor = BufferDesc { positions: vec![-wide, low, -wide, wide, low, -wide, wide, low, wide, -wide, low, wide], indices: Some(vec![0, 2, 1, 0, 3, 2]), compute_normals: true, ..Default::default() };
+    s.geometry_defs.push((8, GeometryDesc::Buffer(floor)));
+    s.geometry_refs.push(8);
+    let ball = s.draws[0].clone();
+    s.draws.push(Draw { geometry: GeometryDesc::Ref(8), materials: vec![MaterialDesc::default()], parts: Vec::new(), instances: Vec::new(), order: 1, made: (1, 0), ..ball });
+    let color = Vec3::splat(if kind == LightKind::Directional { 3.0 } else { 300.0 });
+    s.lights[0] = Light { kind, color, position: Vec3::new(2.0, 7.0, 3.0), ..s.lights[0].clone() };
+    s
+}
+
+#[test]
+fn shadows_by_clusters_look_the_same() {
+    let Some(gpu) = gpu() else { return };
+    let source = "fn surface(in: SurfaceIn) -> Surface {\n    return new_surface(in);\n}\nfn vertex(in: VertexIn) -> Vertex {\n    var v = new_vertex(in);\n    v.position += in.normal * 0.03 * sin(in.position.y * 9.0);\n    return v;\n}";
+    let program = ms_renderer::user_shader::compile(ms_render3d::programs::KIND_SURFACE, source).unwrap().program(ms_render3d::programs::KIND_SURFACE);
+    let programs = Programs3D::from([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
+    let moved = MaterialDesc { surface: Some(SurfaceDesc { shader: ShaderUse { program: 3, time: 0.0, params: Vec::new(), textures: Vec::new(), buffers: Vec::new() }, mirror: false, reach: 0.03, steps: 0, volume: false }), ..lit() };
+    let bumpy = MaterialDesc { noise: Noises { of: [None, None, None, Some([4.0, 2.0, 1.0, 0.0])], ..Default::default() }, relief: Relief { height: 0.05, ..Default::default() }, ..lit() };
+    let waxy = MaterialDesc { subsurface: Subsurface { amount: 0.8, color: Vec3::new(1.0, 0.4, 0.2), radius: 0.2 }, ..lit() };
+    for (name, material) in [("lit", lit()), ("heights", bumpy), ("moved", moved), ("waxy", waxy), ("cut out", MaterialDesc { alpha_test: 0.5, ..lit() })] {
+        for kind in [LightKind::Directional, LightKind::Point] {
+            let of = |pixels| {
+                let mut r = gpu.renderer(pixels);
+                (gpu.picture(&mut r, on_a_floor(material.clone(), kind), &programs), r.stats.clustered_shadows)
+            };
+            let ((whole, none), (cut, by)) = (of(None), of(Some(0.25)));
+            let (near, holes) = compared(&whole, &cut);
+            eprintln!("{name} {kind:?}: {near:.1} dB, {by} casters by clusters");
+            assert!(none == 0 && by > 0, "{name} {kind:?} casts whole");
+            assert!(holes == 0 && near > 38.0, "{name} {kind:?}: {near} dB, {holes} holes");
+        }
+    }
+}
+
+#[test]
+fn indirect_light_and_mirrors_by_clusters_look_the_same() {
+    let Some(gpu) = gpu() else { return };
+    let mut indirect = on_a_floor(lit(), LightKind::Directional);
+    indirect.settings.indirect = Some(IndirectDesc { reach: 0.0, own_reach: 1.0, strength: 1.0, bounce: 1.0 });
+    let mut mirror = on_a_floor(lit(), LightKind::Directional);
+    mirror.draws[1].materials[0].mirror = Reflect { amount: 1.0, fade: 0.0 };
+    for (name, scene) in [("indirect", indirect), ("mirror", mirror)] {
+        let of = |pixels| {
+            let mut r = gpu.renderer(pixels);
+            (gpu.picture(&mut r, scene.clone(), &Programs3D::new()), r.stats.clustered)
+        };
+        let ((whole, _), (cut, views)) = (of(None), of(Some(0.25)));
+        let (near, holes) = compared(&whole, &cut);
+        eprintln!("{name}: {near:.1} dB, by clusters in {views} views");
+        assert_eq!(views, 2, "{name}");
+        assert!(holes == 0 && near > 38.0, "{name}: {near} dB, {holes} holes");
+    }
+}
+
 #[test]
 fn a_frame_hangs_on_its_view_alone() {
     let Some(gpu) = gpu() else { return };

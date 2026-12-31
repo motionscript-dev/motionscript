@@ -220,10 +220,8 @@ impl PipeKey {
         Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, copies: shape.copies }
     }
 
-    /// Of its clusters, where `is` so. It has no vertex buffers then, whose strides would be another pipeline's.
     pub(super) fn clustered(self, is: bool) -> PipeKey {
-        let VertexShape { laid, within, .. } = self.shape;
-        PipeKey { shape: VertexShape { clustered: is, laid: laid && !is, within: within && !is, ..self.shape }, ..self }
+        PipeKey { shape: self.shape.by_clusters(is), ..self }
     }
 
     /// Without what only the scene's own light asks.
@@ -406,15 +404,16 @@ impl Shared3D {
     pub(super) fn make_shadow_pipeline(&self, shape: VertexShape) -> wgpu::RenderPipeline {
         {
             let (stride, position) = shape.gpu.map_or((32, 0), |g| (g.0 as u64, g.1 as u64));
+            let layout = if shape.clustered { self.clustered_shadow_layouts().0 } else { &self.shadow_pipe_layout };
             let geom = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: position, shader_location: 0 }];
             const INST: [wgpu::VertexAttribute; 4] =
                 wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
             self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("r3d-shadow"),
-                layout: Some(&self.shadow_pipe_layout),
+                layout: Some(layout),
                 vertex: wgpu::VertexState {
                     module: &self.shadow_module,
-                    entry_point: Some("vs_shadow"),
+                    entry_point: Some(if shape.clustered { "vs_shadow_clusters" } else { "vs_shadow" }),
                     compilation_options: Default::default(),
                     buffers: &[
                         Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &geom }),
@@ -423,7 +422,7 @@ impl Shared3D {
                             step_mode: wgpu::VertexStepMode::Instance,
                             attributes: &INST,
                         }),
-                    ],
+                    ][if shape.clustered { 2 } else { 0 }..],
                 },
                 // Both sides: what is nearest to the light blocks it, whichever way it faces.
                 primitive: Default::default(),
