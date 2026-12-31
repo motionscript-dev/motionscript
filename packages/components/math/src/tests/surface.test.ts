@@ -2,34 +2,15 @@ import { describe, expect, it } from "vitest";
 import * as root from "..";
 import * as v1 from "../v1";
 import * as kit from "../unstable";
-import * as shared0 from "../engine";
 
 /**
  * The root of `@motionscript/math` is the promised surface, named one by one: a name leaving it breaks a host, a name
  * arriving widens what the package keeps. `./kit` (`unstable.ts`) is everything, and any release may change it.
  */
 const STABLE = [
-    "Axes2d",
-    "Axes3d",
-    "CurlyBrace",
-    "CurveArea",
-    "CurvePlot3d",
-    "EmphasisMark",
-    "FunctionPlot",
+    "Formulas",
     "Latex",
     "NODES",
-    "NumberLine",
-    "PlotPoint",
-    "PlotPoint3d",
-    "PointsPlot",
-    "PolarPlane",
-    "RiemannSum",
-    "StreamLines",
-    "SurfacePlot3d",
-    "TangentLine",
-    "VectorArrow",
-    "VectorArrow3d",
-    "VectorField",
     "loadMathJax",
 ];
 
@@ -47,11 +28,5 @@ describe("the package surface", () => {
 
     it("hands out each stable value from the kit too", () => {
         for (const name of STABLE.filter((n) => n !== "NODES")) expect(values(kit)[name], name).toBe(values(root)[name]);
-    });
-
-    it("carries everything a copied component imports from the kit", () => {
-        for (const module of [shared0]) {
-            for (const [name, value] of Object.entries(module)) expect(values(kit)[name], name).toBe(value);
-        }
     });
 });

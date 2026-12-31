@@ -31,13 +31,11 @@ import {
     type Finish as _Finish,
     type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
-import { ACCENT_COLOR } from "../kit/furniture";
-// From each module, never the `../engine` barrel: it re-exports this file.
 import { blankLatex, buildLatexPath, findLatexParts, latexLoaderKey, LatexNotLoaded, loadLatex, loadMathJax, MATHJAX_LOADER, type LatexPart, type LatexPathResult, type LatexToken } from "./geometry";
 import { defaultLatexMorph, type AnimatedToken, type LatexMorphStrategy } from "./tween";
-import { createBoundedCache } from "../kit/cache";
-import { filled, omit } from "../kit/component";
-import { lerpPartFills, partPaint, readPartFills, withPartFill, type PartFill, type PartFillResolved } from "../kit/part-fills";
+import { createBoundedCache } from "./cache";
+import { ACCENT_COLOR, filled, omit } from "./paint";
+import { lerpPartFills, partPaint, readPartFills, withPartFill, type PartFill, type PartFillResolved } from "./part-fills";
 
 // Mid-morph an entry holds both ends (Morph), so a seek draws the morph from the node's own state.
 

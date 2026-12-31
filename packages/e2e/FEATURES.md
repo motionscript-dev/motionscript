@@ -418,23 +418,8 @@ Each shows a ball moving across the screen with that easing, easeIn/easeOut/ease
 
 ---
 
-## Math
+## 3D shaders, models and stages
 
-Coordinate systems, plots and marks from `@motionscript/math`; the gallery scenes are Manim's, rebuilt as documents.
-
-- [ ] `math-axes-plot`: Axes with function plots and children placed in graph coordinates, panned and zoomed
-- [ ] `math-sin-cos`: Sine and cosine on axes with a guide at 2π (Manim's SinAndCosFunctionPlot)
-- [ ] `math-arg-min`: A dot riding a parabola to its minimum, driven by a variable (Manim's ArgMinExample)
-- [ ] `math-graph-area`: Area between two curves, guides and narrowing Riemann rectangles (Manim's GraphAreaPlot)
-- [ ] `math-polygon-on-axes`: A rectangle under a hyperbola whose corners are formulas of one variable (Manim's PolygonOnAxes)
-- [ ] `math-heat-diagram`: A line through data points on labelled axes (Manim's HeatDiagramPlot)
-- [ ] `math-vector-arrow`: An arrow on a number plane with labelled points (Manim's VectorArrow)
-- [ ] `math-tangent`: A tangent and a secant riding a curve, with a number line following the same variable
-- [ ] `math-latex-parts`: A formula written on glyph by glyph, with parts coloured by their source and carried through a morph
-- [ ] `math-moving-frame-box`: A box drawn on one term of a formula, then slid to another, with a brace and its label (Manim's MovingFrameBox and BraceAnnotation)
-- [ ] `math-moving-angle`: A line turning about a point with the angle marked and measured as it opens (Manim's MovingAngle)
-- [ ] `math-surface-plot`: A surface over 3D axes coloured by height, with a point riding it, morphing as the view swings (Manim's ThreeDSurfacePlot)
-- [ ] `math-camera-rotation`: 3D axes and a circle as the camera circles them, then a helix drawn on (Manim's ThreeDCameraRotation)
 - [ ] `view3d-shader-surfaces`: 3D user shaders: a lit surface, a displaced one that casts its own shadow, and one with its own light (wgpu lane)
 - [ ] `view3d-ocean`: An ocean component: waves, a sky shader, refraction by depth and a planar mirror (wgpu lane)
 - [ ] `view3d-gpu-programs`: A generated texture, a mesh a kernel fills, and sorted particles (wgpu lane)
@@ -445,10 +430,4 @@ Coordinate systems, plots and marks from `@motionscript/math`; the gallery scene
 - [ ] `sketch3d-sheets`: Sheets of flat ink among solids: crossing and see-through strokes, from in front, from the side and from behind
 - [ ] `view3d-post`: Ambient occlusion, depth of field and outlines over one scene (wgpu lane)
 - [ ] `view3d-stage-entries`: A stage written as data: thick fog that clears, a WGSL sky behind, bloom, and glass, lacquer, toon and WGSL surfaces (wgpu lane)
-- [ ] `math-plane-transform`: A number plane with basis arrows and a circle, sheared by a matrix over its ghost and then bent by a function (Manim's linear transformations and OpeningManim)
-- [ ] `math-vector-field`: Arrows of a vector field coloured by strength, morphing, over flowing stream lines (Manim's ArrowVectorField and StreamLines)
-- [ ] `math-polar-plane`: A rose on a polar plane and the trail a point leaves along a spiral (Manim's PolarPlane and TracedPath)
-- [ ] `math-following-camera`: A camera following a dot along a sine curve, moving in and back out (Manim's FollowingGraphCamera)
-- [ ] `math-network-graph`: A graph in a circle rearranged as a tree and by springs, with a path coloured in (Manim's Graph and change_layout)
-- [ ] `math-sample-space`: A probability split into parts by two conditions, each part's area its probability, the cuts moving (Manim's SampleSpace)
 

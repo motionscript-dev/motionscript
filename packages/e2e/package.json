@@ -17,8 +17,7 @@
     "@motionscript/sdk": "workspace:*",
     "@motionscript/core": "workspace:^",
     "@motionscript/code": "workspace:^",
-    "@motionscript/math": "workspace:^",
-    "@motionscript/charts": "workspace:^"
+    "@motionscript/math": "workspace:^"
   },
   "devDependencies": {
     "@motionscript/server": "workspace:*",

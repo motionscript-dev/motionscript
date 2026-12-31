@@ -6,12 +6,7 @@ import { ThemedRect } from '@/components/themed-rect';
 // The kits' own nodes, not local re-implementations: nothing here needs to
 // differ from what the packages ship.
 import { Code } from '@motionscript/code';
-import { BarChart, LineChart, PieChart, RadarChart } from '@motionscript/charts';
-import {
-    Axes2d, Axes3d, CurlyBrace, CurveArea, CurvePlot3d, EmphasisMark, FunctionPlot, Latex, NumberLine,
-    PlotPoint, PlotPoint3d, PointsPlot, PolarPlane, RiemannSum, StreamLines, SurfacePlot3d, TangentLine, VectorArrow,
-    VectorArrow3d, VectorField,
-} from '@motionscript/math';
+import { Latex } from '@motionscript/math';
 import { Path } from '@motionscript/sdk';
 import { GaugeV2, RadialMenuV2, RectV2 } from '@/components/component-syntax';
 import { Blocks, ModelKit, PanoramaBalls } from '@/components/models3d';
@@ -33,10 +28,6 @@ import { WornThings } from '@/components/worn';
  */
 export const NODES: Record<string, unknown> = {
     code: Code,
-    lineChart: LineChart,
-    barChart: BarChart,
-    pieChart: PieChart,
-    radarChart: RadarChart,
     latex: Latex,
     pivotRect: PivotRect,
     pivotEllipse: PivotEllipse,
@@ -77,25 +68,6 @@ export const NODES: Record<string, unknown> = {
     solidNamePlate: SolidNamePlate,
     wornThings: WornThings,
     themedRect: ThemedRect,
-    numberLine: NumberLine,
-    axes2d: Axes2d,
-    functionPlot: FunctionPlot,
-    pointsPlot: PointsPlot,
-    plotPoint: PlotPoint,
-    vectorArrow: VectorArrow,
-    curveArea: CurveArea,
-    riemannSum: RiemannSum,
-    tangentLine: TangentLine,
-    curlyBrace: CurlyBrace,
-    emphasisMark: EmphasisMark,
-    axes3d: Axes3d,
-    surfacePlot3d: SurfacePlot3d,
-    curvePlot3d: CurvePlot3d,
-    plotPoint3d: PlotPoint3d,
-    vectorArrow3d: VectorArrow3d,
-    polarPlane: PolarPlane,
-    vectorField: VectorField,
-    streamLines: StreamLines,
     // Core's `path` key builds the unit-box `PathShape`; the path and morph
     // scenes author pixel-space data for the face-value `Path`, which no core
     // key reaches. An e2e-only key keeps their geometry as written.

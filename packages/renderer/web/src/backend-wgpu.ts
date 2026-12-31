@@ -244,8 +244,6 @@ export class WgpuBackend {
     shaders!: UserShaders;
     private pipelines3d!: Pipelines3D;
     private clusters3d!: Clusters3D;
-    /** What is drawn is an export's: a frame waits for all it is drawn with at last, where a preview shows a large mesh whole. */
-    exact = false;
     private effectPrograms!: EffectPrograms;
     private stopped = false;
     /** Has what is going to be drawn in 3D compiled ahead of it. */
@@ -1013,7 +1011,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: img.scale3d ?? pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
                 let faces = this.faces3d.get(img.id);
                 if (!faces) this.faces3d.set(img.id, (faces = new SharedFaces()));
                 report.issues.push(...faces.find(img.scene3d!, (s) => solids?.mesh(s, "", []) ?? null, solids?.playing()));
@@ -1094,7 +1092,6 @@ export class WgpuBackend {
      * something, and this settles once it is worth syncing and preparing again.
      */
     prepare(): Promise<void> | null {
-        this.clusters3d.begin(this.exact);
         let whole = this.r.prepare();
         if (!whole) {
             const wanted = this.r.wanted_images();

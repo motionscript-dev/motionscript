@@ -1,3 +1,4 @@
+import { EngineData, type DataAnswers } from "@/data/store";
 import { withVariant } from "@/components/factory/variant";
 import type { Node, NodeDimension } from "@/components/trees/node/node";
 import type { Command, CommandArgs } from "@/tween/command";
@@ -116,6 +117,13 @@ export interface NodeCommandEntry {
     entrance?: true;
 }
 
+/** What a component's script requires to link its kit's shared code; `bundleNodeFiles` writes it, no author does. */
+export const SHARED_CODE = "motionscript:shared-code";
+/** Starts the specifier a component's script requires one file of its kit's `shared/` by. */
+export const SHARED_FILE = "motionscript:shared/";
+
+type SharedScript = (module: { exports: Record<string, () => unknown> }, exports: object, require: (specifier: string) => unknown) => void;
+
 /**
  * Host-supplied: `core` has no compiler dependency and cannot import the `@motionscript/sdk` barrel (that
  * package depends on `core`).
@@ -145,6 +153,8 @@ export interface RegistryOptions {
     lerps?: Record<string, VariableLerp>;
     eases?: Record<string, EasingFunction>;
     dynamicNodes?: DynamicNodeConfig;
+    /** See `EngineOptions.data`. */
+    data?: DataAnswers;
     /**
      * Fail the build on an unknown node type or command, instead of standing in a placeholder and recording it in
      * `buildErrors`.
@@ -169,10 +179,13 @@ export class Registry {
     static readonly MAX_SHADERS = 512;
 
     readonly strict: boolean;
+    /** Where the data of its components comes from. */
+    readonly data: EngineData;
 
     constructor(options: RegistryOptions = {}) {
         this._dynamicNodes = options.dynamicNodes;
         this.strict = options.strict === true;
+        this.data = new EngineData(options.data);
         if (options.builtins !== false) installBuiltins(this);
         if (Array.isArray(options.nodes)) {
             for (const ctor of options.nodes) this.addNode(ctor);
@@ -524,6 +537,8 @@ export class Registry {
     private readonly _eases = new Map<string, EasingFunction>();
     private readonly _shaders = new Map<string, Shader>();
     private readonly _dynamicNodes?: DynamicNodeConfig;
+    /** Each kit's shared code by its script, held for good: a component registered later has to meet the same tokens. */
+    private readonly _sharedCode = new Map<string, Record<string, () => unknown>>();
 
     /**
      * `new Function` in-realm, never a blob module or a worker (see {@link DynamicNodeConfig} and
@@ -535,6 +550,7 @@ export class Registry {
         const require = (specifier: string): unknown => {
             if (SDK_SPECIFIERS.includes(specifier)) return sdk;
             if (modules && Object.hasOwn(modules, specifier)) return modules[specifier];
+            if (specifier === SHARED_CODE) return { link: this._linkShared };
             const available = [SDK_SPECIFIERS[0], ...Object.keys(modules ?? {})];
             throw new Error(
                 `"${specifier}" isn't available to a custom node. It can require ` +
@@ -558,6 +574,24 @@ export class Registry {
         }
         return ctor;
     }
+
+    /**
+     * `require` for a component of `kit`, which also answers for the files of the kit's `shared/`. Its script comes
+     * with every component that uses it and runs once here, so a context token made there is one object in all of them.
+     */
+    private readonly _linkShared = (require: (specifier: string) => unknown, kit: string, script: SharedScript) => {
+        const key = `${kit}\n${script.toString()}`;
+        return (specifier: string): unknown => {
+            if (!specifier.startsWith(SHARED_FILE)) return require(specifier);
+            let files = this._sharedCode.get(key);
+            if (!files) {
+                const module = { exports: {} as Record<string, () => unknown> };
+                script(module, module.exports, require);
+                this._sharedCode.set(key, (files = module.exports));
+            }
+            return files[specifier.slice(SHARED_FILE.length)]!();
+        };
+    };
 
     /** See {@link addNode} for why. */
     private _claimed(key: string, factory: CommandFactory | VariableCommandFactory): boolean {

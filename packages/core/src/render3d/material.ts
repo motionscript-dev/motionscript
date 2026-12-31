@@ -263,6 +263,7 @@ export interface DepthMaterial3D extends MaterialCommon3D {
 export interface PointsMaterial3D extends MaterialCommon3D {
     type: "points";
     color?: Color;
+    /** How wide a dot is, in pixels where `sizeAttenuation` is off or the camera is orthographic. */
     size?: number;
     /** Shrink distant points with perspective. Default true. */
     sizeAttenuation?: boolean;

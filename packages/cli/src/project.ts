@@ -5,15 +5,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { MotionScriptServerEngine, ServerEngineOptions } from '@motionscript/server';
 import { declareComponentAssets, registerComponents, scanComponents, type RegisteredComponents } from './components.js';
-import { useBioData } from './bio-data.js';
-import { useGeoData } from './geo-data.js';
+import { projectData } from './project-data.js';
 import { DEFAULT_FAMILY, scanAssets, type ScannedAssets } from './manifest.js';
 import type { CachedFamily } from './font-cache.js';
 import { CliError } from './output.js';
 import { cliVersion } from './paths.js';
 
 export const DEFAULT_DOCUMENT = 'video.json';
-const CODE_ENTRY = path.join('src', 'project.ts');
+export const CODE_ENTRY = path.join('src', 'project.ts');
 
 /**
  * `document`: a folder holding a document and its `public/` assets, rendered by this package's own engine with every
@@ -123,17 +122,17 @@ export async function openEngine(project: Project, options: EngineOptions = {}):
         onIssue: options.onIssue,
     };
     if (project.mode === 'document') {
-        const [{ createServerEngine }, { setHostTextFamily }, { KIT_NODES }] = await Promise.all([
+        const [{ createServerEngine }, { collectionOf }, { setHostTextFamily }, { KIT_NODES }] = await Promise.all([
             import('@motionscript/server'),
+            import('@motionscript/core'),
             import('@motionscript/core/component'),
             import('./kits.js'),
         ]);
         setHostTextFamily(DEFAULT_FAMILY);
-        await Promise.all([useBioData(project.publicDir), useGeoData(project.publicDir)]);
         const found = scanComponents(project.root);
         const unusable = declareComponentAssets(found, assets, ffprobe);
         const dynamicNodes = found.length > 0 ? { modules: (await import('./node-modules.js')).NODE_MODULES } : undefined;
-        const engine = createServerEngine({ ...base, project: { nodes: KIT_NODES }, ...(dynamicNodes && { dynamicNodes }) });
+        const engine = createServerEngine({ ...base, project: { nodes: KIT_NODES }, data: { '*': projectData(project.publicDir, (key) => collectionOf(key)?.spec.url) }, ...(dynamicNodes && { dynamicNodes }) });
         try {
             const components = await registerComponents(engine, found, path.join(project.root, '.motionscript', 'cache', 'components'));
             components.issues.push(...unusable);

@@ -142,14 +142,18 @@ and passes it in.
 in-process on the native renderer, through the same `runtime` frame loop the
 browser uses. It runs on Node, Bun and Deno.
 
-### Component kits
+### Component packages
 
-`packages/components/*` holds the published component kits: `biology`,
-`charts`, `code`, `geography` and `math`. A kit is
+`packages/components/*` holds the published component packages: `code` and
+`math` (`Latex`). A package is
 written against `@motionscript/sdk` (and `@motionscript/sdk/component`), which
 it takes as a peer dependency; its lint config rejects imports from
-`@motionscript/core`. When a kit needs a name the SDK lacks and a component
+`@motionscript/core`. When one needs a name the SDK lacks and a component
 author would reasonably use it, add it to `packages/core/src/sdk/index.ts`.
+
+Charts, graphs, maps and molecules are Library kits: source that
+`motionscript add` copies into a project
+([Library kits](packages/cli/README.md#library-kits)).
 
 ### Supporting workspaces
 
@@ -264,7 +268,7 @@ Commits follow [Conventional Commits 1.0](https://www.conventionalcommits.org/en
 Scopes in use:
 
 - Packages: `core`, `renderer`, `runtime`, `browser`, `server`, `react`, `sdk`, `cli`, `e2e`, `docs`
-- Component kits: `biology`, `charts`, `geography`, `code`, `math`
+- Component packages: `code`, `math`
 - Other workspaces: `apps` (`apps/engine`, `apps/react`, `apps/shaders`)
 - Repo-wide: `deps`, `release`, `changeset`, `ci`
 

@@ -300,7 +300,7 @@ fn surface_in(source: &str, time: &str) -> String {
     format!(
         "fn ms_surface_in(in: ms_VsOut, n: vec3f, front: bool) -> SurfaceIn {{\n{matrix}    \
          let view = select(normalize(ms_seen_from() - in.world_pos), ms_frame.camera_dir.xyz, ms_seen_along());\n{side}    \
-         return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.depth_and_off.x, {time}, {instance}, front);\n}}\n"
+         return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy * ms_frame.pixel.y, in.depth_and_off.x, {time}, {instance}, front);\n}}\n"
     )
 }
 
@@ -425,7 +425,7 @@ const LIGHT_STEPS: [(&str, u32, &str, &str); 2] = [
     ("shadow", SHADES, "(in: ShadowIn) -> vec3f", "fn ms_own_shadow(lamp: ms_LightU, p: vec3f, frag: vec2f, seen: f32) -> vec3f {
     ms_take(u32(lamp.ground.w));
     let at = ms_light_in(lamp, p, vec3f(0.0));
-    return shadow(ShadowIn(seen, p, at.direction, at.distance, at.local, frag * ms_frame.viewport.zw, frag, ms_time));
+    return shadow(ShadowIn(seen, p, at.direction, at.distance, at.local, frag * ms_frame.viewport.zw, frag * ms_frame.pixel.y, ms_time));
 }
 "),
 ];
@@ -568,10 +568,11 @@ const TONE_BRIDGE: &str = "struct ToneIn {
 fn new_tone(in: ToneIn) -> vec3f {
     return ms_neutral(in.color, 1.0);
 }
-struct ms_ToneEngine { size: vec2f, time: f32 }
+// `px`: how wide a drawn pixel is in the picture's.
+struct ms_ToneEngine { size: vec2f, time: f32, px: f32 }
 @group(1) @binding(1) var<uniform> ms_tone_engine: ms_ToneEngine;
 fn ms_user_tone(c: vec3f) -> vec3f {
-    return saturate(tone(ToneIn(c * ms_frame.tone.y, ms_tone_at.xy / ms_tone_engine.size, ms_tone_at.xy, ms_tone_engine.time)));
+    return saturate(tone(ToneIn(c * ms_frame.tone.y, ms_tone_at.xy / ms_tone_engine.size, ms_tone_at.xy * ms_tone_engine.px, ms_tone_engine.time)));
 }
 ";
 
@@ -666,7 +667,7 @@ fn post_bridge(source: &str) -> String {
 @fragment
 fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {{
     let size = ms_frame.viewport.xy;
-    return clamp(post(PostIn(in.uv, in.pos.xy, size, ms_engine.time, ms_layer_at(ms_frame.places.z, in.uv, 0.0){given})), vec4f(0.0), vec4f(60000.0));
+    return clamp(post(PostIn(in.uv, in.pos.xy * ms_frame.pixel.y, viewport(), ms_engine.time, ms_layer_at(ms_frame.places.z, in.uv, 0.0){given})), vec4f(0.0), vec4f(60000.0));
 }}
 "
     )

@@ -12,9 +12,9 @@ struct Flat {
     still_dy: vec3<f32>,
     uv_dx: vec2<f32>,
     uv_dy: vec2<f32>,
-    // Its pictures', of each side (`Spot`).
-    laid_dx: array<vec2<f32>, 3>,
-    laid_dy: array<vec2<f32>, 3>,
+    // Its pictures', of each side (`Spot`) and of the mesh's second uvs (`SECOND_SIDE`).
+    laid_dx: array<vec2<f32>, 4>,
+    laid_dy: array<vec2<f32>, 4>,
 };
 var<private> flat_mesh: Flat;
 
@@ -154,11 +154,11 @@ fn height_level(side: u32) -> f32 {
 // `in` where its pixel's ray meets the heights, and `spot` with it.
 fn sunk(in: VsOut, front: bool) -> VsOut {
     let at = own_spot(in);
-    var sides_dx = array<vec2<f32>, 3>(dpdx(at.uv), vec2<f32>(0.0), vec2<f32>(0.0));
-    var sides_dy = array<vec2<f32>, 3>(dpdy(at.uv), vec2<f32>(0.0), vec2<f32>(0.0));
+    var sides_dx = array<vec2<f32>, 4>(dpdx(at.uv), vec2<f32>(0.0), vec2<f32>(0.0), dpdx(second));
+    var sides_dy = array<vec2<f32>, 4>(dpdy(at.uv), vec2<f32>(0.0), vec2<f32>(0.0), dpdy(second));
     if (PROJECTED && has(F_PROJECTED)) {
-        sides_dx = array<vec2<f32>, 3>(dpdx(at.x), dpdx(at.y), dpdx(at.z));
-        sides_dy = array<vec2<f32>, 3>(dpdy(at.x), dpdy(at.y), dpdy(at.z));
+        sides_dx = array<vec2<f32>, 4>(dpdx(at.x), dpdx(at.y), dpdx(at.z), sides_dx[3]);
+        sides_dy = array<vec2<f32>, 4>(dpdy(at.x), dpdy(at.y), dpdy(at.z), sides_dy[3]);
     }
     let none = vec3<f32>(0.0);
     flat_mesh = Flat(dpdx(in.world_pos), dpdy(in.world_pos), dpdx(in.local_pos), dpdy(in.local_pos), none, none, dpdx(in.uv), dpdy(in.uv), sides_dx, sides_dy);
@@ -234,6 +234,9 @@ fn sunk(in: VsOut, front: bool) -> VsOut {
     out.still_pos = in.still_pos + flat_mesh.still_dx * across.x + flat_mesh.still_dy * across.y;
     out.uv = in.uv + flat_mesh.uv_dx * across.x + flat_mesh.uv_dy * across.y;
     spot.uv = side_of(at.uv, 0u, across);
+    if (SECOND) {
+        second = side_of(second, SECOND_SIDE, across);
+    }
     if (PROJECTED && has(F_PROJECTED)) {
         spot.x = side_of(at.x, 0u, across);
         spot.y = side_of(at.y, 1u, across);

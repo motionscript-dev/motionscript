@@ -9,6 +9,7 @@ use crate::{Cluster, Clusters, Mesh, NONE};
 pub struct Plan<'a> {
     pub(crate) mesh: Mesh<'a>,
     round: usize,
+    near: f32,
     tiling: Tiling,
     /// Of the rounds after the first.
     jobs: Vec<Vec<u32>>,
@@ -20,7 +21,8 @@ pub struct Plan<'a> {
 
 impl<'a> Plan<'a> {
     pub fn new(mesh: Mesh<'a>, threads: usize) -> Plan<'a> {
-        Plan { mesh, round: 0, tiling: tiling(&mesh, threads), jobs: Vec::new(), tops: Vec::new(), tris: Vec::new(), samples: Vec::new(), out: Clusters::default() }
+        let tiling = tiling(&mesh, threads);
+        Plan { mesh, round: 0, near: tiling.near, tiling, jobs: Vec::new(), tops: Vec::new(), tris: Vec::new(), samples: Vec::new(), out: Clusters::default() }
     }
 
     pub fn tiles(&self) -> usize {
@@ -48,12 +50,12 @@ impl<'a> Plan<'a> {
         raw
     }
 
-    /// Per tile, which places of its edge others have too, be it another tile or another part.
+    /// Per tile, which places of its edge stay: others have them too, be it another tile, another part or the other side of a seam.
     pub fn shared(&self, edges: &[Vec<[u32; 3]>]) -> Vec<Vec<bool>> {
         if self.mesh.part {
             return edges.iter().map(|e| vec![true; e.len()]).collect();
         }
-        shared(edges)
+        shared(edges, self.near)
     }
 
     /// What came of all tiles, in their order. Whether there is another round.

@@ -50,6 +50,7 @@ pub(super) struct GpuGeom {
     pub(super) made: u64,
     pub(super) def: Option<u32>,
     pub(super) stays: bool,
+    pub(super) prepared: bool,
     /// A line is drawn whole: its width, its joins and its caps are its shape.
     pub(super) line: bool,
     /// Why there is nothing in it, or not all of it.
@@ -112,7 +113,7 @@ impl Renderer3D {
             GeometryDesc::Buffer(b) => {
                 9u8.hash(h);
                 b.positions.iter().for_each(|v| f(h, *v));
-                for arr in [&b.normals, &b.uvs, &b.colors] {
+                for arr in [&b.normals, &b.uvs, &b.seconds, &b.colors] {
                     match arr {
                         Some(a) => {
                             a.len().hash(h);
@@ -180,6 +181,7 @@ impl Renderer3D {
                         Some(u) => u.chunks_exact(2).map(|c| [c[0], c[1]]).collect(),
                         None => vec![[0.0; 2]; n],
                     },
+                    seconds: b.seconds.as_deref().map_or(Vec::new(), |u| bytemuck::cast_slice(u).to_vec()),
                     colors: b.colors.as_ref().map(|c| c.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()),
                     indices: b.indices.clone(),
                     groups: b.parts.clone(),
@@ -377,6 +379,7 @@ impl Renderer3D {
             positions,
             normals: b.normals.as_deref().map_or(&[], bytemuck::cast_slice),
             uvs: b.uvs.as_deref().map_or(&[], bytemuck::cast_slice),
+            seconds: b.seconds.as_deref().map_or(&[], bytemuck::cast_slice),
             colors: b.colors.as_deref().map(bytemuck::cast_slice),
             indices: b.indices.as_deref(),
         };
@@ -397,7 +400,7 @@ impl Renderer3D {
         }
         g.inner.take().iter().for_each(wgpu::Buffer::destroy);
         let is_box = bounds.is_some_and(|around| v.is_box_in(around));
-        let g = GpuGeom { bounds, middle: middle(bounds), closed: None, is_box, area: v.area(), bulges, measured: false, used: self.frame_no, made: self.frame_no, def: Some(id), stays: b.stays, ..g };
+        let g = GpuGeom { bounds, middle: middle(bounds), closed: None, is_box, area: v.area(), bulges, measured: false, used: self.frame_no, made: self.frame_no, def: Some(id), stays: b.stays, prepared: b.prepared, ..g };
         self.geoms.insert(key, g);
     }
 
@@ -472,6 +475,7 @@ impl Renderer3D {
             made: self.frame_no,
             def: None,
             stays: matches!(desc, GeometryDesc::Buffer(b) if b.stays),
+            prepared: matches!(desc, GeometryDesc::Buffer(b) if b.prepared),
             line: false,
             flaw,
             band,
@@ -490,8 +494,9 @@ fn middle(bounds: Option<(Vec3, Vec3)>) -> Vec3 {
     bounds.map_or(Vec3::ZERO, |(lo, hi)| (lo + hi) * 0.5)
 }
 
-/// Each vertex's colour and how far its faces bulge, 0 without `bulges`.
-fn colors(m: Vertices, bulges: bool) -> Vec<f32> {
+/// Each vertex's colour and how far its faces bulge, 0 without `bulges`. One with second uvs has them for its green and blue, its
+/// colour in one number, eight bits of each root, and -1 less the bulge for that, which none else has (`mesh/vertex.wgsl`).
+pub(super) fn colors(m: Vertices, bulges: bool) -> Vec<f32> {
     let mut out = [1.0, 1.0, 1.0, 0.0].repeat(m.positions.len());
     if let Some(colors) = m.colors {
         out.chunks_exact_mut(4).zip(colors).for_each(|(v, c)| v[..3].copy_from_slice(c));
@@ -499,6 +504,10 @@ fn colors(m: Vertices, bulges: bool) -> Vec<f32> {
     if bulges {
         out.chunks_exact_mut(4).zip(m.bulges()).for_each(|(v, b)| v[3] = b);
     }
+    out.chunks_exact_mut(4).zip(m.seconds).for_each(|(v, uv)| {
+        let [r, g, b] = [v[0], v[1], v[2]].map(|c| (c.clamp(0.0, 1.0).sqrt() * 255.0).round());
+        v.copy_from_slice(&[r * 65536.0 + g * 256.0 + b, uv[0], uv[1], -1.0 - v[3]]);
+    });
     out
 }
 

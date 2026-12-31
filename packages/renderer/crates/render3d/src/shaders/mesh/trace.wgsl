@@ -55,6 +55,13 @@ fn ray_glass(copy: u32) -> vec4<f32> {
     return ray_world[1u + heads.y * COPY_WORDS + copy - heads.w];
 }
 
+// A vertex's colour, which one with second uvs has in one number (`colors` in renderer/meshes.rs).
+fn ray_color(at: u32) -> vec4<f32> {
+    let c = ray_world[at];
+    let root = vec3<f32>(floor(c.x / 65536.0), floor(c.x / 256.0) % 256.0, c.x % 256.0) / 255.0;
+    return vec4<f32>(select(c.rgb, root * root, c.w < 0.0), 0.0);
+}
+
 // Of what is solid, where scripts send rays: the colour it was given and the light it gives off.
 fn ray_look(copy: u32, triangle: u32, p: vec3<f32>) -> array<vec3<f32>, 2> {
     let heads = bitcast<vec4<u32>>(ray_world[0]);
@@ -71,7 +78,7 @@ fn ray_look(copy: u32, triangle: u32, p: vec3<f32>) -> array<vec3<f32>, 2> {
         let over = 1.0 / max(dot(face, face), 1e-37);
         let v = saturate(dot(cross(s, r2.xyz - r0.xyz), face) * over);
         let w = saturate(dot(cross(r1.xyz - r0.xyz, s), face) * over);
-        color *= ray_world[ids.w + bitcast<u32>(r0.w)] * (1.0 - v - w) + ray_world[ids.w + bitcast<u32>(r1.w)] * v + ray_world[ids.w + bitcast<u32>(r2.w)] * w;
+        color *= ray_color(ids.w + bitcast<u32>(r0.w)) * (1.0 - v - w) + ray_color(ids.w + bitcast<u32>(r1.w)) * v + ray_color(ids.w + bitcast<u32>(r2.w)) * w;
     }
     return array<vec3<f32>, 2>(color.rgb, ray_world[at + 1u].rgb);
 }

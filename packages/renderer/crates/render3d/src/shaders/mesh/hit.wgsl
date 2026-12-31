@@ -239,7 +239,7 @@ fn hit_here(at: vec4<f32>) -> VsOut {
     let b = stood_again(ids, met.z, bitcast<u32>(r1.w), r1.xyz);
     let c = stood_again(ids, met.z, bitcast<u32>(r2.w), r2.xyz);
     var out = between(a, b, c, vec3<f32>(1.0 - u - v, u, v), at);
-    out.depth_and_off = vec2<f32>(bitcast<f32>(hit.met.x), out.depth_and_off.y);
+    out.depth_and_off.x = bitcast<f32>(hit.met.x);
     return out;
 }
 

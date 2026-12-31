@@ -13,7 +13,6 @@ export interface ClusterMesh {
 
 /** What the renderer says of the clusters it lacks (crates/renderer/src/lib.rs). */
 export interface ClusterRenderer {
-    set_exact3d(exact: boolean): void;
     wanted_clusters3d(): { key(): string; part(): boolean; positions(): Float32Array; normals(): Float32Array; uvs(): Float32Array; colors(): Float32Array; indices(): Uint32Array; free(): void } | undefined;
     awaits_clusters3d(): boolean;
     put_clusters3d(key: string, list?: Uint32Array | null): void;
@@ -324,11 +323,6 @@ export class Clusters3D {
         this.own = "keep_clusters3d" in r ? r as OwnClusters : null;
     }
 
-    /** Before a frame is prepared. An exact one waits for clusters; any other draws a mesh whole until they are there. */
-    begin(exact: boolean): void {
-        this.r?.set_exact3d(exact);
-    }
-
     /** Before scenes are sent: a renderer that makes clusters itself hears of those that came with a file. */
     tell(): void {
         const { own, told, cache } = this;
@@ -346,7 +340,7 @@ export class Clusters3D {
         }
     }
 
-    /** After it was: asks for what it lacks. Whether some was at hand, so that it is worth preparing it again. */
+    /** After a frame was prepared: asks for what it lacks. Whether some was at hand, so that it is worth preparing it again. */
     take(): boolean {
         const { r } = this;
         if (!r || this.stopped) return false;

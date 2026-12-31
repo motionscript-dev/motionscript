@@ -2,6 +2,7 @@ import { Size2D } from "@/attributes/layout/size";
 import type { Shader } from "@/attributes/shape/shaders/pack";
 import { AssetCatalog } from "@/assets/catalog";
 import { AssetManifest } from "@/assets/manifest";
+import type { DataAnswers, EngineData } from "@/data/store";
 import { Registry, type NodeConstructor, type RegistryOptions } from "@/document/registry";
 import { AudioSink } from "@/platform/audio-sink";
 import { Exporter } from "@/platform/exporter";
@@ -64,6 +65,11 @@ export interface EngineOptions {
      * with {@link Engine.setManifest} rather than rebuilt, so a change keeps every decode already cached.
      */
     manifest?: AssetManifest;
+    /**
+     * Where a kit's hosted data comes from here, by collection, in place of or ahead of its own address:
+     * `{ "geography/regions": "https://my.site/geo/{id}.json" }`, or a function handed the id.
+     */
+    data?: DataAnswers;
     /** Viewport used when a source carries none. Defaults to 1920×1080. */
     viewport?: Size2D;
     /** Frame rate used when a source carries none. Defaults to 60. */
@@ -88,6 +94,10 @@ export const EMPTY_MANIFEST: AssetManifest = { image: {}, video: {}, audio: {}, 
 export class Engine<TStorage extends StorageAdapter = StorageAdapter> {
     readonly viewport: Size2D;
     readonly fps: number;
+    /** What the collections hold, and who the data drawn so far is from. */
+    get data(): EngineData {
+        return this._registry.data;
+    }
 
     constructor(
         readonly platform: EnginePlatform<TStorage>,
@@ -99,6 +109,7 @@ export class Engine<TStorage extends StorageAdapter = StorageAdapter> {
             lerps: options.lerps,
             dynamicNodes: options.dynamicNodes,
             strict: options.strict,
+            data: options.data,
         });
         this.viewport = options.viewport ?? DEFAULT_VIEWPORT;
         this.fps = options.fps ?? DEFAULT_FPS;

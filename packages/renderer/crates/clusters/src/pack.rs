@@ -4,7 +4,7 @@
 use crate::{Cluster, Clusters, Mesh, NONE};
 
 /// Goes up when what `pack` writes changes, or what the builder makes of a mesh.
-const FORM: u32 = 0x4d43_0004;
+const FORM: u32 = 0x4d43_0005;
 /// Numbers a group has.
 const GROUP: usize = 6;
 /// How many clusters one workgroup looks at (`clusters.wgsl`).

@@ -38,6 +38,12 @@ describe("what a renderer compiles for a scene", () => {
         expect(whole).toEqual([{ kind: "model", src: "a.glb", parts: { lid: { alphaTest: 0 } } }]);
     });
 
+    it("tells a picture that a model file lays by its second coordinates", () => {
+        const of = (more: object) => lit({ maps: { occlusion: { src: "a.png", ...more } } });
+        expect(of({ second: true })).not.toBe(of({}));
+        expect(of({ flipY: false })).toBe(of({}));
+    });
+
     it("has the picture of a film and of a brushing, and how they are laid", () => {
         expect(lookOf({ film: { map: "f.png" }, maps: { size: 0.3 } })).toEqual([{ kind: "mesh", material: { film: { map: "picture" }, maps: { projection: "uv", size: 1 } } }]);
         expect(lookOf({ brushed: { map: "b.png" } })).toEqual([{ kind: "mesh", material: { brushed: { map: "picture" }, maps: { projection: "uv" } } }]);

@@ -16,7 +16,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 36;
+pub const VERSION: u32 = 40;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -66,6 +66,8 @@ pub struct BufferDesc {
     pub positions: Vec<f32>,
     pub normals: Option<Vec<f32>>,
     pub uvs: Option<Vec<f32>>,
+    /// Where the pictures that say so lie instead ([`crate::material::MapDesc::second`]).
+    pub seconds: Option<Vec<f32>>,
     pub colors: Option<Vec<f32>>,
     pub indices: Option<Vec<u32>>,
     /// Which indices are which named part.
@@ -77,6 +79,8 @@ pub struct BufferDesc {
     pub morphs: Vec<MorphDesc>,
     /// It is of a kind that never changes: a model file's or a solid's.
     pub stays: bool,
+    /// Its clusters came with it, in its model file.
+    pub prepared: bool,
 }
 
 /// What a morph target adds, empty where it adds nothing.
@@ -640,6 +644,8 @@ pub enum ToneMapping {
 
 #[derive(Clone, Debug)]
 pub struct Settings {
+    /// How many drawn pixels one of the picture's is wide: what scripts and lines count in.
+    pub pixel: f32,
     pub tone: ToneMapping,
     /// An author's curve in its place, wherever its program is there.
     pub toned: Option<ShaderUse>,
@@ -685,6 +691,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            pixel: 1.0,
             tone: ToneMapping::Neutral,
             toned: None,
             exposure: 1.0,
@@ -1197,6 +1204,9 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             if flags & 4 != 0 {
                 b.colors = Some(r.floats(n * 3)?);
             }
+            if flags & 256 != 0 {
+                b.seconds = Some(r.floats(n * 2)?);
+            }
             if flags & 8 != 0 {
                 b.indices = Some(r.words(ni)?);
             }
@@ -1217,7 +1227,8 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             if flags & 128 != 0 {
                 b.parts = r.list(|r| Ok(Group { start: r.u()?, count: r.u()?, part: r.text()? }))?;
             }
-            b.stays = flags & 256 != 0;
+            b.stays = flags & 512 != 0;
+            b.prepared = flags & 1024 != 0;
             GeometryDesc::Buffer(b)
         }
         14 => {
@@ -1436,6 +1447,8 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32
             4 => DrawKind::Particles,
             // Copies of a mesh, as the shape they come in says.
             5 => DrawKind::Mesh,
+            // One drawn by its clusters.
+            6 => DrawKind::Mesh,
             k => return Err(format!("look {k}")),
         };
         let material = read_material(&mut r)?;
@@ -1460,6 +1473,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     }
     let mut scene = Scene::default();
     let s = &mut scene.settings;
+    s.pixel = or(r.f()?, 1.0).max(1e-3);
     let tone = r.u()?;
     s.tone = match tone {
         0 => ToneMapping::None,

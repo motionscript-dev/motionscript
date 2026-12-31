@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Mat, Tone, type Look3D } from "@motionscript/core";
 
 import type { Renderer } from "../../../pkg/ms_renderer.js";
+import type { ModelFile } from "../gltf";
 import { encodeLook3D, Pipelines3D, readLook3D } from "../looks";
 
 const words = (look: Look3D) => [...encodeLook3D(readLook3D(look))];
@@ -18,6 +19,15 @@ describe("a look", () => {
         const of = (material: object) => words({ kind: "mesh", material: Mat.lit(material) }).join();
         expect(of({ coat: {} })).not.toBe(of({}));
         expect(of({ maps: { color: "picture" } })).not.toBe(of({}));
+    });
+
+    it("of a model with its clusters is drawn by them where it is large enough", () => {
+        const kindOf = (prepared: boolean, copies: number) => {
+            const geometry = { type: "buffer", position: [], index: { length: 300_000 }, prepared };
+            const file = { nodes: [{ mesh: 0, instances: new Float32Array(16 * copies) }], meshes: [{ primitives: [{ kind: "mesh", material: 0, geometry }] }], materials: [{ material: Mat.lit({}) }] };
+            return readLook3D({ kind: "model", src: "m.glb" }, file as unknown as ModelFile).drawn.map((d) => d.kind);
+        };
+        expect([kindOf(true, 20), kindOf(true, 19), kindOf(false, 20)]).toEqual([["clusters"], ["mesh"], ["mesh"]]);
     });
 
     it("of a model that isn't there is nothing to draw", () => {

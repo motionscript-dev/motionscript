@@ -102,6 +102,7 @@ impl Look {
                 worn: m.worn(lines),
                 masked: m.masked(lines),
                 broken: m.broken(),
+                second: m.second(),
                 scatter: m.scatters(lines),
                 cuts: m.cuts(),
             },
@@ -157,6 +158,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     worn: false,
     masked: false,
     broken: false,
+    second: false,
     scatter: false,
     cuts: false,
 };
@@ -187,20 +189,26 @@ pub(super) mod does {
     pub const MIRRORED_BY_RAYS: u32 = 32768;
 }
 
+/// Whether a mesh comes as scattered copies, and whether by its clusters.
+type Comes = (bool, bool);
+
+fn comes(words: &[u32]) -> Comes {
+    (words.first() == Some(&5), words.first() == Some(&6))
+}
+
 /// Something that is going to be drawn with an author's shader. The renderer that added the shader lets go of it.
 struct UserLook {
     words: Vec<u32>,
     kind: DrawKind,
     material: MaterialDesc,
-    copies: bool,
+    comes: Comes,
     program: Weak<Program3D>,
 }
 
 /// What is known to be drawn before it is.
 #[derive(Default)]
 pub(super) struct Ahead {
-    /// Whether they are scattered copies, too.
-    looks: Vec<(DrawKind, MaterialDesc, bool)>,
+    looks: Vec<(DrawKind, MaterialDesc, Comes)>,
     user_looks: Vec<UserLook>,
     /// The tone curves of authors.
     tones: Vec<std::rc::Weak<user_programs::Program3D>>,
@@ -223,14 +231,19 @@ impl Ahead {
     }
 
     fn programs(&self, first: bool) -> Vec<Program> {
-        let own = self.looks.iter().map(|(kind, m, copies)| (kind, m, copies, None));
-        let users = self.user_looks.iter().filter_map(|u| Some((&u.kind, &u.material, &u.copies, Some(Of(u.program.upgrade()?)))));
+        let own = self.looks.iter().map(|(kind, m, comes)| (kind, m, comes, None));
+        let users = self.user_looks.iter().filter_map(|u| Some((&u.kind, &u.material, &u.comes, Some(Of(u.program.upgrade()?)))));
         let looks: Vec<(DrawKind, &MaterialDesc, Look, Option<Of>)> = own
             .chain(users)
-            .map(|(kind, m, copies, program)| {
+            .map(|(kind, m, (copies, clustered), program)| {
                 let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), within: *kind == DrawKind::Mesh && m.scatters(m.wireframe), copies: *copies, ..MESH_SHAPE };
                 let uses = program.as_ref().map_or(0, |p| p.0.source.uses);
-                (*kind, m, Look::new(m, *kind, m.wireframe, shape, uses), program)
+                let mut look = Look::new(m, *kind, m.wireframe, shape, uses);
+                // As `fits_clusters` has it, where that can be told so early.
+                if *clustered && program.is_none() && !look.pipe.lines && look.blend == 0 && m.depth_write && m.depth_test {
+                    look.pipe = look.pipe.clustered(true);
+                }
+                (*kind, m, look, program)
             })
             .collect();
         let on = |what: u32| self.does & what != 0;
@@ -403,11 +416,11 @@ impl Shared3D {
             let Ok(scripts) = Scripts::of(&self.device, &m, m.wireframe, programs, &lights) else { return };
             if let Some(program) = scripts.map(|s| s.program) {
                 if !ahead.user_looks.iter().any(|u| std::ptr::eq(u.program.as_ptr(), Rc::as_ptr(&program)) && u.words == words) {
-                    ahead.user_looks.push(UserLook { words: words.to_vec(), kind, material: m, copies: words.first() == Some(&5), program: Rc::downgrade(&program) });
+                    ahead.user_looks.push(UserLook { words: words.to_vec(), kind, material: m, comes: comes(words), program: Rc::downgrade(&program) });
                     ahead.news = true;
                 }
             } else if ahead.said.insert(words.to_vec()) {
-                ahead.looks.push((kind, m, words.first() == Some(&5)));
+                ahead.looks.push((kind, m, comes(words)));
                 ahead.news = true;
             }
         })?;

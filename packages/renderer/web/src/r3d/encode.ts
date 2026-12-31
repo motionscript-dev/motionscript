@@ -32,7 +32,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 36;
+export const VERSION = 40;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -216,9 +216,9 @@ function shortOf(b: BufferGeometry3D): (keyof typeof EACH)[] {
 /** `lit`: its normals are worked out where it has none. `stays`: it is of a kind that never changes, a model file's or a solid's. */
 function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true, stays = false): void {
     const n = Math.floor(b.position.length / 3);
-    const { skin, morphs } = b as ModelGeometry;
+    const { skin, morphs, second, prepared } = b as ModelGeometry;
     const flags = (b.normal ? 1 : 0) | (b.uv ? 2 : 0) | (b.color ? 4 : 0) | (b.index ? 8 : 0)
-        | (lit && !b.normal ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0) | (stays ? 256 : 0);
+        | (lit && !b.normal ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0) | (second ? 256 : 0) | (stays ? 512 : 0) | (prepared ? 1024 : 0);
     w.u(BUFFER);
     w.u(flags);
     w.u(n);
@@ -227,6 +227,7 @@ function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true, stays = false):
     if (b.normal) w.floats(b.normal, n * EACH.normal);
     if (b.uv) w.floats(b.uv, n * EACH.uv);
     if (b.color) w.floats(b.color, n * EACH.color);
+    if (second) w.floats(second, n * EACH.uv);
     if (b.index) w.words(b.index);
     if (skin) {
         for (let i = 0; i < n * 4; i += 2) w.u(skin.joints[i] | (skin.joints[i + 1] << 16));
@@ -898,6 +899,7 @@ export function encodeScene3D(
     if (scene.issues.length > 0) (report.issues ??= []).push(...scene.issues);
     w.u(MAGIC);
     w.u(VERSION);
+    w.f(host?.pixelRatio ?? 1);
 
     const tone = scene.toneSettings(), curve = toneOf(tone?.mapping);
     w.u(curve === null ? NO_TONE : TONE[curve?.type ?? "neutral"]);

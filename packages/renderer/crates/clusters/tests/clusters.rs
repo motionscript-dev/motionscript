@@ -82,6 +82,39 @@ fn no_view_of_a_closed_mesh_has_a_crack() {
 }
 
 #[test]
+fn a_seam_that_is_closed_but_for_rounding_stays_closed() {
+    // A tube, its last column of vertices where the first is, but for the last bits.
+    for (across, down) in [(400, 60), (1500, 300)] {
+        let mut m = Made::default();
+        for j in 0..=down {
+            for i in 0..=across {
+                let a = if i == across { 1e-7 } else { i as f32 / across as f32 * std::f32::consts::TAU };
+                m.positions.push([a.cos(), j as f32 * 0.01 + 0.1 * (a * 3.0).sin(), a.sin()]);
+                m.normals.push([a.cos(), 0.0, a.sin()]);
+            }
+        }
+        let at = |i: u32, j: u32| j * (across + 1) + i;
+        m.indices = (0..down).flat_map(|j| (0..across).flat_map(move |i| [at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)])).collect();
+        assert!(place(m.positions[0]) != place(m.positions[across as usize]));
+        let c = build(&m.mesh(), 4);
+        for eye in eyes(&m) {
+            let (mut first, mut last) = (HashSet::new(), HashSet::new());
+            for t in drawn(&c, eye) {
+                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    let edge = (a.min(b) / (across + 1), a.max(b) / (across + 1));
+                    match (a % (across + 1), b % (across + 1)) {
+                        (0, 0) => first.insert(edge),
+                        (a, b) if a == across && b == across => last.insert(edge),
+                        _ => false,
+                    };
+                }
+            }
+            assert!(first == last && !first.is_empty());
+        }
+    }
+}
+
+#[test]
 fn an_error_never_looks_smaller_than_one_below_it() {
     for m in [meshes::land(400_000), meshes::hard()] {
         let c = build(&m.mesh(), 4);

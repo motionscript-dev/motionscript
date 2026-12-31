@@ -79,12 +79,12 @@ pub struct Shared3D {
     pub(super) depth_first: bool,
     /// The largest error in pixels a mesh of many triangles is drawn with, by its clusters; none are where there is none.
     pub cluster_pixels: Option<f32>,
+    /// Not only what came with its clusters, but every mesh large enough: a frame waits until they are made.
+    pub clusters_for_all: bool,
     /// The host makes the clusters, on time of its own.
     pub clusters_by_host: bool,
     /// Those that came with a file, by their mesh's key: taken before any are made here.
     pub kept_clusters: RefCell<HashMap<u64, Rc<KeptClusters>>>,
-    /// A frame hangs on nothing but its time, and waits for what it lacks: an export's.
-    pub exact: std::cell::Cell<bool>,
     pub(super) clusters: std::cell::OnceCell<clusters::Passes>,
     pub(super) stands: [std::cell::OnceCell<crowd::Stands>; 2],
 }
@@ -329,9 +329,9 @@ impl Shared3D {
         Shared3D {
             depth_first: !draws_tiles(device),
             cluster_pixels: None,
+            clusters_for_all: false,
             clusters_by_host: cfg!(target_arch = "wasm32"),
             kept_clusters: Default::default(),
-            exact: std::cell::Cell::new(!cfg!(target_arch = "wasm32")),
             clusters: Default::default(),
             stands: Default::default(),
             device: device.clone(),

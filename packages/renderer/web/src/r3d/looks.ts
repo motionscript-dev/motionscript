@@ -11,7 +11,9 @@ import { ownMaterial } from "./model";
 import { ShaderWriter, type ProgramHost } from "./programs";
 import { TextureTable } from "./textures";
 
-const KIND = { mesh: 0, points: 1, line: 2, sprite: 3, particles: 4, copies: 5 } as const;
+const KIND = { mesh: 0, points: 1, line: 2, sprite: 3, particles: 4, copies: 5, clusters: 6 } as const;
+/** As `MANY` in crates/render3d/src/renderer/clusters.rs: a wrong guess here only has a frame wait for what it is drawn with. */
+const CLUSTERED = 2_000_000;
 
 export interface Drawn {
     readonly kind: keyof typeof KIND;
@@ -29,7 +31,8 @@ function drawnOf(file: ModelFile, parts: Extract<Look3D, { kind: "model" }>["par
             const own = ownMaterial(parts, node.name, mesh.name, name);
             const bare = bareMaterial3D(own ? partMaterial3D(material, own) : material, lighting);
             if (copies && primitive.kind !== "mesh") continue;
-            const kind = copies ? "copies" : primitive.kind === "segments" ? "line" : primitive.kind;
+            const { prepared, index } = primitive.geometry, drawn = ((index?.length ?? 0) / 3) * (node.instances ? node.instances.length / 16 : 1);
+            const kind = copies ? "copies" : primitive.kind === "segments" ? "line" : prepared && drawn >= CLUSTERED ? "clusters" : primitive.kind;
             if (bare) out.set(`${kind}${JSON.stringify(bare)}`, { kind, material: bare });
         }
     }

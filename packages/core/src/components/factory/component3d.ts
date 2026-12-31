@@ -1,3 +1,4 @@
+import type { DataNeeds } from "@/data/component";
 import type { AssetScope } from "@/assets/scope";
 import { getNodeDescriptor } from "@/document/node-decorator";
 import { activeTheme, type ThemeScope } from "@/attributes/shape/fill/color/parser";
@@ -26,7 +27,7 @@ import { PropWatch } from "@/props/watch";
 
 setKeyLookup((n) => getNodeDescriptor(n.constructor as new () => object)?.key);
 
-type AnySpec = Spec3D<string, any, any, any, any, any>;
+type AnySpec = Spec3D<string, any, any, any, any, any, any>;
 
 interface Host3D extends Node3D {
     _ownTransform(): Transform3D;
@@ -56,6 +57,7 @@ class RenderContext3DImpl implements RenderContext3D {
     lastCamera: CameraData3D | null = null;
     environment3D: EnvironmentData3D | null = null;
     declaring = false;
+    data: {} = {};
     /** See {@link drawnFrom}. */
     watch: PropWatch | null = null;
     drawn: Graphics3D | null = null;
@@ -102,7 +104,8 @@ export function component3d<
     const C = {},
     const A extends Allowed = null,
     const B extends Element = never,
->(spec: Spec3D<K, Merge<Transform3DState, S>, S, C, A, B>): Component<K, Merge<Transform3DState, S>, C, A, Node3D, CallProps3D<Merge<Transform3DState, S>, BuiltNode<Merge<Transform3DState, S>, C, Node3D>>> {
+    const D extends DataNeeds = {},
+>(spec: Spec3D<K, Merge<Transform3DState, S>, S, C, A, B, D>): Component<K, Merge<Transform3DState, S>, C, A, Node3D, CallProps3D<Merge<Transform3DState, S>, BuiltNode<Merge<Transform3DState, S>, C, Node3D>>> {
     const s = spec as unknown as AnySpec;
     const l = lowering(s as unknown as CoreSpec, Node3D);
     const extents = extentsOf(l.spec.key, l.entries);
@@ -135,6 +138,9 @@ export function component3d<
             }
             if (!s.render) return;
             const c = this._ctx3d;
+            const data = this._dataNow();
+            if (data === null) return;
+            c.data = data;
             c.target = ctx;
             try {
                 reading(() => s.render!(c, this._view as never));
@@ -151,6 +157,9 @@ export function component3d<
         _rendersCamera(): boolean {
             if (this._isCamera === undefined) {
                 const c = this._ctx3d;
+                const data = this._dataNow();
+                if (data === null) return false;
+                c.data = data;
                 c.camera3D = false;
                 try {
                     s.render?.(c, this._view as never);
@@ -192,6 +201,7 @@ export function component3d<
         override declareAssets(assets: AssetScope): void {
             const c = this._ctx3d;
             c.environment3D = null;
+            c.data = this._dataNow() ?? {};
             c.declaring = true;
             try {
                 super.declareAssets(assets);

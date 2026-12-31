@@ -48,6 +48,8 @@ pub(super) struct FrameU {
     pub(super) fog_params: [f32; 4],
     pub(super) tone: [f32; 4],
     pub(super) viewport: [f32; 4],
+    /// How many of its pixels one of the picture's is wide, and one over that.
+    pub(super) pixel: [f32; 4],
     /// -1, then where the layers array holds the mirror's picture and the opaque scene, -1 for none; how many
     /// of a studio's panels follow the lights.
     pub(super) places: [f32; 4],
@@ -89,6 +91,7 @@ impl FrameU {
             fog_params: [settings.fog_near, settings.fog_far, settings.fog_density, if settings.env_background && around.is_some() { 1.0 } else { 1.0 / 2.2 }],
             tone: [settings.tone as u32 as f32, settings.exposure, if settings.shadows { 1.0 } else { 0.0 }, lighting.count as f32],
             viewport: [width as f32, height as f32, 1.0 / width as f32, 1.0 / height as f32],
+            pixel: [settings.pixel, 1.0 / settings.pixel, 0.0, 0.0],
             places: [-1.0, -1.0, -1.0, lighting.studio as f32],
             clip_plane: [0.0; 4],
             reflections: [0.0; 4],

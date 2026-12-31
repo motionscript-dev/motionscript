@@ -153,11 +153,13 @@ all supported. See the
   has one, else `#15130e`, so an unthemed document looks as it did. A text
   variant a theme lacks sets nothing, so it needs no fallback.
 
-Component kits such as [`@motionscript/code`](https://github.com/motionscript-dev/motionscript/tree/main/packages/components/code) and
+Component packages such as [`@motionscript/code`](https://github.com/motionscript-dev/motionscript/tree/main/packages/components/code) and
 [`@motionscript/math`](https://github.com/motionscript-dev/motionscript/tree/main/packages/components/math) are not bundled here. They are
 built on this package and take it as a peer dependency. Install one as a
-dependency; each kit's `registry.json` names the files a copy of one of its
-components takes. The rules a kit follows are
+dependency; each package's `registry.json` names the files a copy of one of its
+components takes. Library kits, such as charts and maps, are source
+[`motionscript add`](https://github.com/motionscript-dev/motionscript/tree/main/packages/cli#library-kits)
+copies into a project. The rules a package follows are
 in [`packages/components/CLAUDE.md`](https://github.com/motionscript-dev/motionscript/blob/main/packages/components/CLAUDE.md).
 
 ## What is deliberately not here

@@ -77,7 +77,7 @@ impl RayMesh {
             words.extend([[q[0], q[1], q[2], n[0]], [n[1], n[2], uv[0], uv[1]]]);
         }
         let colors = words.len() as u32;
-        words.extend((0..m.positions.len()).map(|i| m.colors.as_ref().map_or([1.0, 1.0, 1.0, 0.0], |c| [c[i][0], c[i][1], c[i][2], 0.0])));
+        words.extend_from_slice(bytemuck::cast_slice(&super::meshes::colors(m.vertices(), false)));
         let list = words.len() as u32;
         let (listed, rows) = crate::tree::rows(&tree.nodes);
         words.extend(listed.chunks(4).map(|c| ids(std::array::from_fn(|i| c.get(i).copied().unwrap_or(0)))));

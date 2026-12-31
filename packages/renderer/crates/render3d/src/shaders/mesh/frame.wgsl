@@ -66,6 +66,9 @@ struct FrameU {
     tone: vec4<f32>,
     // width, height, 1/width, 1/height
     viewport: vec4<f32>,
+    // how many of those one pixel of the picture is wide (more where it is drawn larger, as for an export), and one over that:
+    // scripts count in the picture's
+    pixel: vec4<f32>,
     // which of `wide_tex` holds how much of the soft boxes is seen, and in the next how sharply it ends (x; `panels.wgsl`), and where
     // `layers` holds the mirror's picture (y) and the opaque scene (z), -1 when this frame has none;
     // w: how many of a studio's panels follow the lights
@@ -210,7 +213,8 @@ const G_CASTS_NONE: u32 = 4096u;
 // Its lights' places, shifted: lamps in it or as good as in it, whose maps leave it out.
 const G_LETS_OUT: u32 = 65536u;
 
-// A picture's slot: its bindings are twice this and the next, in group 2, and its bit in `draw.flags.z` says it is flipped.
+// A picture's slot: its bindings are twice this and the next, in group 2, and its bit in `draw.flags.z` says it is flipped, the one 16 above
+// that it lies by the mesh's second uvs; the last says so of the occlusion.
 const S_COLOR: u32 = 0u;
 const S_RAMP: u32 = 1u;
 const S_NORMAL: u32 = 2u;
@@ -251,6 +255,8 @@ override WORN: bool;
 override MASKED: bool;
 // Its pictures' repeat is hidden (`pattern.wgsl`).
 override BROKEN: bool;
+// One lies by the mesh's second uvs.
+override SECOND: bool;
 // Light inside it (`subsurface.wgsl`).
 override SCATTER: bool;
 // A cutout, dashes, or a mirror's clip plane. A shader that may discard keeps a GPU from telling what is in front before it shades.

@@ -462,7 +462,7 @@ impl Renderer3D {
                     *left -= 1;
                     let old = if *left == 0 && !live.contains(&of) { self.defs.remove(&of) } else { self.defs.get(&of).cloned() };
                     match old {
-                        Some(GeometryDesc::Buffer(b)) => GeometryDesc::Buffer(BufferDesc { positions, normals, stays: false, ..b }),
+                        Some(GeometryDesc::Buffer(b)) => GeometryDesc::Buffer(BufferDesc { positions, normals, stays: false, prepared: false, ..b }),
                         _ => GeometryDesc::Unsupported(19),
                     }
                 }
@@ -676,6 +676,15 @@ impl Renderer3D {
         let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: plan.shadows, areas: plan.areas, first };
         let views = [Some((View::Picture, &frame, height)), wide.as_ref().zip(plan.wide.as_ref()).map(|(w, v)| (View::Wide, w, v.size.1)), mirrored.as_ref().map(|m| (View::Mirror, m, height))];
         f.cuts = self.cut_clusters(&f, &plan, moves.as_ref(), &placed, &views.into_iter().flatten().collect::<Vec<_>>(), &lighting.layers);
+        if self.awaits_clusters() {
+            // No frame to show: nor is what it would draw whole worth compiling for.
+            self.rays = rays;
+            self.sweep();
+            scene.draws.truncate(drawn);
+            scene.lights = lights;
+            self.scene = scene;
+            return;
+        }
         (stats.clustered, stats.clustered_shadows) = f.cuts.counts();
 
         let around_rays = bounced::Sky { shadow: &shadow, view: &sky, around: around.as_ref() };

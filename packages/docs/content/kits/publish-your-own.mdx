@@ -1,0 +1,149 @@
+---
+title: Publish your own
+sidebar_position: 91
+---
+
+# Publish your own
+
+A kit is a folder with a `kit.json`. Put it in a public repository, and anyone can add
+it with one command. There is no account to make and nothing to submit.
+
+## The folder
+
+```text
+my-kit/
+  kit.json
+  shared/
+    clay.ts
+  brick/
+    part.json
+    node.tsx
+    still.json
+  plaster/
+    part.json
+    shader.json
+    shader.wgsl
+  thud/
+    part.json
+    thud.wav
+```
+
+`kit.json` names the kit and lists its parts, each a folder:
+
+```json title="kit.json"
+{
+  "id": "realism",
+  "name": "Realism",
+  "line": "Worn, real things.",
+  "items": ["brick", "plaster", "thud"]
+}
+```
+
+The `id` is small letters, numbers and `-`. It is the folder the parts go to in a
+project, `components/realism/`, so choose one that is not taken by a kit people are
+likely to have.
+
+## A part
+
+`part.json` says what it is, in a name and one line:
+
+```json title="brick/part.json"
+{ "name": "Brick", "line": "One brick, chipped at the corners." }
+```
+
+A part that uses another of the kit's names it by its id, `"needs": ["realism/plaster"]`,
+and the two are added together. An id is the kit's, then the component's `key`, or for
+anything else the folder's name in camel case.
+
+Beside it is the part itself. Its file says what kind it is:
+
+| File | The part is |
+|---|---|
+| `node.tsx` | A component, as in [Custom node](/docs/custom-node/introduction) |
+| `shader.json` and `shader.wgsl` | A [shader](/docs/custom-node/graphics-3d/shaders): a surface, a sky, a fill or an effect |
+| `look.json`, `brush.json`, `path.json`, `easing.json` | A set of values: a look, a brush for strokes, a drawing, an easing curve |
+| Any other, named by `"file"` in `part.json` | A picture, a sound, a video or a model |
+
+## A component
+
+It is written as any other, with four things to keep to, so that it works in a project
+you have never seen:
+
+- It imports the engine by its versioned paths, such as `@motionscript/sdk/v1`, and
+  nothing else but its own files. Pictures, sounds and tables it imports are in
+  `assets/` beside it.
+- `node.tsx` exports the component as its default.
+- It does not reach for the network or the page. What it draws from is named as
+  [data](/docs/custom-node/data).
+- Its `key` is the type a document names, so make it one no built-in node has.
+
+Code that several parts use goes in `shared/`, and they import it as `../shared/clay`.
+A project gets it once, however many of the parts it has.
+
+## Files and data
+
+For a picture, a sound or a model, `part.json` says who made it and under what licence:
+
+```json title="thud/part.json"
+{
+  "name": "Thud",
+  "line": "A brick falls on boards.",
+  "file": "thud.wav",
+  "credit": "Your name",
+  "licence": "CC0-1.0"
+}
+```
+
+A file can be 5 MB and a kit 20 MB. Data bigger than that stays on a server of yours,
+described once as a [collection](/docs/custom-node/data#hosted-data): the component
+names the item it draws, and the engine has it ready before the frame.
+
+## Its picture
+
+The next step draws a picture of every part. One that does not look right as it comes
+takes a `still.json`, with the props to draw it with and, for a 3D part, the camera:
+
+```json title="brick/still.json"
+{ "props": { "worn": 0.6 }, "view": { "orbit": 40, "elevation": 20, "distance": 4 } }
+```
+
+A part that only draws inside another node names that node as `parent`, with its
+`type` and `props`, and what stands next to it in `beside`. Each has to be a part of the
+kit or a node the engine has built in.
+
+## Check it
+
+```bash
+npx @motionscript/cli kit check my-kit
+```
+
+It holds the kit to the rules our own are held to, says what to fix, and draws each
+part to `out/kit/` in the folder. A line that starts with `error` has to be fixed; one
+that starts with `better` is advice. Look at the pictures before you publish.
+
+## Publish it
+
+**On GitHub**, push the folder to a public repository, with `kit.json` at its root or
+in a folder:
+
+```bash
+npx @motionscript/cli add github:owner/repo
+```
+
+Put a `LICENSE` in the repository, so people know what they may do with it. Tag each
+version (`v1`, `v2`): people can then add `#v1`, and see what is new before they move to
+`#v2`.
+
+**On a website**, list the files first, then upload the folder as it is:
+
+```bash
+npx @motionscript/cli kit check my-kit --pack
+```
+
+`--pack` writes the name and hash of every file into `kit.json`, which is how the
+command knows it was given what you published. Run it again after every change. People
+add the address of the `kit.json`.
+
+Tests, `dist` and dot files are not part of a kit and are left out of what people get.
+What they see when they add yours is on
+[Kits from other people](/docs/kits/from-other-people).

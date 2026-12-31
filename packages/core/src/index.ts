@@ -35,6 +35,7 @@ export * from './review3d';
 export * from './runtime';
 export * from './platform';
 export * from './assets';
+export * from './data';
 export * from './util'
 export * from './tween';
 export * from './props';

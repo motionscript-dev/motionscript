@@ -17,6 +17,9 @@ Pages are MDX. Besides Markdown they can use the site's own components, by name:
 
 - Layout: `<Tabs>`/`<TabItem>`, `<DocsGrid>`/`<DocsCard>`, `<Admonition>`.
 - Live previews: `<ComponentClip>` and the `<…Canvas>` scenes (`<RectCanvas>`, `<TextCanvas>`, …).
+- Library kits: `<AddIt part="geography/geoGlobe" />` (or `kit="math"`) is the command that adds one and the files
+  it writes, with a note as its children; `<AddCommand>` the command alone; `<KitPicture part="…" />` a part's picture;
+  `<KitParts kit="…" />` a kit's parts as cards.
 - Code blocks, rendered with syntax highlighting.
 
 The names are a contract with the site: a page that uses one the site doesn't register fails the site's build.
@@ -24,4 +27,6 @@ The names are a contract with the site: a page that uses one the site doesn't re
 GitHub shows a page as plain Markdown, with those component tags as written.
 
 Examples import the versioned paths a custom component uses (`@motionscript/sdk/v1`, `@motionscript/<kit>/v1`).
+A kit part with no page under `content/kits/` gets one the site writes from the part itself; a page here takes its place.
+
 The API reference is not here: the site generates it from the published packages' types.

@@ -684,10 +684,6 @@ impl Renderer3D {
                     flags |= F_METRES;
                 }
                 let mut dressed = self.dress(m, d.kind, lines);
-                // So many pixels of the picture.
-                if d.kind == DrawKind::Points && (eye.ortho || !m.size_attenuation) {
-                    dressed.uniform.pbr[3] /= canvas.grain;
-                }
                 if let Some(f) = field {
                     dressed.uniform.copies = fields[f].uniform();
                 }

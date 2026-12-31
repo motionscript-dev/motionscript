@@ -3,8 +3,6 @@
 "@motionscript/sdk": minor
 "@motionscript/renderer": minor
 "@motionscript/math": patch
-"@motionscript/geography": patch
-"@motionscript/biology": patch
 ---
 
 **Breaking:** every call of `Graphics3D` takes one object: the material's values, `material`, and the place (`position`, `rotation`, `scale`, …) side by side. `shape` is now `mesh`.
