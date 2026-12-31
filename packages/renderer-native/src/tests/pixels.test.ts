@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { Env, Graphics3D, Light, Lighting, Mask, Mat, Post, Tone, type LightingData3D, type Material3D, type Scene3D } from "@motionscript/core";
+import { Env, Geo, Graphics3D, Light, Lighting, Mask, Mat, Post, Tone, type LightingData3D, type Material3D, type Scene3D } from "@motionscript/core";
 import { finishMaterial } from "@motionscript/core/sdk";
 import { afterAll, describe, expect, it } from "vitest";
 import { adapter, lab, SIZE } from "./lab.js";
@@ -52,6 +52,16 @@ describe.skipIf(!adapter)("a pixel in a script, in a picture that is drawn twice
             expect(apart(small, large)).toBeLessThan(0.5);
         });
     }
+
+    it("is as wide in a dot's size, with and without perspective", async () => {
+        const dot = (sizeAttenuation: boolean) => new Graphics3D().points(Geo.buffer({ position: [0, 0, 0] }), { material: Mat.points({ size: 20, sizeAttenuation, color: "#ffffff" }) });
+        const near = (l: ReturnType<typeof lab>) => l.front(dot(false)).perspective({ position: [0, 0, 3], target: [0, 0, 0] });
+        for (const scene of [near, (l: ReturnType<typeof lab>) => l.front(dot(false)), (l: ReturnType<typeof lab>) => l.front(dot(true))]) {
+            const [small, large] = await both(scene);
+            expect(small.filter((v) => v > 127)).toHaveLength(400);
+            expect(large.filter((v) => v > 127)).toHaveLength(400);
+        }
+    });
 
     // Strokes and dots of a look: apart by what the picture shows, with edges as sharp as it is drawn.
     for (const [name, uniforms] of [["hatching", { paper: [1, 1, 1], ink: [0, 0, 0], gap: 7, wobble: 0.6 }], ["risograph", null]] as const) {
