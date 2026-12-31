@@ -253,6 +253,19 @@ bit however it was reached.
 - **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before, but for glass.
 - An RTX 5070 Ti takes 2.9 ms for it at 1440 x 1440, over what the light that bounces takes.
 
+### A preview with fewer rays
+
+`rays` on the surface (`RenderSurface`, core) is the host's and no part of a scene; the encoder writes it into what the scene asks for, so a changed setting
+is a changed scene. An export's surface leaves it at `"full"`.
+
+| | Bounced light | Reflections and glass |
+|---|---|---|
+| `"full"` | as above | four rays a pixel of a smooth surface |
+| `"balanced"` (`Settings::fewer_rays`) | spots twice as wide, so a quarter as many (`LARGE_SPOT`) | the first of the four |
+| `"light"` | the scene is sent as if it asked for no rays, with an issue (`3d:rays`) | the same |
+
+None of them goes by how fast the GPU is or by the frame before. What scripts send with `trace()` stays.
+
 ### Glass by rays
 
 `shaders/bent.wgsl`, wherever reflections are found by rays. The nearest glass at each pixel has a facing picture of its own, with what it is made of, and two more
@@ -677,13 +690,13 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 40, f how many drawn pixels one of the picture's is wide (v37)
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 41, f how many drawn pixels one of the picture's is wide (v37)
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
             u background, f blur, u n (at most 2) + environment*n (v9)
             u ground, [f its height, NaN under all there is] (v14)
-            u indirect (2: by rays (v40)), [f reach, f ownReach (how much of the renderer's own comes on top: a fifth of the picture's height where the camera looks), f strength, f bounce] (v18)
+            u indirect (2: by rays (v40), 3: by fewer (v41)), [f reach, f ownReach (how much of the renderer's own comes on top: a fifth of the picture's height where the camera looks), f strength, f bounce] (v18)
 environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, f shadow: how much of a studio's own is left (v16), then
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it
@@ -766,7 +779,7 @@ picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag ne
 ```
 
 then, after the ops (and, v5, after the settings' environments: u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
-strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7) | 6 the same by rays (v40))):
+strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7) | 6 the same by rays (v40), 7 by fewer (v41))):
 
 ```
 defs        u count, then per def: u id, geometry      (v3)

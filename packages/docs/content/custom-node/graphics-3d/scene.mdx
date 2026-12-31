@@ -374,6 +374,7 @@ Canvas3D({ indirect: false })
 | `strength` | `1` | How dark a crease gets: `1` as it would be, `0` not at all |
 | `reach` | a fifth of what the picture is high at `target` | How far off a surface something still counts, in metres |
 | `bounce` | `1` | How much of the light on what stands near comes back off it, in its colour. What glows (`emission`, an unlit surface) lights what is near it as well |
+| `rays` | `false` | Look for it in the whole scene, and let it bounce on. See [Rays](./rays) |
 
 The default reach suits things on a table and a street alike. Raise it where walls are what you look at. `indirectTo` moves the three numbers.
 
@@ -383,7 +384,7 @@ What a lamp or the sun sends is never dimmed: that is a [shadow's](#shadows) wor
 
 A [surface written in WGSL](./shaders) runs once more for it, over about a quarter of the pixels, since the light it gives back is not known otherwise. `bounce: 0` saves that.
 
-It sees what the picture shows and a little past its edges. What is hidden behind something else, or far outside, neither darkens nor tints. Light comes back once: it doesn't bounce on from there.
+It sees what the picture shows and a little past its edges. What is hidden behind something else, or far outside, neither darkens nor tints. Light comes back once: it doesn't bounce on from there. With [`rays`](./rays) all of that is found.
 
 ## Lighting
 
@@ -445,10 +446,10 @@ A pass is plain data, so a document can hold one: `post: [{ type: 'bloom', stren
 |---|---|---|
 | `bloom` | `strength`, `radius`, `threshold` | Bleeds light from bright pixels. What makes `emission` glow |
 | `outline` | `color` (black), `thickness` (`2`) | A line around each object, in pixels of the viewport. Each mesh and each instance is an object, and a model is one |
-| `ssr` | `strength` (`1`), `reach` (the scene's size), `thickness` (2% of `reach`) | Screen-space reflections on glossy surfaces. `reach` is how far a reflection looks, `thickness` how deep a surface is taken to be behind what the camera sees of it |
+| `ssr` | `strength` (`1`), `reach` (the scene's size), `thickness` (2% of `reach`), `rays` (`false`) | Screen-space reflections on glossy surfaces. `reach` is how far a reflection looks, `thickness` how deep a surface is taken to be behind what the camera sees of it |
 | `shader` | `source`, `uniforms`, `textures`, `buffers` | A pass of your own, in WGSL. See [Shaders](./shaders#post-passes) |
 
-`ssr` is not a pass over the finished picture: each glossy surface traces its reflection while it is shaded, so it keeps its own roughness and Fresnel, and its place in the list does not matter. It reflects only what is on screen and opaque, falls back to the environment at the edges, and draws the glossy objects once more over the finished scene, which is what they reflect. A flat floor reflects better with [`mirror`](./materials#reflections), which sees off-screen too.
+`ssr` is not a pass over the finished picture: each glossy surface traces its reflection while it is shaded, so it keeps its own roughness and Fresnel, and its place in the list does not matter. It reflects only what is on screen and opaque, falls back to the environment at the edges, and draws the glossy objects once more over the finished scene, which is what they reflect. A flat floor reflects better with [`mirror`](./materials#reflections), which sees off-screen too, and with [`rays`](./rays) everything reflects the whole scene.
 
 The chain is short on purpose. What belongs in it is what needs the depth buffer, object ids, or HDR radiance before tone mapping. Vignette, grain, grading and blur are the `Canvas3D`'s ordinary 2D `effects`, over the composited result. There is no `fxaa` or `smaa`: the viewport's own `antialias` multisamples the 3D pass.
 

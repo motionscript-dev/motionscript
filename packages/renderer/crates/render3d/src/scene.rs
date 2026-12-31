@@ -16,7 +16,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 40;
+pub const VERSION: u32 = 41;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -669,6 +669,8 @@ pub struct Settings {
     /// Volumetric fog (v5).
     pub air: Option<AirDesc>,
     pub post: Vec<PostDesc>,
+    /// A preview's `rays`: larger spots of light, and one ray a pixel.
+    pub fewer_rays: bool,
     /// The plain colour the host paints under the scene, encoded: glass looks through to it, edges are mixed with it.
     pub under: Option<Vec4>,
 }
@@ -709,6 +711,7 @@ impl Default for Settings {
             indirect: None,
             air: None,
             post: Vec::new(),
+            fewer_rays: false,
             under: None,
         }
     }
@@ -928,7 +931,7 @@ impl Reader<'_> {
         let (program, resource) = (self.u()?, self.u()?);
         Ok((program != NONE).then_some(ResourceRef { program, resource }))
     }
-    pub(crate) fn list<T>(&mut self, read: impl Fn(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
+    pub(crate) fn list<T>(&mut self, mut read: impl FnMut(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
         let n = self.u()? as usize;
         // Every entry is at least a word, so a count past the stream is a broken one, not an allocation.
         if n > self.w.len() - self.i.min(self.w.len()) {
@@ -1512,20 +1515,26 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     // v17: indirect light from what stands near.
     let kind = r.u()?;
     if kind != 0 {
-        s.indirect = Some(IndirectDesc { reach: r.f()?, own_reach: r.f()?, strength: or(r.f()?, 1.0), bounce: or(r.f()?, 1.0), rays: kind == 2 });
+        s.indirect = Some(IndirectDesc { reach: r.f()?, own_reach: r.f()?, strength: or(r.f()?, 1.0), bounce: or(r.f()?, 1.0), rays: kind >= 2 });
+        s.fewer_rays = kind == 3;
     }
     // v5: volumetric fog, post.
     if r.u()? != 0 {
         s.air = Some(AirDesc { shader: read_shader(&mut r)?, steps: r.u()?, reach: r.f()? });
     }
+    let mut fewer = false;
     s.post = r.list(|r| {
         Ok(match r.u()? {
             0 => PostDesc::Shader(read_shader(r)?),
             1 => PostDesc::Bloom { threshold: or(r.f()?, 1.0), strength: or(r.f()?, 0.6), radius: or(r.f()?, 0.6) },
             4 => PostDesc::Outline { color: r.color()?.unwrap_or(Vec4::W), thickness: r.f()? },
-            kind => PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()?, rays: kind == 6 },
+            kind => {
+                fewer |= kind == 7;
+                PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()?, rays: kind >= 6 }
+            }
         })
     })?;
+    s.fewer_rays |= fewer;
 
     // v28: motion blur.
     if r.u()? != 0 {

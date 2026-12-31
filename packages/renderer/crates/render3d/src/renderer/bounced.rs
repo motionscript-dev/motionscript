@@ -7,6 +7,8 @@ use super::rays::World;
 
 /// How wide a spot is, of the picture's height: so many pixels at 1080p, and as wide in a smaller or larger picture.
 const SPOT: f32 = 24.0 / 1080.0;
+/// In a preview that asks for fewer rays.
+const LARGE_SPOT: f32 = 2.0 * SPOT;
 /// How often light goes from spot to spot before the picture gets it. Even: the last round is written where `gather` reads.
 const ROUNDS: u32 = 8;
 /// How often all spots are put down again where there were more than there is room for.
@@ -241,7 +243,7 @@ impl Renderer3D {
     }
 
     /// Lights the wide view's points by rays: its shape is drawn already.
-    pub(super) fn draw_bounced(&self, rays: &mut Rays, enc: &mut Recorder, f: &Frame, frame: &FrameU, wide_frame: &FrameU, eye: &Eye, asked: &Indirect, view: &WideView, sky: &Sky, far: Option<&reflected::Reflected>) -> Option<Bound> {
+    pub(super) fn draw_bounced(&self, rays: &mut Rays, enc: &mut Recorder, f: &Frame, frame: &FrameU, wide_frame: &FrameU, eye: &Eye, settings: &Settings, asked: &Indirect, view: &WideView, sky: &Sky, far: Option<&reflected::Reflected>) -> Option<Bound> {
         let wide = self.wide.as_ref().unwrap();
         self.make_spots(rays, f.draws.uniforms.len() as u32, view);
         let layer = frame.rays[3] as usize;
@@ -249,10 +251,11 @@ impl Renderer3D {
         let world = world.buffer()?;
         let area = view.inner();
         let unproject = (Mat4::from_cols_array_2d(&wide_frame.proj) * eye.view).inverse();
+        let spot = if settings.fewer_rays { LARGE_SPOT } else { SPOT };
         let u = BouncedU {
             unproject: mat(unproject),
             eye: v4(eye.position(), if eye.ortho { 1.0 } else { 0.0 }),
-            forward: v4(-eye.world.z_axis.truncate().normalize(), SPOT * 2.0 / eye.proj.y_axis.y.abs()),
+            forward: v4(-eye.world.z_axis.truncate().normalize(), spot * 2.0 / eye.proj.y_axis.y.abs()),
             up: v4(eye.world.y_axis.truncate().normalize(), 0.0),
             area,
             around: around(frame),

@@ -705,13 +705,13 @@ impl Renderer3D {
         let reflected = rays.reflected.take();
         let rayed = reflected.as_ref().zip(plan.reflected).zip(rays.world.buffer().cloned());
         let beyond = reflected::Beyond { sky: &sky, seen: background };
-        let aimed = rayed.as_ref().map(|((r, told), world)| self.aim(r, encoder, &f, &frame, &plan, *told, settings.mirrored_by_rays().unwrap_or(0.0), &eye, world, &beyond));
+        let aimed = rayed.as_ref().map(|((r, told), world)| self.aim(r, encoder, &f, &frame, &plan, *told, settings, &eye, world, &beyond));
         let mut spots = None;
         if let Some(view) = &plan.wide {
             let group = self.frame_group_for(&self.wide_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
             self.draw_wide(encoder, &f, &group, plan.indirect.as_ref().map(|i| i.bounce > 0.0), plan.traced);
             match &plan.indirect {
-                Some(i) if plan.traced => spots = self.draw_bounced(&mut rays, encoder, &f, &frame, wide.as_ref().unwrap(), &eye, i, view, &around_rays, reflected.as_ref()),
+                Some(i) if plan.traced => spots = self.draw_bounced(&mut rays, encoder, &f, &frame, wide.as_ref().unwrap(), &eye, settings, i, view, &around_rays, reflected.as_ref()),
                 Some(i) => self.draw_indirect(encoder, &frame, i, view),
                 None => {}
             }

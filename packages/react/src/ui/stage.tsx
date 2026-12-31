@@ -58,6 +58,11 @@ export interface MotionStageProps {
      * {@link surfaceSize} and {@link view}.
      */
     frameBackground?: "black" | "transparent";
+    /**
+     * How much of what 3D scenes ask of `rays` is done here: `"full"` (the default), `"balanced"` for fewer of them, softer, or `"light"`
+     * for none, for a GPU they are too much for. An export does all of it whatever this says.
+     */
+    rays?: "full" | "balanced" | "light";
     className?: string;
     style?: CSSProperties;
 }
@@ -73,6 +78,7 @@ export function MotionStage({
     view,
     clipToFrame,
     frameBackground,
+    rays = "full",
     className,
     style,
 }: MotionStageProps) {
@@ -103,6 +109,7 @@ export function MotionStage({
     const frameRectRef = useRef(activeFrame);
     const clipToFrameRef = useRef(activeClipToFrame);
     const frameBackgroundRef = useRef(activeFrameBackground);
+    const raysRef = useRef(rays);
     // A ref because the context is mutable external state whose knobs are
     // written; writing through the `player` prop trips the immutability lint.
     const ctxRef = useRef<StageRenderContext | null>(null);
@@ -111,6 +118,7 @@ export function MotionStage({
         frameRectRef.current = activeFrame;
         clipToFrameRef.current = activeClipToFrame;
         frameBackgroundRef.current = activeFrameBackground;
+        raysRef.current = rays;
         ctxRef.current = session ? (session.surface as StageRenderContext) : null;
     });
 
@@ -130,6 +138,7 @@ export function MotionStage({
         ctx.frame = frameRectRef.current;
         ctx.clipToFrame = clipToFrameRef.current;
         ctx.frameBackground = frameBackgroundRef.current;
+        ctx.rays = raysRef.current;
         ctx.mount(canvas, {
             width: bufferWidth,
             height: bufferHeight,
@@ -150,6 +159,7 @@ export function MotionStage({
         ctx.frame = activeFrame;
         ctx.clipToFrame = activeClipToFrame;
         ctx.frameBackground = activeFrameBackground;
+        ctx.rays = rays;
         session.controller.repaint();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
@@ -161,6 +171,7 @@ export function MotionStage({
         activeFrame?.height,
         activeClipToFrame,
         activeFrameBackground,
+        rays,
     ]);
 
     return (

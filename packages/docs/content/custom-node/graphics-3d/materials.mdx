@@ -372,7 +372,7 @@ Plane3D({ width: 20, height: 20, rotation: [-90, 0, 0], fill: '#111', roughness:
 
 The scene is drawn a second time, mirrored, for it, so a scene has one mirror plane: surfaces in another plane reflect the environment, and the scene reports it. A surface that is not flat reflects the environment too.
 
-**Everything else.** The [`ssr` post pass](./scene#post-effects) gives every other glossy surface the scene it would see, where that scene is on screen: off-screen and behind the camera, the environment shows instead, and very rough surfaces keep the environment.
+**Everything else.** The [`ssr` post pass](./scene#post-effects) gives every other glossy surface the scene it would see, where that scene is on screen: off-screen and behind the camera, the environment shows instead, and very rough surfaces keep the environment. With [`rays`](./rays) they see the whole scene.
 
 ## Layers
 
