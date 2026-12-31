@@ -560,7 +560,8 @@ const PICTURE_WORDS = ["src", "data", "width", "height", "revision", "source", "
 function unknownInTexture(at: string, texture: Exclude<Texture3D, string>, issue: (at: string, message: string) => void): void {
     const noise = isNoiseTexture3D(texture), words: readonly string[] = noise ? NOISE_WORDS : PICTURE_WORDS;
     for (const key in texture) {
-        if (words.includes(key) || (texture as unknown as Bag)[key] === undefined) continue;
+        // The mark of a model file's own picture, which no author writes (`bareTexture`, looks.ts).
+        if (key === "second" || words.includes(key) || (texture as unknown as Bag)[key] === undefined) continue;
         const instead = noise && key === "size" ? "`scale` is how many features go to a metre, so a size of 0.02 is `scale: 50`." : didYouMean(key, words, `it has ${list(words)}.`);
         issue(`${at}.${key}`, `A ${noise ? "noise" : "picture"} has no \`${key}\`: ${instead}`);
     }

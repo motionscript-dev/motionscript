@@ -69,6 +69,7 @@ describe("resolveLitMaterial3D", () => {
         expect(said({ roughness: 40 })).toEqual(["roughness: `roughness` is 40, and goes from 0 to 1. It is drawn as 1."]);
         expect(said({ roughness: NaN })).toEqual(["roughness: `roughness` is NaN, not a number."]);
         expect(said({ glass: { thickness: 0 }, metalness: 1 })[0]).toMatch(/^glass: No light goes through metal/);
+        expect(said({ maps: { occlusion: { src: "o.png", second: true } as never } })).toEqual([]);
         expect(said({ maps: { normal: { src: "n.png", colorSpace: "srgb" } } })[0]).toMatch(/^maps\.normal: .*leave `colorSpace` out/);
         expect(said({ maps: { normal: { src: "n.png", repeat: [2, 2] } } })[0]).toMatch(/^maps\.normal: .*placed together/);
         expect(said({ maps: { color: "c.png", projection: "object" } })[0]).toMatch(/^maps\.size: .*what one tile covers in metres/);
