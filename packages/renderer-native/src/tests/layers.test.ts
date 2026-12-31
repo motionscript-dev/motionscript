@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Scene3D, Solid, type LayerMaterial3D, type LitMaterial3D, type MaterialLayer3D } from "@motionscript/core";
+import { Graphics3D, Mask, Scene3D, Solid, type LayerMaterial3D, type LitMaterial3D, type MaterialLayer3D } from "@motionscript/core";
 import { adapter, lab, most, picture } from "./lab.js";
 
 /** What lies over a material: with a colour all that it is, without one only what it states. */
@@ -101,9 +101,26 @@ describe.runIf(adapter)("layers of whole materials", () => {
         one.free();
     });
 
+    it("may be as many as there are pictures to say where", { timeout: 60_000 }, async () => {
+        const one = lab(192), N = 49, base: LitMaterial3D = { fill: "#000000", roughness: 1 };
+        const layers = Array.from({ length: N }, (_, i): MaterialLayer3D => ({
+            mask: Mask.picture(picture(7, (x, y) => (y * 7 + x === i ? [255, 255, 255] : [0, 0, 0])), { scale: 1 }),
+            material: { fill: `rgb(${40 + 4 * i}, ${240 - 4 * i}, 90)`, roughness: 1 },
+        }));
+        const board = (material: LitMaterial3D) => one.front(new Graphics3D().plane({ width: 2, height: 2, material })).light({ type: "ambient", intensity: 1 });
+        const px = await one.draw(board({ ...base, layers }));
+        const missing = layers.filter((layer, i) => {
+            const x = Math.floor(((i % 7) + 0.5) * (192 / 7)), y = Math.floor((6 - Math.floor(i / 7) + 0.5) * (192 / 7)), at = (y * 192 + x) * 4;
+            return Math.abs(px[at]! - (40 + 4 * i)) > 12 || Math.abs(px[at + 1]! - (240 - 4 * i)) > 12;
+        });
+        expect(missing.length).toBe(0);
+        expect(one.issues()).toEqual([]);
+        one.free();
+    });
+
     it("may all be scans", { timeout: 60_000 }, async () => {
         const one = lab(192);
-        const scans = Array.from({ length: 8 }, (_, i): MaterialLayer3D => ({ strength: i === 0 ? 1 : 0.5, material: { maps: { color: picture(16, () => [30 * i, 200, 40]), normal: PICTURES.normal, orm: PICTURES.orm, size: 0.3 + i / 10 } } }));
+        const scans = Array.from({ length: 24 }, (_, i): MaterialLayer3D => ({ strength: i === 0 ? 1 : 0.5, material: { maps: { color: picture(16, () => [10 * i, 200, 40]), normal: PICTURES.normal, orm: PICTURES.orm, size: 0.3 + i / 10 } } }));
         expect(apart(await one.draw(seen(SHAPES.box(scans[0]!.material))), await one.draw(seen(SHAPES.box(under(scans)))))).toBeLessThanOrEqual(3);
         one.free();
     });

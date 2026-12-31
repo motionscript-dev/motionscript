@@ -199,7 +199,7 @@ export interface MaterialOptions3D extends MaterialCommon3D {
     brushed?: Brushed3D;
     film?: Film3D;
     mirror?: Mirror3D;
-    /** Materials that lie over this one, **topmost first**, at most 8 (`MAX_MATERIAL_LAYERS`): rust on its edges over mud toward the bottom. They are blended point by point, then lit once. */
+    /** Materials that lie over this one, **topmost first**, at most 64 (`MAX_MATERIAL_LAYERS`): rust on its edges over mud toward the bottom. They are blended point by point, then lit once. */
     layers?: readonly MaterialLayer3D[];
     /** 0–1, how solid this material is: below 1 it is seen through where no layer lies on it, and what lies on it stays. `opacity` fades both. Default 1. */
     strength?: number;

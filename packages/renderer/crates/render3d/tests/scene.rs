@@ -406,14 +406,14 @@ fn decodes_a_material_stack() {
     assert_eq!((wear.whole, wear.states, wear.material.metalness, wear.material.coat.amount), (false, scene::STATES_METALNESS | scene::STATES_COAT, 1.0, 0.5));
     assert_eq!((wear.mask.width, wear.mask.sized, wear.mask.softness, wear.height), (0.01, 0.25, 0.05, -0.001));
 
-    // Past eight layers the stream is refused.
+    // Past so many layers the stream is refused.
     let mut w = W(Vec::new());
     header(&mut w);
     w.u(1);
     mesh(&mut w);
     w.common(0, [1.0; 4], 0).lit(256);
-    stack(&mut w, 9);
-    assert!(scene::decode(&w.0).is_err_and(|e| e.contains("at most 8")));
+    stack(&mut w, 65);
+    assert!(scene::decode(&w.0).is_err_and(|e| e.contains("at most 64")));
 }
 
 #[test]

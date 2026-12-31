@@ -613,7 +613,7 @@ maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in me
             u which pictures (bits: color normal emission height occlusion roughness metalness opacity brushed film),
             picture each, u which noises (bits: color roughness normal height), (f scale octaves seed kind
             (0 fbm 1 ridged 2 turbulence 3 cells)) each, [a noise colour: colour low, colour high]
-layers      u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom 4 top 5 edges 6 creases)
+layers      u n (at most 64), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom 4 top 5 edges 6 creases)
             | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale (below 0: as large as it is wide), f seed, u has, [picture, f rows*6],
             f width, f how much of the width that suits the mesh there is besides, f softness, f height, u what it states (bits: whole, roughness, metalness,
             ior, emission, coat, sheen, glass, brushed, film, subsurface), colour, then a lit material's words from its strength on (v26)

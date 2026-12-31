@@ -376,7 +376,7 @@ The scene is drawn a second time, mirrored, for it, so a scene has one mirror pl
 
 ## Layers
 
-A lit material can carry a stack of `layers`: other materials that lie over it somewhere, as moss, rust or dust do. The list is topmost first, at most 8:
+A lit material can carry a stack of `layers`: other materials that lie over it somewhere, as moss, rust or dust do. The list is topmost first, at most 64:
 
 ```ts
 Sphere3D({ radius: 1, fill: '#b8322a', roughness: 0.2, material: { layers: [

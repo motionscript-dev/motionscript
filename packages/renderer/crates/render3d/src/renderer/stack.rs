@@ -8,6 +8,7 @@ use super::*;
 const TILE: u32 = 1024;
 const GUTTER: u32 = 32;
 const PITCH: u32 = TILE + 2 * GUTTER;
+/// Tiles side by side, unless they reach too far down.
 const COLUMNS: u32 = 4;
 /// At the last level the gutter is one texel; `mesh/stack.wgsl` never samples past it (`STACK_LOD`).
 const ATLAS_LEVELS: u32 = 6;
@@ -105,12 +106,15 @@ struct Atlas {
     texture: wgpu::Texture,
     w: u32,
     h: u32,
+    tiles: u32,
     used: u64,
 }
 
 pub(super) struct Stacks {
     atlases: HashMap<AtlasKey, Atlas>,
     next: u32,
+    /// Tiles in a row or a column at most.
+    most: u32,
     /// This frame's blocks, uploaded with the draw uniforms.
     pub(super) staged: Vec<[f32; 4]>,
     pub(super) buf: wgpu::Buffer,
@@ -120,7 +124,7 @@ pub(super) struct Stacks {
 impl Stacks {
     pub(super) fn new(device: &wgpu::Device) -> Stacks {
         let cap = 64 * 16;
-        Stacks { atlases: HashMap::new(), next: 0, staged: Vec::new(), buf: storage(device, cap), cap }
+        Stacks { atlases: HashMap::new(), next: 0, most: device.limits().max_texture_dimension_2d / PITCH, staged: Vec::new(), buf: storage(device, cap), cap }
     }
 
     /// Grows the buffer to this frame's blocks; true when it is a new one (the draw group binds it).
@@ -183,16 +187,25 @@ pub(super) fn draw_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, 
     })
 }
 
-/// The pictures of `m`'s stack the host has provided, in stack order.
+fn tile(p: &MapDesc) -> (u32, u8) {
+    (p.texture, p.wrap_s | (p.wrap_t << 2))
+}
+
+/// The pictures of `m`'s stack the host has provided, each once, in stack order.
 fn atlas_key(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> AtlasKey {
+    let mut key = AtlasKey::new();
     m.layers
         .iter()
         .flat_map(StackLayer::masks)
         .filter(|k| k.pattern == LayerPattern::Picture)
         .filter_map(|k| k.picture.map(|p| p.0))
         .filter(|p| textures.contains_key(&p.texture))
-        .map(|p| (p.texture, p.wrap_s | (p.wrap_t << 2)))
-        .collect()
+        .for_each(|p| {
+            if !key.contains(&tile(&p)) {
+                key.push(tile(&p));
+            }
+        });
+    key
 }
 
 impl Renderer3D {
@@ -202,12 +215,17 @@ impl Renderer3D {
         if key.is_empty() {
             return;
         }
+        let rows = self.stacks.most;
+        let n = (key.len() as u32).min(rows * rows);
+        if key.len() as u32 > n {
+            self.issues.push(format!("a material's layers are masked with {} pictures, at most {n}: the topmost of those layers are not drawn", key.len()));
+        }
         if let Some(a) = self.stacks.atlases.get_mut(&key) {
             a.used = self.frame_no;
             return;
         }
-        let n = key.len() as u32;
-        let (w, h) = (n.min(COLUMNS) * PITCH, n.div_ceil(COLUMNS) * PITCH);
+        let columns = n.div_ceil(rows).max(COLUMNS);
+        let (w, h) = (n.min(columns) * PITCH, n.div_ceil(columns) * PITCH);
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("r3d-stack-atlas"),
             size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -232,13 +250,13 @@ impl Renderer3D {
                 ],
             })
         };
-        let groups: Vec<wgpu::BindGroup> = key.iter().map(|(t, wrap)| group(&self.textures[t], &self.shared.sampler(*wrap))).collect();
+        let groups: Vec<wgpu::BindGroup> = key.iter().take(n as usize).map(|(t, wrap)| group(&self.textures[t], &self.shared.sampler(*wrap))).collect();
         let base = level(0);
         {
             let mut p = encoder.over("r3d-stack-atlas", &base, false);
             p.set_pipeline(tile_pipe);
             for (i, g) in groups.iter().enumerate() {
-                let (col, row) = (i as u32 % COLUMNS, i as u32 / COLUMNS);
+                let (col, row) = (i as u32 % columns, i as u32 / columns);
                 p.set_viewport((col * PITCH) as f32, (row * PITCH) as f32, PITCH as f32, PITCH as f32, 0.0, 1.0);
                 p.set_bind_group(0, g, &[]);
                 p.draw(0..3, 0..1);
@@ -258,7 +276,7 @@ impl Renderer3D {
         let id = ATLAS_IDS + self.stacks.next;
         self.stacks.next = self.stacks.next.wrapping_add(1) & 0x0FFF_FFFF;
         self.textures.insert(id, texture.create_view(&Default::default()));
-        self.stacks.atlases.insert(key, Atlas { id, texture, w, h, used: self.frame_no });
+        self.stacks.atlases.insert(key, Atlas { id, texture, w, h, tiles: n, used: self.frame_no });
     }
 
 }
@@ -290,20 +308,19 @@ pub(super) fn stack_block(stacks: &mut Stacks, covers: &covers::Covers, textures
         let [edges, creases] = if folds { reaches(m, bounds, unit) } else { [0.0; 2] };
         staged.push([lo.y, hi.y, bends as u32 as f32, 1.0 / one]);
         staged.push([edges, creases, m.strength, 0.0]);
-        let mut tile = 0;
         // A layer's rows for one of its masks, and whether that can be drawn.
-        let mut rows = |k: &LayerMask, height: f32| {
+        let rows = |k: &LayerMask, height: f32| {
             let mut there = true;
             let mut picture = [[0.0f32; 4]; 3];
             if k.pattern == LayerPattern::Picture {
-                match (&k.picture, atlas) {
-                    (Some((p, t)), Some(a)) if textures.contains_key(&p.texture) => {
+                let place = k.picture.as_ref().and_then(|(p, _)| key.iter().position(|t| *t == tile(p))).map(|i| i as u32);
+                match (&k.picture, atlas, place) {
+                    (Some((p, t)), Some(a), Some(i)) if i < a.tiles => {
                         picture[0] = [t[0], t[1], t[2], p.flip_y as u32 as f32];
                         picture[1] = [t[3], t[4], t[5], (p.wrap_s | (p.wrap_t << 2)) as f32];
-                        let (col, row) = (tile % COLUMNS, tile / COLUMNS);
+                        let (col, row) = (i % (a.w / PITCH), i / (a.w / PITCH));
                         let (aw, ah) = (a.w as f32, a.h as f32);
                         picture[2] = [(col * PITCH + GUTTER) as f32 / aw, (row * PITCH + GUTTER) as f32 / ah, TILE as f32 / aw, TILE as f32 / ah];
-                        tile += 1;
                     }
                     // A picture not loaded yet changes nothing.
                     _ => there = false,

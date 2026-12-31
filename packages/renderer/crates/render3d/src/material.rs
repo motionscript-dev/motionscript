@@ -494,7 +494,7 @@ impl MaterialDesc {
 }
 
 /// The most layers a material's stack holds.
-pub const MAX_STACK: usize = 8;
+pub const MAX_STACK: usize = 64;
 
 /// Where on a surface a stack layer lands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

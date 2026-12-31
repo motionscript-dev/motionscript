@@ -6,9 +6,8 @@ use super::*;
 /// Cover ids, above any the host hands out and below the packs'. Each has the next one too: its texels as they are.
 const COVER_IDS: u32 = 0xD000_0000;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// The finest a stack's pictures are kept, with a few of them and with many.
-const FINEST: [u32; 2] = [2048, 1024];
-const FEW: usize = 4;
+/// The finest a stack's pictures are kept, with up to so many of them.
+const FINEST: [(usize, u32); 3] = [(4, 2048), (16, 1024), (usize::MAX, 512)];
 /// Frames that pictures nobody has drawn with are kept for.
 const KEPT: u64 = 120;
 
@@ -152,7 +151,7 @@ impl Renderer3D {
             }
             return;
         }
-        let most = FINEST[(key.len() > FEW) as usize];
+        let most = FINEST.iter().find(|(few, _)| key.len() <= *few).map_or(512, |f| f.1);
         let size = |of: fn(&wgpu::Texture) -> u32| {
             key.iter().flat_map(|s| s.sources.iter().flatten()).map(|s| of(self.textures[&s.texture].texture())).max().unwrap_or(1).clamp(1, most)
         };

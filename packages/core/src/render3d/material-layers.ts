@@ -32,7 +32,7 @@ export interface MaterialLayer3D {
 }
 
 /** The most layers a material takes. */
-export const MAX_MATERIAL_LAYERS = 8;
+export const MAX_MATERIAL_LAYERS = 64;
 
 /** What a layer has unless it says otherwise, where that hangs on the region. */
 const REGION: Partial<Record<LayerRegion3D, { pattern: LayerPattern3D; softness: number; spread?: number }>> = {
