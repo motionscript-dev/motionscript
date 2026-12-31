@@ -57,6 +57,8 @@ export interface Transform3D {
      * @internal
      */
     key?: string;
+    /** What the node's author calls it (`Node.key`), stamped with {@link key}. @internal */
+    name?: string;
     /**
      * The node's seconds into its span, stamped with {@link key}: a shader's `in.time`.
      *

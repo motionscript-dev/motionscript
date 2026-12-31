@@ -93,6 +93,15 @@ describe("reviewCameras3D", () => {
 });
 
 describe("reviewScene3D", () => {
+    it("shows a line in metres as the surface it is, and one in pixels as a line", () => {
+        const s = new Scene3D();
+        const points = [[0, 0, 0], [1, 0, 0]] as [number, number, number][];
+        s.draw(new Graphics3D().line({ points, stroke: { weight: 0.1, weightUnit: "m", fill: "red" } }).line({ points, stroke: { weight: 4, fill: { type: "linear-gradient", colors: ["red", "blue"] } as never } }));
+        const lines = (look: "clay" | "normals") => reviewScene3D(s, { look }).ops().filter((op) => op.kind === "line").map((op) => op.material.type);
+        expect(lines("clay")).toEqual(["lit", "lineBasic"]);
+        expect(lines("normals")).toEqual(["normal"]);
+    });
+
     const drawn = (s: Scene3D) => s.ops().filter((op) => op.kind === "mesh") as unknown as { material: Record<string, unknown> }[];
 
     it("draws clay without the scene's colours, light, fog or sky, but with its cut-outs", () => {

@@ -41,6 +41,13 @@ impl NativeRenderer {
         self.core.gpu.size()
     }
 
+    /// Clusters that came with a file, by the key of the mesh they are of, or that they are gone with it.
+    pub fn keep_clusters3d(&mut self, key: &str, list: Option<std::rc::Rc<ms_render3d::KeptClusters>>) {
+        if let Ok(key) = u64::from_str_radix(key, 16) {
+            self.core.gpu.keep_clusters3d(key, list);
+        }
+    }
+
     /// Names of the built-in effects, in `OP_EFFECTS` index order.
     pub fn effect_names() -> Vec<&'static str> {
         CoreRenderer::effect_names()
@@ -69,6 +76,11 @@ impl NativeRenderer {
 
     pub fn resize(&mut self, width: u32, height: u32) {
         self.core.resize(width, height);
+    }
+
+    /// How many of the frame's pixels across are averaged into one of what is written.
+    pub fn set_oversample(&mut self, n: u32) {
+        self.core.set_oversample(n);
     }
 
     pub fn register_font(&mut self, bytes: &[u8], family: &str) -> i32 {

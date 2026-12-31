@@ -2,18 +2,18 @@ import { Lighting } from "@/render3d/lighting";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Stroke } from "@/attributes/shape/stroke/stroke";
 import { lerpFill3D, type Fill3D } from "@/render3d/fill3d";
+import { placeCount3D, type Instances3DInput } from "@/render3d/copies";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Solid } from "@/render3d/solid/solid";
 import type { Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D, RingShape3D, SphereShape3D, TorusShape3D, TubeShape3D } from "@/render3d/solid/steps";
-import { Graphics3D, type LineStroke3D, type MaterialBesideFill3D, type MaterialParts3D, type MaterialShorthand3D, type ModelAnimation3D } from "@/render3d/graphics3d";
+import { Graphics3D, type MaterialBesideFill3D, type MaterialParts3D, type MaterialShorthand3D, type ModelAnimation3D } from "@/render3d/graphics3d";
 import type { Material3D } from "@/render3d/material";
 import { lerpParts3D } from "@/render3d/material-lit";
 import type { ScatterMask3D, ScatterOptions3D, ScatterRange3D, ScatterThing3D, ScatterWind3D } from "@/render3d/scatter";
 import type { Segments3D } from "@/render3d/segments";
-import type { Transform3D } from "@/render3d/transform";
 import type { Vector3Input } from "@/render3d/vector3";
 import type { NodeOf, Type } from "@/components/factory/api";
-import { component3d } from "@/components/factory/component3d";
+import { component3d, drawnFrom } from "@/components/factory/component3d";
 import { Types } from "@/components/factory/types";
 import * as Material from "@/components/modules/material";
 import type { StageShader3D } from "@/components/modules/shader3d";
@@ -56,12 +56,13 @@ const SWEEP_KEYS = ["startAngle", "sweep"] as const;
 function shape3d<const K extends string, const S extends Record<string, Type<unknown>>>(
     key: K, make: (o: never) => Solid, own: S, keys: readonly string[], smooth?: Segments3D,
 ) {
+    const state = { ...mesh, ...own }, drawnBy = Object.keys(state);
     return component3d({
         key,
-        state: { ...mesh, ...own },
+        state,
         commands: Material.commands,
         removed: Material.removed,
-        render: (ctx, s) => ctx.draw(Material.mesh(s as never, make({ ...(smooth !== undefined && { segments: smooth }), ...defined<object>(s, keys) } as never))),
+        render: (ctx, s) => ctx.draw(drawnFrom(ctx, drawnBy, () => Material.mesh(s as never, make({ ...(smooth !== undefined && { segments: smooth }), ...defined<object>(s, keys) } as never)))),
     });
 }
 
@@ -181,11 +182,11 @@ export type Tube3D = NodeOf<typeof Tube3D>;
 
 export const Instances3D = component3d({
     key: "instances3d",
-    state: { ...mesh, instances: optional<readonly Transform3D[]>(), colors: optional<readonly Color[]>() },
+    state: { ...mesh, instances: optional<Instances3DInput>(), colors: optional<readonly Color[]>() },
     commands: Material.commands,
     removed: Material.removed,
     render: (ctx, s) => {
-        if (!s.geometry || !s.instances?.length) return;
+        if (!s.geometry || !s.instances || placeCount3D(s.instances) === 0) return;
         const { material, parts } = Material.laid(s, s.geometry);
         ctx.draw(new Graphics3D().instances(s.geometry, { instances: s.instances, colors: s.colors, material, parts }));
     },
@@ -240,29 +241,7 @@ export const Points3D = component3d({
 });
 export type Points3D = NodeOf<typeof Points3D>;
 
-/** Consecutive points as segments (pairs of them with `pairs`), and the last back to the first when `closed`. */
-function lineSegments(points: readonly Vector3Input[], closed: boolean, pairs: boolean): Paint3D.Segment3D[] {
-    const at = points.map((p): Paint3D.Vec3 => {
-        const v = resolveVector3(p);
-        return [v.x, v.y, v.z];
-    });
-    const out: Paint3D.Segment3D[] = [];
-    for (let i = 0; i + 1 < at.length; i += pairs ? 2 : 1) out.push([at[i], at[i + 1]]);
-    if (closed && !pairs && at.length > 2) out.push([at[at.length - 1], at[0]]);
-    return out;
-}
-
-/** The first solid colour a stroke's layers name: what a line drawn from a geometry takes. */
-function strokeColor(stroke: readonly { readonly fill: readonly unknown[] }[]): Color | undefined {
-    for (const layer of stroke) {
-        for (const fill of layer.fill) {
-            if ((fill as { type?: string }).type === "solid") return (fill as { color: Color }).color;
-        }
-    }
-    return undefined;
-}
-
-/** A polyline through `points`, painted with `stroke` as a 3D component's lines are; a `geometry` or `material` draws it as a GPU line instead. */
+/** A polyline through `points`, or along a `geometry`, painted with `stroke` as a 3D component's lines are. A `material` takes the place of the stroke's colours. */
 export const Line3D = component3d({
     key: "line3d",
     state: {
@@ -277,18 +256,8 @@ export const Line3D = component3d({
     defaults: { stroke: { fill: "#ffffff", weight: 20 } },
     commands: { strokeTo: Paint3D.commands.strokeTo },
     render: (ctx, s) => {
-        if (s.geometry || s.material) {
-            if (!s.geometry && !s.points?.length) return;
-            const color = strokeColor(s.stroke);
-            const stroke: LineStroke3D | undefined = color === undefined ? undefined : { fill: color };
-            ctx.draw(new Graphics3D().line({
-                points: s.geometry ? undefined : s.points, geometry: s.geometry, closed: s.closed, segments: s.segments,
-                stroke, opacity: s.opacity, material: s.material,
-            }));
-            return;
-        }
-        if ((s.points?.length ?? 0) < 2) return;
-        ctx.draw(Paint3D.lines(new Graphics3D(), s.stroke, lineSegments(s.points!, s.closed, s.segments)));
+        if (!s.geometry && (s.points?.length ?? 0) < 2) return;
+        ctx.draw(Paint3D.lineOf(new Graphics3D(), s.stroke, { points: s.geometry ? undefined : s.points, geometry: s.geometry, closed: s.closed, segments: s.segments }, s));
     },
 });
 export type Line3D = NodeOf<typeof Line3D>;
@@ -411,8 +380,8 @@ export interface Lathe3DProps extends Mesh3DProps, Partial<Omit<LatheShape3D, "p
 export interface Tube3DProps extends Mesh3DProps, Partial<TubeShape3D> { }
 
 export interface Instances3DProps extends Mesh3DProps {
-    /** Per-instance placement. Its length drives the instance count. */
-    instances: readonly Transform3D[];
+    /** Per-instance placement, as a list or as flat arrays. Its length drives the instance count. */
+    instances: Instances3DInput;
     /** Per-instance tint. Needs a material that reads instance colour. */
     colors: readonly Color[] | undefined;
 }

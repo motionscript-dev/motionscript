@@ -57,7 +57,7 @@ materials that differ in values share a program, and a value that moves never ma
 | `MAPPED`, `NOISY`, `PROJECTED`, `BROKEN` | pictures beside its colour's, a noise, pictures from three sides, a hidden repeat |
 | `COATED`, `GLASSY`, `SHEENED`, `BRUSHED`, `FILMED`, `SCATTER` | each part of its light by itself |
 | `STACKED`, `RICH`, `WORN`, `MASKED` | layers on it: any, with more than a colour, on edges or on top, and under many masks or an author's |
-| `SHADOWS`, `AREA`, `REFLECTIONS`, `CUTS`, `COPIES` | what the frame and the draw do |
+| `SHADOWS`, `AREA`, `REFLECTIONS`, `CUTS`, `COPIES`, `CLUSTERED` | what the frame and the draw do |
 
 - **Blended and glass** surfaces are the same program with another blend state, or with `GLASSY`: they read the scene behind them as before.
 - **Layered** ones have the parts that any of their layers has (`MaterialDesc::has`).

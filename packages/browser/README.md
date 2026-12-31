@@ -41,6 +41,12 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   `closeUp` enlarges a part of one under a grid of its pixels, to mark points by,
   `formOfPhotos3D` finds a thing's form in them, and `wrapStage3D` lays them on the
   model.
+- **Models**: `prepareModel3D(file)` saves in a `.glb` what its large meshes are drawn
+  by (levels of detail, made in workers), so that it is ready as soon as it is loaded.
+  Call it once when a file is imported, in the page or in a module worker of your own: 2 million
+  triangles take about 3 s and 8 million about 8, and the page's own thread stands still for
+  up to a second of it. Drawing by them is
+  still off (the renderer's `docs-3d-clusters.md`).
 - **Concat**: `concatVideoSegments` joins separately encoded MP4 (or WebM)
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
   `exportVideo({ frames: { start, end } })` (or `session.export({ frames })`):
@@ -99,6 +105,9 @@ solids that are cut, joined or bent, and is only loaded by a scene with one.
 `session.export()` resolves to the MP4 bytes unless
 `encode: { download: true }` asks for a browser download; `encode: { format }`
 picks another format (`'webm'`, or `'wav'`, `'mp3'` or `'m4a'` for audio alone).
+`transparent: true` keeps what is see-through instead of putting black behind it:
+`session.export()` then writes a WebM (VP9 with an alpha channel) and
+`session.image()` a PNG with one. Each frame of such a video is read back.
 
 ## Render issues and GPU faults
 

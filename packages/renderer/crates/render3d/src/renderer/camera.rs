@@ -105,8 +105,8 @@ impl Eye {
         Eye { world: view.inverse(), view, proj, ortho, blur }
     }
 
-    /// The pixels a box can show in (x, y, width, height); `None` when it reaches behind the eye.
-    pub(super) fn area(&self, (lo, hi): (Vec3, Vec3), width: u32, height: u32) -> Option<[u32; 4]> {
+    /// The pixels a box can show in (x, y, width, height), `past` more on each side; `None` when it reaches behind the eye.
+    pub(super) fn area(&self, (lo, hi): (Vec3, Vec3), past: f32, width: u32, height: u32) -> Option<[u32; 4]> {
         let to_clip = self.proj * self.view;
         let size = Vec2::new(width as f32, height as f32);
         let (mut from, mut to) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
@@ -119,9 +119,10 @@ impl Eye {
             }
             (from, to) = (from.min(at), to.max(at));
         }
-        // Lines are a pixel wide, and rounding may take another.
-        let from = (from.floor() - 2.0).clamp(Vec2::ZERO, size);
-        let to = (to.ceil() + 2.0).clamp(from, size);
+        // One for what is a pixel wide, and one for rounding.
+        let past = past.ceil() + 2.0;
+        let from = (from.floor() - past).clamp(Vec2::ZERO, size);
+        let to = (to.ceil() + past).clamp(from, size);
         Some([from.x as u32, from.y as u32, (to.x - from.x) as u32, (to.y - from.y) as u32])
     }
 
@@ -152,17 +153,18 @@ mod tests {
     fn a_box_shows_inside_its_area() {
         let eye = eye(CameraKind::Perspective, &Sample3D::default());
         let (lo, hi) = (Vec3::new(-0.6, -0.4, -0.5), Vec3::new(0.7, 0.3, 0.6));
-        let [x, y, w, h] = eye.area((lo, hi), W, H).unwrap();
+        let [x, y, w, h] = eye.area((lo, hi), 0.0, W, H).unwrap();
         assert!(w * h < W * H / 4 && x > 0 && y > 0, "{x} {y} {w} {h}");
+        assert_eq!(eye.area((lo, hi), 9.5, W, H).unwrap(), [x - 10, y - 10, w + 20, h + 20]);
         for p in [lo, hi, Vec3::new(lo.x, hi.y, lo.z), (lo + hi) / 2.0] {
             let at = eye.proj.project_point3(eye.view.transform_point3(p));
             let at = ((at.x * 0.5 + 0.5) * W as f32, (0.5 - at.y * 0.5) * H as f32);
             assert!(at.0 > x as f32 && at.0 < (x + w) as f32 && at.1 > y as f32 && at.1 < (y + h) as f32);
         }
         let past = Vec3::new(500.0, 0.0, 0.0);
-        assert!(eye.area((lo + past, hi + past), W, H).is_none_or(|[_, _, w, h]| w * h == 0));
-        assert_eq!(eye.area((Vec3::splat(-50.0), Vec3::splat(50.0)), W, H), None);
-        assert_eq!(eye.area((lo, Vec3::splat(f32::NAN)), W, H), None);
+        assert!(eye.area((lo + past, hi + past), 0.0, W, H).is_none_or(|[_, _, w, h]| w * h == 0));
+        assert_eq!(eye.area((Vec3::splat(-50.0), Vec3::splat(50.0)), 0.0, W, H), None);
+        assert_eq!(eye.area((lo, Vec3::splat(f32::NAN)), 0.0, W, H), None);
     }
 
     /// The fullscreen passes go from a pixel back to the scene with `proj`, `offset` and `world` alone.

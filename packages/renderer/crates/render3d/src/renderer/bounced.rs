@@ -135,7 +135,7 @@ impl Tiles {
 }
 
 pub(super) const BOUNCED_WGSL: &str = concat!(include_str!("../shaders/bounced.wgsl"), include_str!("../shaders/mesh/trace.wgsl"));
-pub(super) const TILES_WGSL: &str = include_str!("../shaders/tiles.wgsl");
+pub(super) const TILES_WGSL: &str = bare!(include_str!("../shaders/tiles.wgsl"));
 
 impl BouncedPasses {
     fn new(device: &wgpu::Device) -> BouncedPasses {

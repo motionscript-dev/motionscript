@@ -61,9 +61,16 @@ fn is_mesh_part(path: &Path) -> bool {
     path.parent().is_some_and(|d| d.ends_with("shaders/mesh"))
 }
 
-/// Only valid joined (`hooks::FELT_WGSL`; `mesh/trace.wgsl`, which render3d's own tests join).
+/// Only valid joined (`hooks::FELT_WGSL`, `CLUSTERS_WGSL`, `stands`; `mesh/trace.wgsl`, which render3d's own tests join).
 fn is_joined(path: &Path) -> bool {
-    ["shaders/felt.wgsl", "shaders/bounced.wgsl", "shaders/reflected.wgsl", "shaders/bent.wgsl", "shaders/stood.wgsl"].iter().any(|p| path.ends_with(p))
+    ["felt", "cut", "clusters", "stands", "bounced", "reflected", "bent", "stood"].iter().any(|n| path.ends_with(format!("shaders/{n}.wgsl")))
+}
+
+#[test]
+fn joined_compute_modules_validate() {
+    for (name, source) in [("clusters", ms_render3d::hooks::CLUSTERS_WGSL.to_string()), ("stands", ms_render3d::hooks::stands())] {
+        validate(name, &source).unwrap();
+    }
 }
 
 fn is_effect_part(path: &Path) -> bool {
@@ -160,7 +167,8 @@ fn the_mesh_module_is_every_part_and_validates() {
     let module = ms_render3d::hooks::MESH_WGSL;
     validate("mesh", module).unwrap();
     for path in sources().iter().filter(|p| is_mesh_part(p)) {
-        assert!(module.contains(&fs::read_to_string(path).unwrap()), "{} is not in the module", path.display());
+        let (kept, len) = ms_render3d::bare::written::<65536>(&fs::read_to_string(path).unwrap());
+        assert!(module.contains(std::str::from_utf8(&kept[..len]).unwrap()), "{} is not in the module", path.display());
     }
     validate("present", ms_render3d::hooks::PRESENT_WGSL).unwrap();
     validate("felt", ms_render3d::hooks::FELT_WGSL).unwrap();

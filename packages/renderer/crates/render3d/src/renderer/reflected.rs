@@ -32,6 +32,11 @@ impl Told {
         self.has[seen as usize]
     }
 
+    /// Whether it is asked which way solid things face, and which way glass does.
+    pub(super) fn faces(&self) -> [bool; 2] {
+        [self.has(Sight::Mirrored), self.has(Sight::Glass) || self.has(Sight::Bent)]
+    }
+
     /// How many layers they take.
     pub(super) fn layers(has: [bool; 3]) -> u32 {
         2 + has.iter().filter(|h| **h).count() as u32
@@ -246,6 +251,7 @@ impl Renderer3D {
     /// Which way what rays are sent off faces, and what the first ray of each pixel meets.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn aim(&self, r: &Reflected, enc: &mut Recorder, f: &Frame, frame: &FrameU, plan: &Plan, told: Told, reach: f32, eye: &Eye, world: &wgpu::Buffer, beyond: &Beyond) -> Aimed {
+        self.cut_view(enc, f, View::Picture);
         let sent_off = |it: &Item| it.glossy && !plan.mirror.is_some_and(|m| m.shows_in(it));
         let faces = |enc: &mut Recorder, onto: &Facing, glass: bool| {
             let into: Vec<_> = onto.views.iter().map(|view| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })).collect();

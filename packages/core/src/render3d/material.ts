@@ -123,10 +123,16 @@ export interface Relief3D {
     normal?: number;
     /** How strongly {@link MaterialMaps3D.occlusion} darkens the crevices, 0–1. Default 1. */
     occlusion?: number;
-    /** How much higher {@link MaterialMaps3D.height}'s white stands than its black, in the mesh's units. It moves vertices, not pixels, so the mesh needs many. Default 0, where it moves nothing. */
+    /** How much higher {@link MaterialMaps3D.height}'s white stands than its black, in the mesh's units. Default 0, where it does nothing. */
     height?: number;
     /** The brightness of the height picture that stays where the mesh is, 0–1. Default 0.5. */
     level?: number;
+    /**
+     * What stands out by `height`. `"vertices"`, the default, moves the mesh's own, so it needs many, and its outline and its shadow
+     * show it. `"pixels"` leaves the mesh flat and finds what each pixel would see of the heights: one face is enough, and only its
+     * outline stays straight. For bricks, cobbles and bark.
+     */
+    by?: "vertices" | "pixels";
 }
 
 /**
@@ -198,7 +204,7 @@ export interface MaterialOptions3D extends MaterialCommon3D {
     brushed?: Brushed3D;
     film?: Film3D;
     mirror?: Mirror3D;
-    /** Materials that lie over this one, **topmost first**, at most 8 (`MAX_MATERIAL_LAYERS`): rust on its edges over mud toward the bottom. They are blended point by point, then lit once. */
+    /** Materials that lie over this one, **topmost first**, at most 64 (`MAX_MATERIAL_LAYERS`): rust on its edges over mud toward the bottom. They are blended point by point, then lit once. */
     layers?: readonly MaterialLayer3D[];
     /** 0–1, how solid this material is: below 1 it is seen through where no layer lies on it, and what lies on it stays. `opacity` fades both. Default 1. */
     strength?: number;
@@ -263,21 +269,21 @@ export interface PointsMaterial3D extends MaterialCommon3D {
     map?: Texture3D;
 }
 
-/** Shading for a `line`. `width` is capped at 1px by most WebGL implementations and **nothing substitutes a mesh-backed line**; draw a `tube` for a thick one. */
+/** The colour of a `line`. Its `stroke` says how thick it is; `width`, in pixels, counts where that doesn't. */
 export interface LineBasicMaterial3D extends MaterialCommon3D {
     type: "lineBasic";
     color?: Color;
     width?: number;
 }
 
-/** A dashed line. Requires computed line distances, which the renderer handles. */
+/** A dashed line, where its `stroke` has no `dash` of its own. */
 export interface LineDashedMaterial3D extends MaterialCommon3D {
     type: "lineDashed";
     color?: Color;
     width?: number;
     dashSize?: number;
     gapSize?: number;
-    /** Offset along the line — animate for a marching-ants effect. */
+    /** How many of the dashes and gaps lie in the length of one. */
     scale?: number;
 }
 

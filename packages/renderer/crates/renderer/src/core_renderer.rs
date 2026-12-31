@@ -53,6 +53,7 @@ pub(crate) struct CoreRenderer {
     surfaces_drawn: u32,
     accum: accum::Accum,
     keep: bool,
+    oversample: u32,
 }
 
 /// An offscreen frame on its way to the CPU: map `buffer`, then [`Readback::pack`].
@@ -98,6 +99,7 @@ impl CoreRenderer {
             surfaces_drawn: 0,
             accum: Default::default(),
             keep: false,
+            oversample: 1,
         }
     }
 
@@ -218,6 +220,11 @@ impl CoreRenderer {
     pub fn set_options(&mut self, linear: bool, dither: bool) {
         self.gpu.linear = linear;
         self.gpu.dither = dither;
+    }
+
+    /// How many of the frame's pixels across are averaged into one of what is written (`average3d.rs`).
+    pub fn set_oversample(&mut self, n: u32) {
+        self.oversample = n.max(1);
     }
 
     /// Whether `encode` keeps pictures between frames (`keep.rs`).
@@ -346,6 +353,7 @@ impl CoreRenderer {
         } else {
             self.last_build_ms = 0.0;
         }
+        self.gpu.place_scenes3d(self.oversample, &self.scene.paints.paints, &self.frame);
     }
 
     fn clear_color(&self) -> [f32; 4] {
@@ -519,7 +527,8 @@ impl CoreRenderer {
     ///  CPU ms, 3D map refresh ms, surfaces redrawn, surfaces, band sets built
     ///  this frame, 3D pipelines, 3D pictures held, MiB of those
     ///  packed from others, MiB of 3D targets, 3D copies, MiB of those, MiB
-    ///  of the 2D pictures kept between frames, 3D draws]
+    ///  of the 2D pictures kept between frames, 3D draws, 3D meshes drawn by
+    ///  their clusters, MiB of those]
     pub fn stats(&self) -> Vec<f64> {
         vec![
             self.last_build_ms,
@@ -551,6 +560,8 @@ impl CoreRenderer {
             self.gpu.scenes3d().map(|s| s.copy_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
             self.gpu.keep.bytes() as f64 / (1024.0 * 1024.0),
             self.gpu.scenes3d().map(|s| s.stats.draws as f64).sum(),
+            self.gpu.scenes3d().map(|s| s.stats.clustered as f64).sum(),
+            self.gpu.scenes3d().map(|s| s.cluster_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
         ]
     }
 }

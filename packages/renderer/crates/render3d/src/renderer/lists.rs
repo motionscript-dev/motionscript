@@ -30,7 +30,10 @@ pub(super) struct Standing {
 impl Standing {
     /// `locals` in `world`, each inside `own`; `boxed`: with the box around each.
     pub(super) fn new(world: Mat4, locals: &[Mat4], own: Option<Box3>, boxed: bool) -> Standing {
-        let copies: Vec<Mat4> = if locals.is_empty() { vec![world] } else { locals.iter().map(|l| world * *l).collect() };
+        Self::of(world, if locals.is_empty() { vec![world] } else { locals.iter().map(|l| world * *l).collect() }, own, boxed)
+    }
+
+    fn of(world: Mat4, copies: Vec<Mat4>, own: Option<Box3>, boxed: bool) -> Standing {
         let mut boxes = (boxed && own.is_some()).then(|| Vec::with_capacity(copies.len()));
         let mut within: Option<Box3> = None;
         let mut astray = false;
@@ -68,6 +71,7 @@ impl KeptList {
 impl Renderer3D {
     /// Takes in the lists `scene` brings, and lets go of those it no longer draws.
     pub(super) fn take_lists(&mut self, scene: &mut Scene) {
+        self.spare_lists.drain(..).for_each(|b| b.destroy());
         for (id, desc) in scene.lists.drain(..) {
             if let Some(old) = self.lists.insert(id, KeptList { desc, stands: None, buf: None }) {
                 old.destroy();
@@ -77,7 +81,7 @@ impl Renderer3D {
         self.lists.retain(|id, l| {
             let kept = live.contains(id);
             if !kept {
-                l.destroy();
+                self.spare_lists.extend(l.buf.take());
             }
             kept
         });
@@ -91,9 +95,9 @@ impl Renderer3D {
         }
         // The boxes are for telling which views see it: the shader has no use for them.
         if l.stands.as_ref().is_none_or(|s| s.world != world) {
-            l.buf.take().iter().for_each(wgpu::Buffer::destroy);
+            self.spare_lists.extend(l.buf.take());
         }
-        let s = Standing::new(world, &l.desc.copies, own, boxed);
+        let s = Standing::of(world, l.desc.places.within(world), own, boxed);
         l.stands = Some(s.clone());
         Some(s)
     }
@@ -108,7 +112,16 @@ impl Renderer3D {
         let Some(l) = self.lists.get_mut(&id) else { return };
         let (None, Some(s)) = (&l.buf, &l.stands) else { return };
         let all: Vec<InstanceU> = s.copies.iter().enumerate().map(|(k, m)| instance(k, m, l.desc.colors.get(k).copied().unwrap_or(Vec3::ONE))).collect();
-        l.buf = Some(init_buffer(&self.device, &self.queue, "r3d-list", bytemuck::cast_slice(&all), wgpu::BufferUsages::VERTEX));
+        let data: &[u8] = bytemuck::cast_slice(&all);
+        // One that moves is another list each frame, as long as the one before.
+        l.buf = Some(match self.spare_lists.iter().position(|b| b.size() == padded_size(data)) {
+            Some(i) => {
+                let b = self.spare_lists.swap_remove(i);
+                fill_buffer(&self.queue, &b, data);
+                b
+            }
+            None => init_buffer(&self.device, &self.queue, "r3d-list", data, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
+        });
     }
 
     /// The buffer the copies of a draw are in: a list's own, or the frame's.

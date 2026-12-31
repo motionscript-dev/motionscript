@@ -85,11 +85,13 @@ and each command's settled frame, labelled (--from 2s --to 6s --scale 0.2 --cols
     render: {
         takes: '[file]',
         does: `The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale);
---bitrate 70M sets the bits a second itself, in place of --quality: for fine detail that all
-moves, as grass, rain or confetti, which the usual rate blurs;
+--bitrate 70M sets the bits a second itself, in place of --quality: 12M for a smaller
+file, or more than the usual 50M at 1080p30 where everything moves, as in a field of grass;
 --samples 16 averages that many draws into each frame, more than its scenes ask for
-themselves: exact motion blur and depth of field, at 16 times the drawing (also on still)`,
-        examples: ['motionscript render --out out/final.mp4', 'motionscript render intro.json --scale 0.5 --samples 16', 'motionscript render meadow.json --bitrate 70M'],
+themselves: exact motion blur and depth of field, at 16 times the drawing (also on still);
+--transparent keeps what is see-through, in a .webm with an alpha channel (also on still: a PNG with one);
+--out out/name.png writes a picture of every frame, name-0000.png on, with no sound`,
+        examples: ['motionscript render --out out/final.mp4', 'motionscript render lower-third.json --transparent', 'motionscript render intro.json --scale 0.5 --samples 16', 'motionscript render meadow.json --bitrate 70M'],
     },
     review: {
         takes: '[file]',

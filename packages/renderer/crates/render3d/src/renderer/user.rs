@@ -85,9 +85,18 @@ pub(super) struct VertexShape {
     pub within: bool,
     /// Its copies are a set's (`copies.rs`), not the frame's.
     pub copies: bool,
+    /// Its vertices come by its clusters (`clusters.rs`), from no vertex buffer.
+    pub clustered: bool,
 }
 
-pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false, within: false, copies: false };
+impl VertexShape {
+    /// Of its clusters, where `is` so. It has no vertex buffers then, whose strides would be another pipeline's.
+    pub(super) fn by_clusters(self, is: bool) -> VertexShape {
+        VertexShape { clustered: is, laid: self.laid && !is, within: self.within && !is, ..self }
+    }
+}
+
+pub(super) const MESH_SHAPE: VertexShape = VertexShape { shared_instance: false, gpu: None, laid: false, within: false, copies: false, clustered: false };
 
 /// What a program keeps a pipeline under.
 pub(super) fn key_of(key: impl Hash) -> u64 {
@@ -102,17 +111,17 @@ impl Shared3D {
     }
 
     pub(super) fn make_user_shadow(&self, program: &Program3D, shape: VertexShape) -> Recipe {
-        let layout = self.user_pipe_layout(program, OWN_SLOTS);
+        let (layout, entry) = if shape.clustered { (self.clustered_layout(Some(program), OWN_SLOTS), "ms_vs_shadow_clusters") } else { (self.user_pipe_layout(program, OWN_SLOTS), "ms_vs_shadow") };
         let layouts = vertex_layouts(shape);
         let told = Switches::place(shape).told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let module = program.module(&told, &["ms_vs_shadow"]);
+        let module = program.module(&told, &[entry]);
         Recipe {
             label: "user-shadow",
             layout,
             module,
-            entry: "ms_vs_shadow".into(),
-            buffers: layouts.to_vec(),
+            entry: entry.into(),
+            buffers: if shape.clustered { Vec::new() } else { layouts.to_vec() },
             primitive: Default::default(),
             depth_stencil: Some(pipelines::shadow_depth()),
             samples: 1,
@@ -412,7 +421,7 @@ impl Renderer3D {
         };
         let n = ibuf.as_ref().map_or(count, |(_, n, _)| *n);
         let mesh = GpuMesh { vertices: vbuf, indices: ibuf.map(|b| b.0), indirect: indirect.and_then(|i| self.gpu.buffer(i)).map(|b| b.0), colored: false };
-        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)), laid: false, within: false, copies: false }, n))
+        Some((mesh, VertexShape { shared_instance: false, gpu: Some((stride, position, normal, uv)), laid: false, within: false, copies: false, clustered: false }, n))
     }
 }
 

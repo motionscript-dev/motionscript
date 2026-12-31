@@ -16,7 +16,7 @@ use std::time::Instant;
 use crate::native::NativeRenderer;
 
 pub const MAGIC: u32 = 0x3158_534d; // "MSX1"
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 pub mod op {
     /// out w, out h, fps × 1000, total frames, bits per second, codec (0 avc, 1 hevc, 2 av1), flags
@@ -62,6 +62,7 @@ pub mod op {
     pub const ACCUM_CLEAR: u32 = 24;
     /// scene, active, then f32 bits: jitter x, y (texels), lens x, y, light x, y
     pub const SCENE3D_SAMPLE: u32 = 25;
+    pub const OVERSAMPLE: u32 = 26;
 }
 
 pub struct Record {
@@ -272,6 +273,10 @@ impl Replay {
                 rec.need(2)?;
                 r.set_options(rec.u32(0) != 0, rec.u32(1) != 0);
             }
+            op::OVERSAMPLE => {
+                rec.need(1)?;
+                r.set_oversample(rec.u32(0));
+            }
             op::RESIZE => {
                 rec.need(2)?;
                 r.resize(rec.u32(0), rec.u32(1));
@@ -359,7 +364,7 @@ mod tests {
     fn refuses_another_stream_or_version() {
         let mut bytes = stream(&[]);
         bytes[4] = 2;
-        assert!(Reader::new(bytes.as_slice()).err().unwrap().contains("reads 3"));
+        assert!(Reader::new(bytes.as_slice()).err().unwrap().contains("reads 4"));
         bytes[0] = 0;
         assert!(Reader::new(bytes.as_slice()).err().unwrap().contains("bad magic"));
     }
@@ -389,6 +394,7 @@ mod tests {
             ("AUDIO", op::AUDIO), ("END", op::END), ("INVALIDATE", op::INVALIDATE), ("CREATE", op::CREATE),
             ("SCENE3D_ENV", op::SCENE3D_ENV), ("ACCUM_BEGIN", op::ACCUM_BEGIN), ("ACCUM_ADD", op::ACCUM_ADD),
             ("ACCUM_END", op::ACCUM_END), ("ACCUM_CLEAR", op::ACCUM_CLEAR), ("SCENE3D_SAMPLE", op::SCENE3D_SAMPLE),
+            ("OVERSAMPLE", op::OVERSAMPLE),
         ];
         let theirs: Vec<(&str, u32)> = table
             .split(|c: char| c == ',' || c == '{')

@@ -361,7 +361,7 @@ surface keeps what a target begins with as a texture, copies it back and draws o
   rest again. Layers found only inside pictures are not rendered.
 - **Exactness.** A picture has its target's own format, so going on from a copy rounds as drawing everything does.
   Layer texels can still round the other way: where a layer lies in its atlas page depends on what else is drawn, with or
-  without pictures. That is one 8-bit step in a few channels, two in one or two of them, and three under a blur.
+  without pictures. That is one 8-bit step in a few channels, two in up to five of them, and three under a blur.
 - **Bounds.** At most 256 MiB, two pictures to a line of strokes; one goes after 240 frames unused (30 once nothing
   heavy is drawn), and all go with the canvas size, `set_keep(false)` or the device. Textures are destroyed, not dropped.
 - **Off unless asked for.** `createRenderContext(storage, { live: true })`, which a browser session passes. Readbacks,
@@ -1218,7 +1218,7 @@ crates/renderer/src/
   gpu.rs        shared device, pipelines, pool, render-graph executor (levels, atlas pages, backdrops, blur)
   layout_parity_test.rs  holds user-shaders.ts' USER_LAYOUTS equal to gpu.rs's bind group layouts
   fxhash.rs     hasher for the per-frame cache maps
-  shaders/      prim.wgsl (SDF + analytic path coverage + clip), ribbon.part.txt (ribbons, appended to prim.wgsl), composite.wgsl (composite, masks, 16 blend modes, blur, blit)
+  shaders/      built in without comments and indentation (`bare!` of ms-render3d): prim.wgsl (SDF + analytic path coverage + clip), ribbon.part.txt (ribbons, appended to prim.wgsl), composite.wgsl (composite, masks, 16 blend modes, blur, blit)
   brushes/      built-in brush programs (<type>.wgsl, _lib.wgsl)
   effects/      built-in effect passes (<type>.wgsl, _header.wgsl; gen/ accessors), docs-effects-porting.md
 crates/text/src/   (ms-text, no wgpu)

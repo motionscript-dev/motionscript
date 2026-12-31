@@ -5,7 +5,7 @@ import type { Type } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { hasSource, shaderOptions, type StageShader3D } from "@/components/modules/shader3d";
 import { optionalColor, optionalNumber } from "@/components/modules/three-entries";
-import { shaderSource3D } from "@/render3d/shader";
+import { readsMotion3D, shaderSource3D } from "@/render3d/shader";
 import type { PostEffect3D } from "@/render3d/scene-settings";
 import { fitting3D } from "@/render3d/fits3d";
 import { STAGE_FIELD_FITS, STAGE_POST_FIELDS, STAGE_POST_TYPES } from "./stage-kinds3d";
@@ -74,6 +74,7 @@ function lerpPost(from: PostEntryValue3D, to: PostEntryValue3D, t: number): Post
 /** A wrong value of a pass is its default, and what is no pass is left out. */
 function resolvePost(post: PostEntryValue3D): PostEntryValue3D {
     const passes = postList(post).filter((pass) => typeof pass === "object" && pass !== null).map((pass) => fitting3D(STAGE_FIELD_FITS, pass));
+    readsMotion3D(passes);
     return Array.isArray(post) ? passes : passes[0];
 }
 

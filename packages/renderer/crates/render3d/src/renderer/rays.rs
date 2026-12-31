@@ -150,7 +150,7 @@ fn glass_of(u: &DrawU, closed: bool) -> Option<V4> {
 impl Item {
     /// Whether rays meet it.
     pub(super) fn met(&self) -> bool {
-        self.solid && !self.faces_eye && self.mesh.is_none() && self.field.is_none() && self.placed.is_some() && !self.pipe.lines && self.pipe.shape.gpu.is_none()
+        self.solid && !self.faces_eye && (self.mesh.is_none() || self.thickened) && self.field.is_none() && self.placed.is_some() && !self.pipe.lines && self.pipe.shape.gpu.is_none()
     }
 
     /// Whether they see it, where light goes through it. One that only darkens what is behind it they don't.
@@ -204,20 +204,24 @@ impl Renderer3D {
             let key = (it.geom, it.range);
             let mesh = world.meshes.entry(key).or_insert_with(|| {
                 fresh.push(key);
-                let desc = match &d.geometry {
-                    GeometryDesc::Ref(id) => self.defs.get(id).unwrap_or(&d.geometry),
-                    own => own,
+                let build = |desc: &GeometryDesc, triangles| {
+                    let def = if let GeometryDesc::Ref(id) = desc { self.defs.get(id) } else { None };
+                    Self::build_mesh(def.unwrap_or(desc), triangles)
                 };
-                let mesh = Self::build_mesh(desc, true);
+                let mesh = match &d.geometry {
+                    GeometryDesc::Line { source, line } => line.mesh(&build(source, false)),
+                    own => build(own, true),
+                };
                 RayMesh::new(&if d.pushed() { mesh.pushed() } else { mesh }, it.range)
             });
             mesh.used = self.frame_no;
-            let culled = match (it.pipe.cull, self.geoms[&it.geom].closed && !through) {
+            let closed = self.geoms[&it.geom].closed.unwrap_or(false);
+            let culled = match (it.pipe.cull, closed && !through) {
                 (cull, false) => [0, NO_BACK, NO_FRONT][cull as usize],
                 (_, true) => CLOSED,
             };
             let u = &draws.uniforms[it.uniform as usize];
-            let glass = glass_of(u, through && self.geoms[&it.geom].closed && it.pipe.glassy);
+            let glass = glass_of(u, through && closed && it.pipe.glassy);
             let culled = culled | if glass.is_some() { BENDS } else { 0 } | if through && u.unit[3] == 0.0 { FLAT } else { 0 };
             let from = copies.len();
             let mut which = Vec::with_capacity(placed[at].instances.len());

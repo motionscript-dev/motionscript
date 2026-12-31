@@ -11,6 +11,8 @@ mod layout_parity_test;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod accum;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod average3d;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod bc7;
 #[cfg_attr(not(any(target_arch = "wasm32", feature = "native")), allow(dead_code))]
 mod checked;
@@ -42,7 +44,7 @@ pub mod user_shader3d;
 /// Built-in effects (`src/effects/*.wgsl`) and the header each is compiled with.
 pub mod effects {
     include!(concat!(env!("OUT_DIR"), "/effects_gen.rs"));
-    pub const HEADER: &str = include_str!("effects/_header.wgsl");
+    pub const HEADER: &str = ms_render3d::bare!(include_str!("effects/_header.wgsl"));
     /// Floats an effect pass takes (`EffectU.p`).
     pub const PARAMS: usize = 64;
 
@@ -60,13 +62,13 @@ pub mod effects {
 
 /// The brushes the renderer draws itself, as brush programs.
 pub mod brushes {
-    const LIB: &str = include_str!("brushes/_lib.wgsl");
+    const LIB: &str = ms_render3d::bare!(include_str!("brushes/_lib.wgsl"));
     const BODIES: &[(&str, &str)] = &[
-        ("stamp", include_str!("brushes/stamp.wgsl")),
-        ("bristle", include_str!("brushes/bristle.wgsl")),
-        ("wash", include_str!("brushes/wash.wgsl")),
-        ("stretch", include_str!("brushes/stretch.wgsl")),
-        ("pattern", include_str!("brushes/pattern.wgsl")),
+        ("stamp", ms_render3d::bare!(include_str!("brushes/stamp.wgsl"))),
+        ("bristle", ms_render3d::bare!(include_str!("brushes/bristle.wgsl"))),
+        ("wash", ms_render3d::bare!(include_str!("brushes/wash.wgsl"))),
+        ("stretch", ms_render3d::bare!(include_str!("brushes/stretch.wgsl"))),
+        ("pattern", ms_render3d::bare!(include_str!("brushes/pattern.wgsl"))),
     ];
 
     pub fn names() -> impl Iterator<Item = &'static str> {
@@ -121,6 +123,44 @@ mod api {
     #[wasm_bindgen]
     pub fn set_panic_listener(listener: Option<js_sys::Function>) {
         PANIC_LISTENER.with(|l| *l.borrow_mut() = listener);
+    }
+
+    /// A mesh for the cluster builder, copied out list by list.
+    #[wasm_bindgen]
+    pub struct WantedClusters3D(ms_render3d::WantedClusters);
+
+    #[wasm_bindgen]
+    impl WantedClusters3D {
+        /// What `put_clusters3d` knows it by, the same for the same mesh.
+        pub fn key(&self) -> String {
+            format!("{:016x}", self.0.key)
+        }
+        pub fn positions(&self) -> js_sys::Float32Array {
+            js_sys::Float32Array::from(self.0.mesh.positions.as_flattened())
+        }
+        pub fn normals(&self) -> js_sys::Float32Array {
+            js_sys::Float32Array::from(self.0.mesh.normals.as_flattened())
+        }
+        pub fn uvs(&self) -> js_sys::Float32Array {
+            js_sys::Float32Array::from(self.0.mesh.uvs.as_flattened())
+        }
+        pub fn colors(&self) -> js_sys::Float32Array {
+            js_sys::Float32Array::from(self.0.mesh.colors.as_deref().unwrap_or(&[]).as_flattened())
+        }
+        /// Whether it is one part of a mesh.
+        pub fn part(&self) -> bool {
+            self.0.part()
+        }
+        pub fn indices(&self) -> js_sys::Uint32Array {
+            js_sys::Uint32Array::from(self.0.mesh.indices.as_deref().unwrap_or(&[]))
+        }
+    }
+
+    /// What the clusters of a model file's mesh are made of, for keeping them in the file; `words` as the scene stream has a buffer
+    /// geometry. Nothing for one that is always drawn whole.
+    #[wasm_bindgen]
+    pub fn mesh_for_clusters3d(words: &[u32]) -> Option<WantedClusters3D> {
+        ms_render3d::WantedClusters::of(words).map(WantedClusters3D)
     }
 
     /// See `paths::merged_rings`.
@@ -297,6 +337,29 @@ mod api {
             self.core.gpu.lacking3d()
         }
 
+        /// Whether what is drawn from now on is an export's: its frames wait for clusters where a preview draws a mesh whole.
+        pub fn set_exact3d(&mut self, exact: bool) {
+            self.core.gpu.set_exact3d(exact);
+        }
+
+        /// A mesh whose clusters are to be made away from the page, and given with `put_clusters3d`. Each is told once.
+        pub fn wanted_clusters3d(&mut self) -> Option<WantedClusters3D> {
+            self.core.gpu.wanted_clusters3d().map(WantedClusters3D)
+        }
+
+        /// Whether the scene last prepared waits for some.
+        pub fn awaits_clusters3d(&self) -> bool {
+            self.core.gpu.awaits_clusters3d()
+        }
+
+        /// The clusters of the mesh `key`; nothing where they can't be had, and it is drawn whole.
+        pub fn put_clusters3d(&mut self, key: &str, list: Option<js_sys::Uint32Array>) {
+            let Ok(key) = u64::from_str_radix(key, 16) else { return };
+            let mut part = |r: std::ops::Range<usize>| list.as_ref().unwrap().subarray(r.start as u32, r.end as u32).to_vec();
+            let len = list.as_ref().map(|l| l.length() as usize);
+            self.core.gpu.put_clusters3d(key, len.map(|n| (n, &mut part as _)));
+        }
+
         pub fn scene3d_skipped(&self, id: u32) -> Vec<String> {
             self.core.scene3d_skipped(id)
         }
@@ -319,6 +382,11 @@ mod api {
 
         pub fn set_options(&mut self, linear: bool, dither: bool) {
             self.core.set_options(linear, dither);
+        }
+
+        /// How many of the frame's pixels across are averaged into one of what is written: 3D pictures are averaged as light for it.
+        pub fn set_oversample(&mut self, n: u32) {
+            self.core.set_oversample(n);
         }
 
         /// Whether `render` keeps what stays the same from one frame to the next (`keep.rs`). Off by default; a

@@ -21,6 +21,8 @@ export interface ReactiveHost extends PropHost {
 export function registerProp<Int>(host: ReactiveHost, field: string, options?: PropOptions<any, Int>): void {
     const slot = new PropSlot<Int>(undefined as unknown as Int, host, field);
     const cells = ensureCells(host);
+    slot._cells = cells;
+    cells.writes++;
     cells.slots.set(field, slot);
     cells.list[cells.layout.place(field)] = slot;
     if (options?.tween) {

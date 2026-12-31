@@ -43,6 +43,8 @@ pub struct Options {
     /// An ffmpeg encoder by name, else the best that opens (`encode::detect`).
     pub encoder: Option<String>,
     pub prefer_software: bool,
+    /// Keep what is see-through: VP9 in WebM, by the CPU (no GPU encodes alpha).
+    pub transparent: bool,
     /// NVENC encoders taking GOPs in turn (`None`: two on the GPU-memory route, one through ffmpeg).
     pub lanes: Option<usize>,
     /// Allow NVENC from GPU memory where the renderer is on an NVIDIA GPU under Vulkan.
@@ -66,7 +68,7 @@ enum Route {
 pub struct VideoExport {
     _target: wgpu::Texture,
     target_view: wgpu::TextureView,
-    convert: convert::Nv12,
+    convert: convert::Converter,
     route: Route,
     ffmpeg: PathBuf,
     container: Container,
@@ -83,6 +85,9 @@ impl VideoExport {
         if ss == 0 || rw != o.width * ss || rh != o.height * ss || o.height % 2 != 0 {
             return Err(format!("video export: the renderer is {rw}x{rh}, not an even {}x{} times a whole factor", o.width, o.height));
         }
+        if o.transparent && (o.codec != Codec::Vp9 || o.container != Container::Webm) {
+            return Err("a see-through video is VP9 in WebM".into());
+        }
         let device = r.device();
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("export-target"),
@@ -96,7 +101,7 @@ impl VideoExport {
         });
         let target_view = target.create_view(&Default::default());
         let video = with_suffix(&o.out, &format!("video.{}", o.container.extension()));
-        let wide = o.width.next_multiple_of(4);
+        let wide = o.width.next_multiple_of(if o.transparent { 8 } else { 4 });
         let mut settings = Settings {
             ffmpeg: o.ffmpeg.clone(),
             encoder: String::new(),
@@ -105,6 +110,7 @@ impl VideoExport {
             width: o.width,
             height: o.height,
             pitch: wide,
+            transparent: o.transparent,
             fps_milli: o.fps_milli,
             bitrate: o.bitrate,
             gop: o.gop.max(1),
@@ -117,7 +123,7 @@ impl VideoExport {
             let nvenc_wanted = o.encoder.as_deref().is_none_or(|e| Family::of(e) == Family::Nvenc);
             if o.direct && nvenc_wanted && !o.prefer_software && o.container == Container::Mp4 && matches!(o.codec, Codec::Avc | Codec::Hevc) && r.adapter_vendor() == 0x10de {
                 let pitch = o.width.next_multiple_of(nvenc::PITCH_ALIGN);
-                let convert = convert::Nv12::new(device, &target_view, wide, o.height, ss, pitch);
+                let convert = convert::Converter::new(device, &target_view, wide, o.height, ss, pitch, false);
                 let lanes = o.lanes.unwrap_or(2);
                 // GeForce cards with two NVENC engines run two sessions side by side; others take one.
                 let started = nvenc::Direct::start(device, &settings, o.codec, convert.frame_bytes, pitch, lanes).or_else(|e| {
@@ -135,10 +141,10 @@ impl VideoExport {
 
         let encoder_name = match o.encoder {
             Some(name) => name,
-            None => encode::detect(&o.ffmpeg, r.adapter_vendor(), o.codec, o.prefer_software)?,
+            None => encode::detect(&o.ffmpeg, r.adapter_vendor(), o.codec, o.prefer_software || o.transparent)?,
         };
         settings.encoder = encoder_name.clone();
-        let convert = convert::Nv12::new(device, &target_view, wide, o.height, ss, wide);
+        let convert = convert::Converter::new(device, &target_view, wide, o.height, ss, wide, o.transparent);
         let slots = readback::Slots::new(device, convert.frame_bytes, (SLOT_BYTES / convert.frame_bytes).clamp(4, 64) as usize);
         // Pipe lanes split GOPs by NVENC's access unit delimiters, so only NVENC's H.264 and HEVC take them.
         let lanes = o.lanes.unwrap_or(1);

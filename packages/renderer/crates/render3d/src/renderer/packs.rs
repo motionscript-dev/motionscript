@@ -307,8 +307,8 @@ impl Shared3D {
                 })
             };
             PackPasses {
-                pack: pipeline(include_str!("../shaders/packs.wgsl"), &layout, "vs_pack", "fs_pack"),
-                mip: pipeline(include_str!("../shaders/mip.wgsl"), &self.mip_layout, "vs", "fs"),
+                pack: pipeline(bare!(include_str!("../shaders/packs.wgsl")), &layout, "vs_pack", "fs_pack"),
+                mip: pipeline(bare!(include_str!("../shaders/mip.wgsl")), &self.mip_layout, "vs", "fs"),
                 layout,
             }
         })

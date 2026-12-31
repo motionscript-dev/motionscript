@@ -19,11 +19,11 @@ impl Renderer3D {
     /// The lit scene on its canvas: through air and the effects in document order where it has any, then the tone curve.
     /// `area`: all the scene drew into, where that is known.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, ghosts: Option<&wgpu::TextureView>, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D, lights: &Uses) {
+    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, ghosts: Option<&wgpu::TextureView>, scene: &Scene, f: &Frame, plan: &Plan, moves: Option<&Motion>, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D, lights: &Uses) {
         let t = self.target.as_ref().unwrap();
         let marks = t.marks.as_ref().filter(|_| plan.marks);
         let toned = scene.settings.toned.as_ref().and_then(|s| Some((s, programs.get(&s.program)?)));
-        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [frame.tone, frame.fog], area };
+        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [frame.tone, frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
             return self.present(enc, target, Shows::Samples, &present, toned, frame.viewport);
         };
@@ -37,6 +37,10 @@ impl Renderer3D {
             }
             _ => &self.shared.far,
         };
+        let asked = self.asked.as_ref().filter(|_| plan.told || plan.moves);
+        if let Some(asked) = asked {
+            self.draw_asked(enc, f, asked, plan, moves, distance);
+        }
         // A shader over the picture reads it where the opaque scene would be.
         self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], wide: [-1.0, 0.0, 1.0, 1.0], reflections: [plan.blur.map_or(0.0, |b| b.focus), 0.0, 0.0, 0.0], ..*frame }));
         let mut cur = 0;
@@ -56,7 +60,7 @@ impl Renderer3D {
             let (buf, at, uses) = self.full_uniforms(program, shader, lights, engine_bytes(&engine));
             let Some(group) = self.user_group(program, &uses, &buf, ENGINE_SIZE, &self.no_order) else { return };
             let Some(pipeline) = self.user_pipe(program, Stage::Post) else { return };
-            let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, &self.shared.no_layers);
+            let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, asked.map_or(&self.shared.no_layers, |a| &a.view));
             for (k, tile) in enc.tiles().into_iter().enumerate() {
                 enc.next();
                 let mut pass = enc.over(label, &p.views[1 - *cur], k > 0);
@@ -92,7 +96,7 @@ impl Renderer3D {
             }
         }
         if let Some(motion) = plan.motion {
-            self.draw_motion(enc, f, motion, frame, distance, &p.views[cur], &p.views[1 - cur]);
+            self.draw_motion(enc, f, motion, distance, &p.views[cur], &p.views[1 - cur]);
             cur = 1 - cur;
         }
         for post in &scene.settings.post {

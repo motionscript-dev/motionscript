@@ -42,6 +42,8 @@ pub struct VideoExportOptions {
     /// An ffmpeg encoder by name; else the best that opens on this GPU, hardware first unless `prefer_software`.
     pub encoder: Option<String>,
     pub prefer_software: Option<bool>,
+    /// Keep what is see-through: `vp9` in `webm` only.
+    pub transparent: Option<bool>,
     /// NVENC encoders taking GOPs in turn: two by default on the GPU-memory route, one through ffmpeg.
     pub lanes: Option<u32>,
     /// Allow NVENC to encode frames where they lie in GPU memory (NVIDIA under Vulkan, Windows and Linux); default true.
@@ -102,6 +104,13 @@ impl Renderer {
     #[napi]
     pub fn release_device() {
         ms_renderer::native::release_device();
+    }
+
+    /// Clusters that came with a model file, by the key of the mesh they are of, or that they are gone with it.
+    #[napi(js_name = "keepClusters3D")]
+    pub fn keep_clusters3d(&mut self, key: String, list: Option<Uint32Array>) -> Result<()> {
+        self.r_mut()?.keep_clusters3d(&key, list.map(|l| std::rc::Rc::new(l) as _));
+        Ok(())
     }
 
     #[napi]
@@ -253,6 +262,12 @@ impl Renderer {
         Ok(())
     }
 
+    #[napi]
+    pub fn set_oversample(&mut self, n: u32) -> Result<()> {
+        self.r_mut()?.set_oversample(n);
+        Ok(())
+    }
+
     /// Validates and adds user program `id`; the report `validateShader` returns, as JSON.
     #[napi]
     pub fn shader_add(&mut self, id: u32, kind: u32, source: String) -> Result<String> {
@@ -321,6 +336,7 @@ impl Renderer {
             ffmpeg: PathBuf::from(options.ffmpeg),
             encoder: options.encoder,
             prefer_software: options.prefer_software.unwrap_or(false),
+            transparent: options.transparent.unwrap_or(false),
             lanes: options.lanes.map(|n| n.max(1) as usize),
             direct: options.direct.unwrap_or(true),
             out: PathBuf::from(options.out),
@@ -647,4 +663,18 @@ pub fn resize_image(rgba: &[u8], from_width: u32, from_height: u32, width: u32, 
     let src = rgba_image(rgba, from_width, from_height)?;
     let out = image::imageops::resize(&src, width.max(1), height.max(1), image::imageops::FilterType::Lanczos3);
     Ok(Pixels { width: out.width(), height: out.height(), data: out.into_raw().into() })
+}
+
+/// What a model file keeps of one large mesh.
+#[napi(object)]
+pub struct MeshClusters {
+    pub key: String,
+    pub list: Uint32Array,
+}
+
+/// The clusters of a buffer geometry as the scene stream has it; nothing for one that is always drawn whole.
+#[napi(js_name = "meshClusters3D")]
+pub fn mesh_clusters3d(words: &[u32]) -> Option<MeshClusters> {
+    let of = ms_render3d::WantedClusters::of(words)?;
+    Some(MeshClusters { key: format!("{:016x}", of.key), list: Uint32Array::new(of.build()) })
 }

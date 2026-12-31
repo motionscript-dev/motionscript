@@ -169,7 +169,7 @@ By convention `g` is a `Graphics2D` and `g3` is a `Graphics3D`. A scene routinel
 
 Every angle in the 3D API (Euler rotations, camera orbit and field of view, a sun's place and width, spot cone angles, sweep arcs, texture rotation) is in degrees, matching 2D `rotation`. You never write `Math.PI`.
 
-A line `weight` above `1` is ignored by most WebGL implementations, with nothing substituted for it; draw a `Tube3D`.
+A line's `weight` is in pixels, or in metres with `weightUnit: 'm'`: see [Lines](./objects#lines).
 
 ## What is cheap to animate
 

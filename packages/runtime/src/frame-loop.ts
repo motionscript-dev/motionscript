@@ -63,7 +63,7 @@ export class NoopAudioSink extends AudioSink {
 }
 
 /** The context the frame loop draws into: any backend's, the browser's WASM one or a server's native one. */
-export type FrameRenderContext = CanvasRenderContext2D & { pixelRatio: number };
+export type FrameRenderContext = CanvasRenderContext2D & { pixelRatio: number; oversample: number };
 
 /** What the frame loop draws with: any backend's context and adapter (the loop uses only core's base members). */
 interface RenderHarness {
@@ -277,6 +277,7 @@ export async function renderTimeline<TAudio>(
     signal?.throwIfAborted();
 
     renderContext.pixelRatio = scale;
+    renderContext.oversample = Math.max(1, Math.round(scale / (params.outputScale ?? scale)));
     const plan = framePlan(params, scale);
     const { store, precomper, stateEvaluator, measurer, fps, viewport, loads } = prepare(params);
     const restorePolicy = exactDecodes(storageAdapter);
@@ -349,6 +350,7 @@ export async function renderTimeline<TAudio>(
         onProgress?.(1);
         return bytes;
     } finally {
+        renderContext.oversample = 1;
         restorePolicy();
         stateEvaluator.dispose();
         store.dispose();

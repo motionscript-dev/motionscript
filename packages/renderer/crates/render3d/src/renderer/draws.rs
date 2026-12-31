@@ -65,8 +65,16 @@ pub(super) struct Item {
     pub(super) through: bool,
     /// Something an outline goes around.
     pub(super) solid: bool,
+    /// `mesh` is its own but for what would be thinner than a pixel.
+    pub(super) thickened: bool,
     /// It turns to whoever looks.
     pub(super) faces_eye: bool,
+    /// Each of its triangles is lit as a facet.
+    pub(super) flat: bool,
+    /// How far its shader moves a vertex at most, in the mesh's own units; infinite where nothing says.
+    pub(super) reach: f32,
+    /// A line whose width is in pixels.
+    pub(super) line: bool,
 }
 
 pub(super) struct ShadowCaster {
@@ -82,6 +90,8 @@ pub(super) struct ShadowCaster {
     /// A built-in material whose heights move it, or that is cut out: its draw uniform and maps, and whether it is cut out.
     pub(super) dressed: Option<(u32, MapKey, bool)>,
     pub(super) shape: VertexShape,
+    /// How far its shader or its heights move a vertex at most, as an [`Item`]'s.
+    pub(super) reach: f32,
     pub(super) field: Option<usize>,
     pub(super) list: Option<u32>,
     pub(super) indirect: Option<wgpu::Buffer>,
@@ -305,10 +315,8 @@ impl Renderer3D {
         for (i, d) in scene.draws.iter().enumerate() {
             let mode = match d.kind {
                 DrawKind::Points => Mode::Points,
-                DrawKind::Line(0) => Mode::LineStrip,
-                DrawKind::Line(1) => Mode::LineSegments,
-                DrawKind::Line(_) => Mode::LineLoop,
-                DrawKind::Sprite | DrawKind::Particles | DrawKind::Volume => Mode::Tri,
+                DrawKind::Line if !matches!(d.geometry, GeometryDesc::Line { .. }) => Mode::LineSegments,
+                DrawKind::Line | DrawKind::Sprite | DrawKind::Particles | DrawKind::Volume => Mode::Tri,
                 DrawKind::Mesh => {
                     if d.materials.first().is_some_and(|m| m.wireframe) {
                         Mode::Wire
@@ -336,7 +344,7 @@ impl Renderer3D {
             }
             // An author's is in the mesh's own units, a height in metres.
             let reach = d.materials.iter().map(|m| if m.surface.is_some() { Vec3::splat(m.reach()) } else { m.reach() / d.unit }).fold(Vec3::ZERO, Vec3::max);
-            let sure = matches!(d.kind, DrawKind::Mesh | DrawKind::Line(_)) && d.deform.is_none() && d.indirect.is_none() && self.geoms[&geom].bounds.is_some()
+            let sure = matches!(d.kind, DrawKind::Mesh | DrawKind::Line) && d.deform.is_none() && d.indirect.is_none() && self.geoms[&geom].bounds.is_some()
                 && d.materials.iter().all(|m| m.surface.is_none() && m.reach() == 0.0);
             certain &= sure;
             let moved = d.deform.as_ref().and_then(|p| p.bounds);
@@ -382,7 +390,7 @@ impl Renderer3D {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn collect<'a>(&mut self, encoder: &mut Recorder, scene: &'a Scene, programs: &Programs3D, placed: &[Placed], eye: &Eye, lighting: &Lighting, lights: &'a Uses, background: bool, stats: &mut Stats) -> Draws<'a> {
+    pub(super) fn collect<'a>(&mut self, encoder: &mut Recorder, scene: &'a Scene, programs: &Programs3D, placed: &[Placed], eye: &Eye, canvas: Canvas, lighting: &Lighting, lights: &'a Uses, background: bool, stats: &mut Stats) -> Draws<'a> {
         let mut instances: Vec<InstanceU> = Vec::new();
         let mut uniforms: Vec<DrawU> = Vec::new();
         let mut opaque: Vec<Item> = Vec::new();
@@ -435,14 +443,28 @@ impl Renderer3D {
                 closed: false,
                 through: false,
                 solid: false,
+                thickened: false,
                 faces_eye: false,
+                flat: false,
+                reach: 0.0,
+                line: false,
             });
         }
 
         scene.draws.iter().filter_map(|d| d.list).for_each(|id| self.upload_list(id));
         let mut models: HashMap<u32, u32> = HashMap::new();
+        // Each material's number, its layers' after it.
+        let mut numbers: (u32, HashMap<u64, u32>) = (1, HashMap::new());
+        // Only the wide view asks (`Plan::wide`), and rays.
+        let closes = scene.settings.indirect.is_some() || lighting.panels || scene.lights.iter().any(|l| l.kind == LightKind::Area) || scene.settings.mirrored_by_rays().is_some() || user::sends_rays(scene, programs);
         for (at, r) in placed.iter().enumerate() {
             let d = &scene.draws[r.draw];
+            if d.unseen && (d.cast_shadow == Casts::No || lighting.layers.is_empty()) {
+                continue;
+            }
+            if closes {
+                self.closes(r.geom, &d.geometry);
+            }
             let g = &self.geoms[&r.geom];
             let list = d.list.filter(|id| self.lists.contains_key(id));
             let first = if list.is_some() { 0 } else { instances.len() as u32 };
@@ -454,12 +476,13 @@ impl Renderer3D {
             }
             let n_inst = r.instances.len() as u32;
             stats.instances += n_inst;
-            let center = if d.gathered() { r.instances[0] } else { d.world }.transform_point3(r.own.filter(|_| d.copies.is_some()).map_or(g.sphere.0, |(lo, hi)| (lo + hi) * 0.5));
+            let center = if d.gathered() { r.instances[0] } else { d.world }.transform_point3(r.own.filter(|_| d.copies.is_some()).map_or(g.middle, |(lo, hi)| (lo + hi) * 0.5));
             let clip = eye.proj * eye.view * center.extend(1.0);
             // Standard-Z NDC depth (reversed flipped back), the key three sorts by.
             let z = if clip.w != 0.0 { 1.0 - clip.z / clip.w } else { 0.0 };
             let cw = Mat3::from_mat4(d.world).determinant() < 0.0;
-            let lines = matches!(d.kind, DrawKind::Line(_)) || d.materials.first().is_some_and(|m| m.wireframe);
+            let band = if let GeometryDesc::Line { line, .. } = &d.geometry && d.kind == DrawKind::Line { Some(line) } else { None };
+            let lines = d.kind == DrawKind::Line && band.is_none() || d.materials.first().is_some_and(|m| m.wireframe);
 
             // A mesh a GPU program fills, or copies of one it places.
             let mut shape = MESH_SHAPE;
@@ -471,6 +494,24 @@ impl Renderer3D {
                 mesh_count = if *count > 0 { *count } else { n };
                 mesh = Some(meshes.len());
                 meshes.push(m);
+            }
+            if let Some(line) = band {
+                let Some(world) = bands::whole(d.world) else { continue };
+                instances[first as usize] = instance(0, &world, Vec3::ONE);
+                let Some(vertices) = self.band(encoder, r.geom, line, world, eye, canvas, d.order) else { continue };
+                let g = &self.geoms[&r.geom];
+                mesh_count = g.count;
+                mesh = Some(meshes.len());
+                meshes.push(GpuMesh { vertices, indices: Some(g.ibuf.clone()), indirect: None, colored: true });
+            }
+            // Its shadow is as thin as it is: one is kept while the camera moves.
+            let mut seen = None;
+            if let GeometryDesc::Line { line, .. } = &d.geometry
+                && band.is_none()
+                && let Some(vertices) = self.no_thinner(encoder, r.geom, line, r.instances[0], eye, canvas, d.order)
+            {
+                seen = Some(meshes.len());
+                meshes.push(GpuMesh { vertices, indices: Some(self.geoms[&r.geom].ibuf.clone()), indirect: None, colored: true });
             }
             let mut laid = r.laid.map(|l| self.laid[&l].buf.clone());
             if let Some(pose) = &d.deform
@@ -614,6 +655,11 @@ impl Renderer3D {
                     flags |= F_DASHED;
                 }
                 let reads_lay = laid.is_some() && m.reads_lay();
+                let reach = match &m.surface {
+                    Some(s) if s.reach <= 0.0 && item_uses & user_programs::HAS_VERTEX != 0 => f32::INFINITY,
+                    Some(_) => m.reach(),
+                    None => (m.reach() / d.unit).max_element(),
+                };
                 let inner = g.inner.clone().filter(|_| (m.scatters(lines) || m.folds(lines) && g.deform.is_some()) && shape.gpu.is_none());
                 let shape = VertexShape { laid: reads_lay, within: inner.is_some(), ..shape };
                 let look = Look::new(m, d.kind, lines, shape, item_uses);
@@ -621,7 +667,7 @@ impl Renderer3D {
                 if wide {
                     flags |= F_INDIRECT;
                 }
-                let closed = wide && g.closed && d.kind == DrawKind::Mesh && !lines && m.side != Side::Back;
+                let closed = wide && g.closed.unwrap_or(false) && d.kind == DrawKind::Mesh && !lines && m.side != Side::Back;
                 if !closed {
                     flags |= F_OPEN;
                 }
@@ -638,9 +684,15 @@ impl Renderer3D {
                     flags |= F_METRES;
                 }
                 let mut dressed = self.dress(m, d.kind, lines);
+                // So many pixels of the picture.
+                if d.kind == DrawKind::Points && (eye.ortho || !m.size_attenuation) {
+                    dressed.uniform.pbr[3] /= canvas.grain;
+                }
                 if let Some(f) = field {
                     dressed.uniform.copies = fields[f].uniform();
                 }
+                let (next, of) = &mut numbers;
+                dressed.uniform.disp[3] = *of.entry(m.told).or_insert_with(|| std::mem::replace(next, *next + 1 + m.layers.len() as u32)) as f32;
                 dressed.uniform.unit = v4(d.unit, if m.flat { 0.0 } else { 1.0 });
                 // The whole mesh's box, so that its parts share one picture.
                 if let (true, Some((lo, hi))) = (m.place.fill.is_some_and(|f| f.object), g.bounds) {
@@ -659,6 +711,7 @@ impl Renderer3D {
                     dressed.uniform.feat[0] |= let_out * G_LETS_OUT | if casts { 0 } else { G_CASTS_NONE };
                     dressed.uniform.through[3] = r.lamp_off;
                 }
+                dressed.uniform.feat[3] |= lighting.for_others(d.made.0);
                 for (side, side_flag) in look.sides {
                     let uniform = uniforms.len() as u32;
                     let mut u = dressed.uniform;
@@ -690,7 +743,7 @@ impl Renderer3D {
                         told: item_uses & (user_programs::SHINES | user_programs::MASKS) != 0,
                         field,
                         list,
-                        mesh,
+                        mesh: seen.or(mesh),
                         indirect: indirect.clone(),
                         uses: item_uses,
                         mirror,
@@ -705,9 +758,16 @@ impl Renderer3D {
                         closed,
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
+                        flat: flags & F_FLAT != 0,
+                        reach,
+                        line: band.is_some(),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
+                        thickened: seen.is_some() && mesh.is_none(),
                         faces_eye: d.kind == DrawKind::Sprite,
                     };
+                    if d.unseen {
+                        continue;
+                    }
                     stats.draws += 1;
                     if look.reads {
                         readers.push(item)
@@ -718,7 +778,7 @@ impl Renderer3D {
                     }
                 }
                 let stops = r.stops.get(mi).copied().unwrap_or(Stops::Nothing);
-                if !lighting.layers.is_empty() && !lines && stops != Stops::Nothing {
+                if !lighting.layers.is_empty() && !lines && band.is_none() && stops != Stops::Nothing {
                     let cut = m.cut_out();
                     let moves = user.filter(|u| own && (pending[*u].program.uses(user_programs::HAS_VERTEX) || d.particles.is_some() || field.is_some()));
                     casters.push(ShadowCaster {
@@ -730,6 +790,7 @@ impl Renderer3D {
                         instances: copies,
                         range,
                         user: moves.map(|u| (u, pending[u].engine + UNIFORM_STRIDE as u32)),
+                        reach,
                         dressed: (moves.is_none() && (cut || field.is_some() || d.kind == DrawKind::Mesh && m.moves(lines))).then(|| (uniforms.len() as u32 - 1, dressed.keys, cut)),
                         shape,
                         field,
@@ -799,7 +860,7 @@ fn what_no_part_covers_is_drawn_with_the_meshs_own_material() {
 
 #[test]
 fn a_lamp_gets_past_the_copies_that_let_it_out() {
-    let caster = |spares: &[(u32, u32)]| ShadowCaster { geom: 0, placed: 0, laid: None, inner: None, first_instance: 0, instances: 9, range: (0, 3), user: None, dressed: None, shape: MESH_SHAPE, field: None, list: None, indirect: None, mesh: None, scatters: false, spares: spares.to_vec() };
+    let caster = |spares: &[(u32, u32)]| ShadowCaster { geom: 0, placed: 0, laid: None, inner: None, first_instance: 0, instances: 9, range: (0, 3), user: None, dressed: None, shape: MESH_SHAPE, reach: 0.0, field: None, list: None, indirect: None, mesh: None, scatters: false, spares: spares.to_vec() };
     let runs = |c: &ShadowCaster, light: usize, seen: Option<&[Run]>| c.copies(light, seen).iter().map(|r| (r.first, r.count)).collect::<Vec<_>>();
     let seen = [Run { first: 0, count: 3 }, Run { first: 5, count: 4 }];
     assert_eq!(runs(&caster(&[]), 0, None), [(0, 9)]);

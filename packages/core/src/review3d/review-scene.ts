@@ -155,7 +155,9 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
         }
         case "line":
         case "points":
-            return look === "normals" ? [] : [{ ...op, material: plain3D({ ...op.material, color: look === "parts" ? partColor(index) : WIRE, toneMapped: false }) }];
+            // A line in metres is a surface.
+            if (op.kind === "line" && op.shape.weightUnit === "m") return lookMaterials(look, index).map((make) => ({ ...op, material: make(op.material) }));
+            return look === "normals" ? [] : [{ ...op, material: plain3D({ ...(op.material.type === "lit" ? { type: "lineBasic" } : op.material), color: look === "parts" ? partColor(index) : WIRE, toneMapped: false }) }];
         default:
             return [];
     }
@@ -176,7 +178,7 @@ function shapeOf(source: Material3D): Partial<LitMaterial3D> {
     if (!isLitMaterial3D(source)) return pick(source as MaterialCommon3D, ["faces", "visible", "alphaTest"]);
     const maps = pick(source.maps ?? {}, ["opacity", "height", "size", "repeat", "offset", "rotation", "projection", "sharpness"]);
     const out: LitMaterial3D = pick(source, ["faces", "flat", "visible", "alphaTest"]);
-    if (maps.height !== undefined && source.relief) out.relief = pick(source.relief, ["height", "level"]);
+    if (maps.height !== undefined && source.relief) out.relief = pick(source.relief, ["height", "level", "by"]);
     // A cut-out is in its picture's alpha, so its colours come along and tint the look.
     if (source.alphaTest !== undefined) maps.color = resolveLitMaterial3D(source).maps.color;
     return Object.keys(maps).length > 0 ? { ...out, maps } : out;

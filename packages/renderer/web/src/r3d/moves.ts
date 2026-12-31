@@ -6,6 +6,8 @@ import { inheritMotionBlur, type CameraData3D, type MotionBlurResolved, type Sce
 export interface Motion3D {
     before: Scene3D;
     blur: MotionBlurResolved | null;
+    /** Nothing of it is blurred: only a post pass asks how far it moved. */
+    asked?: true;
     /** The part of it one of a frame's samples covers. */
     share: number;
     /** The image what moves goes to by itself. */

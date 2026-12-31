@@ -15,6 +15,25 @@ struct ShadowIn {
 
 @vertex
 fn vs_shadow(v: ShadowIn) -> @builtin(position) vec4<f32> {
+    return onto_map(v);
+}
+
+// The same from its clusters, as `cluster_vertex` in `mesh/vertex.wgsl` has them.
+@group(1) @binding(0) var<storage, read> cluster_slots: array<vec2<u32>>;
+@group(1) @binding(1) var<storage, read> cluster_corners: array<u32>;
+@group(1) @binding(2) var<storage, read> cluster_vertices: array<f32>;
+@group(1) @binding(3) var<storage, read> cluster_copies: array<vec4<f32>>;
+
+@vertex
+fn vs_shadow_clusters(@builtin(vertex_index) at: u32) -> @builtin(position) vec4<f32> {
+    let slot = cluster_slots[at >> 8u];
+    let p = cluster_corners[slot.y + (at & 0xffu)] * 8u;
+    let c = slot.x * 8u;
+    let position = vec3<f32>(cluster_vertices[p], cluster_vertices[p + 1u], cluster_vertices[p + 2u]);
+    return onto_map(ShadowIn(position, cluster_copies[c], cluster_copies[c + 1u], cluster_copies[c + 2u], cluster_copies[c + 3u]));
+}
+
+fn onto_map(v: ShadowIn) -> vec4<f32> {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
     let m = shadow_pass.view_proj;
     var at = m * model * vec4<f32>(v.position, 1.0);

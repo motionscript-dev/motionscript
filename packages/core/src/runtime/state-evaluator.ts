@@ -5,6 +5,7 @@ import type { Canvas2D } from "@/components/trees/root/canvas2d-node";
 import type { Node } from "@/components/trees/node/node";
 import { motionBlurGiven, type MotionBlurResolved } from "@/attributes/motion/motion-blur";
 import { MotionTrace } from "@/render/motion-trace";
+import { motionAsked3D } from "@/render3d/shader";
 import type { MeasureContext2D } from "@/render/measure-context";
 import type { RenderPass2D } from "@/render/render-context2d";
 import type { ClipInstance, RuntimeScope } from "./clip-instance";
@@ -290,13 +291,14 @@ export class StateEvaluator {
          */
         const at = frameTime(localFrame, fps, slot.track.duration);
         const time = offset === undefined ? at : Math.max(0, frameTime(localFrame + offset, fps, slot.track.duration));
+        instance.showing(at);
         instance.attach(time, this._editorStates.get(slot.track.id));
 
         const previous = Math.max(0, time - dt);
         instance.evaluateAt(previous, undefined, offset === undefined ? previous : at);
         instance.layout();
         instance.primeMotion(previous);
-        slot.before = previous < time && motionBlurGiven() && hasMotionBlur(instance.canvas) ? new MotionTrace(this._scope.measurer) : null;
+        slot.before = previous < time && (motionAsked3D() || motionBlurGiven() && hasMotionBlur(instance.canvas)) ? new MotionTrace(this._scope.measurer) : null;
         if (slot.before) instance.render(slot.before);
 
         instance.evaluateAt(time, undefined, at);

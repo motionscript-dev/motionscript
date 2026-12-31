@@ -35,12 +35,12 @@ describe("checkMaterialLayers3D", () => {
     });
 
     it(`draws at most ${MAX_MATERIAL_LAYERS} layers, keeping the topmost`, () => {
-        const many = Array.from({ length: 11 }, (_, i): MaterialLayer3D => ({ name: `L${i}`, material: { roughness: i / 10 } }));
+        const many = Array.from({ length: MAX_MATERIAL_LAYERS + 3 }, (_, i): MaterialLayer3D => ({ name: `L${i}`, material: { roughness: i / 100 } }));
         const { layers, issues } = checkMaterialLayers3D(many);
         expect(layers).toHaveLength(MAX_MATERIAL_LAYERS);
         expect(layers[layers.length - 1].material.roughness).toBe(0);
-        expect(layers[0].material.roughness).toBeCloseTo(0.7);
-        expect(issues).toEqual(["A material takes at most 8 layers; 3 at the bottom of its 11 are not drawn."]);
+        expect(layers[0].material.roughness).toBeCloseTo((MAX_MATERIAL_LAYERS - 1) / 100);
+        expect(issues).toEqual(["A material takes at most 64 layers; 3 at the bottom of its 67 are not drawn."]);
     });
 
     it("leaves out a layer it can't draw and says why", () => {
@@ -74,7 +74,7 @@ describe("checkMaterialLayers3D", () => {
         expect(said({ material: { ...matt, mirror: {} } })[0]).toContain("the mesh's own");
         const { layers: [l], issues } = checkMaterialLayers3D([{ material: { fill: "red", maps: { normal: "n.png", height: "h.png" }, relief: { normal: 2, height: 0.1 } } }]);
         expect(issues).toHaveLength(2);
-        expect([l.material.maps.height, l.material.relief]).toEqual([undefined, { normal: 2, occlusion: 1, height: 0, level: 0.5 }]);
+        expect([l.material.maps.height, l.material.relief]).toEqual([undefined, { normal: 2, occlusion: 1, height: 0, level: 0.5, by: "vertices" }]);
     });
 
     it("knows every word of a worn layer, and the nearest right one of a wrong one", () => {

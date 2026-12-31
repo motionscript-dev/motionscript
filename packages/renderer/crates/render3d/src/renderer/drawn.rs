@@ -42,7 +42,7 @@ const SKY: u32 = 7;
 const POST: u32 = 8;
 const RAY: u32 = 9;
 
-const TELLINGS: [Told; 5] = [Told::Object, Told::Material, Told::Share, Told::Shown, Told::Motion];
+const TELLINGS: [Told; 6] = [Told::Object, Told::Material, Told::Share, Told::Shown, Told::Motion, Told::Seen];
 const PASSES: [Into; 19] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through, Into::Hit, Into::HitMatt, Into::Facing, Into::Hides, Into::HitThrough, Into::Cells, Into::Stand, Into::FacingGlass, Into::HidesGlass, Into::Clears, Into::ClearsMarked];
 
 struct Words<'a>(std::slice::Iter<'a, u32>);
@@ -66,8 +66,8 @@ pub(super) fn flags(all: &[bool]) -> u32 {
 }
 
 fn write_shape(s: &VertexShape, out: &mut Vec<u32>) {
-    let VertexShape { shared_instance, gpu, laid, within, copies } = *s;
-    out.push(flags(&[shared_instance, laid, within, copies, gpu.is_some()]));
+    let VertexShape { shared_instance, gpu, laid, within, copies, clustered } = *s;
+    out.push(flags(&[shared_instance, laid, within, copies, gpu.is_some(), clustered]));
     out.extend(gpu.into_iter().flat_map(|(stride, position, normal, uv)| [stride, position, normal, uv]));
 }
 
@@ -75,7 +75,7 @@ fn read_shape(w: &mut Words) -> Option<VertexShape> {
     let on = w.u()?;
     let has = |i: u32| on >> i & 1 != 0;
     let gpu = if has(4) { Some((w.u()?, w.u()?, w.u()?, w.u()?)) } else { None };
-    Some(VertexShape { shared_instance: has(0), laid: has(1), within: has(2), copies: has(3), gpu })
+    Some(VertexShape { shared_instance: has(0), laid: has(1), within: has(2), copies: has(3), clustered: has(5), gpu })
 }
 
 fn write_key(k: &PipeKey, out: &mut Vec<u32>) {
@@ -115,6 +115,7 @@ fn read_key(w: &mut Words) -> Option<PipeKey> {
         scatter: has(24),
         cuts: has(25),
         masked: has(26),
+        sunk: has(27),
         cull: w.u()? as u8,
         blend: w.u()? as u8,
         into: w.of(&PASSES)?,
@@ -249,6 +250,7 @@ mod tests {
         let mut all = vec![
             Program::Draw(key()),
             Program::Draw(BACKGROUND),
+            Program::Draw(PipeKey { shape: VertexShape { clustered: true, ..MESH_SHAPE }, ..key() }),
             Program::Shadow(MESH_SHAPE),
             Program::DressedShadow(true, key().shape),
             Program::Told(Told::Shown, key()),

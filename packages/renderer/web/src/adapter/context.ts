@@ -4,7 +4,7 @@
 // otherwise a world alpha multiplied into every paint.
 
 import {
-    activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, resolveSurfaceSource, resolveVideoTimestamp,
+    activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, readsMotion3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
     type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
     type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, isUneven, type Scene3D, inheritMotionBlur, type MotionBlurResolved, type MotionTrace, type MaterialMarkDraw, type OutlineDraw,
@@ -207,6 +207,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     override readonly readsSpaceRects = true;
     override readonly drawsVisibleOnly = true;
     override pixelRatio = 1;
+    /** What is behind all a frame draws. */
+    frameBackground: "black" | "transparent" = "black";
     doc!: Doc;
     /** What scenes asked for that the adapter doesn't draw yet (by kind, and the nodes it was on). */
     readonly missing = new MissingKinds(() => this.currentNodeStack[this.currentNodeStack.length - 1]);
@@ -402,7 +404,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     }
 
     protected clearColor(): [number, number, number, number] {
-        return [0, 0, 0, 1];
+        return this.frameBackground === "transparent" ? [0, 0, 0, 0] : [0, 0, 0, 1];
     }
 
     /** The group the scene draws into under the root (a host's frame clip). */
@@ -500,7 +502,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
 
     /** What a motion blur leaves of what moves in a see-through 3D scene painted by `paint`: it goes over that paint as light. */
     private ghostsOf(paint: Paint, blend: BlendMode): { fill: Paint; blend: typeof BLEND_LIGHT } | null {
-        if (blend !== "normal" || paint.kind !== "image" || !paint.image.motion3d || paint.image.scene3d?.environmentDescriptor()?.background) return null;
+        if (blend !== "normal" || paint.kind !== "image" || !paint.image.motion3d || paint.image.motion3d.asked || paint.image.scene3d?.environmentDescriptor()?.background) return null;
         return { fill: { ...paint, image: this.doc.addGhosts(paint.image) }, blend: BLEND_LIGHT };
     }
 
@@ -509,7 +511,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
         const before = this.before?.scenes.get(nodeId), blur = this.blurs[this.blurs.length - 1] ?? null;
         if (!before || before === scene) return undefined;
         const own = mixes(scene);
-        if (!own && !(blur && blur.amount > 0)) return undefined;
+        if (!own && !(blur && blur.amount > 0)) return readsMotion3D(scene.postEffects()) ? { before, blur: null, asked: true, share: 1 } : undefined;
         const sample = this.sample, sliced = sample && !sample.softBoxes && !own && !(blur && isUneven(blur));
         return { before, blur, share: sliced ? 1 / sample.count : 1 };
     }

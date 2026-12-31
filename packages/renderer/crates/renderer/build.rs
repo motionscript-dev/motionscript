@@ -51,7 +51,7 @@ fn main() {
         println!("cargo:rerun-if-changed={}", abs.display());
         println!("cargo:rerun-if-changed={}", params.display());
         out.push_str(&format!(
-            "    ({n:?}, concat!(include_str!({:?}), include_str!({:?}))),\n",
+            "    ({n:?}, ms_render3d::bare!(concat!(include_str!({:?}), include_str!({:?})))),\n",
             params.display().to_string(),
             abs.display().to_string()
         ));

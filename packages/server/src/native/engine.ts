@@ -70,6 +70,7 @@ class NativeExporter implements Exporter {
             const { project, registry, stage } = request;
             const target = this.targetFor(project.viewport!, project.fps!, registry, request.manifest);
             target.context.setSize(project.viewport!);
+            target.context.frameBackground = 'black';
             let result: { value: T } | null = null;
             await drawFrameAt({
                 project,
@@ -108,7 +109,8 @@ class NativeExporter implements Exporter {
     }
 
     private async drawStill(request: ExportStillRequest): Promise<ExportedStill> {
-        const { project, registry, scale = 1, format = 'png' } = request;
+        const { project, registry, scale = 1, format = 'png', transparent = false } = request;
+        if (transparent && format === 'jpeg') throw new EngineError('INVALID_OPTION', 'A JPEG has no alpha channel; `transparent` takes a PNG.');
         if (project.viewport === undefined || project.fps === undefined) {
             throw new Error('exportStill takes a project whose fps and viewport are resolved — see Session.');
         }
@@ -117,6 +119,7 @@ class NativeExporter implements Exporter {
         const width = Math.max(1, Math.trunc(project.viewport.width * scale));
         const height = Math.max(1, Math.trunc(project.viewport.height * scale));
         target.context.setSize({ width, height });
+        target.context.frameBackground = transparent ? 'transparent' : 'black';
         const drawn = await drawFrameAt({
             project,
             registry,

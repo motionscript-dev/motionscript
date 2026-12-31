@@ -459,11 +459,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ms-clusters"
+version = "0.0.1"
+dependencies = [
+ "ms-model",
+]
+
+[[package]]
 name = "ms-model"
 version = "0.0.1"
 dependencies = [
  "glam",
  "libm",
+ "ms-clusters",
  "ms-solid",
 ]
 
@@ -479,6 +487,7 @@ dependencies = [
  "console_error_panic_hook",
  "glam",
  "js-sys",
+ "ms-clusters",
  "ms-model",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -492,9 +501,11 @@ version = "0.0.1"
 dependencies = [
  "bytemuck",
  "console_error_panic_hook",
+ "glam",
  "i_overlay",
  "js-sys",
  "kurbo",
+ "ms-clusters",
  "ms-render3d",
  "ms-text",
  "naga",

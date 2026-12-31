@@ -14,7 +14,7 @@ import type {
 import { materialKindIssue3D } from "./material-lit";
 import { MOVED_KINDS } from "./material-table";
 import type { DistanceFog3D, PostEffect3D, ThickFog3D, VolumeFog3D } from "./scene-settings";
-import { shaderSource3D, type ShaderOptions3D } from "./shader";
+import { readsMotion3D, shaderSource3D, type ShaderOptions3D } from "./shader";
 import type { DataTexture3D, ImageTexture3D, SurfaceSource3D, SurfaceTexture3D, TextureOptions3D } from "./texture";
 import { wrapped3D } from "./wrapped";
 
@@ -142,8 +142,11 @@ export const Post = {
     /** Screen-space reflections on glossy surfaces, `reach` metres long. With `rays`, of the whole scene, which glass then bends as well. */
     ssr: (o?: { strength?: number; reach?: number; thickness?: number; rays?: boolean }): Extract<PostEffect3D, { type: "ssr" }> => ({ type: "ssr", ...o }),
     /** A pass of your own, `fn post(in: PostIn) -> vec4f`. */
-    shader: (source: string, o?: ShaderOptions3D): Extract<PostEffect3D, { type: "shader" }> =>
-        ({ type: "shader", ...shaderSource3D("Post.shader", source, o) }),
+    shader: (source: string, o?: ShaderOptions3D): Extract<PostEffect3D, { type: "shader" }> => {
+        const pass = { type: "shader" as const, ...shaderSource3D("Post.shader", source, o) };
+        readsMotion3D([pass]);
+        return pass;
+    },
 } as const;
 
 for (const [name, message] of Object.entries(NO_PASS)) Object.defineProperty(Post, name, { value: () => { throw new TypeError(message); } });

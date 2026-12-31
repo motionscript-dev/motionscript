@@ -6,13 +6,17 @@
 
 use crate::gather::Gather;
 use crate::geometry::Group;
+use crate::lines::{Cap, Join, LineDesc};
+use crate::programs::KIND_SCENE;
 pub use crate::material::*;
+use std::sync::Arc;
+
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 33;
+pub const VERSION: u32 = 36;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -43,8 +47,12 @@ pub enum GeometryDesc {
     Edges { source: Box<GeometryDesc>, threshold: f32 },
     /// `WireframeGeometry(source)`.
     Wireframe { source: Box<GeometryDesc> },
+    /// A line along the points of another.
+    Line { source: Box<GeometryDesc>, line: LineDesc },
     /// The unit quad three's `Sprite` shares.
     SpriteQuad,
+    /// The buffer def `of` with its vertices elsewhere (v35), which the renderer puts together (`Renderer3D::take_defs`).
+    Moved { of: u32, positions: Vec<f32>, normals: Option<Vec<f32>> },
     /// A geometry def the renderer keeps across frames (v3), by id.
     Ref(u32),
     /// A buffer a GPU program fills (v5), drawn as it lies, and the box its author says it stays in (v14).
@@ -67,6 +75,8 @@ pub struct BufferDesc {
     pub joints: Vec<u32>,
     pub weights: Vec<f32>,
     pub morphs: Vec<MorphDesc>,
+    /// It is of a kind that never changes: a model file's or a solid's.
+    pub stays: bool,
 }
 
 /// What a morph target adds, empty where it adds nothing.
@@ -222,7 +232,7 @@ pub enum Over {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassDesc {
-    /// The shader's kind (`KIND_TEXEL`, `KIND_ELEMENT`, `KIND_KERNEL`, `KIND_DRAW`).
+    /// The shader's kind (`KIND_TEXEL`, `KIND_ELEMENT`, `KIND_KERNEL`, `KIND_DRAW`), or `KIND_SCENE`, which has none.
     pub kind: u32,
     pub program: u32,
     pub over: Over,
@@ -232,6 +242,23 @@ pub struct PassDesc {
     pub inputs: Vec<PassInput>,
     /// A raw draw: vertices, blend, its targets (grids), cleared or kept.
     pub draw: Option<PassDraw>,
+    /// The scene's own objects, drawn into the grid it is `over` (v36).
+    pub scene: Option<Box<SceneUse>>,
+}
+
+/// What of a scene a pass draws.
+#[derive(Clone, Debug)]
+pub struct SceneUse {
+    /// The ops that draw what it shows; `None` for all of them.
+    pub ops: Option<Vec<u32>>,
+    /// What its meshes are made of there, in place of what they are.
+    pub material: Option<MaterialDesc>,
+}
+
+impl PartialEq for SceneUse {
+    fn eq(&self, other: &SceneUse) -> bool {
+        self.ops == other.ops && self.material.as_ref().map(|m| m.told) == other.material.as_ref().map(|m| m.told)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,6 +279,7 @@ pub struct PassDraw {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResourceDesc {
     Buffer { count: u32, init: Vec<u32> },
+    /// A `size` of 0 by 0 is the picture's.
     Grid { size: [u32; 3], three_d: bool, format: u32 },
 }
 
@@ -278,8 +306,8 @@ pub struct GpuProgramDesc {
 pub enum DrawKind {
     Mesh,
     Points,
-    /// 0 strip, 1 segments, 2 loop.
-    Line(u32),
+    /// One whose width is in pixels: any other is a mesh.
+    Line,
     Sprite,
     /// Copies placed by the material's vertex function (v5).
     Particles,
@@ -338,6 +366,8 @@ pub struct Draw {
     pub model: Option<u32>,
     /// It is drawn once for each copy of a set.
     pub copies: Option<CopiesDesc>,
+    /// It is not in the picture, though its shadow may be: a pass draws others (`renderer/aside.rs`).
+    pub unseen: bool,
 }
 
 impl Draw {
@@ -350,8 +380,60 @@ impl Draw {
 /// A list of copies as an author gives it: where each stands, and its linear colour where they have one.
 #[derive(Clone, Debug, Default)]
 pub struct ListDesc {
-    pub copies: Vec<Mat4>,
+    pub places: Places,
     pub colors: Vec<Vec3>,
+}
+
+/// Where the copies of a list stand.
+#[derive(Clone, Debug)]
+pub enum Places {
+    Each(Vec<Mat4>),
+    /// As flat numbers (v35): three a copy, but for `scales`, which are none, one or three. No `turns` is none turned; they are degrees about x, y and z.
+    Flat { at: Vec<f32>, turns: Vec<f32>, scales: Vec<f32> },
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        Places::Each(Vec::new())
+    }
+}
+
+impl Places {
+    pub fn len(&self) -> usize {
+        match self {
+            Places::Each(all) => all.len(),
+            Places::Flat { at, .. } => at.len() / 3,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Every copy's place in `world`.
+    pub fn within(&self, world: Mat4) -> Vec<Mat4> {
+        let moved = world != Mat4::IDENTITY;
+        match self {
+            Places::Each(all) if !moved => all.clone(),
+            Places::Each(all) => all.iter().map(|at| world * *at).collect(),
+            Places::Flat { at, turns, scales } => {
+                let three = |of: &[f32], k: usize| Vec3::new(of[k * 3], of[k * 3 + 1], of[k * 3 + 2]);
+                let mut turning = Turning::default();
+                (0..self.len())
+                    .map(|k| {
+                        let scale = match scales.len() {
+                            0 => Vec3::ONE,
+                            n if n == at.len() => three(scales, k),
+                            _ => Vec3::splat(scales[k]),
+                        };
+                        let turn = if turns.is_empty() { Quat::IDENTITY } else { turning.by(three(turns, k)) };
+                        let own = Mat4::from_scale_rotation_translation(scale, turn, three(at, k));
+                        if moved { world * own } else { own }
+                    })
+                    .collect()
+            }
+        }
+    }
 }
 
 /// Scattered copies: twelve numbers each (position, size, a quaternion, a linear colour, a rank from 0 to 1), those that
@@ -444,9 +526,16 @@ pub struct Light {
     pub shade: Option<ShaderUse>,
     /// How much of the light that was written this is.
     pub share: f32,
+    /// The ops it lights, sorted, or everything.
+    pub only: Option<Arc<Vec<u32>>>,
 }
 
 impl Light {
+    /// Whether it lights what the op at `op` draws.
+    pub fn lights(&self, op: u32) -> bool {
+        self.only.as_ref().is_none_or(|only| only.binary_search(&op).is_ok())
+    }
+
     /// The sun of a sky, `color` its light on a surface that faces it.
     fn sky_sun(direction: Vec3, color: Vec3) -> Light {
         Light {
@@ -466,6 +555,7 @@ impl Light {
             script: None,
             shade: None,
             share: 1.0,
+            only: None,
         }
     }
 }
@@ -573,7 +663,7 @@ pub struct Settings {
     /// Volumetric fog (v5).
     pub air: Option<AirDesc>,
     pub post: Vec<PostDesc>,
-    /// The plain colour the host paints under the scene, sent when there is glass to look through to it.
+    /// The plain colour the host paints under the scene, encoded: glass looks through to it, edges are mixed with it.
     pub under: Option<Vec4>,
 }
 
@@ -641,6 +731,8 @@ pub struct Scene {
     /// And for lists of copies (v27).
     pub lists: Vec<(u32, ListDesc)>,
     pub list_refs: Vec<u32>,
+    /// The ops of lines that are no node's, a floor grid's: there is nothing of them to pick.
+    pub scenery: Vec<u32>,
     /// Textures the host will not draw with again.
     pub dropped_textures: Vec<u32>,
     /// What the scene's GPU programs keep (v5).
@@ -688,6 +780,43 @@ pub(crate) fn linear_rgb(c: Vec4) -> Vec3 {
 }
 
 /// three's `Quaternion.setFromEuler`: order "ABC" composes qA·qB·qC.
+/// `turned` for many one after another: most of a crowd is turned alike about one axis or two, and those are worked out once.
+#[derive(Default)]
+struct Turning {
+    by: Vec3,
+    x: Quat,
+    y: Quat,
+    xy: Quat,
+    z: Quat,
+}
+
+impl Turning {
+    fn by(&mut self, by: Vec3) -> Quat {
+        let d = std::f32::consts::PI / 180.0;
+        let (x, y) = (by.x != self.by.x, by.y != self.by.y);
+        if x {
+            self.x = Quat::from_rotation_x(by.x * d);
+        }
+        if y {
+            self.y = Quat::from_rotation_y(by.y * d);
+        }
+        if x || y {
+            self.xy = self.x * self.y;
+        }
+        if by.z != self.by.z {
+            self.z = Quat::from_rotation_z(by.z * d);
+        }
+        self.by = by;
+        self.xy * self.z
+    }
+}
+
+/// By degrees about x, y and z.
+fn turned(by: Vec3, order: u32) -> Quat {
+    let d = std::f32::consts::PI / 180.0;
+    euler_quat(by.x * d, by.y * d, by.z * d, order)
+}
+
 pub fn euler_quat(x: f32, y: f32, z: f32, order: u32) -> Quat {
     let (qx, qy, qz) = (Quat::from_rotation_x(x), Quat::from_rotation_y(y), Quat::from_rotation_z(z));
     match order {
@@ -749,6 +878,15 @@ pub(crate) struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    pub(crate) fn at(&self) -> usize {
+        self.i
+    }
+
+    /// What was read from there on.
+    pub(crate) fn since(&self, at: usize) -> &[u32] {
+        &self.w[at..self.i]
+    }
+
     pub(crate) fn u(&mut self) -> Result<u32, String> {
         let v = *self.w.get(self.i).ok_or("scene stream truncated")?;
         self.i += 1;
@@ -766,7 +904,7 @@ impl Reader<'_> {
     fn floats(&mut self, n: usize) -> Result<Vec<f32>, String> {
         let s = self.w.get(self.i..self.i + n).ok_or("scene stream truncated")?;
         self.i += n;
-        Ok(s.iter().map(|b| f32::from_bits(*b)).collect())
+        Ok(bytemuck::cast_slice(s).to_vec())
     }
     fn words(&mut self, n: usize) -> Result<Vec<u32>, String> {
         let s = self.w.get(self.i..self.i + n).ok_or("scene stream truncated")?;
@@ -908,8 +1046,7 @@ impl Transform {
         } else if let Some(q) = self.quaternion {
             q
         } else if let Some((r, order)) = self.rotation {
-            let d = std::f32::consts::PI / 180.0;
-            euler_quat(r.x * d, r.y * d, r.z * d, order)
+            turned(r, order)
         } else {
             Quat::IDENTITY
         };
@@ -992,6 +1129,48 @@ fn read_shape(r: &mut Reader, kind: u32) -> Result<Shape, String> {
     })
 }
 
+/// v34: how a line is stroked.
+fn read_line(r: &mut Reader) -> Result<LineDesc, String> {
+    fn cap(r: &mut Reader) -> Result<Cap, String> {
+        Ok(match r.u()? {
+            1 => Cap::Round,
+            2 => Cap::Square,
+            _ => Cap::Butt,
+        })
+    }
+    Ok(LineDesc {
+        mode: r.u()?,
+        solid: r.flag()?,
+        width: or(r.f()?, 1.0),
+        cap: cap(r)?,
+        start_cap: cap(r)?,
+        end_cap: cap(r)?,
+        join: match r.u()? {
+            1 => Join::Round,
+            2 => Join::Bevel,
+            _ => Join::Miter,
+        },
+        miter_limit: or(r.f()?, 4.0).max(1.0),
+        dash_offset: or(r.f()?, 0.0),
+        dash: r.list(|r| r.f())?,
+    })
+}
+
+/// A line's own geometry, unless a GPU program draws it: that is a pixel wide.
+fn lined(source: GeometryDesc, line: LineDesc) -> GeometryDesc {
+    if matches!(source, GeometryDesc::Gpu { .. } | GeometryDesc::Unsupported(_)) { source } else { GeometryDesc::Line { source: Box::new(source), line } }
+}
+
+fn read_places(r: &mut Reader) -> Result<Places, String> {
+    if r.u()? == 0 {
+        return Ok(Places::Each(r.list(|r| Ok(Transform::read(r)?.local(&Mat4::IDENTITY, false)))?));
+    }
+    let (n, scale, turned) = (r.u()? as usize, r.u()? as usize, r.flag()?);
+    let at = r.floats(n * 3)?;
+    let turns = if turned { r.floats(n * 3)? } else { Vec::new() };
+    Ok(Places::Flat { at, turns, scales: r.floats(n * scale)? })
+}
+
 fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
     let from = r.i;
     let ty = r.u()?;
@@ -1038,6 +1217,7 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             if flags & 128 != 0 {
                 b.parts = r.list(|r| Ok(Group { start: r.u()?, count: r.u()?, part: r.text()? }))?;
             }
+            b.stays = flags & 256 != 0;
             GeometryDesc::Buffer(b)
         }
         14 => {
@@ -1059,6 +1239,10 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
                 Some(vertices) => GeometryDesc::Gpu { vertices, indices, count, bounds },
                 None => GeometryDesc::Unsupported(17),
             }
+        }
+        19 => {
+            let (of, n, facing) = (r.u()?, r.u()? as usize, r.flag()?);
+            GeometryDesc::Moved { of, positions: r.floats(n * 3)?, normals: if facing { Some(r.floats(n * 3)?) } else { None } }
         }
         other => GeometryDesc::Unsupported(other),
     })
@@ -1152,7 +1336,14 @@ fn read_pass(r: &mut Reader) -> Result<PassDesc, String> {
     } else {
         None
     };
-    Ok(PassDesc { kind, program, over, repeat, params, inputs, draw })
+    let scene = if kind == KIND_SCENE {
+        let ops = if r.flag()? { Some(r.list(|r| r.u())?) } else { None };
+        let material = if r.flag()? { Some(read_material(r)?) } else { None };
+        Some(Box::new(SceneUse { ops, material }))
+    } else {
+        None
+    };
+    Ok(PassDesc { kind, program, over, repeat, params, inputs, draw, scene })
 }
 
 fn read_program(r: &mut Reader) -> Result<GpuProgramDesc, String> {
@@ -1240,7 +1431,7 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32
         let kind = match r.u()? {
             0 => DrawKind::Mesh,
             1 => DrawKind::Points,
-            2 => DrawKind::Line(0),
+            2 => DrawKind::Line,
             3 => DrawKind::Sprite,
             4 => DrawKind::Particles,
             // Copies of a mesh, as the shape they come in says.
@@ -1251,6 +1442,11 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32
         each(&lights, &words[from..r.i], kind, material);
     }
     Ok((does, tones))
+}
+
+/// One geometry by itself.
+pub(crate) fn decode_geometry(words: &[u32]) -> Result<GeometryDesc, String> {
+    read_geometry(&mut Reader { refs: Vec::new(), w: words, i: 0 })
 }
 
 pub fn decode(words: &[u32]) -> Result<Scene, String> {
@@ -1325,6 +1521,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     let count = r.u()? as usize;
     let mut stack = vec![Frame { world: Mat4::IDENTITY, visible: true, was: Mat4::IDENTITY, motion: 0 }];
     let mut gather = Gather::default();
+    // Which of the written lights each of the scene's is.
+    let (mut lights_seen, mut written_lights) = (0u32, Vec::new());
     // Shadow flags ride on each drawable's own transform (core copies the
     // scope's onto ops that state none), so groups don't pass them down.
     let mut order = 0u32;
@@ -1351,6 +1549,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let (size, width, height) = (r.f()?, r.f()?, r.f()?);
                 let mut written = || Ok::<_, String>(if r.u()? != 0 { Some(read_shader(&mut r)?.timed()) } else { None });
                 let (script, shade) = (written()?, written()?);
+                let nth = lights_seen;
+                lights_seen += 1;
                 if !top.1 {
                     continue;
                 }
@@ -1403,7 +1603,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     script,
                     shade,
                     share: 1.0,
+                    only: None,
                 });
+                written_lights.push((nth, scene.lights.len() - 1));
             }
             4 => {
                 // The picture's shape where it is the shot's camera, and not the one to draw from.
@@ -1438,7 +1640,10 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         materials.push(read_material(&mut r)?);
                     }
                 }
-                let mode = if op == 8 { r.u()? } else { 0 };
+                let line = if op == 8 { Some(read_line(&mut r)?) } else { None };
+                if line.is_some() && stack.len() < 2 {
+                    scene.scenery.push(at);
+                }
                 // A GPU geometry's own draw arguments (v5).
                 let indirect = if matches!(geometry, GeometryDesc::Gpu { .. }) { r.resource()? } else { None };
                 let t = Transform::read(&mut r)?;
@@ -1449,18 +1654,19 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     list = Some(r.u()?).filter(|id| *id != 0);
                     scene.list_refs.extend(list);
                     if r.flag()? {
-                        for _ in 0..r.u()? {
-                            copies.copies.push(Transform::read(&mut r)?.local(&Mat4::IDENTITY, false));
-                        }
+                        copies.places = read_places(&mut r)?;
                         for _ in 0..r.u()? {
                             copies.colors.push(linear_rgb(r.v4()?));
+                        }
+                        if list.is_none() && copies.places.is_empty() {
+                            continue;
                         }
                         if let Some(id) = list {
                             scene.lists.push((id, std::mem::take(&mut copies)));
                         }
                     }
                 }
-                let ListDesc { copies: instances, colors: instance_colors } = copies;
+                let (instances, instance_colors) = (copies.places.within(Mat4::IDENTITY), copies.colors);
                 if !(top.1 && !t.hidden) {
                     continue;
                 }
@@ -1471,10 +1677,12 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 }
                 let Frame { world, motion, .. } = scope.within(&t, &mut scene.motion);
                 let (cast, receive) = t.shadows();
+                let thin = line.as_ref().is_some_and(|l| !l.solid) || matches!(geometry, GeometryDesc::Gpu { .. });
+                let geometry = if let Some(line) = line { lined(geometry, line) } else { geometry };
                 scene.draws.push(Draw {
                     kind: match op {
                         7 => DrawKind::Points,
-                        8 => DrawKind::Line(mode),
+                        8 if thin => DrawKind::Line,
                         9 => DrawKind::Sprite,
                         _ => DrawKind::Mesh,
                     },
@@ -1499,6 +1707,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     deform: None,
                     model: None,
                     copies: None,
+                    unseen: false,
                 });
                 let at = scene.draws.len() - 1;
                 gather.note(at, &scene.draws[at], which);
@@ -1544,6 +1753,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     deform: None,
                     model: None,
                     copies: None,
+                    unseen: false,
                 });
                 order += 1;
             }
@@ -1578,6 +1788,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     deform: None,
                     model: None,
                     copies: None,
+                    unseen: false,
                 });
                 order += 1;
             }
@@ -1588,9 +1799,13 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let (cast, receive) = t.shadows();
                 let first = order;
                 for nth in 0..r.u()? {
+                    let mut width = 1.0;
                     let kind = match r.u()? {
                         1 => DrawKind::Points,
-                        2 => DrawKind::Line(1),
+                        2 => {
+                            width = r.f()?;
+                            DrawKind::Line
+                        }
                         _ => DrawKind::Mesh,
                     };
                     let geometry = read_geometry(&mut r)?;
@@ -1617,7 +1832,11 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     if !shown || places.is_empty() {
                         continue;
                     }
-                    scene.draws.push(Draw {
+                    // Each copy of a line faces the eye by itself. One that moves is a pixel wide.
+                    let lines = kind == DrawKind::Line && flags & 3 == 0;
+                    let geometry = if lines { lined(geometry, LineDesc { mode: 1, width, ..Default::default() }) } else { geometry };
+                    let apart = if lines && places.len() > 1 { std::mem::take(&mut places) } else { Vec::new() };
+                    let draw = Draw {
                         kind,
                         geometry,
                         materials: vec![material],
@@ -1627,8 +1846,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         unit: if unit.is_finite() && unit.min_element() > 0.0 { unit } else { Vec3::ONE },
                         instances: if places.len() == 1 { Vec::new() } else { places },
                         instance_colors: Vec::new(),
-                    list: None,
-                    members: Vec::new(),
+                        list: None,
+                        members: Vec::new(),
                         cast_shadow: cast,
                         receive_shadow: receive,
                         render_order: t.render_order.unwrap_or(0.0),
@@ -1640,8 +1859,16 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         deform: (flags != 0).then_some(deform),
                         model: Some(first),
                         copies: None,
-                    });
-                    order += 1;
+                        unseen: false,
+                    };
+                    for place in &apart {
+                        scene.draws.push(Draw { world: world * *place, order, ..draw.clone() });
+                        order += 1;
+                    }
+                    if apart.is_empty() {
+                        scene.draws.push(draw);
+                        order += 1;
+                    }
                 }
             }
             // v18: copies of a mesh, by a set of them.
@@ -1711,6 +1938,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     deform: None,
                     model: None,
                     copies: Some(copies),
+                    unseen: false,
                 });
                 order += 1;
             }
@@ -1722,12 +1950,25 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         let id = r.u()?;
         scene.geometry_defs.push((id, read_geometry(&mut r)?));
     }
+    // v36: the lights that are for some objects only.
+    for _ in 0..r.u()? {
+        let nth = r.u()?;
+        let mut only = r.list(|r| r.u())?;
+        only.sort_unstable();
+        let Some((_, at)) = written_lights.iter().find(|(n, _)| *n == nth) else { continue };
+        let light = &mut scene.lights[*at];
+        light.only = Some(Arc::new(only));
+        if light.kind == LightKind::Ambient {
+            // An even light is one number for the scene: one that isn't for all of it is a sky's, alike all around.
+            (light.kind, light.ground, light.position) = (LightKind::Hemisphere, light.color, Vec3::Y);
+        }
+    }
     scene.programs = r.list(read_program)?;
     scene.dropped_textures = r.list(|r| r.u())?;
     if r.i < words.len() {
         scene.settings.under = r.color()?;
     }
     scene.geometry_refs = r.refs;
-    gather.gather(&mut scene.draws);
+    gather.gather(&mut scene.draws, &scene.lights);
     Ok(scene)
 }

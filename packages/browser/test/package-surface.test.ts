@@ -56,6 +56,7 @@ describe("the root barrel", () => {
             "messagePortLane",
             "onWgpuEvent",
             "photoMarks3D",
+            "prepareModel3D",
             "reviewStage3D",
             "serveExportLane",
             "setAssetByteSource",

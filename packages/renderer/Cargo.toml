@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/renderer", "crates/text", "crates/render3d", "crates/model", "crates/solid", "crates/photo"]
+members = ["crates/renderer", "crates/text", "crates/render3d", "crates/model", "crates/solid", "crates/photo", "crates/clusters"]
 
 [profile.release]
 opt-level = 3
@@ -29,6 +29,8 @@ opt-level = "s"
 opt-level = "s"
 
 # Its tests run thousands of booleans, which take minutes unoptimised.
+[profile.dev.package.ms-clusters]
+opt-level = 2
 [profile.dev.package.ms-model]
 opt-level = 2
 [profile.dev.package.ms-solid]

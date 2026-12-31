@@ -19,8 +19,11 @@ const AGAIN = 16;
 export class CopyTable {
     private next = 1;
     private slots = new Map<string, Slot>();
+    /** How many lists the last frame sent. */
+    sent = 0;
 
     begin(): void {
+        this.sent = 0;
         for (const s of this.slots.values()) s.live = false;
     }
 
@@ -50,6 +53,7 @@ export class CopyTable {
         }
         const id = this.next++;
         w.set(at, id);
+        this.sent++;
         this.slots.set(slot, { id, op: drawn, words: holds ? words : null, changes: known ? known.changes + 1 : 0, live: true });
     }
 }

@@ -31,8 +31,11 @@ pub const SHADES: u32 = 2048;
 pub const READS_LIGHTS: u32 = 4096;
 /// Where a layer of a material lies.
 pub const MASKS: u32 = 8192;
+/// Of each pixel: which way it faces, whose it is and which of its materials shows; and how far it moved.
+pub const USES_TOLD: u32 = 16384;
+pub const USES_MOTION: u32 = 32768;
 /// It sends rays of its own through the scene.
-pub const TRACES: u32 = 16384;
+pub const TRACES: u32 = 65536;
 /// Where a program that does binds what they go through; where rays shade what they met it is with the frame's (mesh/hit.wgsl).
 pub const RAYS_AT: u32 = 31;
 
@@ -50,6 +53,8 @@ pub const KIND_LIGHTING: u32 = 12;
 pub const KIND_LIGHT: u32 = 13;
 pub const KIND_MASK: u32 = 14;
 pub const KIND_TONE: u32 = 15;
+/// A pass that is no shader: the scene drawn into a grid (`Gpu.scene`).
+pub const KIND_SCENE: u32 = 16;
 
 pub const FORMATS: [&str; 4] = ["rgba16float", "r32float", "rgba32float", "rgba8unorm"];
 
@@ -126,6 +131,11 @@ impl ProgramSource {
             0 => self.params_size.max(16) as u64,
             n => n as u64 * self.each(),
         }
+    }
+
+    /// Whether its module reads what the renderer's own materials bind (`hooks::Fragment`).
+    pub(crate) fn has_maps(&self) -> bool {
+        !matches!(self.kind, KIND_SURFACE | KIND_VOLUME) || self.uses & IS_LIT != 0
     }
 
     fn each(&self) -> u64 {
@@ -555,42 +565,72 @@ impl GpuPrograms {
         None
     }
 
-    /// Brings every program to what the scene asks, and drops what it no longer has. Submits its own work.
-    pub fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, programs: &Programs3D, descs: &[GpuProgramDesc], maps: &dyn Fn(u32) -> Option<wgpu::TextureView>, sampler: SamplerOf, white: &wgpu::TextureView, mips: &dyn Fn(&wgpu::Texture, &mut wgpu::CommandEncoder)) {
+    /// Before a frame's programs run.
+    pub(crate) fn begin(&mut self) {
         self.frame += 1;
         self.issues.clear();
-        for desc in descs {
-            // Every shader of it must be ready, or none of it runs: a half-run program would show a state that never was.
-            if desc.init.iter().chain(&desc.passes).any(|p| !programs.contains_key(&p.program)) {
-                if let Some(s) = self.states.get_mut(&desc.slot) {
-                    s.used = self.frame;
-                }
-                continue;
+    }
+
+    /// Has a program's state there for `desc`; says whether it can run.
+    pub(crate) fn ensure(&mut self, with: &With, desc: &GpuProgramDesc) -> bool {
+        // Every shader of it must be ready, or none of it runs: a half-run program would show a state that never was.
+        if desc.init.iter().chain(&desc.passes).any(|p| p.kind != KIND_SCENE && !with.programs.contains_key(&p.program)) {
+            if let Some(s) = self.states.get_mut(&desc.slot) {
+                s.used = self.frame;
             }
-            let keep = self.states.get(&desc.slot).is_some_and(|s| s.desc.resources.len() == desc.resources.len() && same_structure(&s.desc, desc));
-            if !keep {
-                if let Some(old) = self.states.remove(&desc.slot) {
-                    old.destroy();
-                }
-                match State::new(device, queue, programs, desc) {
-                    Ok(s) => {
-                        self.states.insert(desc.slot, s);
-                    }
-                    Err(e) => {
-                        self.issues.push(e);
-                        continue;
-                    }
-                }
-            }
-            let mut state = self.states.remove(&desc.slot).unwrap();
-            state.used = self.frame;
-            let ctx = Run { device, queue, programs, maps, sampler, white, mips, others: self };
-            let result = state.advance(&ctx, desc);
-            if let Err(e) = result {
-                self.issues.push(e);
-            }
-            self.states.insert(desc.slot, state);
+            return false;
         }
+        let keep = self.states.get(&desc.slot).is_some_and(|s| s.desc.resources.len() == desc.resources.len() && same_structure(&s.desc, desc));
+        if !keep {
+            if let Some(old) = self.states.remove(&desc.slot) {
+                old.destroy();
+            }
+            match State::new(with.device, with.queue, with.programs, desc) {
+                Ok(s) => {
+                    self.states.insert(desc.slot, s);
+                }
+                Err(e) => {
+                    self.issues.push(e);
+                    return false;
+                }
+            }
+        }
+        self.states.get_mut(&desc.slot).unwrap().used = self.frame;
+        true
+    }
+
+    /// Brings a program that is there ([`ensure`](Self::ensure)) to what `desc` asks, or runs only some of its `passes`. Submits its
+    /// own work.
+    pub(crate) fn run(&mut self, with: &With, desc: &GpuProgramDesc, passes: Option<&[PassDesc]>) {
+        let Some(mut state) = self.states.remove(&desc.slot) else { return };
+        let ctx = Run { with, others: self };
+        let result = match passes {
+            None => state.advance(&ctx, desc),
+            Some(passes) => {
+                let mut recorder = Recorder::new(&ctx);
+                let done = state.record(&ctx, &mut recorder, passes, desc, 0);
+                recorder.submit();
+                state.desc = desc.clone();
+                done
+            }
+        };
+        if let Err(e) = result {
+            self.issues.push(e);
+        }
+        self.states.insert(desc.slot, state);
+    }
+
+    /// The grid a pass of the program in `slot` draws the scene into, and how large it is.
+    pub(crate) fn drawn_into(&self, slot: u32, pass: &PassDesc) -> Option<(wgpu::TextureView, (u32, u32))> {
+        let Over::Resource(i) = pass.over else { return None };
+        match self.states.get(&slot)?.resources.get(i as usize)? {
+            Resource::Grid(g) if !g.three_d => Some((g.view(g.current, Some(0)), (g.size[0], g.size[1]))),
+            _ => None,
+        }
+    }
+
+    /// Drops what the frame's programs no longer have.
+    pub(crate) fn end(&mut self) {
         let frame = self.frame;
         let gone: Vec<u32> = self.states.iter().filter(|(_, s)| s.used != frame).map(|(k, _)| *k).collect();
         for k in gone {
@@ -609,21 +649,33 @@ impl GpuPrograms {
 fn same_structure(a: &GpuProgramDesc, b: &GpuProgramDesc) -> bool {
     let passes = |x: &[PassDesc], y: &[PassDesc]| {
         x.len() == y.len()
-            && x.iter().zip(y).all(|(p, q)| p.kind == q.kind && p.program == q.program && p.over == q.over && p.repeat == q.repeat && p.inputs == q.inputs && p.draw == q.draw)
+            && x.iter().zip(y).all(|(p, q)| p.kind == q.kind && p.program == q.program && p.over == q.over && p.repeat == q.repeat && p.inputs == q.inputs && p.draw == q.draw && p.scene.is_some() == q.scene.is_some())
     };
     a.resources == b.resources && a.textures == b.textures && a.buffers == b.buffers && a.step == b.step && a.checkpoint == b.checkpoint && a.seed == b.seed && passes(&a.init, &b.init) && passes(&a.passes, &b.passes)
 }
 
-/// What a run needs of the renderer.
+/// What programs run with of the renderer's.
+pub(crate) struct With<'a> {
+    pub(crate) device: &'a wgpu::Device,
+    pub(crate) queue: &'a wgpu::Queue,
+    pub(crate) programs: &'a Programs3D,
+    pub(crate) maps: &'a dyn Fn(u32) -> Option<wgpu::TextureView>,
+    pub(crate) sampler: SamplerOf<'a>,
+    pub(crate) white: &'a wgpu::TextureView,
+    pub(crate) mips: &'a dyn Fn(&wgpu::Texture, &mut wgpu::CommandEncoder),
+}
+
 struct Run<'a> {
-    device: &'a wgpu::Device,
-    queue: &'a wgpu::Queue,
-    programs: &'a Programs3D,
-    maps: &'a dyn Fn(u32) -> Option<wgpu::TextureView>,
-    sampler: SamplerOf<'a>,
-    white: &'a wgpu::TextureView,
-    mips: &'a dyn Fn(&wgpu::Texture, &mut wgpu::CommandEncoder),
+    with: &'a With<'a>,
     others: &'a GpuPrograms,
+}
+
+impl<'a> std::ops::Deref for Run<'a> {
+    type Target = With<'a>;
+
+    fn deref(&self) -> &With<'a> {
+        self.with
+    }
 }
 
 impl State {
@@ -659,7 +711,7 @@ impl State {
                         return Err(format!("a grid of {}x{}x{} is out of this GPU's range (1 to {max})", size[0], size[1], size[2]));
                     }
                     let levels = if texel && !three_d { 32 - size[0].max(size[1]).leading_zeros() } else { 1 };
-                    let drawn = desc.passes.iter().chain(&desc.init).any(|p| p.draw.as_ref().is_some_and(|d| d.targets.contains(&(i as u32))));
+                    let drawn = desc.passes.iter().chain(&desc.init).any(|p| p.scene.is_some() && p.over == Over::Resource(i as u32) || p.draw.as_ref().is_some_and(|d| d.targets.contains(&(i as u32))));
                     let make = |label| {
                         device.create_texture(&wgpu::TextureDescriptor {
                             label: Some(label),

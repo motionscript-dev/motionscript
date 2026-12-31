@@ -23,7 +23,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `sight` (which copies each view sees), `indirect`, `panels` (soft boxes' shadows), `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `covers`, `textures`, `uniforms`, `user` |
 | Rays | `src/tree.rs`, `renderer/rays.rs`, `renderer/bounced.rs`, `src/shaders/bounced.wgsl`, `src/shaders/tiles.wgsl` | the trees rays go through, what they meet, and the light they bring ([Where a ray meets it](docs-3d-programs.md#where-a-ray-meets-it)) |
 | Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur) and the one buffer their uniforms go through |
-| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `reduce.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `panel` (a soft box's), `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`), in one texture with the soft boxes' |
+| Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`; any file goes through `bare!`, `bare.rs`, which leaves comments and indentation out of the build), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `reduce.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `panel` (a soft box's), `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`), in one texture with the soft boxes' |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
 | Build | `scripts/build-wasm-r3d.sh` | `web/pkg-r3d` (only its `.d.ts` is committed). 300 KB raw, 109 KB gzip |
 
@@ -70,6 +70,7 @@ Every scene then goes through the same passes, in linear light until the last.
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
 | Capture | glass, `ssr`, `scene_color` | layer `capture`, the resolve of the pass before, and its mips |
 | What reads the capture, glass, transparent | always; the same pass as the opaque scene when nothing reads the capture | the same targets |
+| What a post pass asks about each pixel | `in.normal`, `in.object`, `in.material`, `in.shadow`, `in.motion` | `asked`, one or two layers; one sample |
 | Resolve, air, lens blur, motion blur, effects in order | asked for | `Rgba16Float`, one sample |
 | Present | always | the target: tone mapped, sRGB, premultiplied |
 | Outlines | asked for | over the target |
@@ -89,6 +90,10 @@ Every scene then goes through the same passes, in linear light until the last.
   the whole opaque list is drawn over an empty canvas instead. A new kind of
   draw belongs in that rule. Copies in an instanced draw aren't compared for
   shared sides.
+- **The same frame twice may differ by a rounding step** on some GPUs. The commands and every byte sent are the same, but an NVIDIA GeForce RTX 5070 Ti
+  (driver 610.88, Chrome) rounds what is blended into 4 samples now one way, now the other: a few values of a picture are off by 1/255 where snow or
+  glass blends over a scene. A bare WebGPU page does the same without any of this renderer; without blending, with one sample, or on an AMD RDNA 2 GPU of the same
+  machine all frames are equal. So compare pictures from a GPU with a tolerance, and look for a cause here only where they differ by more.
 - **Depth comes before light** (`r3d-depth-first`, `Renderer3D::draw_first`): the vertices of the opaque scene are drawn once more without a
   fragment stage, before the first scene pass, which then shades only what is in front. The place is `@invariant`, the samples are the
   scene's and equal depth passes, so the picture is the same to the bit. What may leave out some of what it covers (`Look::firm`: a
@@ -105,12 +110,19 @@ Every scene then goes through the same passes, in linear light until the last.
   longer with it.
 - **What stands near darkens indirect light only** (`mesh/indirect.wgsl`): what a
   lamp or the sun sends is the shadow map's business.
-- **Edges are mapped before they are averaged.** Present reads the four
-  samples, tone maps and encodes each, then averages: averaged first, an edge
-  between a bright thing and a dark one is only bright. It covers only the
+- **Edges are mapped, mixed as light, then encoded.** Present reads the four
+  samples, tone maps each, averages and encodes: averaged before the curve, an
+  edge between a bright thing and a dark one is only bright, and averaged after
+  encoding a thin light line on black loses half its light. The host blends the
+  picture over its `fill` in encoded colours, so where that is a plain one
+  (`under`) the edge is mixed with it here and the host's part is taken off
+  again. Over a gradient, a picture or nothing an edge is the host's to blend,
+  and so is a see-through surface everywhere. Present covers only the
   pixels the scene's box can show in, when every draw is a plain mesh or line
   (`Extent::inside`): reading four samples is what a small scene pays for. With effects, the
-  resolve weighs each sample by `1 / (1 + brightest channel)` instead.
+  resolve weighs each sample by `1 / (1 + brightest channel)` instead. A frame
+  drawn larger and averaged down averages its 3D as light too
+  (`docs-export.md`, Supersampling).
 - **Colours that are already display colours** (`toneMapped: false`, normal and
   depth materials, fog, whose colour is matched to the page behind) skip the
   curve, with or without effects. Present needs to know how much of a pixel
@@ -124,7 +136,7 @@ Every scene then goes through the same passes, in linear light until the last.
 - **Glass over an empty canvas** lets the page through: its alpha is what it
   reflects and absorbs, and it takes fog by that share too. One alpha can't
   colour the page, so glass with a colour draws a plain `fill` of the canvas
-  itself (`frame.under`; the stream ends with it when there is glass). Clear
+  itself (`frame.under`; the stream ends with it when it is known). Clear
   glass still lets it through, exactly. A picture or a gradient there is an
   issue.
 - With a mirror plane (a lit material's `mirror`, on a flat
@@ -163,8 +175,11 @@ What only the GPU knows of a thing it writes there itself before any ray is sent
 | Its layout, its inside, its worn edges | copied from the buffers the vertex stage reads |
 
 - **What light goes through** takes no part in the light that bounces. A reflection shows the four nearest in front of what a ray ends at, by the way each blends.
-- **What rays don't know** (`Item::met`): what a program moves on the GPU (`gpu` geometry, skinned and morphed meshes), scattered copies, particles, sprites, points and lines, and what is
-  drawn with a `subtractive` or `multiply` blend. They are drawn as ever, but are in no reflection and block no light that bounces.
+- **What rays don't know** (`Item::met`): what a program moves on the GPU (`gpu` geometry, skinned and morphed meshes), scattered copies, particles, sprites, points and lines a pixel
+  or so wide, and what is drawn with a `subtractive` or `multiply` blend. They are drawn as ever, but are in no reflection and block no light that bounces. A line
+  as wide as it says in metres is a ribbon or a tube, which they meet.
+- **A mesh drawn by its clusters** they meet whole. What the picture shows of it is a quarter of a pixel off at most, and a ray starts half a pixel above it.
+- **Relief by pixels** is in no triangle, so they meet the flat wall under it, in its colours. A ray sent off such a wall starts from the relief and goes by its normal.
 
 ### Bounced light by rays
 
@@ -207,7 +222,8 @@ bit however it was reached.
    so that edges in a mirror are smooth. A place is left out where the pixel beside is another surface, or its ray would start behind that one.
 3. `sort_pixels` (`shaders/tiles.wgsl`) finds which squares of 8 by 8 pixels each thing is met in, and each is drawn there by its own scripts (`fs_hit`).
    Where rays find the light that bounces, `look_far` puts down spots where these rays end too, and `show_far` reads them: a mirrored room is lit as the room is.
-   Where light goes through some of what they meet, that is peeled off one after the other, the nearest first (`go_through`), and laid over the rest.
+   Where light goes through some of what they meet, that is peeled off one after the other, the nearest first (`go_through`), and laid over the rest. It has the
+   light of what stands behind it, and before the sky all of the sky's.
 4. `fs_width` says how far apart the rays of neighbours end, and from that how many pixels wide a surface's lobe is there: sharp where a thing touches the
    surface, soft where it is far off. `fs_soften` adds up 32 places over that width, along the same face only. Each is read from a mip, which may
    hold another surface's picture too: the mean of one over the distance there tells, and such a place counts less, or a bright ball would leave streaks on the floor around it.
@@ -296,9 +312,7 @@ kept layers: what it reflects, found as above, and what is seen through it.
 - `Mat.normal()` and
   `Mat.depth()` raw (no tone mapping, encoding or fog; depth is `1 -
   gl_FragCoord.z`, basic packing); `Mat.shadow()` as `opacity·(1 -
-  shadowMask)`; `lineDashed` discards where `mod(scale·lineDistance, dash +
-  gap) > dash`, distances from `computeLineDistances` (non-indexed only, as in
-  three; kept in the vertex normal's x, since lines are unlit).
+  shadowMask)`.
 - Coat: a second GGX lobe (F0 0.04) on the mesh's own normal, because lacquer lies smooth over the grain under it. What
   it sends back (`environment_brdf` at its roughness) is taken from what lies under it, so a white coat on a white
   surface gives back all the light it gets at any roughness.
@@ -334,6 +348,13 @@ kept layers: what it reflects, found as above, and what is seen through it.
   (pcg3d hash, quintic, analytic gradient) or Worley F1 in the mesh's own space; as a normal it is a bump
   (Mikkelsen's surface gradient), as a height it also bends the vertex normal. Heights run in `vs_main` after
   `deform.wgsl`'s skin and morph, so along the posed normal; such a caster's shadow pass is `vs_displaced_shadow`.
+- **Relief by pixels** (`mesh/sunk.wgsl`, `SUNK`; `relief.by`): `met` follows a fragment's line of sight into the heights before anything is
+  shaded, in 6 to 48 steps by how many pixels of them it crosses, then moves the fragment's place, `uv` and `spot` there. What is read after
+  that has the flat mesh's derivatives (`flat_mesh`), or a step down between two bricks would pick a tiny mip. Light looks its way out of
+  the relief in 16 steps (`own_shade`), and shadow maps are asked where that light crosses the flat mesh (`on_flat`), as that is what is in
+  them. A light whose maps would be empty has a slot all the same, told as `-2 - slot` in `LightU.info.y` (`slot_of`), so relief alone in a
+  scene shades itself. No depth is written: a wall something hides would cost its whole light, 2.8 ms for 0.8 at 4K on an RTX 5070 Ti.
+  So what stands in relief meets the flat mesh.
 - **Subsurface** (`mesh/subsurface.wgsl`, bit 10, behind the `SCATTER` override and so free for all other pipelines): after
   the lights' own loops, `inside` adds what a body sends back beyond a matt surface. The part that turns back is a matt
   face's cosine blurred to either side, which adds up to the same around a ball whatever the blur; the part that goes through comes out of
@@ -368,7 +389,7 @@ kept layers: what it reflects, found as above, and what is seen through it.
   With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:
   without, `real-product` takes 0.7 ms less at 1080p on an M4.
 - **Switches** compile out what no material of a pipeline has, one for each thing a material may have: the kind of light it takes
-  (`LIT`, `TOON`, `GROUND`), heights that move it (`MOVED`), pictures and noise (`MAPPED`, `NOISY`, `PROJECTED`, `BROKEN`), each part of
+  (`LIT`, `TOON`, `GROUND`), heights that move it (`MOVED`) or that its pixels find (`SUNK`), pictures and noise (`MAPPED`, `NOISY`, `PROJECTED`, `BROKEN`), each part of
   its light (`COATED`, `GLASSY`, `SHEENED`, `BRUSHED`, `FILMED`, `SCATTER`) and layers (`STACKED`, `RICH`, `WORN`).
   [docs-3d-programs.md](docs-3d-programs.md) has what each saves, and why a program is split so. `Look::new` (`renderer/looks.rs`) sets them by
   what a material has, never by how much, so those that differ in values share a pipeline. A switch has no
@@ -402,6 +423,10 @@ kept layers: what it reflects, found as above, and what is seen through it.
   metalness), read as sRGB and as they are through two views, at most 2048 texels wide and 1024 past four slices.
   It is keyed by its pictures, redrawn when one is replaced, and freed 120 frames after its last draw. Slices
   repeat, and the shader holds one that ends. All gradients are taken before the first branch.
+- **A light for some objects** (`only`, `Light::only`). The encoder turns names into ops (`r3d/chosen.ts`), and each draw has a bit for
+  each light that isn't for it (`Lighting::for_others`), which every loop over the lights passes by. It costs that one test. All cast
+  in it as in any light, so its maps are the same. `gather.rs` keeps equal objects apart that differ in it, an `ambient` one is
+  drawn as a sky's of one colour, and the air and the ground, which are no node's, never have it (`LightU.position.w`).
 - **One brightness scale** (`scene.rs`, where the lights are decoded). Core's `intensity` 1 lights a white card that faces
   the light to white where it is measured, and `Light.color` is that times what makes the shader's `radiance·N·L/π` come
   to it: π for a sun, a sky and an ambient light; π·d² for a lamp (d = 1 in its node's units) and a spot (d to its
@@ -447,7 +472,8 @@ kept layers: what it reflects, found as above, and what is seen through it.
   and its own would have come from, and takes the nearest surface that, by its own movement, is over the pixel at that
   moment: a still thing before a moving one stays sharp, and a fast one doesn't drag a slow one along. `fs_edges` finds how much of each
   edge pixel is whose, so edges stay smooth. A smear is at most half the picture's height. Nothing is known of what lies
-  behind a moving thing or past the picture's edge: there the nearest that is seen stands in. A frame that is one of
+  behind a moving thing or past the picture's edge: there the nearest that is seen stands in. What a nearer thing hides
+  of a farther one is what the farther one shows at the pixel itself, or a thin thing would leave a trail on all that is behind it. A frame that is one of
   several smears its share of the way.
   On a see-through viewport what moves leaves in a picture of its own (`MotionDesc::ghosts`, `render_apart`, `fs_picture_ghosts`),
   which the 2D scene lays over the rest as light: it covers what is behind the viewport for a part of the exposure, where a
@@ -567,7 +593,7 @@ kept layers: what it reflects, found as above, and what is seen through it.
 
 Nine slots, one sampler each, in bind group 2: 0 colour, 1 the toon ramp or a layer stack's atlas, 2 normal, 3 occlusion,
 roughness and metalness in red, green and blue with opacity in alpha (`orm_tex`), 4 emission, 5 the finish (brushed
-direction and strength in rgb, film in alpha), 6 height, which only the vertex stage reads, 7 and 8 the pictures of a stack's layers. With the frame's five a
+direction and strength in rgb, film in alpha), 6 height, which only the vertex stage reads but for `SUNK`, 7 and 8 the pictures of a stack's layers. With the frame's five a
 fragment reads thirteen textures of the sixteen a stage may: **three are free**. (The vertex stage reads six.)
 
 - **Packing** (`renderer/packs.rs`). A picture that already holds what the shader reads, as glTF's `orm` does, is bound
@@ -627,7 +653,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 28
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 35
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -649,13 +675,15 @@ ops         u count, then per op:
             f fov (NaN for the lens's), f lens, f sensor, f fStop (0 none), u focus (0 distance 1 point), f xyz of it,
             f frustumHeight, f near, f far, f distance (v14)
   5 mesh    geometry, material, u n + (text part, material)*n (v10), transform
-  6 instances geometry, material, transform, u list, u brings, [u n, transform*n, u nColors, (f r g b a)*nColors]   (v27: list 0 is for this frame alone; another is kept until a frame no longer refers to it)
+  6 instances geometry, material, transform, u list, u brings, [places, u nColors, (f r g b a)*nColors]   (v27: list 0 is for this frame alone; another is kept until a frame no longer refers to it)
+                places: u 0, u n, transform*n | u 1, u n, u scale (0, 1 or 3), u turned, f*3*n, [f*3*n], [f*scale*n]   (v29: flat positions, rotations in degrees and scales)
   7 points  geometry, material, transform
-  8 line    geometry, material, u mode (0 strip 1 segments 2 loop), transform
+  8 line    geometry, material, u mode (0 strip 1 segments 2 loop 3 segments that go on where the one before ends), u in the line's own units, f width,
+            u cap, start cap, end cap (0 butt 1 round 2 square), u join (0 miter 1 round 2 bevel), f miter limit, f dash offset, u n + f dash*n, transform   (v34)
   9 sprite  material, transform
   11 particles geometry, material, u count, u sort, f soft, buffer from, buffer indirect, transform
   12 volume f w h d, material, transform
-  10 model  transform, u n, then per part: u kind (0 mesh 1 points 2 line segments), geometry, material, (v12) f the file's own scale of it*3,
+  10 model  transform, u n, then per part: u kind (0 mesh 1 points 2 line segments, then f width (v34)), geometry, material, (v12) f the file's own scale of it*3,
             u copies + f matrix*16 each, u flags (1 skin 2 morphs 4 bounds),
             [u joints + f rows*12 each], [u n + f weight*n], [f min xyz, f max xyz]
   13 copies (v18) u set, f how far this mesh is off, f the next simpler one, f lowest y, f height, f height and f finest width at the
@@ -683,7 +711,8 @@ geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces name
               [u joints*2n (two a word), f weights*4n], [u targets, then u has (1 position 2 normal), [f 3n], [f 3n]],
               [u n + (u start, u count, text)*n] |
             14 edges f threshold, geometry | 15 wireframe geometry | 16 ref u def id |
-            17 gpu buffer vertices, buffer indices, u count, (v14) u has + f min xyz, f max xyz (and buffer indirect after its material) | 255 unsupported
+            17 gpu buffer vertices, buffer indices, u count, (v14) u has + f min xyz, f max xyz (and buffer indirect after its material) |
+            19 moved u of, u n, u has normals, f position*3*n, [f normal*3*n]   (v29, only as a def: def `of`, a buffer the last frame drew, with its vertices elsewhere) | 255 unsupported
 outline     u kind: 0 points u smooth segments, u n + f (x y)*n | 1 circle f rx ry, u segments | 2 rect f w h cornerRadius, u segments
 material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 7 sprite 8 shadow 9 surface 10 volume),
             u flags (bits: 0 transparent 1 wireframe 2 drawn in its mesh's colours 3 flat 4 !toneMapped 5 !visible 6 !depthTest
@@ -693,7 +722,7 @@ material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 
             0-2 lit | 5 f size, u has, [maps] | 6 [bit 11: f dash, f gap, f scale] | 7 f turn (deg), u has, [maps] |
             9, 10 shader, u mirror, f reach, u steps
 lit         f roughness, f metalness, colour emission, f its strength, f environment, f ior, u groups, then each there is:
-            0 maps | 1 f normal, f occlusion, f height, f level | 2 coat f amount, f roughness |
+            0 maps | 1 f normal, f occlusion, f height, f level, u by its pixels (v34) | 2 coat f amount, f roughness |
             3 sheen colour, f amount, f roughness | 4 glass f amount, f thickness, colour tint, f tintDepth |
             5 brushed f amount, f angle (deg), f 1 where its map's green points the way v runs, else -1 | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
             8 layers | 9 ramp picture | 10 subsurface f amount, colour, f radius (v20)
@@ -702,7 +731,7 @@ maps        u projection (0 uv 1 object 2 world) | 16 where uvs are wanted in me
             u which pictures (bits: color normal emission height occlusion roughness metalness opacity brushed film),
             picture each, u which noises (bits: color roughness normal height), (f scale octaves seed kind
             (0 fbm 1 ridged 2 turbulence 3 cells)) each, [a noise colour: colour low, colour high]
-layers      u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom 4 top 5 edges 6 creases)
+layers      u n (at most 64), per layer bottom first: u where (0 all 1 rim 2 facing 3 bottom 4 top 5 edges 6 creases)
             | pattern << 4 (0 even 1 noise 2 picture), f strength, f spread, f scale (below 0: as large as it is wide), f seed, u has, [picture, f rows*6],
             f width, f how much of the width that suits the mesh there is besides, f softness, f height, u what it states (bits: whole, roughness, metalness,
             ior, emission, coat, sheen, glass, brushed, film, subsurface), colour, then a lit material's words from its strength on (v26)
@@ -731,7 +760,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 heights by a mesh's pixels, passes that draw the scene (kind 16: after a pass's words, `u 1 list` of the ops it draws or `u 0`, and `u 1 material` or `u 0`), and grids as large as the picture (0 by 0), and, before the programs, the lights that are for some objects only: how many, and of each its place among the lights and the list of ops it lights. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -748,6 +777,12 @@ geometry itself is a def, sent only on the frame that introduces it:
   `set_scene`; the table forgets the same ids at the same frame, so the two
   sides agree without acknowledgements. A failed `set_scene3d` throws the
   table away.
+- **A buffer that changes every frame** is a def again each time, but from its
+  third content on only its positions and normals are sent (`19 moved`), where
+  its indices, UVs, colours and parts are the ones the last def had: the table
+  keeps a copy of those to compare, as arrays written in place say nothing of
+  which of them were. The renderer writes the vertices into the buffers of the
+  def before, unless that one is still drawn or a number in it isn't one.
 - **Plain shapes** (and the edges or wireframe of one) are keyed by their own
   words, so equal geometry anywhere in the scene is one def. One that can't be
   made (an outline that crosses itself) draws nothing, and `scene3d_issues`
@@ -794,7 +829,7 @@ edges, wireframe, buffer, parametric, extrude (evaluated to a buffer by core's
 `evaluateExtrude`); groups and every transform
 field; perspective/orthographic/default camera with bounds-derived clip planes;
 the lit material with all its groups, toon and unlit, normal, depth,
-shadow, points (with a picture each), lines (strip/segments/loop, 1 px like WebGL; dashed),
+shadow, points (with a picture each), lines (see [Lines](#lines)),
 sprites; vertex and
 instance colours, flat shading, wireframe, faces, blend modes, depth flags,
 alpha test, `visible`, `toneMapped`; ambient, hemisphere, directional, point,
@@ -925,6 +960,30 @@ folds, `near_folds` in `mesh/folds.wgsl` sums those near a pixel, and `paint_sta
 borders, each moved by its own number of `breakupGrid` steps, and where two meet both are read
 and mixed. Gradients are the unmoved ones', so no seam changes its mip.
 
+## Lines
+
+Every line goes through `lines.rs`, which turns its points into runs (a point that is no number breaks one, a run whose
+ends meet is closed) and cuts them into dashes, in the line's own units. Over 65,536 dashes it is drawn solid, with an
+issue. Then, by the unit of its width:
+
+- **In metres** it is a mesh: a tube of 16 sides (8 where the line has over 4096 points) with the stroke's caps and corners, built once for
+  its points and shape. Everything a mesh has works: light, shadows, mirrors, picking, outlines. Where any of it would be
+  thinner than a pixel, `bars.wgsl` widens it to one for the frame's camera, about the line's middle; left as it is, it
+  falls between the samples and breaks up. It isn't faded by how thin it was. Its shadow is as thin as it is.
+- **In pixels** it is a band that faces the eye, `DrawKind::Line`. Its points and which corner of which piece each vertex
+  is are uploaded once; `lines.wgsl` works the vertices out for the frame's camera (`renderer/bands.rs`), so moving the
+  camera uploads nothing. A line whose points move uploads its points. Neither compiles anything. The band is
+  - at least one pixel wide, and as many as its width by the host's `pixelRatio`;
+  - cut at the near plane, where a point behind the eye has no place on the picture;
+  - without overlap at corners and caps, so a see-through line is even. A line that crosses itself, or whose round dashes
+    reach into each other, shows both;
+  - moved toward the eye along its rays by four half widths (`LIFT`), so one that lies on a surface shows whole;
+  - in no shadow map and not in the depth prepass.
+
+A mirror's view shows a band as the eye would see it, so one seen at a slant there is a little thin. In a grid (`Gpu.scene`)
+a line is as wide as in the picture, whatever the grid's size, and a texel at least (`Canvas`). A GPU program's own
+line lists, a skinned or morphed model's lines and `wireframe` are the GPU's lines, one pixel wide.
+
 ## What a view leaves out
 
 `renderer/sight.rs` works out on the CPU, once a frame, which copies of each draw the picture, the wide view, a mirror and each shadow
@@ -941,6 +1000,7 @@ map see, by the boxes around them. Passes ask `Draws::seen` for the runs to draw
   copies off at the picture's edge.
 - **No simpler meshes far off**, as scattered things have. By the same rule (0.6 pixels) they gain nothing on a forest: of a tree of
   separate needles, half a percent of the triangles can go at 0.07 m, and no view of a valley of them allows so much.
+  Levels within a large mesh are picked by its clusters: [docs-3d-clusters.md](docs-3d-clusters.md).
 
 ## Scattered copies
 
@@ -1072,6 +1132,24 @@ pipeline, layout or pass knows of it, and [the world](#the-world-rays-go-through
 - **Without a world**, on a GPU that has no room for it, it meets nothing and an issue says so.
 - **It takes one of the eight buffers a stage may read.** The renderer has four of them, and two more in the passes that shade what rays met. A program whose own don't fit
   (`Program3D::has_room`) is refused there with a reason: making its layout would end the device.
+
+**A pass that draws the scene** (`Gpu.scene`, `renderer/aside.rs`) is a small frame of its own, submitted before the picture's: the
+same camera, lights and geometry, with the ops it doesn't name `Draw::unseen` (they still cast), its material in place of the
+meshes' and lines', and one multisampled pass averaged into the grid. Unlit, it has no lights, maps or surroundings. Programs that draw the
+scene, and those that read one, run after all others (`in_turn`), so the objects have what they are made of; an object made of
+what a later program makes is left out. Such a program runs every frame, since nothing of it says whether the scene changed. The
+encoder tells ops from names (`r3d/chosen.ts`), and tells two programs apart that differ in the material alone, which their key
+leaves out.
+
+**What a post pass asks about each pixel** is one `Rgba16Float` array, `asked`, bound where the wide view's is for others
+(`POST_API`, `Renderer3D::draw_asked`), with a layer for what is there and one for how far it moved, each only where a source
+reads it (`USES_TOLD`, `USES_MOTION`; `reads` looks for the field, but not among the script's own uniforms). `fs_seen` draws every
+solid thing again with a depth of its own and writes the direction folded into two numbers, whose it is and which material:
+the two numbers go as half floats that hold them bit for bit, up to 30720 of each. A material's is by what it was told
+(`MaterialDesc::told`), so two objects of the same material have the same, and its layers' come after it. How far it moved is
+what motion blur draws (`draw_moves`), with nothing left out for being too short and nothing cut for being too long; the page
+keeps the frame before for a scene whose post pass reads it (`readsMotion3D`), blurred or not. `scene_shadow` asks the shadow
+maps itself, at the place its distance says.
 
 **A kernel runs over its resource, no further.** A dispatch is whole workgroups, and WGSL puts an index past an array's
 end on its last element, where the extra invocations would race: 60 000 agents over workgroups of 64 is 60 032, and the

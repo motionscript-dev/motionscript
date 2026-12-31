@@ -34,6 +34,7 @@ const OPTIONS = {
     quality: { type: 'string' },
     bitrate: { type: 'string' },
     samples: { type: 'string' },
+    transparent: { type: 'boolean' },
     software: { type: 'boolean' },
     ffmpeg: { type: 'string' },
     editor: { type: 'string' },

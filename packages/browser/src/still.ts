@@ -45,6 +45,8 @@ export interface RenderStillOptions {
     time?: number;
     /** Draw this call at this pixel ratio instead of the renderer's. **Resizes the canvas and rebuilds the surface**, and the next call without it rebuilds back: keep it off the per-edit path. */
     scale?: number;
+    /** Keep what is see-through instead of putting black behind it. A PNG or a WebP of the frame then has an alpha channel. */
+    transparent?: boolean;
     /** Average samples into the image, as a video export does, where its scenes ask for fewer themselves. Without `samples`, the shadow of a `softBox` is averaged by itself over 16 more draws: pass `samples: 1` on a per-edit path. */
     sampling?: FrameSampling;
     /** What the renderer drew but not as the document says; a lost GPU device throws `RenderBackendError` instead. */
@@ -173,6 +175,7 @@ export class StillRenderer {
         this.assertLive();
         const scale = options?.scale ?? this.scaleValue;
         if (scale !== this.surfaceScale) this.remount(scale);
+        this.renderContext.frameBackground = options?.transparent ? "transparent" : "black";
         await this.renderContext.whenMounted?.();
 
         const project = resolveProjectDocument(

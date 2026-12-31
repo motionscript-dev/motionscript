@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt;
 #[path = "gpu_native.rs"]
 mod native;
 
+use crate::average3d::{Averager, Grid};
 use crate::checked;
 use crate::effect_programs::{EffectProgram, EffectPrograms};
 use crate::frame::{hardware_blend, DevEffect, DevFilter, Frame, Op};
@@ -27,7 +28,7 @@ const CLIP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// room for 64 parameters).
 const SLOT: u64 = 512;
 /// Images and video frames: 8-bit, premultiplied, sRGB-encoded values.
-const IMAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const IMAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// How a 3D map of `kind` is sampled, and its levels drawn.
 fn map_format(kind: TextureKind) -> wgpu::TextureFormat {
@@ -454,7 +455,9 @@ impl Kept {
     fn three(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> std::sync::Arc<ms_render3d::Shared3D> {
         let live = self.three.borrow().upgrade();
         live.unwrap_or_else(|| {
-            let three = std::sync::Arc::new(ms_render3d::Shared3D::new(device, queue, IMAGE_FORMAT));
+            let mut three = ms_render3d::Shared3D::new(device, queue, IMAGE_FORMAT);
+            three.cluster_pixels = cluster_pixels();
+            let three = std::sync::Arc::new(three);
             *self.three.borrow_mut() = std::sync::Arc::downgrade(&three);
             three
         })
@@ -532,6 +535,18 @@ fn wanted_features() -> wgpu::Features {
         return wanted | wgpu::Features::TIMESTAMP_QUERY;
     }
     wanted
+}
+
+/// How large an error of a mesh's clusters may be in pixels, once they are drawn by themselves (0.25). Until then every mesh is drawn whole.
+const CLUSTER_PIXELS: f32 = 0.0;
+
+/// For tests `MS_CLUSTERS` says another, or 0 to draw every mesh whole: natively in the environment, in a page of its globals.
+fn cluster_pixels() -> Option<f32> {
+    #[cfg(target_arch = "wasm32")]
+    let said = js_sys::Reflect::get(&js_sys::global(), &"MS_CLUSTERS".into()).ok().and_then(|v| v.as_f64()).map(|v| v as f32);
+    #[cfg(not(target_arch = "wasm32"))]
+    let said = std::env::var("MS_CLUSTERS").ok().and_then(|v| v.parse::<f32>().ok());
+    Some(said.unwrap_or(CLUSTER_PIXELS)).filter(|p| *p > 0.0)
 }
 
 async fn shared_device() -> Result<SharedDevice, String> {
@@ -690,11 +705,11 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
 
     let prim_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("prim"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/prim.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(ms_render3d::bare!(include_str!("shaders/prim.wgsl")).into()),
     });
     let comp_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("composite"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/composite.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(ms_render3d::bare!(include_str!("shaders/composite.wgsl")).into()),
     });
     // group(1) of the shape pipeline: the image an image paint samples.
     let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -937,6 +952,9 @@ pub struct Gpu {
     scenes3d: std::collections::HashMap<u32, ms_render3d::Renderer3D>,
     /// Scenes changed since they were last drawn.
     dirty3d: Vec<u32>,
+    /// How 3D scenes lie on the blocks of pixels an export averages, for those that do.
+    grids3d: std::collections::HashMap<u32, Grid>,
+    averager: Averager,
     /// Per scene, the textures it takes from images (and surfaces).
     bindings3d: std::collections::HashMap<u32, Vec<Binding3d>>,
     /// 3D maps by (image, sRGB).
@@ -971,6 +989,8 @@ pub struct Gpu {
     shared3d: Option<std::sync::Arc<ms_render3d::Shared3D>>,
     /// What the scenes last drawn went without.
     lacks3d: ms_render3d::Lacking,
+    awaits_clusters: bool,
+    exact3d: bool,
     /// What they have been drawn with, all of them.
     drawn3d: ms_render3d::Drawn,
     kept: std::rc::Rc<Kept>,
@@ -1163,6 +1183,8 @@ impl Gpu {
             pixels: Default::default(),
             scenes3d: Default::default(),
             dirty3d: Vec::new(),
+            grids3d: Default::default(),
+            averager: Averager::default(),
             bindings3d: Default::default(),
             maps3d: Default::default(),
             bc7: None,
@@ -1183,6 +1205,8 @@ impl Gpu {
             programs3d: Default::default(),
             shared3d: None,
             lacks3d: Default::default(),
+            awaits_clusters: false,
+            exact3d: !cfg!(target_arch = "wasm32"),
             drawn3d: Default::default(),
             kept,
             issues3d: Vec::new(),
@@ -1937,6 +1961,28 @@ impl Gpu {
         !self.dirty3d.is_empty()
     }
 
+    /// Where each 3D scene lies in `frame`, `n` by `n` pixels of which are averaged into one. One that lies otherwise than it was
+    /// drawn for is drawn again.
+    pub fn place_scenes3d(&mut self, n: u32, paints: &[GpuPaint], frame: &Frame) {
+        if n < 2 && self.grids3d.is_empty() {
+            return;
+        }
+        for &id in self.scenes3d.keys() {
+            let size = self.images.get(id as usize).and_then(|i| i.as_ref()).map(|i| [i.w, i.h]);
+            let grid = size.filter(|_| n > 1).and_then(|size| Grid::of(n, id, size, paints, frame));
+            let was = match grid {
+                Some(grid) => self.grids3d.insert(id, grid),
+                None => self.grids3d.remove(&id),
+            };
+            if was != grid && !self.dirty3d.contains(&id) {
+                self.dirty3d.push(id);
+            }
+        }
+        if n < 2 {
+            self.averager.free();
+        }
+    }
+
     /// Draws the 3D scenes that changed into their images. `hosted`: one that lacks a pipeline is left for when the host has compiled it
     /// (`Shared3D::ask`), and the answer is false; else the pipeline is made here.
     pub fn draw_scenes3d(&mut self, hosted: bool) -> bool {
@@ -1945,7 +1991,10 @@ impl Gpu {
         }
         let Some(shared) = self.shared3d.clone() else { return true };
         shared.leave_to_host(hosted);
+        // Other surfaces share it.
+        shared.exact.set(self.exact3d);
         self.lacks3d = Default::default();
+        self.awaits_clusters = false;
         self.drawn3d.next_frame();
         shared.note_in(&mut self.drawn3d);
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("scenes3d") });
@@ -1958,6 +2007,13 @@ impl Gpu {
             let ghosts = renderer.scene().motion.as_ref().and_then(|m| m.ghosts);
             let apart = ghosts.and_then(|g| self.images.get(g as usize)?.as_ref()).map(|g| g.tex.create_view(&Default::default()));
             renderer.render_apart(&mut enc, &view, apart.as_ref(), img.w, img.h, &self.programs3d);
+            if let Some(&grid) = self.grids3d.get(&id) {
+                let under = renderer.scene().settings.under.map_or([0.0; 4], |c| c.to_array());
+                self.averager.record(&self.device, &mut enc, &view, [img.w, img.h], grid, under);
+                if let Some(ghosts) = &apart {
+                    self.averager.record(&self.device, &mut enc, ghosts, [img.w, img.h], grid, [0.0; 4]);
+                }
+            }
             let shapes = renderer.shape_errors.drain(..).map(|(def, e)| format!("geometry {id} {def}: {e}"));
             for issue in renderer.issues.drain(..).chain(shapes) {
                 if !self.issues3d.contains(&issue) {
@@ -1965,21 +2021,61 @@ impl Gpu {
                 }
             }
             let lacks = shared.lacked();
-            if !lacks.is_empty() {
+            let awaits = renderer.awaits_clusters();
+            if awaits || !lacks.is_empty() {
                 self.dirty3d.push(id);
                 self.lacks3d.add(lacks);
+                self.awaits_clusters |= awaits;
             }
             self.touch_image(id);
             ghosts.into_iter().for_each(|g| self.touch_image(g));
         }
         shared.note_in(&mut self.drawn3d);
         self.queue.submit([enc.finish()]);
+        self.averager.submitted();
         for id in drawn {
             if let Some(renderer) = self.scenes3d.get_mut(&id) {
                 renderer.submitted();
             }
         }
-        self.lacks3d.is_empty()
+        self.lacks3d.is_empty() && !self.awaits_clusters
+    }
+
+    /// Whether what is drawn from now on is an export's, whose frames hang on nothing but their time.
+    pub fn set_exact3d(&mut self, exact: bool) {
+        if std::mem::replace(&mut self.exact3d, exact) != exact {
+            let asks = self.scenes3d.iter().filter(|(id, r)| r.asks_for_clusters() && !self.dirty3d.contains(id)).map(|(id, _)| *id);
+            let asks: Vec<u32> = asks.collect();
+            self.dirty3d.extend(asks);
+        }
+    }
+
+    /// A mesh the host is to make the clusters of, for `put_clusters3d`.
+    pub fn wanted_clusters3d(&mut self) -> Option<ms_render3d::WantedClusters> {
+        self.scenes3d.values_mut().find_map(|r| r.wanted_clusters())
+    }
+
+    /// Whether the last frame isn't one to show until clusters are made.
+    pub fn awaits_clusters3d(&self) -> bool {
+        self.awaits_clusters
+    }
+
+    /// Clusters that came with a file, by their mesh's key, or that they are gone with it.
+    pub fn keep_clusters3d(&mut self, key: u64, list: Option<std::rc::Rc<ms_render3d::KeptClusters>>) {
+        let mut kept = self.shared3d().kept_clusters.borrow_mut();
+        match list {
+            Some(list) => drop(kept.insert(key, list)),
+            None => drop(kept.remove(&key)),
+        }
+    }
+
+    /// See `Renderer3D::put_clusters`.
+    pub fn put_clusters3d(&mut self, key: u64, mut list: Option<(usize, &mut dyn FnMut(std::ops::Range<usize>) -> Vec<u32>)>) {
+        for (id, r) in &mut self.scenes3d {
+            if r.put_clusters(key, list.as_mut().map(|(n, part)| (*n, &mut **part as _))) && !self.dirty3d.contains(id) {
+                self.dirty3d.push(*id);
+            }
+        }
     }
 
     /// What checking shader `id` found, for `user_add_checked`; nothing where there is no such shader.
@@ -2107,6 +2203,7 @@ impl Gpu {
     /// it would go on drawing the scene into whatever the id holds now.
     pub fn drop_scene3d(&mut self, id: u32) {
         self.scenes3d.remove(&id);
+        self.grids3d.remove(&id);
         self.dirty3d.retain(|&d| d != id);
         if self.bindings3d.remove(&id).is_some() {
             self.sweep_maps3d();

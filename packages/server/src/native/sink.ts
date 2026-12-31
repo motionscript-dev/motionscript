@@ -18,8 +18,15 @@ const CONTAINERS: Record<VideoContainer, { codecs: readonly VideoCodec[]; audio:
     webm: { codecs: ['vp9', 'av1'], audio: ['-c:a', 'libopus', '-ar', '48000'], args: [] },
 };
 
+/** The container asked for, else MP4, or WebM where the video is to be see-through, which an MP4 can't be. */
+export function containerFor(container?: VideoContainer, transparent = false): VideoContainer {
+    if (transparent && container === 'mp4') throw new EngineError('INVALID_OPTION', 'An MP4 has no alpha channel; `transparent` writes a WebM.');
+    return container ?? (transparent ? 'webm' : 'mp4');
+}
+
 /** The codec a container defaults to, and a coded error for one it cannot hold. */
-export function codecFor(container: VideoContainer, codec?: VideoCodec): VideoCodec {
+export function codecFor(container: VideoContainer, codec?: VideoCodec, transparent = false): VideoCodec {
+    if (transparent && codec !== undefined && codec !== 'vp9') throw new EngineError('INVALID_OPTION', `A see-through video is VP9, not ${codec}.`);
     const chosen = codec ?? CONTAINERS[container].codecs[0];
     if (!CONTAINERS[container].codecs.includes(chosen)) {
         throw new EngineError('INVALID_OPTION', `${container.toUpperCase()} cannot hold ${chosen}; use ${CONTAINERS[container].codecs.join(' or ')}.`);
@@ -39,6 +46,8 @@ export interface NativeSinkOptions {
     codec: VideoCodec;
     container?: VideoContainer;
     acceleration?: HardwareAcceleration;
+    /** Keep what is see-through: VP9 in WebM. */
+    transparent?: boolean;
     /** Bits per second. */
     bitrate: number;
     audioBitrate: number;
@@ -70,7 +79,7 @@ export class NativeSink implements VideoFrameSink<AudioBuffer> {
     }
 
     async start(info: { fps: number }): Promise<void> {
-        const { tool, output, codec, bitrate, acceleration } = this.options;
+        const { tool, output, codec, bitrate, acceleration, transparent } = this.options;
         this.dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'motionscript-export-'));
         this.out = this.options.out ?? path.join(this.dir, `video.${this.container}`);
         try {
@@ -84,6 +93,7 @@ export class NativeSink implements VideoFrameSink<AudioBuffer> {
                 keyFrameInterval: DEFAULT_KEY_FRAME_INTERVAL,
                 ffmpeg: tool.ffmpeg,
                 preferSoftware: acceleration === 'prefer-software',
+                transparent,
                 out: this.out,
             });
         } catch (error) {

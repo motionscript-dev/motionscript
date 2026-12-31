@@ -85,6 +85,7 @@ export class LiveEdits {
     /** Lays the edits over the tree as it stands: all of them, or what they give the node at `path`. */
     lay(path?: string): void {
         const instance = this.tree.currentInstance;
+        if (instance) instance.changedByHand = this.active;
         if (!instance || this.layers.length === 0) return;
         instance.run(() => {
             for (const { given } of this.shown()) {

@@ -3,6 +3,7 @@
 use super::*;
 use crate::scene::AirDesc;
 
+#[derive(Default)]
 pub(super) struct Plan<'a> {
     /// The opaque scene at half size, for indirect light and the soft boxes' pictures.
     pub(super) wide: Option<WideView>,
@@ -28,6 +29,9 @@ pub(super) struct Plan<'a> {
     pub(super) through: bool,
     /// Something runs over the lit scene as one picture.
     pub(super) effects: bool,
+    /// An effect asks about each pixel: what is there, and how far it moved.
+    pub(super) told: bool,
+    pub(super) moves: bool,
     /// Something reads the depth the finished scene leaves.
     pub(super) late_depth: bool,
     /// The opaque scene's distances come first.
@@ -44,6 +48,11 @@ pub(super) struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
+    /// Whether `it` shows what rays sent off it met.
+    pub(super) fn told_by_rays(&self, it: &Item) -> bool {
+        self.reflected.is_some() && it.glossy && (it.prepass || it.bent) && !self.mirror.is_some_and(|m| m.shows_in(it))
+    }
+
     pub(super) fn new(settings: &'a Settings, draws: &Draws, motion: Option<&'a Motion>, mirror: Option<Mirror>, traced: bool, programs: &Programs3D, sampled: bool, (areas, panels): (bool, bool), span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
         let indirect = settings.indirect.as_ref().and_then(|asked| Indirect::new(asked, eye, looks));
         let ssr = settings.post.iter().find_map(|p| match p {
@@ -59,12 +68,15 @@ impl<'a> Plan<'a> {
         let blur = eye.blur.filter(|_| !sampled);
         let mut effects = air.is_some() || blur.is_some() || motion.is_some();
         let mut late_depth = effects;
+        let (mut told, mut moves) = (false, false);
         for p in &settings.post {
             match p {
                 PostDesc::Shader(s) => {
                     let program = programs.get(&s.program);
                     effects |= program.is_some();
                     late_depth |= program.is_some_and(|p| p.uses(user_programs::USES_DEPTH));
+                    told |= program.is_some_and(|p| p.uses(user_programs::USES_TOLD));
+                    moves |= program.is_some_and(|p| p.uses(user_programs::USES_MOTION));
                 }
                 PostDesc::Bloom { .. } => effects = true,
                 PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
@@ -104,6 +116,8 @@ impl<'a> Plan<'a> {
             slid: motion.filter(|m| reflected.is_some_and(|r| r.has(reflected::Sight::Mirrored)) && m.slides()),
             through: blur.is_some() && draws.items().any(|it| it.through),
             effects,
+            told,
+            moves,
             late_depth,
             prepass: marches || draws.uses & user_programs::USES_DEPTH != 0,
             shadows: settings.shadows,

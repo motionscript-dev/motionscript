@@ -132,12 +132,12 @@ extension.
 
 - `createServerEngine(options)` returns a `MotionScriptServerEngine`. It
   starts on the first call, or when you call `start()`.
-- `engine.renderImage({ document?, frame?, scale?, format?, sampling? })` returns
+- `engine.renderImage({ document?, frame?, scale?, transparent?, format?, sampling? })` returns
   `{ bytes, frame, totalFrames }`. `frame` is a frame index, `'first'` or
   `'last'` (the default). `format` is `'png'` (the default) or `'jpeg'`.
   `sampling` is `renderVideo`'s. Without `samples`, a frame with a `softBox` that casts a
   shadow averages 16 draws of that shadow; `samples: 1` draws once, with a less exact one.
-- `engine.renderImages({ document?, frames, scale?, format?, sampling? })` returns one
+- `engine.renderImages({ document?, frames, scale?, transparent?, format?, sampling? })` returns one
   image per frame index, in order, drawn from one session.
 - `engine.timeline({ document? })` returns `{ fps, width, height, totalFrames,
   tracks, issues }`, each track `{ id, kind, start, end }` in frames (`end`
@@ -167,7 +167,7 @@ extension.
   for it. What `work` throws comes back unchanged. Core's `review3d` has the
   rest of the tools: `reviewCameras3D`, `compareMasks`; its
   `photo3d` entry finds the cameras of photos.
-- `engine.renderVideo({ document?, scale?, supersample?, sampling?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
+- `engine.renderVideo({ document?, scale?, transparent?, supersample?, sampling?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
   returns the encoded bytes. The options are the browser exporter's:
   `supersample` defaults to 2 (frames drawn at twice the output and averaged
   down), or 1 where every frame has 4 samples; `sampling` (`{ samples }`)
@@ -177,7 +177,7 @@ extension.
   for, is `INVALID_OPTION`); `quality` (`'high'` or `'standard'`) sizes the
   bitrate the way every platform does (`exportBitrate` in
   `@motionscript/runtime`), and an explicit `bitrate` (bits per second) wins,
-  else 0.2 bits per pixel per frame; `includeAudio: false` writes no audio
+  else 0.8 bits per pixel per frame, of which a calm picture takes a fraction; `includeAudio: false` writes no audio
   track. Video is BT.709 4:2:0 with a key frame every second. `frames`
   (`{ start, end }`, end excluded) renders only those frames, timestamped from
   0 and silent: one segment of a split export, which begins on a key frame and

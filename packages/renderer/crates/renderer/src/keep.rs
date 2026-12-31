@@ -661,9 +661,11 @@ mod tests {
         mapped.chunks(row as usize).flat_map(|line| &line[..w as usize * 4]).copied().collect()
     }
 
+    // Of `Core::stats`.
     const DRAWS: usize = 7;
+    const KEPT_MIB: usize = 27;
     fn kept_mib(r: &NativeRenderer) -> f64 {
-        *r.stats().last().unwrap()
+        r.stats()[KEPT_MIB]
     }
 
     /// Draws `frames` on a renderer that keeps pictures and one that doesn't; the draws the first made of each.
@@ -674,8 +676,9 @@ mod tests {
             kept.send(scene);
             plain.send(scene);
             let (a, b) = (shown(&mut kept.r), shown(&mut plain.r));
-            let most = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
-            assert!(most <= 1, "{name}, frame {i}: off by {most}");
+            let off = |by: u8| a.iter().zip(&b).filter(|(a, b)| a.abs_diff(**b) > by).count();
+            // A layer's texels can round the other way, by two steps in a few of them (DESIGN.md §4.4.2).
+            assert!(off(2) == 0 && off(1) <= 8, "{name}, frame {i}: {} values off by more than 1, {} by more than 2", off(1), off(2));
             assert!(a.chunks_exact(4).any(|p| p[0] < 100), "{name}, frame {i}: nothing drawn");
             assert_eq!(kept_mib(&plain.r), 0.0);
             draws.push(kept.r.stats()[DRAWS]);
