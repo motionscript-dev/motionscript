@@ -65,6 +65,7 @@ export class ClipInstance {
         const build = (of: ClipDocument) => {
             const replica = new ClipInstance(of, this._duration, _scope, projectTheme);
             replica.build();
+            replica._sims.everyFrame = true;
             return replica;
         };
         this.canvas._sims = this._sims = new SimPast(this, _scope.fps, () => build(this._clip), () => clipAtRest(this._doc), build);
@@ -155,6 +156,16 @@ export class ClipInstance {
         return this._timeline.commandSounds();
     }
 
+    /** Before a frame's tree is evaluated, at however many times it is: when that frame is. */
+    showing(at: number): void {
+        this._sims.shownAt = at;
+    }
+
+    /** While something in it is changed by hand, it is seen to follow the hand: no scene waits for a step of its clock. */
+    set changedByHand(changed: boolean) {
+        this._sims.everyFrame = changed;
+    }
+
     /** When the nodes that are here are from. */
     get presentAt(): number {
         return this._timeline.presenceTime;
@@ -179,6 +190,7 @@ export class ClipInstance {
             this._timeline.syncPresence(presenceAt);
             this._timeline.evaluateAt(seconds, onWrite);
         });
+        this._sims.evaluatedAt = seconds;
     }
 
     attach(seconds: number, editor?: NodeEditorStates): void {
@@ -190,6 +202,7 @@ export class ClipInstance {
              */
             applyEditorStates(this.canvas, editor);
         });
+        this._sims.editor = editor;
     }
 
     layout(measurer: MeasureContext2D = this._scope.measurer): void {

@@ -1,6 +1,6 @@
 import { lerpUniformValue, type ShaderUniformRecord } from "@/attributes/shape/shaders/uniforms";
 import type { Node } from "@/components/trees/node/node";
-import { simKey3D, type GpuProgram3D } from "./gpu";
+import { isWrittenPass3D, simKey3D, type GpuPass3D, type GpuProgram3D } from "./gpu";
 import type { ShaderUniforms3D } from "./shader";
 import type { Scene3D } from "./scene3d";
 import { forEachProgram3D } from "./walk";
@@ -32,6 +32,8 @@ export interface SimPast3D {
     valuesOf(viewport: Node, sim: RecordedSim3D): readonly ShaderUniforms3D[];
     /** What `viewport` draws as its document writes it, before any command and whatever comes and goes; `null` where nothing in it ever changes. */
     atRest(viewport: Node): Scene3D | null;
+    /** `viewport`'s scene as it was at the last of `fps` steps a second; `null` where that is what it is now. */
+    held(viewport: Node, fps: number): Scene3D | null;
     /** `viewport`'s scene as node `id` was last in it, or will first be, where it is not there now; `null` for a node that never is. */
     lastWith(viewport: Node, id: string): Scene3D | null;
 }
@@ -53,9 +55,9 @@ export function recordedSims3D(scene: Scene3D): RecordedSim3D[] {
  */
 export function simUniforms3D(program: GpuProgram3D): ShaderUniforms3D {
     const out: Record<string, number | boolean | readonly number[]> = { ...program.uniforms };
-    const own = (passes: readonly { uniforms?: ShaderUniforms3D }[] | undefined, prefix: string): void => {
+    const own = (passes: readonly GpuPass3D[] | undefined, prefix: string): void => {
         passes?.forEach((pass, i) => {
-            for (const name in pass.uniforms) out[`${prefix}${i}.${name}`] = pass.uniforms[name];
+            if (isWrittenPass3D(pass)) for (const name in pass.uniforms) out[`${prefix}${i}.${name}`] = pass.uniforms[name];
         });
     };
     own(program.passes, "");

@@ -227,11 +227,11 @@ impl Passes {
     pub fn make(&self, over: Over) -> wgpu::RenderPipeline {
         let source = |label: &str, wgsl: &str| module(&self.device, label, wgsl);
         let (module, entry, format, blend) = match over {
-            Over::Depth => (self.depth.get_or_init(|| source("r3d-depth", include_str!("shaders/depth.wgsl"))), "fs", wgpu::TextureFormat::R32Float, None),
-            Over::Bloom(entry) => (self.bloom.get_or_init(|| source("r3d-passes", include_str!("shaders/passes.wgsl"))), entry, HDR_FORMAT, None),
+            Over::Depth => (self.depth.get_or_init(|| source("r3d-depth", bare!(include_str!("shaders/depth.wgsl")))), "fs", wgpu::TextureFormat::R32Float, None),
+            Over::Bloom(entry) => (self.bloom.get_or_init(|| source("r3d-passes", bare!(include_str!("shaders/passes.wgsl")))), entry, HDR_FORMAT, None),
             // A line and a mark go onto the picture, the rest in its place.
-            Over::Post(entry, format) => (self.post.get_or_init(|| source("r3d-post", include_str!("shaders/post.wgsl"))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-            Over::Motion(entry) => (self.motion.get_or_init(|| source("r3d-motion", include_str!("shaders/motion.wgsl"))), entry, HDR_FORMAT, None),
+            Over::Post(entry, format) => (self.post.get_or_init(|| source("r3d-post", bare!(include_str!("shaders/post.wgsl")))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            Over::Motion(entry) => (self.motion.get_or_init(|| source("r3d-motion", bare!(include_str!("shaders/motion.wgsl")))), entry, HDR_FORMAT, None),
             Over::End(entry, format) => (self.end.get_or_init(|| source("r3d-present", PRESENT_WGSL)), entry, format, None),
         };
         // A smear also says how much of it is of what moves.
@@ -249,7 +249,7 @@ impl Passes {
 
     fn sorter(&self) -> &Sorter {
         self.sort.get_or_init(|| {
-            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-sort"), source: wgpu::ShaderSource::Wgsl(include_str!("shaders/sort.wgsl").into()) });
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-sort"), source: wgpu::ShaderSource::Wgsl(bare!(include_str!("shaders/sort.wgsl")).into()) });
             let storage = |binding, read_only| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::COMPUTE,

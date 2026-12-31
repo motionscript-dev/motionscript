@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Scene3D, Solid, type DataTexture3D, type LayerMaterial3D, type LitMaterial3D, type MaterialLayer3D } from "@motionscript/core";
+import { Graphics3D, Mask, Scene3D, Solid, type DataTexture3D, type LayerMaterial3D, type LitMaterial3D, type MaterialLayer3D } from "@motionscript/core";
 import { adapter, lab, most, picture } from "./lab.js";
 
 /** What lies over a material: with a colour all that it is, without one only what it states. */
@@ -101,9 +101,26 @@ describe.runIf(adapter)("layers of whole materials", () => {
         one.free();
     });
 
+    it("may be as many as there are pictures to say where", { timeout: 60_000 }, async () => {
+        const one = lab(192), N = 49, base: LitMaterial3D = { fill: "#000000", roughness: 1 };
+        const layers = Array.from({ length: N }, (_, i): MaterialLayer3D => ({
+            mask: Mask.picture(picture(7, (x, y) => (y * 7 + x === i ? [255, 255, 255] : [0, 0, 0])), { scale: 1 }),
+            material: { fill: `rgb(${40 + 4 * i}, ${240 - 4 * i}, 90)`, roughness: 1 },
+        }));
+        const board = (material: LitMaterial3D) => one.front(new Graphics3D().plane({ width: 2, height: 2, material })).light({ type: "ambient", intensity: 1 });
+        const px = await one.draw(board({ ...base, layers }));
+        const missing = layers.filter((layer, i) => {
+            const x = Math.floor(((i % 7) + 0.5) * (192 / 7)), y = Math.floor((6 - Math.floor(i / 7) + 0.5) * (192 / 7)), at = (y * 192 + x) * 4;
+            return Math.abs(px[at]! - (40 + 4 * i)) > 12 || Math.abs(px[at + 1]! - (240 - 4 * i)) > 12;
+        });
+        expect(missing.length).toBe(0);
+        expect(one.issues()).toEqual([]);
+        one.free();
+    });
+
     it("may all be scans", { timeout: 60_000 }, async () => {
         const one = lab(192);
-        const scans = Array.from({ length: 8 }, (_, i): MaterialLayer3D => ({ strength: i === 0 ? 1 : 0.5, material: { maps: { color: picture(16, () => [30 * i, 200, 40]), normal: PICTURES.normal, orm: PICTURES.orm, size: 0.3 + i / 10 } } }));
+        const scans = Array.from({ length: 24 }, (_, i): MaterialLayer3D => ({ strength: i === 0 ? 1 : 0.5, material: { maps: { color: picture(16, () => [10 * i, 200, 40]), normal: PICTURES.normal, orm: PICTURES.orm, size: 0.3 + i / 10 } } }));
         expect(apart(await one.draw(seen(SHAPES.box(scans[0]!.material))), await one.draw(seen(SHAPES.box(under(scans)))))).toBeLessThanOrEqual(3);
         one.free();
     });
@@ -129,9 +146,21 @@ describe.runIf(adapter)("layers of whole materials", () => {
         one.free();
     });
 
+    it("take no more than there is room for, all 64 of them", { timeout: 60_000 }, async () => {
+        const one = lab(192), before = one.stats().packed3dMiB!, large = picture(2048, (x, y) => [x >> 3, y >> 3, 90]);
+        const layers = Array.from({ length: 64 }, (_, i): MaterialLayer3D => ({ strength: 0.5, material: { maps: { color: i ? picture(4, () => [i * 4, 90, 0]) : large } } }));
+        await one.draw(board({ fill: "#0000ff", layers }));
+        // At 2048 they would be 1365.
+        expect(one.stats().packed3dMiB! - before).toBeGreaterThan(300);
+        expect(one.stats().packed3dMiB! - before).toBeLessThanOrEqual(512);
+        expect(one.issues()).toEqual([]);
+        one.free();
+    });
+
     it("follow a picture that changes, in what it holds and in its size", { timeout: 60_000 }, async () => {
         const one = lab(192), still = picture(16, () => [200, 40, 40]), moving = bars(64);
-        const both = () => board({ fill: "#0000ff", layers: [{ strength: 0.5, material: close(moving, 1) }, { material: close(still, 1) }] });
+        const many = Array.from({ length: 40 }, (_, i): MaterialLayer3D => ({ strength: 0, material: { maps: { color: picture(4, () => [i, 0, 0]) } } }));
+        const both = () => board({ fill: "#0000ff", layers: [...many, { strength: 0.5, material: close(moving, 1) }, { material: close(still, 1) }] });
         const first = (await one.draw(both())).slice();
         for (const next of [bars(64, 1, 1), bars(128, 0, 2), bars(32, 0, 3)]) {
             Object.assign(moving, next);

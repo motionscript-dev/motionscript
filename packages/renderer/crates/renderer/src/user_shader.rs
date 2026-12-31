@@ -35,8 +35,8 @@ const LOOP_COUNTER: &str = "var<private> ms_loop_spent: u32 = 0u;\n";
 /// already checked the author's own code, unguarded.
 const GUARDED_DIRECTIVE: &str = "diagnostic(off, derivative_uniformity);\n";
 
-const LIB: &str = include_str!("shaders/lib.wgsl");
-const PRIM: &str = include_str!("shaders/prim.wgsl");
+const LIB: &str = ms_render3d::bare!(include_str!("shaders/lib.wgsl"));
+const PRIM: &str = ms_render3d::bare!(include_str!("shaders/prim.wgsl"));
 
 /// What the author's code can use in a fill (prepended, documented in
 /// DESIGN.md §6.3 and the site's shader docs).
@@ -532,7 +532,7 @@ fn assemble_prefix(kind: u32) -> String {
         out.push_str(&with_bridge(&prefixed(PRIM, &[]), "fn ms_user_paint(", FILL_BRIDGE));
     } else if kind == KIND_BRUSH {
         out.push_str(BRUSH_HEADER);
-        out.push_str(&prefixed(&format!("{PRIM}\n{}", include_str!("shaders/ribbon.part.txt")), &[]));
+        out.push_str(&prefixed(&format!("{PRIM}\n{}", ms_render3d::bare!(include_str!("shaders/ribbon.part.txt"))), &[]));
     } else {
         out.push_str(EFFECT_HEADER);
         out.push_str(&prefixed(crate::effects::HEADER, &["effect", "TILE_CLAMP", "FILTER_NEAREST"]));
@@ -550,6 +550,12 @@ pub(crate) fn declares(source: &str, keyword: &str, name: &str) -> bool {
 /// Whether `source` (comments aside) uses the identifier `name`.
 pub(crate) fn mentions(source: &str, name: &str) -> bool {
     tokens(source).iter().any(|t| t.1 == name)
+}
+
+/// Whether `source` reads the field `name` of anything but its own uniforms.
+pub(crate) fn reads(source: &str, name: &str) -> bool {
+    let toks = tokens(source);
+    toks.windows(2).any(|t| t[1].1 == name && t[0].1 != "u" && source[t[0].0 + t[0].1.len()..t[1].0].trim() == ".")
 }
 
 /// The names `source` declares at module scope.

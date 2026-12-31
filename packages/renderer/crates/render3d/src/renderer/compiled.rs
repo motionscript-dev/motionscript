@@ -48,7 +48,7 @@ impl Program {
             Program::User(_, Stage::Sky | Stage::Post) => 3,
             Program::Over(_) | Program::User(_, Stage::End(_)) => 2,
             Program::Shadow(_) | Program::DressedShadow(..) | Program::User(_, Stage::Shadow(_)) => 1,
-            // No picture waits for these.
+            // Few pictures wait for these.
             Program::Told(..) | Program::User(_, Stage::Told(..)) => 0,
         }
     }
@@ -136,6 +136,10 @@ impl Shared3D {
     /// Whether the host compiles what drawing lacks from now on, rather than the draw that lacks it.
     pub fn leave_to_host(&self, on: bool) {
         self.compiled.hosted.set(on);
+    }
+
+    pub(super) fn hosted(&self) -> bool {
+        self.compiled.hosted.get()
     }
 
     /// What has been drawn without since the last call: that picture isn't whole.

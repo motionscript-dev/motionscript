@@ -157,7 +157,35 @@ fn post(in: PostIn) -> vec4f {
 Canvas3D({ post: [Post.bloom({ threshold: 1, strength: 0.6 }), Post.shader(LENS, { uniforms: { amount: 1.2 } })] });
 ```
 
-`PostIn` holds `uv`, `pixel`, `size`, `time` and `color`, the pass before. `scene_color` and `scene_depth` work here too.
+`PostIn` holds `uv`, `pixel`, `size`, `time` and `color`, the pass before. It also tells what is at the pixel, and a function tells the same of any other:
+
+| In `PostIn` | Of another pixel | |
+| --- | --- | --- |
+| `normal: vec3f` | `scene_normal(uv)` | Which way it faces, in the world. Its normal and height pictures are left out. |
+| `object: u32` | `scene_object(uv)` | A number for each object, from 1. |
+| `material: u32` | `scene_material(uv)` | A number for each material, from 1. A layer has one of its own, told where it shows most. |
+| `shadow: f32` | `scene_shadow(uv)` | How much of the main light gets there, 0 to 1. What faces away from it is at 0. |
+| `motion: vec2f` | `scene_motion(uv)` | How far it moved since the frame before, in `uv`. It needs no motion blur. |
+| | `scene_depth(uv)` | How far it is from the camera, in scene units. |
+| | `scene_color(uv)` | The pass before, in linear light. |
+
+Where there is nothing, the numbers are 0, the direction is zero and the light is 1. Something see-through tells of itself, all but its distance and its light, which are of what is behind it. A line whose width is in pixels faces the camera. What a shader doesn't read is never worked out.
+
+A line wherever one object, or one material, ends:
+
+```wgsl
+struct Params { width: f32 }
+
+fn post(in: PostIn) -> vec4f {
+  let step = vec2f(u.width) / in.size;
+  var line = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let there = in.uv + step * vec2f(f32(i % 2) - 0.5, f32(i / 2) - 0.5);
+    line += select(0.0, 0.25, scene_material(there) != in.material || scene_object(there) != in.object);
+  }
+  return vec4f(mix(in.color.rgb, vec3f(0.01), line), in.color.a);
+}
+```
 
 ## Textures and buffers
 
@@ -212,14 +240,51 @@ fn wear(@builtin(global_invocation_id) id: vec3u) {
 }
 ```
 
-* **`types`** declares structs every pass sees. `Gpu.buffer({ type, count, init? })` is an array of one; it starts at zero, or at `init`. `Gpu.grid([w, h])` or `[w, h, d]` is a texture, `rgba16float` unless `format` says otherwise.
+* **`types`** declares structs every pass sees. `Gpu.buffer({ type, count, init? })` is an array of one; it starts at zero, or at `init`. `Gpu.grid([w, h])` or `[w, h, d]` is a texture, `rgba16float` unless `format` says otherwise. `Gpu.grid('frame')` is as large as the picture.
 * **`over`** runs a kernel once per element or texel of a resource, or over `[x, y, z]` workgroups. `repeat` runs it again. A kernel over a resource stops at its end by itself; one that uses a barrier checks for itself (`clock.over` is where it ends), since all of a workgroup must reach the barrier.
 * **A kernel reads and writes by name**: `cells[i]`, `load_relief(at)`, `store_relief(at, value)`, `size_relief()`. `at` is a `vec2u`, `id.xy` for one, and a `vec3u` in a grid of three. `prev_cells` is the copy the last pass left, for reading while you write. `clock` has `time`, `dt`, `index`, `seed` and `over`.
 * **`inputs`** are textures and buffers the program reads and does not own, another program's included.
 * **`program.buffers.cells`** and **`program.textures.relief`** are what you hand on.
 * **`Gpu.draw(source, { count, targets })`** is a pass with your own `@vertex` and `@fragment` functions, drawn into grids of the program. It also takes `depth`, `blend`, `indirect` and `topology`.
+* **`Gpu.scene({ into, only, material })`** is a pass that draws [the scene itself](#the-scene-in-a-grid).
 
 A program is a value like any other descriptor. The renderer knows it by everything but its uniform values and by the node that drew it, so building it inside `render` costs nothing extra and keeps its state.
+
+### The scene in a grid
+
+`Gpu.scene` draws objects of the scene into a grid, from the scene's camera. The same `uv` is the same place in the grid and in the picture, whatever the grid's size. A light that spills out from behind one object:
+
+```ts
+const GLOW = `
+fn post(in: PostIn) -> vec4f {
+  var glow = 0.0;
+  for (var i = 0; i < 24; i++) {
+    let way = f32(i) * 0.2618;
+    glow += sample_shapes(in.uv + vec2f(cos(way), sin(way)) * 0.03).a / 24.0;
+  }
+  glow *= 1.0 - sample_shapes(in.uv).a;
+  return vec4f(in.color.rgb + vec3f(1.0, 0.7, 0.3) * glow, max(in.color.a, glow));
+}`;
+
+const hero = Gpu.program({
+  textures: { shapes: Gpu.grid('frame') },
+  passes: [Gpu.scene({
+    into: 'shapes',
+    only: ['hero'],
+    material: Mat.lit({ fill: 'white', lighting: Lighting.unlit() }),
+  })],
+});
+
+Canvas3D({ post: [Post.shader(GLOW, { textures: hero.textures })] });
+```
+
+* **`into`** is the grid: one with two sides, in `rgba16float`.
+* **`only`** names nodes by their `key` or `id`. Each comes with all that is in it, and is drawn whole, whatever stands before it. Without `only` everything is drawn.
+* **`material`** is what their meshes and lines are made of there, a line as wide as it is in the picture. Points, sprites, particles and volumes keep their own material, and a mesh loses what its own did to its shape. Without `material` each looks as it does in the picture, in the scene's light and shadows.
+
+What is drawn is linear light, premultiplied, before fog, tone mapping and post, and transparent where nothing is. The passes after it read the grid as they read any other. The grid may also go on an object of the scene, such as a screen. If that object is drawn into the same grid, it needs a `material`: made of the grid itself, it is left out.
+
+It costs what it takes to draw those objects once more, and their shadows with them unless the `material` is unlit. A `Gpu.sim` can't have it, since its steps are of other moments than the picture.
 
 ## Particles and GPU geometry
 

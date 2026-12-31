@@ -17,11 +17,12 @@ boolean = []
 # Seeded recipes that tests and the WASM comparison share.
 cases = ["boolean"]
 # The separate module's plain C exports.
-wasm = ["boolean"]
+wasm = ["boolean", "dep:ms-clusters"]
 
 [dependencies]
 libm = "0.2"
 ms-solid = { path = "../solid" }
+ms-clusters = { path = "../clusters", features = ["wasm"], optional = true }
 
 [dev-dependencies]
 glam = { version = "0.30", default-features = false, features = ["std"] }

@@ -71,6 +71,7 @@ const relief: Fields<Relief3D> = {
     occlusion: share(1),
     height: { kind: "number", default: 0, step: 0.01, unit: "m" },
     level: share(0.5),
+    by: { kind: "enum", options: ["vertices", "pixels"], default: "vertices" },
 };
 const maps: Fields<MaterialMaps3D> = {
     color: picture("color"),

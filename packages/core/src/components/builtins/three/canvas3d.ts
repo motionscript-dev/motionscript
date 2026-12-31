@@ -5,7 +5,7 @@ import * as Corners from "@/components/modules/corners";
 import * as Flow from "@/components/modules/flow";
 import * as Paint from "@/components/modules/paint";
 import * as View3D from "@/components/modules/view3d";
-import type { Indirect3D, PostEffect3D, Shadows3D } from "@/render3d/scene-settings";
+import type { Clock3D, Indirect3D, PostEffect3D, Shadows3D } from "@/render3d/scene-settings";
 import type { ToneData3D } from "@/render3d/tone";
 import type { RectProps } from "@/components/builtins/geometry/geometry";
 import type { Color } from "@/attributes/shape/fill/color/parser";
@@ -49,6 +49,8 @@ export interface Canvas3DProps extends RectProps {
     lighting: LightingData3D;
     /** How light brighter than a screen is brought onto one. Default `Tone.neutral()`; `null` shows colours as they are written and lit. */
     tone: ToneData3D | null;
+    /** The steps the scene moves in, as stop motion is shot: `{ fps: 12 }`, and `camera: true` for the camera to step too. Default `null`: every frame. */
+    clock: Clock3D | null;
     /** In stops: +1 is twice as bright, −1 half. Default 0. */
     exposure: number;
     /** Passes over the 3D frame in linear HDR, before tone mapping: `Post.bloom`, `Post.shader`, `Post.ssr` (reflections, shaded with the surfaces), and `Post.outline` over the finished picture. Short by design: the 2D `effects` chain already runs over the composited result. */

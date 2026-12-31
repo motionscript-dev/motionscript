@@ -31,7 +31,7 @@ struct Array {
     texture: wgpu::Texture,
     used: u64,
     /// The slices whose pictures have changed since they were drawn, by bit.
-    stale: u32,
+    stale: u64,
 }
 
 #[derive(Default)]
@@ -121,7 +121,7 @@ impl Covers {
     /// `texture` has other pixels now.
     pub(super) fn changed(&mut self, texture: u32) {
         for (key, array) in &mut self.arrays {
-            array.stale |= key.iter().enumerate().fold(0, |all, (i, s)| all | (reads(s, texture) as u32) << i);
+            array.stale |= key.iter().enumerate().fold(0, |all, (i, s)| all | (reads(s, texture) as u64) << i);
         }
     }
 
@@ -192,7 +192,7 @@ impl Renderer3D {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[FORMAT.add_srgb_suffix()],
         });
-        self.fill_cover(encoder, &texture, &key, u32::MAX);
+        self.fill_cover(encoder, &texture, &key, u64::MAX);
         let id = COVER_IDS + self.covers.next;
         self.covers.next = (self.covers.next + 1) & 0x0FFF_FFFF;
         let format = if key[0].color { FORMAT.add_srgb_suffix() } else { FORMAT };
@@ -202,7 +202,7 @@ impl Renderer3D {
     }
 
     /// Draws the slices of `which`, by bit.
-    fn fill_cover(&self, encoder: &mut Recorder, texture: &wgpu::Texture, key: &[Slice], which: u32) {
+    fn fill_cover(&self, encoder: &mut Recorder, texture: &wgpu::Texture, key: &[Slice], which: u64) {
         let passes = self.shared.cover_passes();
         for (i, slice) in key.iter().enumerate().filter(|(i, _)| which >> i & 1 == 1) {
             let level = |l: u32| {
@@ -331,7 +331,7 @@ impl Shared3D {
                 .collect();
             let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-cover"), entries: &entries });
             let module = |source: &'static str| self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-cover"), source: wgpu::ShaderSource::Wgsl(source.into()) });
-            let (cover, mip) = (module(include_str!("../shaders/covers.wgsl")), module(include_str!("../shaders/mip.wgsl")));
+            let (cover, mip) = (module(bare!(include_str!("../shaders/covers.wgsl"))), module(bare!(include_str!("../shaders/mip.wgsl"))));
             let pipeline = |module: &wgpu::ShaderModule, layout: &wgpu::BindGroupLayout, vs: &str, entry: &str, format: wgpu::TextureFormat| {
                 let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-cover"), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
                 self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -364,5 +364,6 @@ fn an_array_is_as_large_as_its_pictures_while_there_is_room() {
     assert_eq!(room(2048, 1024, 8), (2048, 1024));
     assert_eq!(room(8192, 8192, 1), (8192, 8192));
     assert_eq!(room(4096, 2048, 16), (2048, 1024));
+    assert_eq!(room(4096, 4096, crate::material::MAX_STACK), (1024, 1024));
     assert!((1..=16).all(|n| bytes(room(8192, 8192, n).0, room(8192, 8192, n).1, n) <= MOST));
 }

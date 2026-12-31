@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { Env, Geo, Graphics3D, Light, Lighting, Mask, Mat, Post, Tone, type LightingData3D, type Material3D, type Scene3D } from "@motionscript/core";
+import { Env, Geo, Gpu, Graphics3D, Light, Lighting, Mask, Mat, Post, Tone, type GpuProgram3D, type LightingData3D, type Material3D, type Scene3D } from "@motionscript/core";
 import { finishMaterial } from "@motionscript/core/sdk";
 import { afterAll, describe, expect, it } from "vitest";
-import { adapter, lab, SIZE } from "./lab.js";
+import { adapter, lab, linear, SIZE } from "./lab.js";
 
 /** Bars of the picture's pixels, 8 to a bar and its gap. */
 const BARS = "step(0.5, fract(in.pixel.x / 8.0))";
@@ -14,6 +14,13 @@ const white = Mat.lit({ fill: "#ffffff", roughness: 1 });
 const unlit = Mat.lit({ fill: "#ffffff", lighting: { type: "unlit" } });
 const file = (name: string) => readFileSync(new URL(`../../../sdk/looks/${name}.wgsl`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
+/** What `Gpu.scene` drew into a grid, over the picture. */
+const gridded = (scene: Scene3D, size: "frame" | [number, number]) => {
+    const { textures } = Gpu.program({ textures: { shapes: Gpu.grid(size as "frame") }, passes: [Gpu.scene({ into: "shapes" })] }) as unknown as GpuProgram3D<never, "shapes">;
+    return scene.post([Post.shader("fn post(in: PostIn) -> vec4f { return vec4f(sample_shapes(in.uv).rgb, 1.0); }", { textures: { shapes: textures.shapes } })]);
+};
+const shade = Mat.shader(`fn shade(in: SurfaceIn) -> vec4f { return vec4f(vec3f(${BARS}), 1.0); }`);
+
 const KINDS: Record<string, (one: ReturnType<typeof lab>) => Scene3D> = {
     "a surface": wall(Mat.shader(`fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = vec3f(0.0); s.emission = vec3f(${BARS}); return s; }`)),
     "a shade": wall(Mat.shader(`fn shade(in: SurfaceIn) -> vec4f { return vec4f(vec3f(${BARS}), 1.0); }`)),
@@ -23,6 +30,9 @@ const KINDS: Record<string, (one: ReturnType<typeof lab>) => Scene3D> = {
     "a light's shadow": wall(white, (scene) => scene.light(Light.shader(`fn shadow(in: ShadowIn) -> vec3f { return vec3f(${BARS}); }`, { orbit: 90, elevation: 0, intensity: 1 })).shadows()),
     "a tone": wall(white, (scene) => lit(scene).tone({ mapping: Tone.shader(`fn tone(in: ToneIn) -> vec3f { return vec3f(${BARS}); }`) })),
     "an effect": wall(unlit, (scene) => scene.post([Post.shader(`fn post(in: PostIn) -> vec4f { return vec4f(vec3f(${BARS} * step(in.pixel.y, in.size.y * 0.5)), 1.0); }`)])),
+    "an effect that asks about the scene": wall(white, (scene) => lit(scene).post([Post.shader(`fn post(in: PostIn) -> vec4f { return vec4f(vec3f(${BARS} * step(in.pixel.y, in.size.y * 0.5) * in.normal.z * in.shadow), 1.0); }`)])),
+    "a grid as large as the picture": wall(shade, (scene) => gridded(scene, "frame")),
+    "a grid of its own size": wall(shade, (scene) => gridded(scene, [SIZE * 2, SIZE * 2])),
     // A finish counts in the pixels of a stage that is 1080 high.
     "a finish": wall(finishMaterial({ color: [1, 1, 1, 1], finish: { source: `fn finish(f: Finish) -> vec4f { return vec4f(vec3f(step(0.5, fract(f.page.x / 8.0 * ${SIZE / 1080}))), 1.0); }`, ink: [0, 0, 0, 1], paper: [1, 1, 1, 1], size: 1, strength: 1, outline: 0 } as never })[0]!),
 };
@@ -60,6 +70,15 @@ describe.skipIf(!adapter)("a pixel in a script, in a picture that is drawn twice
             const [small, large] = await both(scene);
             expect(small.filter((v) => v > 127)).toHaveLength(400);
             expect(large.filter((v) => v > 127)).toHaveLength(400);
+        }
+    });
+
+    it("is the same share of a grid of any size, in a dot's size", async () => {
+        const dot = new Graphics3D().points(Geo.buffer({ position: [0, 0, 0] }), { material: Mat.points({ size: 24, sizeAttenuation: false, color: "#ffffff" }) });
+        for (const size of ["frame", [SIZE / 2, SIZE / 2], [SIZE * 2, SIZE * 2]] as const) for (const px of await both((l) => gridded(l.front(dot), size as "frame"))) {
+            // Its light, for a small grid's edges are soft.
+            const area = px.reduce((sum, v) => sum + linear(v) / linear(255), 0);
+            expect(Math.abs(area / 576 - 1), `${size}`).toBeLessThan(0.05);
         }
     });
 

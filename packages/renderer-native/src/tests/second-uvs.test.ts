@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Graphics3D, Scene3D } from "@motionscript/core";
-import { adapter, lab, model, most, type Loaded } from "./lab.js";
+import { adapter, lab, model, most, picture as texels, type Loaded } from "./lab.js";
 
 /** The pictures of a glTF file that lie by its second texture coordinates. */
 
@@ -73,6 +73,24 @@ describe.skipIf(!adapter)("a second set of texture coordinates", { timeout: 60_0
         // Where the second set is the first again, it is the picture of one set.
         const same = await drawn(await board((picture) => ({ pbrMetallicRoughness: { baseColorTexture: picture("white"), metallicRoughnessTexture: picture("spots") }, occlusionTexture: picture("spots", 1) }), { uvs: [FIRST, FIRST] }));
         expect(most(same, first)).toBeLessThanOrEqual(1);
+    });
+
+    it("goes with relief by pixels, where the picture lies beside the mesh's own", async () => {
+        const height = texels(32, (x, y) => { const v = Math.round(127.5 + 60 * (Math.sin((x / 16) * Math.PI) + Math.sin((y / 16) * Math.PI))); return [v, v, v]; });
+        const sunk = async (file: Promise<unknown>, by?: "pixels") => {
+            const made = await file as { materials: { material: { maps?: object; relief?: object } }[] };
+            const { material } = made.materials[0]!;
+            Object.assign(material, { maps: { ...material.maps, height }, relief: by && { height: 0.25, by } });
+            return drawn(made);
+        };
+        for (const [name, map] of Object.entries(MAPS)) {
+            // On the first set its heights lie by the same coordinates in both files.
+            const beside = () => board((picture) => ({ ...map(picture("spots", 1)), normalTexture: picture("level") }), { uvs: [FIRST, FIRST] });
+            const alone = () => board((picture) => ({ ...map(picture("spots")), normalTexture: picture("level") }));
+            const [seen, same, flat] = [await sunk(beside(), "pixels"), await sunk(alone(), "pixels"), await sunk(beside())];
+            expect(most(seen, same), name).toBeLessThanOrEqual(3);
+            expect(most(seen, flat), name).toBeGreaterThan(20);
+        }
     });
 
     it("leaves the mesh's colours", async () => {

@@ -153,11 +153,13 @@ pub struct Relief {
     /// How much higher the height picture's white stands than its black, and the brightness that stays.
     pub height: f32,
     pub level: f32,
+    /// Whether each pixel looks for the heights, which leave the mesh as it is.
+    pub by_pixels: bool,
 }
 
 impl Default for Relief {
     fn default() -> Self {
-        Relief { normal: 1.0, occlusion: 1.0, height: 0.0, level: 0.5 }
+        Relief { normal: 1.0, occlusion: 1.0, height: 0.0, level: 0.5, by_pixels: false }
     }
 }
 
@@ -284,6 +286,8 @@ pub struct MaterialDesc {
     pub masks: Vec<ShaderUse>,
     /// Toon: its light from dark to bright, in red.
     pub ramp: Option<MapDesc>,
+    /// The same for all that were told the same.
+    pub told: u64,
 }
 
 impl Default for MaterialDesc {
@@ -331,6 +335,7 @@ impl Default for MaterialDesc {
             layers: Vec::new(),
             masks: Vec::new(),
             ramp: None,
+            told: 0,
         }
     }
 }
@@ -369,7 +374,7 @@ impl MaterialDesc {
     /// Whether a noise is read, of its heights too.
     pub fn noisy(&self, lines: bool) -> bool {
         let [color, roughness, normal, height] = self.noise.of.each_ref().map(|n| n.is_some());
-        color || (self.shades(lines) && (roughness || normal)) || (height && self.moves(lines))
+        color || (self.shades(lines) && (roughness || normal)) || (height && (self.moves(lines) || self.sunk(lines)))
     }
 
     /// Whether its pictures are projected from three sides.
@@ -470,9 +475,18 @@ impl MaterialDesc {
         self.maps.roughness.is_some() || self.noise.of[1].is_some() || !self.layers.is_empty()
     }
 
+    fn has_heights(&self) -> bool {
+        self.relief.height != 0.0 && (self.maps.height.is_some() || self.noise.of[3].is_some())
+    }
+
     /// Whether its heights move a mesh's vertices.
     pub fn moves(&self, lines: bool) -> bool {
-        !lines && self.relief.height != 0.0 && (self.maps.height.is_some() || self.noise.of[3].is_some())
+        !lines && !self.relief.by_pixels && self.has_heights()
+    }
+
+    /// Whether each pixel looks for them instead: `SUNK` in `mesh/frame.wgsl`.
+    pub fn sunk(&self, lines: bool) -> bool {
+        !lines && self.relief.by_pixels && self.has_heights()
     }
 
     /// Whether what it has cut away is missing from its shadow too.
@@ -482,13 +496,13 @@ impl MaterialDesc {
 
     /// How far its height may move a vertex, for bounds.
     pub fn reach(&self) -> f32 {
-        let moved = if self.maps.height.is_some() || self.noise.of[3].is_some() { self.relief.height.abs() * self.relief.level.max(1.0 - self.relief.level) } else { 0.0 };
+        let moved = if self.moves(false) { self.relief.height.abs() * self.relief.level.max(1.0 - self.relief.level) } else { 0.0 };
         self.surface.as_ref().map_or(moved, |s| s.reach)
     }
 }
 
 /// The most layers a material's stack holds.
-pub const MAX_STACK: usize = 8;
+pub const MAX_STACK: usize = 64;
 
 /// Where on a surface a stack layer lands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -658,7 +672,7 @@ fn read_lit(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
         read_maps(r, m)?;
     }
     if has(1) {
-        m.relief = Relief { normal: r.f()?, occlusion: r.f()?, height: r.f()?, level: r.f()? };
+        m.relief = Relief { normal: r.f()?, occlusion: r.f()?, height: r.f()?, level: r.f()?, by_pixels: r.u()? != 0 };
     }
     if has(2) {
         m.coat = Coat { amount: r.f()?, roughness: r.f()? };
@@ -748,6 +762,13 @@ fn read_maps(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
 }
 
 pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
+    let from = r.at();
+    let m = material(r)?;
+    let told = r.since(from).iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, w| (h ^ *w as u64).wrapping_mul(0x100_0000_01b3));
+    Ok(MaterialDesc { told, ..m })
+}
+
+fn material(r: &mut Reader) -> Result<MaterialDesc, String> {
     let ty = r.u()?;
     let flags = r.u()?;
     let has = |bit: u32| flags & 1 << bit != 0;

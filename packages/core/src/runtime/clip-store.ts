@@ -10,6 +10,8 @@ import type { TimelinePatch } from "@/document/timeline-patch";
 import type { ClipDocument, NodeSpan } from "@/document/types";
 import type { Node } from "@/components/trees/node/node";
 import type { ThemeTokens } from "@/project/config";
+import { clockOf } from "@/components/modules/stage-kinds3d";
+import type { Clock3D } from "@/render3d/scene-settings";
 import type { PropHost } from "@/props/host";
 import type { PropSlot } from "@/props/slot";
 import type { MeasureContext2D } from "@/render/measure-context";
@@ -432,6 +434,7 @@ export class ClipStore {
             entry.frameCount = frameCount;
             for (const key of entry.index.setFrameCount(frameCount).keys) keys.add(key);
         }
+        for (const key of entry.index.setHeldFrames(longestStep(track.clip, this._scope.fps)).keys) keys.add(key);
         if (this._refresh(entry)) update.deltas.set(track.id, keys);
         return entry;
     }
@@ -601,6 +604,7 @@ export class ClipStore {
 
     private _commit(entry: Entry, refined: RefineResult, audioSlots: ReadonlyMap<string, PropSlot<unknown>[]>): void {
         const namer = new SlotNamer(entry.instance!);
+        entry.index.setHeldFrames(longestStep(entry.track.clip, this._scope.fps));
         for (const owner of refined.owners.values()) {
             const key = owner.ownerKey;
             if (owner.error) entry.ownerErrors.set(key, this._ownerError(entry, owner));
@@ -891,6 +895,16 @@ function issuesOf(trackId: string, instance: ClipInstance): BuildError[] {
 function buildErrorOf(trackId: string, err: unknown): BuildError {
     const e = err instanceof Error ? err : new Error(String(err));
     return { trackId, message: e.message, stack: e.stack };
+}
+
+/** In frames, of the clocks its 3D scenes are on. */
+function longestStep(clip: ClipDocument, fps: number): number {
+    if (!("nodes" in clip)) return 0;
+    const said = [...clip.nodes.map((node) => node.props), ...("commands" in clip ? clip.commands ?? [] : []).map((command) => command.args)];
+    return Math.max(0, ...said.map((props) => {
+        const clock = clockOf((props as { clock?: Clock3D } | undefined)?.clock);
+        return clock ? Math.ceil(fps / clock.fps) : 0;
+    }));
 }
 
 function keptBefore(segments: readonly AssetSegment[], from: number): AssetSegment[] {

@@ -3,6 +3,9 @@
 use super::*;
 use crate::trimmed::Modules;
 
+/// What `ms_clusters::pack` wrote, wherever its numbers are held.
+pub type KeptClusters = dyn std::ops::Deref<Target = [u32]>;
+
 /// GPU state every [`Renderer3D`] on one device shares: shader modules,
 /// bind group and pipeline layouts, pipelines, the DFG
 /// LUT and samplers. Whoever made the device keeps it with the device, so
@@ -68,6 +71,16 @@ pub struct Shared3D {
     pub(super) samplers: Mutex<HashMap<u8, wgpu::Sampler>>,
     /// Whether it is worth telling the GPU what is in front before it shades any of it.
     pub(super) depth_first: bool,
+    /// The largest error in pixels a mesh of many triangles is drawn with, by its clusters; none are where there is none.
+    pub cluster_pixels: Option<f32>,
+    /// The host makes the clusters, on time of its own.
+    pub clusters_by_host: bool,
+    /// Those that came with a file, by their mesh's key: taken before any are made here.
+    pub kept_clusters: RefCell<HashMap<u64, Rc<KeptClusters>>>,
+    /// A frame hangs on nothing but its time, and waits for what it lacks: an export's.
+    pub exact: std::cell::Cell<bool>,
+    pub(super) clusters: std::cell::OnceCell<clusters::Passes>,
+    pub(super) stands: [std::cell::OnceCell<crowd::Stands>; 2],
 }
 
 /// Whether the GPU draws a tile at a time, as Apple's and phones' do. Such a one finds out by itself what is in front before it shades.
@@ -115,8 +128,12 @@ fn maps_layout(device: &wgpu::Device, slots: u16) -> wgpu::BindGroupLayout {
     let entries: Vec<_> = (0..MAP_SLOTS)
         .filter(|i| slots & 1 << i != 0)
         .flat_map(|i| {
-            // Heights move vertices.
-            let stage = if i == S_HEIGHT { wgpu::ShaderStages::VERTEX } else { wgpu::ShaderStages::FRAGMENT };
+            // Heights move vertices, or pixels look for them.
+            let stage = match i {
+                S_HEIGHT if slots & HEIGHTS_BY_PIXELS != 0 => wgpu::ShaderStages::VERTEX_FRAGMENT,
+                S_HEIGHT => wgpu::ShaderStages::VERTEX,
+                _ => wgpu::ShaderStages::FRAGMENT,
+            };
             let dim = if i >= S_COVER_COLOR { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 };
             let at = i as u32 * 2;
             [texture_entry(at, stage, wgpu::TextureSampleType::Float { filterable: true }, dim), sampler_entry(at + 1, stage, wgpu::SamplerBindingType::Filtering)]
@@ -134,11 +151,11 @@ impl Shared3D {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, canvas: wgpu::TextureFormat) -> Shared3D {
         let shadow_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-shadow"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bare!(include_str!("../shaders/shadow.wgsl")).into()),
         });
         let mip_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-mip"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/mip.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bare!(include_str!("../shaders/mip.wgsl")).into()),
         });
         let vf = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let fs = wgpu::ShaderStages::FRAGMENT;
@@ -231,7 +248,7 @@ impl Shared3D {
         let depth_sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("r3d-depth"), ..Default::default() });
         let reduce_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-reduce"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/reduce.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bare!(include_str!("../shaders/reduce.wgsl")).into()),
         });
         let reduce_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("r3d-reduce"),
@@ -300,6 +317,12 @@ impl Shared3D {
         });
         Shared3D {
             depth_first: !draws_tiles(device),
+            cluster_pixels: None,
+            clusters_by_host: cfg!(target_arch = "wasm32"),
+            kept_clusters: Default::default(),
+            exact: std::cell::Cell::new(!cfg!(target_arch = "wasm32")),
+            clusters: Default::default(),
+            stands: Default::default(),
             device: device.clone(),
             queue: queue.clone(),
             modules: Default::default(),
@@ -378,9 +401,9 @@ impl Shared3D {
                     view_formats: &[],
                 })
                 .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
-            no_lay: init_buffer(device, queue, "r3d-no-lay", bytemuck::bytes_of(&charts::Lay::default()), wgpu::BufferUsages::VERTEX),
+            no_lay: init_buffer(device, queue, "r3d-no-lay", bytemuck::bytes_of(&charts::Lay::default()), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
             no_folds: buffer(device, "r3d-no-folds", 48, wgpu::BufferUsages::STORAGE),
-            solid: init_buffer(device, queue, "r3d-solid", bytemuck::bytes_of(&Within::UNKNOWN), wgpu::BufferUsages::VERTEX),
+            solid: init_buffer(device, queue, "r3d-solid", bytemuck::bytes_of(&Within::UNKNOWN), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
             white_color: init_buffer(device, queue, "r3d-white-color", bytemuck::cast_slice(&[1.0f32, 1.0, 1.0, 0.0]), wgpu::BufferUsages::VERTEX),
             passes: Passes::new(device),
             compiled: Default::default(),

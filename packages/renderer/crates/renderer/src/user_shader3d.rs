@@ -3,15 +3,15 @@
 //! renderer name prefixed `ms_` as in 2D (`user_shader.rs`). Inputs are declared by name in a packed source: the
 //! author never writes a binding, and this file writes them.
 
-use crate::user_shader::{declared_names, declares, mentions, prefixed};
+use crate::user_shader::{declared_names, declares, mentions, prefixed, reads};
 use ms_render3d::hooks::{self, Fragment};
 use ms_render3d::parts::{OWN, handed};
 use ms_render3d::trimmed::switched_off;
 use std::sync::OnceLock;
 pub use ms_render3d::programs::*;
 
-const API: &str = include_str!("shaders/surface_api.part.txt");
-const LIB: &str = include_str!("shaders/lib.wgsl");
+const API: &str = ms_render3d::bare!(include_str!("shaders/surface_api.part.txt"));
+const LIB: &str = ms_render3d::bare!(include_str!("shaders/lib.wgsl"));
 
 /// Joined the contract after 1.0, so each gives way to an author's function of its name.
 const SPACES: [(&str, &str); 3] = [
@@ -290,11 +290,11 @@ const LIGHTS_HERE: [(&str, &str); 2] = [("light_count", "fn light_count() -> u32
 }
 "), ("light_here", "fn light_here(i: u32) -> Light {
     let light = ms_frame.lights[i];
-    if (light.info.x == 1.0) {
+    if (light.info.x == 1.0 || ms_passes_by(i)) {
         return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     }
     let incident = ms_incident_light(light, ms_own_in.world);
-    let slot = i32(light.info.y);
+    let slot = ms_slot_of(light);
     var seen = 1.0;
     if (ms_SHADOWS && ms_frame.tone.z > 0.5 && ms_has(ms_F_RECEIVE_SHADOW) && slot >= 0) {
         seen = ms_seen_by[slot];
@@ -426,6 +426,9 @@ fn ms_phase(cos_theta: f32, g: f32) -> f32 {
 fn ms_scatter(world: vec3f, toward: vec3f, g: f32) -> vec3f {
     var sum = ms_around();
     for (var i = 0u; i < ms_light_count(); i++) {
+        if (ms_passes_by(i)) {
+            continue;
+        }
         let light = ms_frame.lights[i];
         if (u32(light.info.x) == 1u) {
             sum += mix(light.ground.rgb, light.color.rgb, 0.5) * 0.31830988;
@@ -520,19 +523,93 @@ fn ms_fs_sky(in: ms_FullOut) -> @location(0) vec4f {
 }
 ";
 
-const POST_BRIDGE: &str = "struct PostIn {
+/// What a post pass may ask about any pixel, by the function that says it, and its type; `PostIn` has it of its own, by the same name.
+pub(crate) const POST_ASKS: [(&str, &str, &str); 5] =
+    [("scene_normal", "normal", "vec3f"), ("scene_object", "object", "u32"), ("scene_material", "material", "u32"), ("scene_shadow", "shadow", "f32"), ("scene_motion", "motion", "vec2f")];
+
+const POST_API: &str = "fn ms_asked(uv: vec2f, layer: i32) -> vec4f {
+    let size = vec2f(textureDimensions(ms_wide_tex));
+    return textureLoad(ms_wide_tex, min(vec2i(clamp(uv, vec2f(0.0), vec2f(1.0)) * size), vec2i(size) - 1), layer, 0);
+}
+
+fn ms_number(n: f32) -> u32 {
+    return select((bitcast<u32>(n) >> 13u) + 1u - ms_KINDS_FROM, 0u, n == 0.0);
+}
+
+// Which way what is there faces, in the world; nothing where there is nothing.
+fn scene_normal(uv: vec2f) -> vec3f {
+    let a = ms_asked(uv, 0);
+    if (a.z == 0.0) {
+        return vec3f(0.0);
+    }
+    let z = 1.0 - abs(a.x) - abs(a.y);
+    let back = max(-z, 0.0);
+    return normalize(vec3f(a.x - select(-back, back, a.x >= 0.0), a.y - select(-back, back, a.y >= 0.0), z));
+}
+
+// A number for each object and one for each material, from 1; 0 where there is nothing.
+fn scene_object(uv: vec2f) -> u32 {
+    return ms_number(ms_asked(uv, 0).z);
+}
+
+fn scene_material(uv: vec2f) -> u32 {
+    return ms_number(ms_asked(uv, 0).w);
+}
+
+// How much of the main light reaches what is there, 0 to 1: what faces away from it is in its own shadow.
+fn scene_shadow(uv: vec2f) -> f32 {
+    let i = ms_main();
+    let n = scene_normal(uv);
+    let far = scene_depth(uv);
+    if (i < 0 || dot(n, n) == 0.0 || far >= 1e5) {
+        return 1.0;
+    }
+    // What `face_light` works out where the triangle is at hand.
+    ms_lit_normal = n;
+    ms_lit_face = n;
+    ms_lit_pixel = select(far, 1.0, ms_frame.camera.w > 0.5) / (ms_frame.proj[1][1] * ms_frame.viewport.y);
+    let l = ms_light(u32(i), ms_placed(uv, far), n, uv * ms_frame.viewport.xy, false);
+    return l.shadow * smoothstep(0.0, 0.1, dot(n, l.direction));
+}
+
+// How far what is there moved since the frame before, in uv.
+fn scene_motion(uv: vec2f) -> vec2f {
+    return ms_asked(uv, i32(textureNumLayers(ms_wide_tex)) - 1).xy * ms_frame.viewport.zw;
+}
+";
+
+/// What is there in the world, from how far it is.
+const PLACED: &str = "fn ms_placed(uv: vec2f, far: f32) -> vec3f {
+    let at = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    let ortho = ms_frame.camera.w > 0.5;
+    let off = select(vec2f(ms_frame.proj[2][0], ms_frame.proj[2][1]) * far, -vec2f(ms_frame.proj[3][0], ms_frame.proj[3][1]), ortho);
+    let seen = (at * select(far, 1.0, ortho) + off) / vec2f(ms_frame.proj[0][0], ms_frame.proj[1][1]);
+    return (ms_frame.unview * vec4f(seen, -far, 1.0)).xyz;
+}
+";
+
+/// A post pass's entry, and what it is asked with: what `source` doesn't read of it isn't worked out.
+fn post_bridge(source: &str) -> String {
+    let asked = POST_ASKS.iter().filter(|(_, field, _)| reads(source, field));
+    let fields: String = asked.clone().map(|(_, field, ty)| format!("    {field}: {ty},\n")).collect();
+    let given: String = asked.map(|(ask, ..)| format!(", {ask}(in.uv)")).collect();
+    format!(
+        "struct PostIn {{
     uv: vec2f,
     pixel: vec2f,
     size: vec2f,
     time: f32,
     // the pass before, linear and premultiplied
     color: vec4f,
-}
+{fields}}}
 @fragment
-fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
-    return clamp(post(PostIn(in.uv, in.pos.xy * ms_frame.pixel.y, viewport(), ms_engine.time, ms_layer_at(ms_frame.places.z, in.uv, 0.0))), vec4f(0.0), vec4f(60000.0));
+fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {{
+    let size = ms_frame.viewport.xy;
+    return clamp(post(PostIn(in.uv, in.pos.xy * ms_frame.pixel.y, viewport(), ms_engine.time, ms_layer_at(ms_frame.places.z, in.uv, 0.0){given})), vec4f(0.0), vec4f(60000.0));
+}}
+"
+    )
 }
-";
 
 const AIR_BRIDGE: &str = "@fragment
 fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
@@ -611,6 +688,14 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
     let lights = ["main_light", "light_at", "shadow_at"].iter().any(|name| mentions(source, name));
     flag(lights || matches!(kind, KIND_VOLUME | KIND_AIR), READS_LIGHTS);
     flag(mentions(source, "time") || mentions(source, "clock"), USES_TIME);
+    if kind == KIND_POST {
+        let asks = |i: usize| mentions(source, POST_ASKS[i].0) || reads(source, POST_ASKS[i].1);
+        let [told, shadow, motion] = [(0..3).any(asks), asks(3), asks(4)];
+        flag(told || shadow, USES_TOLD);
+        flag(motion, USES_MOTION);
+        flag(shadow || motion, USES_DEPTH);
+        flag(shadow, READS_LIGHTS);
+    }
     flag(mentions(source, "discard") || kind == KIND_VOLUME, DISCARDS);
 
     let mut out = String::new();
@@ -622,6 +707,11 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
         bindings = b;
         Ok(())
     };
+    if !matches!(kind, KIND_TONE | KIND_SKY | KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL | KIND_DRAW) {
+        // Whether a light is for other objects only. The air and a pass over the picture are none.
+        let others = if matches!(kind, KIND_POST | KIND_AIR) { "ms_frame.lights[i].position.w > 0.5" } else { "ms_for_others(i)" };
+        out.push_str(&format!("fn ms_passes_by(i: u32) -> bool {{ return {others}; }}\n"));
+    }
     match kind {
         KIND_SURFACE | KIND_VOLUME => {
             let fragment = if kind == KIND_VOLUME {
@@ -736,7 +826,9 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             out.push_str(once(&BARE, || prefixed(&hooks::without_maps(), &[])));
             out.push_str(FULLSCREEN);
             if kind == KIND_POST {
-                out.push_str(POST_BRIDGE);
+                out.push_str(PLACED);
+                out.push_str(POST_API);
+                out.push_str(&post_bridge(source));
             } else {
                 out.push_str(MEDIUM_TYPES);
                 out.push_str(AIR_BRIDGE);
@@ -827,7 +919,7 @@ fn surface(in: SurfaceIn) -> Surface {
     }
 
     /// The plan's ocean, as an author writes it.
-    pub const OCEAN: &str = include_str!("../tests/ocean.wgsl");
+    pub const OCEAN: &str = ms_render3d::bare!(include_str!("../tests/ocean.wgsl"));
 
     #[test]
     fn the_ocean_compiles_and_says_what_it_uses() {
@@ -840,6 +932,16 @@ fn surface(in: SurfaceIn) -> Surface {
         ok(KIND_SKY, "fn sky(dir: vec3f) -> vec3f { return vec3f(dir.y, noise(dir.xz), time()); }");
         assert_eq!(ok(KIND_TONE, "struct Params { ink: vec3f }\nfn tone(in: ToneIn) -> vec3f { return mix(u.ink, new_tone(in), step(noise(in.pixel + in.time), in.color.g)); }").uses, USES_TIME);
         ok(KIND_POST, "fn post(in: PostIn) -> vec4f { return vec4f(scene_color(in.uv) * scene_depth(in.uv), in.color.a); }");
+        // What it asks about a pixel, of its own or of one beside it, by the field or the function.
+        for (ask, field, ty) in POST_ASKS {
+            let one = |of: &str| match ty { "u32" => format!("vec4f(f32({of}))"), "f32" => format!("vec4f({of})"), "vec2f" => format!("vec4f({of}, 0.0, 1.0)"), _ => format!("vec4f({of}, 1.0)") };
+            for of in [format!("in.{field}"), format!("{ask}(in.uv + 0.01)")] {
+                let uses = ok(KIND_POST, &format!("fn post(in: PostIn) -> vec4f {{ return {}; }}", one(&of))).uses;
+                assert_eq!((uses & USES_TOLD != 0, uses & USES_MOTION != 0, uses & READS_LIGHTS != 0), (field != "motion", field == "motion", field == "shadow"), "{of}");
+            }
+        }
+        let own = ok(KIND_POST, "struct Params { motion: f32 }\nfn post(in: PostIn) -> vec4f { let shadow = u.motion; return in.color * shadow; }").uses;
+        assert_eq!(own & (USES_TOLD | USES_MOTION | USES_DEPTH), 0);
         ok(KIND_VOLUME, "fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = fbm3(in.world); return m; }");
         ok(KIND_AIR, "fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = exp(-in.world.y); m.albedo = light_at(in.world); return m; }");
         ok(KIND_TEXEL, "fn texel(in: TexelIn) -> vec4f { return vec4f(in.uv, voronoi(in.uv * 8.0).x, 1.0); }");

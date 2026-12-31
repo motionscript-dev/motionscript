@@ -1218,7 +1218,7 @@ crates/renderer/src/
   gpu.rs        shared device, pipelines, pool, render-graph executor (levels, atlas pages, backdrops, blur)
   layout_parity_test.rs  holds user-shaders.ts' USER_LAYOUTS equal to gpu.rs's bind group layouts
   fxhash.rs     hasher for the per-frame cache maps
-  shaders/      prim.wgsl (SDF + analytic path coverage + clip), ribbon.part.txt (ribbons, appended to prim.wgsl), composite.wgsl (composite, masks, 16 blend modes, blur, blit)
+  shaders/      built in without comments and indentation (`bare!` of ms-render3d): prim.wgsl (SDF + analytic path coverage + clip), ribbon.part.txt (ribbons, appended to prim.wgsl), composite.wgsl (composite, masks, 16 blend modes, blur, blit)
   brushes/      built-in brush programs (<type>.wgsl, _lib.wgsl)
   effects/      built-in effect passes (<type>.wgsl, _header.wgsl; gen/ accessors), docs-effects-porting.md
 crates/text/src/   (ms-text, no wgpu)

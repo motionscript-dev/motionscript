@@ -31,10 +31,10 @@ export { lerpStudio3D, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, STUDIO_PANEL_DEFAULT
 export type { StudioData3D, StudioLayout3D, StudioOptions3D, StudioPanel3D } from "./studio";
 
 export { Buf, Gpu } from "./gpu";
-/** @internal */ export { isGpuBufferRef3D, isGpuTextureRef3D, programKey3D, simKey3D } from "./gpu";
+/** @internal */ export { isGpuBufferRef3D, isGpuTextureRef3D, isWrittenPass3D, programKey3D, simKey3D } from "./gpu";
 export type {
     GpuBufferRef3D, GpuTextureRef3D, GpuBufferSpec3D, GpuGridSpec3D, GpuGridFormat3D, GpuTopology3D,
-    GpuPass3D, GpuKernelPass3D, GpuTexelPass3D, GpuElementPass3D, GpuDrawPass3D,
+    GpuPass3D, GpuKernelPass3D, GpuTexelPass3D, GpuElementPass3D, GpuDrawPass3D, GpuScenePass3D,
     GpuInputs3D, GpuProgram3D, GpuProgramOptions3D, GpuSimOptions3D,
 } from "./gpu";
 
@@ -154,13 +154,14 @@ export type {
 
 export { resolveIndirect3D, resolveShadows3D } from "./scene-settings";
 export type {
-    FogData3D, EnvironmentData3D, Indirect3D, IndirectSettings3D, ShadowSettings3D, Shadows3D,
+    Clock3D, FogData3D, EnvironmentData3D, Indirect3D, IndirectSettings3D, ShadowSettings3D, Shadows3D,
     ToneSettings3D, DistanceFog3D, ThickFog3D, VolumeFog3D, PostEffect3D,
 } from "./scene-settings";
 
 export type { Look3D } from "./looks";
 /** @internal */ export { bareMaterial3D, depthNudge3D, looksOf3D } from "./looks";
 
+/** @internal */ export { readsMotion3D } from "./shader";
 /** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike } from "./walk";
 
 export { canvas3DResourceKey, canvas3DResourceOf } from "./resources";

@@ -101,6 +101,7 @@ pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: 
         deform: None,
         model: None,
         copies: None,
+        unseen: false,
     })
 }
 

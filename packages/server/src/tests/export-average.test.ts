@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Post } from '@motionscript/core/sdk';
 import { createServerEngine, type MotionScriptServerEngine } from '../index.js';
 import { NativeSink } from '../native/sink.js';
 import { BOOT_TIMEOUT_MS } from './server.fixtures.js';
@@ -63,6 +64,19 @@ describe('3D in an export that is drawn larger and averaged down', () => {
             expect(Math.abs(light(averaged(left!), back) / exact - 1)).toBeGreaterThan(0.05);
         });
     }
+
+    it('keeps what a script makes of the ways things face, over the subframes of a sampled frame', async () => {
+        const post = [Post.shader('fn post(in: PostIn) -> vec4f { return vec4f(select(vec3f(0.0), in.normal * 0.5 + 0.5, in.object != 0u), 1.0); }')], big = 4;
+        const things = [{ id: 's', type: 'sphere3d', parentId: 'view', props: { x: -1.2, radius: 1 } }, { id: 'x', type: 'box3d', parentId: 'view', props: { x: 1.4, width: 1.4, height: 1.4, depth: 1.4, rotationZ: 20 } }];
+        const turning = [{ id: 'm', type: 'to', targetId: 'view', at: 0, duration: 0.3, args: { orbit: 60 }, easing: { kind: 'linear' } }];
+        const [drawn] = await exported(document([view({ post, width: W * big, height: H * big }), ...things], big), { supersample: 1, samples: 16 });
+        const exact = light(reds(drawn!), 0, big);
+        const [now] = await exported(document([view({ post }), ...things]), { samples: 16 });
+        expect(exact).toBeGreaterThan(100);
+        expect(Math.abs(light(averaged(now!), 0) / exact - 1)).toBeLessThan(0.02);
+        const moving = document([view({ post }), ...things], 1, turning, 0.3), all = (await exported(moving, { samples: 4 })).slice();
+        expect((await exported(moving, { samples: 4, frames: { start: 2, end: 3 } }))[0]).toEqual(all[2]);
+    });
 
     it('leaves 2D as it is, over 3D too', async () => {
         const flat = Array.from({ length: 5 }, (_, i) => ({ id: `r${i}`, type: 'rect', props: { x: (i - 2) * 20, width: 1 + i, height: 40, rotation: 7 * i, fill: '#ffffff' } }));
