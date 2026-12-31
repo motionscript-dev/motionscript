@@ -11,6 +11,7 @@ pub(super) const G_FILM_MAP: u32 = 16;
 pub(super) const G_HEIGHT: u32 = 32;
 pub(super) const G_GLASS: u32 = 64;
 /// Per source (colour 0, roughness 1, normal 2, height 3), shifted by its index.
+pub(super) const G_SUNK: u32 = 128;
 pub(super) const G_NOISE: u32 = 256;
 pub(super) const G_CASTS_NONE: u32 = 4096;
 pub(super) const G_LETS_OUT: u32 = 65536;
@@ -118,12 +119,13 @@ impl Renderer3D {
             }
         }
         if mesh && m.relief.height != 0.0 {
+            let used = if m.relief.by_pixels { G_SUNK } else { G_HEIGHT };
             if let Some(o) = loaded(&m.maps.height) {
-                feat |= G_HEIGHT;
+                feat |= used;
                 bind(S_HEIGHT, o);
             }
             if feat & (G_NOISE << 3) != 0 {
-                feat |= G_HEIGHT;
+                feat |= used;
             }
         }
         match m.place.projection {
@@ -198,14 +200,15 @@ impl Shared3D {
                 immediate_size: 0,
             })
         });
+        let (layout, entry) = if shape.clustered { (self.clustered_shadow_layouts().1, "vs_dressed_clusters") } else { (layout, "vs_dressed_shadow") };
         let layouts = user::vertex_layouts(shape);
         let told = Switches::colour(shape).told("");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let module = self.mesh_module(&told, if cut { &["vs_dressed_shadow", "fs_cut_shadow"] } else { &["vs_dressed_shadow"] });
+        let module = self.mesh_module(&told, &[entry, "fs_cut_shadow"][..1 + cut as usize]);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("r3d-dressed-shadow"),
             layout: Some(layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_dressed_shadow"), compilation_options: Default::default(), buffers: &layouts },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), buffers: if shape.clustered { &[] } else { &layouts } },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,

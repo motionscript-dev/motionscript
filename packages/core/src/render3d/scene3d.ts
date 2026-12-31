@@ -13,6 +13,7 @@ import { recordedSims3D, type Sim3D, type SimPast3D } from "./sims";
 import { toneIssue3D } from "./tone";
 import { environmentData3D, type Environment3D } from "./environment";
 import type { Shadow3D, Transform3D } from "./transform";
+import { readsMotion3D } from "./shader";
 import { AssetNotLoadedError } from "@/assets/errors";
 import type { RenderIssue } from "@/render/render-issue";
 import type { Color } from "@/attributes/shape/fill/color/parser";
@@ -48,6 +49,7 @@ export class Scene3D extends RenderContext3D {
     under?: { readonly color?: Color; readonly opacity: number };
     /** The viewport that recorded it and its clip's simulations. Private to the language: a scene compares as what it records, and these reach the whole clip. */
     #origin: { readonly viewport: Node; readonly past: SimPast3D } | null = null;
+    #host: Node | null = null;
 
     private _ops: Scene3DOp[] = [];
     private _camera: CameraData3D | null = null;
@@ -73,6 +75,7 @@ export class Scene3D extends RenderContext3D {
     override begin(state: Node3DRenderState): void {
         // The node's id rides on the transform's `key` (the renderer's identity slot), so a group is cached against the node that opened it, not its index among siblings.
         const transform: Transform3D = { ...state.transform, key: state.id };
+        if (state.name !== undefined) transform.name = state.name;
         if (state.time !== undefined) transform.time = state.time;
         if (state.motionBlur) transform.motionBlur = state.motionBlur;
         this._ops.push({ kind: "push", transform });
@@ -188,6 +191,7 @@ export class Scene3D extends RenderContext3D {
 
     override post(effects: PostEffect3D | readonly PostEffect3D[]): this {
         this._post.push(...(Array.isArray(effects) ? (effects as PostEffect3D[]) : [effects as PostEffect3D]));
+        readsMotion3D(this._post);
         return this;
     }
 
@@ -238,6 +242,45 @@ export class Scene3D extends RenderContext3D {
     /** Ties this scene to the viewport recording it, whose clip knows its simulations' earlier uniforms. @internal */
     _recordedBy(viewport: Node, past: SimPast3D | null): void {
         this.#origin = past && { viewport, past };
+    }
+
+    /**
+     * Has it stand in for `viewport`'s own scene, which another tree's `host` recorded: `ids` is what a node of that one is
+     * called in the viewport's, where that differs. @internal
+     */
+    _standsIn(viewport: Node, host: Node, past: SimPast3D, ids: ReadonlyMap<string, string>): this {
+        this.#origin = { viewport, past };
+        this.#host = host;
+        if (ids.size > 0) {
+            this._ops = this._ops.map((op) => {
+                const id = op.kind === "push" ? ids.get(op.transform?.key as string) : undefined;
+                return id === undefined ? op : { ...op, transform: { ...(op as { transform?: Transform3D }).transform, key: id } } as Scene3DOp;
+            });
+            this.issues.forEach((issue, i) => { if (issue.nodeId !== undefined) this.issues[i] = { ...issue, nodeId: ids.get(issue.nodeId) ?? issue.nodeId }; });
+        }
+        return this;
+    }
+
+    /** The viewport whose nodes its textures draw, where that is not the one drawing it. @internal */
+    _host(): Node | null {
+        return this.#host;
+    }
+
+    /** Has it seen by the camera of `scene`, where that stands in what it is in, or by none. @internal */
+    _seenAs(scene: Scene3D | null): void {
+        this._ops = this._ops.filter((op) => op.kind !== "camera");
+        this._camera = scene?._camera ?? null;
+        const at = scene ? scene._ops.map((op) => op.kind).lastIndexOf("camera") : -1;
+        if (!scene || at < 0) return;
+        const around: Scene3DOp[] = [];
+        for (const op of scene._ops.slice(0, at)) {
+            if (op.kind === "pop") around.pop();
+            else if (op.kind === "push") {
+                const { key: _key, name: _name, time: _time, ...transform } = op.transform ?? {};
+                around.push({ kind: "push", transform });
+            }
+        }
+        this._ops.push(...around, scene._ops[at], ...around.map((): Scene3DOp => ({ kind: "pop" })));
     }
 
     /** This scene before anything in it moves; `null` where it never does, or no clip says. @internal */

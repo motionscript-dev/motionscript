@@ -5,6 +5,7 @@ import { encodeScene3D, GeometryTable } from "../encode";
 import { modelDecoders } from "../decoders";
 import { type ModelFile, type ModelSource, readGltf } from "../gltf";
 import { modelGeometry, poseModel } from "../model";
+import { withClusters } from "../model-file";
 
 type Json = Record<string, any>;
 const WIDTH: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
@@ -315,5 +316,32 @@ describe("a model in a scene", () => {
         const report = { unsupported: new Set<string>() };
         encodeScene3D(new Scene3D().draw(new Graphics3D().model({ src: "gone.glb" })), report);
         expect([...report.unsupported]).toEqual(["model-not-loaded"]);
+    });
+});
+
+describe("withClusters", () => {
+    const kept = (words: Uint32Array) => ({ key: `k${words[2]}`, list: Uint32Array.from([7, words[2]!]) });
+
+    it("saves each mesh's in the file, which is the same otherwise, and once", async () => {
+        const g = new Glb();
+        const at = { POSITION: position(g), NORMAL: position(g) };
+        g.node({ mesh: g.mesh({ attributes: at }, { attributes: { POSITION: at.POSITION } }, { attributes: at }) });
+        g.json.extensions = { OTHER: 1 };
+        const file = g.file();
+        let asked = 0;
+        const saved = await withClusters(file, (words) => { asked++; return kept(words); });
+        expect(asked).toBe(2);
+        expect(saved.length % 4).toBe(0);
+        const { clusters, ...rest } = await readGltf(saved, source), was = await readGltf(file, source);
+        expect(clusters).toEqual([{ key: "k3", list: Uint32Array.from([7, 3]) }]);
+        expect(rest).toEqual(was);
+        expect(new TextDecoder().decode(saved)).toContain('"OTHER":1');
+        expect(await withClusters(saved, kept)).toBe(saved);
+        expect(await withClusters(file, () => null)).toBe(file);
+    });
+
+    it("leaves a file alone whose data is elsewhere", async () => {
+        const file = new TextEncoder().encode(JSON.stringify({ asset: { version: "2.0" }, buffers: [{ uri: "a.bin", byteLength: 4 }] }));
+        expect(await withClusters(file, kept)).toBe(file);
     });
 });

@@ -118,10 +118,16 @@ export interface Relief3D {
     normal?: number;
     /** How strongly {@link MaterialMaps3D.occlusion} darkens the crevices, 0–1. Default 1. */
     occlusion?: number;
-    /** How much higher {@link MaterialMaps3D.height}'s white stands than its black, in the mesh's units. It moves vertices, not pixels, so the mesh needs many. Default 0, where it moves nothing. */
+    /** How much higher {@link MaterialMaps3D.height}'s white stands than its black, in the mesh's units. Default 0, where it does nothing. */
     height?: number;
     /** The brightness of the height picture that stays where the mesh is, 0–1. Default 0.5. */
     level?: number;
+    /**
+     * What stands out by `height`. `"vertices"`, the default, moves the mesh's own, so it needs many, and its outline and its shadow
+     * show it. `"pixels"` leaves the mesh flat and finds what each pixel would see of the heights: one face is enough, and only its
+     * outline stays straight. For bricks, cobbles and bark.
+     */
+    by?: "vertices" | "pixels";
 }
 
 /**
@@ -193,7 +199,7 @@ export interface MaterialOptions3D extends MaterialCommon3D {
     brushed?: Brushed3D;
     film?: Film3D;
     mirror?: Mirror3D;
-    /** Materials that lie over this one, **topmost first**, at most 8 (`MAX_MATERIAL_LAYERS`): rust on its edges over mud toward the bottom. They are blended point by point, then lit once. */
+    /** Materials that lie over this one, **topmost first**, at most 64 (`MAX_MATERIAL_LAYERS`): rust on its edges over mud toward the bottom. They are blended point by point, then lit once. */
     layers?: readonly MaterialLayer3D[];
     /** 0–1, how solid this material is: below 1 it is seen through where no layer lies on it, and what lies on it stays. `opacity` fades both. Default 1. */
     strength?: number;
@@ -252,6 +258,7 @@ export interface DepthMaterial3D extends MaterialCommon3D {
 export interface PointsMaterial3D extends MaterialCommon3D {
     type: "points";
     color?: Color;
+    /** How wide a dot is, in pixels where `sizeAttenuation` is off or the camera is orthographic. */
     size?: number;
     /** Shrink distant points with perspective. Default true. */
     sizeAttenuation?: boolean;

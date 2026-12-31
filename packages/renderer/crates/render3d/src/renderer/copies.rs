@@ -21,6 +21,28 @@ pub(super) struct GpuSet {
     /// The box around its copies as they stand; the cells' are larger, and only for telling what a view sees.
     bounds: (Vec3, Vec3),
     cells: Cells,
+    /// Where each stands and how large it is, and the largest of each quarter of a cell, by size; nothing where nothing is drawn by clusters.
+    stands: Vec<Vec4>,
+    large: Vec<[f32; 4]>,
+}
+
+/// Copies as they stand in the world: the box their feet are in, and the largest one's longest axis at most.
+#[derive(Clone, Copy)]
+pub(super) struct Stood {
+    pub(super) middle: Vec3,
+    pub(super) half: Vec3,
+    pub(super) size: f32,
+}
+
+impl Stood {
+    /// How far the box is from `at`.
+    pub(super) fn box_far(&self, at: Vec3) -> f32 {
+        ((at - self.middle).abs() - self.half).max(Vec3::ZERO).length()
+    }
+}
+
+fn quarter(count: u32) -> u32 {
+    count.div_ceil(4).max(1)
 }
 
 struct Cells {
@@ -92,6 +114,57 @@ impl Field {
 
     pub(super) fn runs(&self, view: View) -> &[Run] {
         self.runs.get(view.index()).map_or(&[], |r| r)
+    }
+
+    pub(super) fn wind(&self) -> (f32, f32) {
+        (self.desc.wind.strength, self.desc.height)
+    }
+
+    pub(super) fn base(&self) -> f32 {
+        self.desc.base
+    }
+
+    /// Whether its mesh is the only one its copies are drawn with, so that clusters may stand for it at any distance.
+    pub(super) fn alone(&self) -> bool {
+        self.desc.error <= 0.0 && self.desc.simpler <= 0.0 && self.desc.blades <= 0.0
+    }
+
+    /// What of `runs`, which rise, is in each cell.
+    pub(super) fn cells_of<'a>(&self, set: &'a GpuSet, runs: &'a [Run]) -> impl Iterator<Item = (usize, Run)> + 'a {
+        runs.iter().flat_map(|r| {
+            let from = set.cells.all.partition_point(|c| c.first + c.count <= r.first);
+            set.cells.all[from..].iter().enumerate().map_while(move |(k, c)| {
+                let (first, end) = (r.first.max(c.first), (r.first + r.count).min(c.first + c.count));
+                (c.first < r.first + r.count).then_some((from + k, Run { first, count: end.saturating_sub(first) }))
+            })
+        })
+    }
+
+    pub(super) fn stood(&self, set: &GpuSet, cell: usize, pixels: &Pixels) -> Stood {
+        self.stood_in(&set.cells.all[cell], 1.0, pixels)
+    }
+
+    /// How large `count` copies of a cell are at most, and how many are no larger, where the cell has them at a size of one.
+    pub(super) fn sizes<'a>(&self, set: &'a GpuSet, cell: usize, count: u32) -> impl Iterator<Item = (f32, u32)> + 'a {
+        let each = quarter(set.cells.all[cell].count);
+        set.large[cell].iter().enumerate().map(move |(k, size)| (*size, count.saturating_sub(k as u32 * each).min(each)))
+    }
+
+    pub(super) fn stood_alone(&self, set: &GpuSet, copy: u32, pixels: &Pixels) -> Stood {
+        let at = set.stands[copy as usize];
+        self.stood_in(&Cell { first: copy, count: 1, middle: at.truncate(), half: Vec3::ZERO }, at.w, pixels)
+    }
+
+    fn stood_in(&self, c: &Cell, large: f32, pixels: &Pixels) -> Stood {
+        let axes = Mat3::from_mat4(self.world);
+        let long = [axes.x_axis, axes.y_axis, axes.z_axis].map(Vec3::length_squared);
+        let square = axes.x_axis.dot(axes.y_axis).abs() + axes.y_axis.dot(axes.z_axis).abs() + axes.z_axis.dot(axes.x_axis).abs() <= 1e-4 * long[0].max(long[1]).max(long[2]);
+        let longest = if square { long[0].max(long[1]).max(long[2]) } else { long.iter().sum() }.sqrt();
+        // Larger or wider where they stand for others.
+        let least = if self.desc.tall { LEAST[0] } else { LEAST[1].sqrt() };
+        let fine = (self.desc.fine * self.scale * pixels.over(&self.world, c).1).clamp(least, 1.0);
+        let half = axes.x_axis.abs() * c.half.x + axes.y_axis.abs() * c.half.y + axes.z_axis.abs() * c.half.z;
+        Stood { middle: self.world.transform_point3(c.middle), half, size: large * longest / fine }
     }
 
     /// The copies `runs` are of, cell by cell: the box around them in the world, how many are drawn, and how large a square metre of
@@ -176,10 +249,18 @@ impl Renderer3D {
     pub(super) fn take_sets(&mut self, scene: &mut Scene) {
         for (id, set) in scene.copy_sets.drain(..) {
             let CopySetDesc { data, cells, bounds } = set;
-            let buf = init_buffer(&self.device, &self.queue, "r3d-copies", bytemuck::cast_slice(&data), wgpu::BufferUsages::VERTEX);
+            let picked = self.shared.cluster_pixels.is_some();
+            let usage = if picked { wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE } else { wgpu::BufferUsages::VERTEX };
+            let buf = init_buffer(&self.device, &self.queue, "r3d-copies", bytemuck::cast_slice(&data), usage);
+            let stands: Vec<Vec4> = data.chunks_exact(12).filter(|_| picked).map(|c| Vec4::new(c[0], c[1], c[2], c[3])).collect();
+            let large = cells.iter().map(|c| {
+                let mut sizes: Vec<f32> = stands.iter().skip(c.first as usize).take(c.count as usize).map(|s| s.w).collect();
+                sizes.sort_by(|a, b| b.total_cmp(a));
+                [0, 1, 2, 3].map(|k| sizes.get(k * quarter(c.count) as usize).copied().unwrap_or(0.0))
+            }).collect();
             let cells: Vec<Cell> = cells.iter().map(|c| Cell { first: c.first, count: c.count, middle: (c.lo + c.hi) * 0.5, half: (c.hi - c.lo) * 0.5 }).collect();
             let ranks = data.chunks_exact(12).map(|c| c[11]).collect();
-            if let Some(old) = self.sets.insert(id, GpuSet { buf, bounds, cells: Cells { all: cells, ranks } }) {
+            if let Some(old) = self.sets.insert(id, GpuSet { buf, bounds, cells: Cells { all: cells, ranks }, stands, large }) {
                 old.buf.destroy();
             }
         }
@@ -199,6 +280,11 @@ impl Renderer3D {
         let up = Mat3::from_mat4(*world).transpose().y_axis.normalize_or_zero();
         let aside = (Vec3::ONE - up * up).max(Vec3::ZERO).map(f32::sqrt) * (d.wind.strength * d.high);
         (lo.cmple(hi).all()).then_some((lo - aside, hi + aside))
+    }
+
+    /// How many copies there are to draw: a set's, where it is of one.
+    pub(super) fn copies_in(&self, draws: &Draws, field: Option<usize>, instances: u32) -> u32 {
+        field.map_or(instances, |f| self.set_of(&draws.fields[f]).map_or(0, |s| s.cells.ranks.len() as u32))
     }
 
     pub(super) fn set_of(&self, field: &Field) -> Option<&GpuSet> {

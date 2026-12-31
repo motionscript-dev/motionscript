@@ -17,7 +17,7 @@ struct LightU {
     // w: the same of its shadow's; of a sun, a lamp and a spot xyz is up where it is aimed
     ground: vec4<f32>,
     // world position (point, spot), or the direction towards the light (directional,
-    // hemisphere; normalized)
+    // hemisphere; normalized); w: 1 where it is for some objects only
     position: vec4<f32>,
     // spot: normalized direction from target to light; w: how much of a light it is, where one was made two (`let_out`)
     direction: vec4<f32>,
@@ -114,7 +114,7 @@ struct DrawU {
     layer1: vec4<f32>,
     // the glass's tint (linear), dash scale
     layer2: vec4<f32>,
-    // x the G_* bits; y how each channel of `orm_tex` goes on past its edge, and above bit 16 of `finish_tex` (`held`); z where the material's layers start in `stack` (vec4s), w how many there are
+    // x the G_* bits; y how each channel of `orm_tex` goes on past its edge, and above bit 16 of `finish_tex` (`held`); z where the material's layers start in `stack` (vec4s), w `layer_count`, `for_others`
     feat: vec4<u32>,
     // sheen colour (linear, times its amount), sheen roughness
     sheen: vec4<f32>,
@@ -122,7 +122,7 @@ struct DrawU {
     brushed: vec4<f32>,
     // film: its amount, ior, thickness where its picture is black and white (nm)
     film: vec4<f32>,
-    // height: scale, bias; how sharply a projection's sides hand over
+    // height: scale, bias; how sharply a projection's sides hand over; which of the scene's materials it is, from 1
     disp: vec4<f32>,
     // per source (colour, roughness, normal, height): noise scale, octaves, seed, kind
     noise: array<vec4<f32>, 4>,
@@ -196,6 +196,8 @@ const G_HEIGHT: u32 = 32u;
 const G_GLASS: u32 = 64u;
 // Noise, shifted by what it is of (colour 0, roughness 1, normal 2, height 3).
 const G_NOISE: u32 = 256u;
+// Each pixel looks for the heights (`sunk.wgsl`).
+const G_SUNK: u32 = 128u;
 // No shadow map has it in it.
 const G_CASTS_NONE: u32 = 4096u;
 // Its lights' places, shifted: lamps in it or as good as in it, whose maps leave it out.
@@ -219,6 +221,8 @@ override TOON: bool;
 override GROUND: bool;
 // Heights move its vertices.
 override MOVED: bool;
+// Or each pixel looks for them (`sunk.wgsl`).
+override SUNK: bool;
 // Pictures beyond the colour's own.
 override MAPPED: bool;
 // Noise, of anything.
@@ -249,6 +253,8 @@ override SCATTER: bool;
 override CUTS: bool;
 // It is drawn for scattered copies: `VsIn` holds a set's (`stood`).
 override COPIES: bool;
+// Its vertices come by clusters, whose stage has no room for `felt`.
+override CLUSTERED: bool;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;
@@ -298,6 +304,15 @@ override COPIES: bool;
 @group(1) @binding(3) var<storage, read> felt: array<vec4<u32>>;
 
 // @end
+
+// How many layers the material has; above those eight bits, by a light's place, whether it is for others only.
+fn layer_count() -> u32 {
+    return draw.feat.w & 255u;
+}
+
+fn for_others(light: u32) -> bool {
+    return ((draw.feat.w >> (8u + light)) & 1u) != 0u;
+}
 
 fn has(bit: u32) -> bool {
     return (draw.flags.y & bit) != 0u;

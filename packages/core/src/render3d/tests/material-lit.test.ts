@@ -14,7 +14,7 @@ describe("resolveLitMaterial3D", () => {
         expect(resolveLitMaterial3D({})).toMatchObject({
             lighting: { type: "realistic" }, roughness: 1, metalness: 0, ior: 1.5, environment: 1, flat: false,
             coat: { amount: 0 }, sheen: { amount: 0 }, subsurface: { amount: 0 }, glass: { amount: 0 }, brushed: { amount: 0 }, film: { amount: 0 }, mirror: { amount: 0 },
-            relief: { normal: 1, occlusion: 1, height: 0, level: 0.5 }, layers: [], issues: [],
+            relief: { normal: 1, occlusion: 1, height: 0, level: 0.5, by: "vertices" }, layers: [], issues: [],
         });
     });
 
@@ -91,6 +91,7 @@ describe("resolveLitMaterial3D", () => {
         [{ lighting: { type: "toon" }, metalness: 1 }, /^lighting: .*draws no `metalness`/],
         [{ maps: { emission: "e.png" } }, /^maps\.emission: .*add `emission: "#ffffff"`/],
         [{ maps: { height: "h.png" } }, /^maps\.height: .*add `relief: \{ height: … \}`/],
+        [{ relief: { by: "pixels" } }, /^relief\.by: .*add `relief: \{ height: … \}`/],
         [{ relief: { normal: 2 } }, /^relief\.normal: .*add `maps: \{ normal: … \}`/],
         [{ relief: { occlusion: 0.5 } }, /^relief\.occlusion: .*add `maps: \{ occlusion: … \}`/],
         [{ emissionStrength: 5 }, /^emissionStrength: .*add `emission`/],

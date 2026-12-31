@@ -353,7 +353,7 @@ A point cloud, one dot per vertex of the geometry:
 Points3D({ geometry: Geo.buffer({ position: cloud }), material: Mat.points({ size: 0.05, color: 'white' }) })
 ```
 
-`Points3D` is a mesh node, and it builds a points material from the shorthand: `fill` (a colour, or an image that becomes each dot's texture), `opacity`, and `material`'s `blend` apply. Points with colours of their own (`color` in `Geo.buffer`) are drawn in them. The rest have nothing to act on. The dot `size` and `sizeAttenuation` exist only on the material, so pass a `Mat.points` for those, which then stands in for the rest.
+`Points3D` is a mesh node, and it builds a points material from the shorthand: `fill` (a colour, or an image that becomes each dot's texture), `opacity`, and `material`'s `blend` apply. Points with colours of their own (`color` in `Geo.buffer`) are drawn in them. The rest have nothing to act on. The dot `size` and `sizeAttenuation` exist only on the material, so pass a `Mat.points` for those, which then stands in for the rest. With `sizeAttenuation: false` the `size` is in pixels, as a line's `weight` is.
 
 ```ts
 Points3D({ geometry: Geo.buffer({ position: cloud }), fill: 'white', opacity: 0.6 })

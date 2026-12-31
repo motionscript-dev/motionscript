@@ -32,7 +32,7 @@ export interface MaterialLayer3D {
 }
 
 /** The most layers a material takes. */
-export const MAX_MATERIAL_LAYERS = 8;
+export const MAX_MATERIAL_LAYERS = 64;
 
 /** What a layer has unless it says otherwise, where that hangs on the region. */
 const REGION: Partial<Record<LayerRegion3D, { pattern: LayerPattern3D; softness: number; spread?: number }>> = {
@@ -142,6 +142,7 @@ const NOT_OF_A_LAYER: Readonly<Record<string, string>> = {
 const NOT_IN_A_GROUP: Readonly<Record<string, string>> = {
     "relief.height": "moves the points of the mesh, which has one shape",
     "relief.level": "goes with `relief.height`, which is the mesh's own",
+    "relief.by": "goes with `relief.height`, which is the mesh's own",
     "relief.occlusion": "goes with `maps.occlusion`, which is the mesh's own",
     "maps.height": "moves the points of the mesh, which has one shape",
     "maps.occlusion": "is drawn of the mesh's own material only",

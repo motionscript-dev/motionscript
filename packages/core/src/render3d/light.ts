@@ -16,8 +16,14 @@ import { resolveVector3, type Vector3, type Vector3Input } from "./vector3";
  * Positions and lengths are in metres, in the space of the node that adds the light.
  */
 
+/** What every light has. */
+interface LightReach3D {
+    /** The only nodes it lights, by their `key` or `id`, each with all that is in it: `["hero"]`. The others still cast their shadows in it. Unset or `null`, everything, and the air. */
+    only?: readonly string[] | null;
+}
+
 /** What the light is coloured by, beside its strength. */
-interface LightColor3D {
+interface LightColor3D extends LightReach3D {
     /** Default white. A deep colour lets less light through. */
     color?: Color;
     /** The white of the light in **kelvin**, as a lamp's box says it: 2700 is a warm bulb, 3200 a studio lamp, 5600 daylight, 6500 plain white, 9000 shade. It changes the colour, not the brightness. */
@@ -46,7 +52,7 @@ export interface SunLight3D extends LightColor3D {
 }
 
 /** One colour from above and another from below: a sky, and the ground it lights. */
-export interface SkyLight3D {
+export interface SkyLight3D extends LightReach3D {
     type: "sky";
     sky?: Color;
     ground?: Color;
@@ -142,8 +148,8 @@ export const Light = {
     },
 } as const;
 
-/** What each light is until told otherwise. No `temperature` is the `color` as it is, and a script has no default. */
-export const LIGHT_DEFAULTS: { readonly [T in LightType3D]: Required<Omit<Extract<LightData3D, { type: T }>, "temperature" | (T extends "shader" ? keyof ShaderSource3D | "orbit" | "elevation" : never)>> } = {
+/** What each light is until told otherwise. No `temperature` is the `color` as it is, no `only` is everything, and a script has no default. */
+export const LIGHT_DEFAULTS: { readonly [T in LightType3D]: Required<Omit<Extract<LightData3D, { type: T }>, "temperature" | "only" | (T extends "shader" ? keyof ShaderSource3D | "orbit" | "elevation" : never)>> } = {
     ambient: { type: "ambient", color: "#ffffff", intensity: 0.3 },
     sun: { type: "sun", color: "#ffffff", intensity: 1, orbit: 36.87, elevation: 50.19, size: 2, shadow: true },
     sky: { type: "sky", sky: "#ffffff", ground: "#807a70", intensity: 0.4 },
@@ -177,6 +183,7 @@ const FITS: Fits3D = {
     width: numberFit({ above: 0 }, "metres"),
     height: numberFit({ above: 0 }, "metres"),
     shadow: FLAG,
+    only: { takes: (v) => Array.isArray(v) && v.every((name) => typeof name === "string"), says: 'a list of nodes by their `key` or `id`, `["hero"]`' },
 };
 
 const fitsOf = (type: LightType3D): Fits3D => (type === "shader" ? WRITTEN_FITS : FITS);
@@ -220,7 +227,7 @@ export function lightIssues3D(light: unknown, computed: (value: unknown) => bool
             : `There is no light of type ${JSON.stringify(type)}. It can be ${LIGHT_TYPES.join(", ")}.`];
     }
     const written = type === "shader" ? ["orbit", "elevation"] : [];
-    const takes = [...Object.keys(LIGHT_DEFAULTS[type as LightType3D]), ...written, ...(type === "sky" ? [] : ["temperature"])];
+    const takes = [...Object.keys(LIGHT_DEFAULTS[type as LightType3D]), ...written, ...(type === "sky" ? [] : ["temperature"]), "only"];
     const out: string[] = [];
     const wrong = type === "shader" && !isComputed3D((light as { source?: unknown }).source, computed) ? script3D("Light.shader", light as StageShader3D) : undefined;
     if (typeof wrong === "string") out.push(wrong);
@@ -239,7 +246,7 @@ export function lightIssues3D(light: unknown, computed: (value: unknown) => bool
             out.push("A light's `shadow` is true, false or a `Light.shader(SOURCE)` with a `fn shadow`, not options: `size` says how soft it is, and the rest is worked out.");
         } else if (!isComputed3D(value, computed)) {
             const wants = misfit3D(fitsOf(type as LightType3D)[key], value);
-            const stays = key === "temperature" ? undefined : (LIGHT_DEFAULTS[type as LightType3D] as unknown as Record<string, unknown>)[key];
+            const stays = key === "temperature" || key === "only" ? undefined : (LIGHT_DEFAULTS[type as LightType3D] as unknown as Record<string, unknown>)[key];
             if (wants) out.push(`A \`${type}\` light's \`${key}\` is ${wants}, not ${shown3D(value)}. ${stays === undefined ? "It is left out" : `It stays ${shown3D(stays)}`}.`);
         }
     }

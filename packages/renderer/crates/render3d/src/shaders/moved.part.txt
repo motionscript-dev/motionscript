@@ -18,6 +18,6 @@ fn smear_of(world_pos: vec3<f32>, at: vec2<f32>) -> vec4<f32> {
     if (was.z > 1e-6) {
         v = (place - was.xy / was.z) * vec2<f32>(0.5, -0.5) * frame.viewport.xy * draw.within.xy;
     }
-    v = v * min(1.0, frame.reflections.x / max(length(v), 1e-6));
+    v = v * min(1.0, draw.emissive.x / max(length(v), 1e-6));
     return vec4<f32>(v, draw.within.z, min(d, 6e4));
 }

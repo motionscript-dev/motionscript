@@ -2,6 +2,7 @@
 // Posing it is `model.ts`.
 
 import type { BufferGeometry3D, LitMaterial3D, MaterialMaps3D, Texture3D } from "@motionscript/core";
+import type { KeptClusters } from "./clusters";
 
 /** A primitive's vertices, and what deforms them. Never mutated, so it is sent once. */
 export interface ModelGeometry extends BufferGeometry3D {
@@ -65,6 +66,8 @@ export interface ModelFile {
     skins: { joints: number[]; inverse: Float32Array }[];
     clips: ModelClip[];
     materials: { name?: string; material: LitMaterial3D; places: Place[] }[];
+    /** What its large meshes are drawn by, where `prepareModel3D` saved it. */
+    clusters?: KeptClusters[];
     /** What the file asks for that isn't read. */
     unread: string[];
 }
@@ -85,11 +88,14 @@ export interface ModelSource {
 
 type Json = Record<string, any>;
 
+/** Of the whole file: `meshes`, each a mesh's `key` and the `bufferView` its clusters are in. They fit no mesh but the one they are of. */
+export const CLUSTERS = "MOTIONSCRIPT_mesh_clusters";
+
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
 const READ = new Set([
     "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
     "KHR_materials_volume", "KHR_materials_sheen", "KHR_materials_anisotropy", "KHR_materials_iridescence", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression",
-    "KHR_meshopt_compression", "KHR_draco_mesh_compression", "EXT_texture_webp", "EXT_texture_avif", "KHR_texture_basisu",
+    "KHR_meshopt_compression", "KHR_draco_mesh_compression", "EXT_texture_webp", "EXT_texture_avif", "KHR_texture_basisu", CLUSTERS,
 ]);
 
 /** A `data:` address's bytes. */
@@ -102,7 +108,7 @@ export function bytesOf(uri: string): { bytes: Uint8Array; type: string | undefi
     return { bytes, type };
 }
 
-function container(bytes: Uint8Array): { json: Json; bin?: Uint8Array } {
+export function container(bytes: Uint8Array): { json: Json; bin?: Uint8Array } {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const utf8 = new TextDecoder();
     if (bytes.length < 12 || view.getUint32(0, true) !== 0x46546c67) return { json: JSON.parse(utf8.decode(bytes)) };
@@ -308,7 +314,10 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
         });
         return { name: a.name, duration: Math.max(0, ...channels.map((c) => c.times[c.times.length - 1] ?? 0)), channels };
     });
-    return { nodes, order, meshes, skins, clips, materials, unread };
+    // Copied, or they held on to all of the file.
+    const clusters = ((json.extensions?.[CLUSTERS]?.meshes ?? []) as Json[]).filter((m) => typeof m.key === "string" && views[m.bufferView])
+        .map(({ key, bufferView }): KeptClusters => ({ key, list: new Uint32Array(views[bufferView].slice().buffer, 0, views[bufferView].length >> 2) }));
+    return { nodes, order, meshes, skins, clips, materials, unread, ...(clusters.length > 0 && { clusters }) };
 }
 
 function srgb(v: number): number {

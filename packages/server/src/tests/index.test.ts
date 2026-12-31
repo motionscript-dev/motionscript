@@ -46,6 +46,7 @@ describe('the package barrel', () => {
             'parseScale',
             'parseSupersample',
             'parseTimeout',
+            'prepareModel3D',
             'probeEnvironment',
             'toFrameSpec',
             'unpremultiply',

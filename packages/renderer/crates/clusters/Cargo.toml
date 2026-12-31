@@ -1,0 +1,14 @@
+[package]
+name = "ms-clusters"
+version = "0.0.1"
+edition = "2024"
+publish = false
+description = "Cuts a mesh into small groups of triangles at every level of detail (no GPU)."
+license = "Apache-2.0"
+
+[features]
+# Plain C exports, for the modeler's module.
+wasm = []
+
+[dev-dependencies]
+ms-model = { path = "../model" }

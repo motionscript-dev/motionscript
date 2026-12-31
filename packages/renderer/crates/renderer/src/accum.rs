@@ -125,7 +125,7 @@ impl Accum {
         let (layout, pipeline) = self.add.get_or_insert_with(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("accum-add"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/accum_add.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(ms_render3d::bare!(include_str!("shaders/accum_add.wgsl")).into()),
             });
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("accum-add"),
@@ -208,7 +208,7 @@ impl Accum {
         let (layout, pl, module) = self.resolve_layout.get_or_insert_with(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("accum-resolve"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/accum_resolve.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(ms_render3d::bare!(include_str!("shaders/accum_resolve.wgsl")).into()),
             });
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("accum-resolve"),

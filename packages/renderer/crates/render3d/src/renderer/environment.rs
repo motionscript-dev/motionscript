@@ -197,7 +197,7 @@ impl EnvPasses {
     fn get(&self, device: &wgpu::Device) -> &Made {
         self.made.get_or_init(|| {
             use crate::passes::{fullscreen, layout, module, Slot};
-            let module = module(device, "r3d-environment", include_str!("../shaders/environment.wgsl"));
+            let module = module(device, "r3d-environment", bare!(include_str!("../shaders/environment.wgsl")));
             let one = layout(device, "r3d-environment-blur", &[Some(Slot::Uniform), Some(Slot::Picture), None, Some(Slot::Sampler)]);
             let two = layout(device, "r3d-environment-mix", &[Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Picture), Some(Slot::Sampler)]);
             let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };

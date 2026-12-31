@@ -20,6 +20,7 @@ export { encodeJpeg, encodePng } from '@motionscript/renderer-native';
 // And back: a PNG, JPEG, WebP or GIF as premultiplied pixels, turned as its EXIF says, and those pixels resized.
 export { decodeImage, unpremultiply } from '@motionscript/renderer-native';
 export type { GlbFile } from '@motionscript/renderer';
+export { prepareModel3D } from './native/model.js';
 export type { ServerStage3D, ServerStage3DOptions } from './native/stage3d.js';
 export type { StagePicture3D, StageRender3D } from '@motionscript/runtime';
 export { probeEnvironment, type EnvironmentCheck, type EnvironmentCheckId, type EnvironmentReport, type ProbeOptions } from './doctor.js';

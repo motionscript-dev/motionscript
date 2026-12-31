@@ -131,6 +131,17 @@ export function resolveIndirect3D(value: Indirect3D | null | undefined): MovingI
     return value === true ? {} : value;
 }
 
+/**
+ * A viewport's scene on steps, as stop motion is shot: between two of them it stands as it was at the last, all that
+ * moves, comes and goes in it, its lights and its simulations. What is drawn over it goes on.
+ */
+export interface Clock3D {
+    /** Steps a second, from when the viewport comes in: 12 is on twos at 24 frames a second. */
+    fps: number;
+    /** Whether the camera steps with the scene. Default false: it moves as it would. */
+    camera?: boolean;
+}
+
 /** Tone mapping and exposure, as a viewport carries them. */
 export interface ToneSettings3D {
     /** `Tone.agx()`. Default `Tone.neutral()`; `null` shows light as it is and clips what is brighter. Materials opt out with `toneMapped: false`. */

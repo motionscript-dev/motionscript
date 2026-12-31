@@ -1,9 +1,8 @@
 // ─── What a surface is before light ─────────────────────────────────────────
 
-// Its colour and coverage.
-fn base_color(in: VsOut) -> vec4<f32> {
-    var c = vec4<f32>(draw.color.rgb * in.color, draw.color.a);
-    // @maps
+// @maps
+// Where its pictures lie at this fragment.
+fn own_spot(in: VsOut) -> Spot {
     var p = vec3<f32>(0.0);
     var faces = vec3<f32>(0.0);
     if (PROJECTED) {
@@ -11,18 +10,37 @@ fn base_color(in: VsOut) -> vec4<f32> {
         p = select(in.local_pos, in.world_pos, world);
         faces = select(in.local_normal, in.world_normal, world);
     }
-    spot = spot_at(in.place.xy, p, faces);
+    let at = spot_at(in.place.xy, p, faces);
     if (SECOND) {
         second = in.depth_and_off.zw;
     }
     // A shadow's cutout has every switch on, so the material says too.
     if (BROKEN && draw.flags.w != 0u) {
-        spot = broken_up(spot);
+        return broken_up(at);
+    }
+    return at;
+}
+// @end
+
+// Its colour and coverage.
+fn base_color(in: VsOut) -> vec4<f32> {
+    var c = vec4<f32>(draw.color.rgb * in.color, draw.color.a);
+    // @maps
+    // Relief by pixels found it already.
+    if (!SUNK) {
+        spot = own_spot(in);
     }
     if (has(F_MAP)) {
         if (has(F_FILL)) {
             let at = vec3<f32>(select(in.uv, in.local_pos.xy, has(F_FILL_OBJECT)), 1.0);
-            c = c * textureSample(map_tex, map_sampler, flipped(S_COLOR, vec2<f32>(dot(draw.fill0.xyz, at), dot(draw.fill1.xyz, at))));
+            let laid = flipped(S_COLOR, vec2<f32>(dot(draw.fill0.xyz, at), dot(draw.fill1.xyz, at)));
+            if (SUNK) {
+                let dx = select(uv_dx(in), local_dx(in).xy, has(F_FILL_OBJECT));
+                let dy = select(uv_dy(in), local_dy(in).xy, has(F_FILL_OBJECT));
+                c = c * textureSampleGrad(map_tex, map_sampler, laid, vec2<f32>(dot(draw.fill0.xy, dx), dot(draw.fill1.xy, dx)), vec2<f32>(dot(draw.fill0.xy, dy), dot(draw.fill1.xy, dy)));
+            } else {
+                c = c * textureSample(map_tex, map_sampler, laid);
+            }
         } else {
             c = c * look(map_tex, map_sampler, S_COLOR);
         }
@@ -48,7 +66,7 @@ fn base_color(in: VsOut) -> vec4<f32> {
 // normal_fragment_begin. WGSL's dpdy runs down the framebuffer, GL's up, hence the sign.
 fn geometry_normal(in: VsOut, front: bool) -> vec3<f32> {
     if (has(F_FLAT)) {
-        return -normalize(cross(dpdx(in.world_pos), dpdy(in.world_pos)));
+        return -normalize(cross(world_dx(in.world_pos), world_dy(in.world_pos)));
     }
     let n = normalize(in.world_normal);
     return select(n, -n, has(F_DOUBLE_SIDED) && !front);

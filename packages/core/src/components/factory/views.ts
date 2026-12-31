@@ -558,6 +558,12 @@ export class RenderContextImpl implements RenderContext2D {
         return scene;
     }
 
+    /** `scene` is the one shown, in place of the {@link scene3D} it was made of. */
+    showing(scene: Scene3D): Scene3D {
+        this._declare({ scene });
+        return scene;
+    }
+
     /** Your children, standing in one 2.5D space seen by `camera`, drawn far to near. */
     space(camera: SpaceCamera): void {
         this._declare({ space: camera });
