@@ -177,6 +177,112 @@ fn fs_missed(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0);
 }
 
+// ─── How far it went ────────────────────────────────────────────────────────
+
+// What a thing that moves itself says of that (`SlideU`).
+struct Slide {
+    went: array<vec4<f32>, 3>,
+    blur: vec4<f32>,
+};
+
+struct Slides {
+    // As in motion.wgsl.
+    back: mat4x4<f32>,
+    size: vec4<f32>,
+    blur: vec4<f32>,
+    lens: vec4<f32>,
+    // by what it is drawn as
+    all: array<Slide>,
+};
+
+@group(0) @binding(8) var<storage, read> slides: Slides;
+
+// The ray off a pixel's middle, from what it was sent by: a way as `hits` holds it is too coarse to take from the next one's.
+fn sent_off(pixel: vec2<i32>, facing: vec4<f32>) -> Ray {
+    let middle = vec2<f32>(pixel) + 0.5;
+    return Ray(place_of(middle, facing.x), reflect(seen_through(middle).way, normal_of(facing.zw)));
+}
+
+// How far apart the rays of this pixel and the next are `t` on, across the way they go: by the nearer of the two beside it, or the
+// wrong side of an edge would tell.
+fn step_to(own: Ray, t: f32, pixel: vec2<i32>, across: vec2<i32>) -> vec3<f32> {
+    var out = vec3<f32>(0.0);
+    var least = 1e30;
+    for (var k = 0; k < 2; k = k + 1) {
+        let side = 1 - 2 * k;
+        let there = pixel + across * side;
+        if (sent_at(there).ok) {
+            let other = sent_off(there, textureLoad(facing_tex, there, 0));
+            var d = other.start - own.start + (other.way - own.way) * t;
+            d = d - own.way * dot(d, own.way);
+            if (dot(d, d) < least) {
+                least = dot(d, d);
+                out = d * f32(side);
+            }
+        }
+    }
+    return out;
+}
+
+// For `motion.wgsl` to smear what is reflected by, before the picture is by how far each surface went. Nowhere: below 0 away.
+@fragment
+fn fs_slid(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(at.xy);
+    let own = sent_at(pixel);
+    if (!own.ok) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    let thing = found[u32(pixel.y * i32(u.size.x) + pixel.x) * 2u].w;
+    let facing = textureLoad(facing_tex, pixel, 0);
+    let d = facing.x;
+    if (thing == RAY_NOTHING) {
+        return vec4<f32>(0.0, 0.0, slides.blur.z, 6e4);
+    }
+    let away = min(d + own.t, 6e4);
+    if (thing >= arrayLength(&slides.all)) {
+        return vec4<f32>(0.0, 0.0, slides.blur.z, away);
+    }
+    let slide = slides.all[thing];
+    let end = vec4<f32>(own.ray.start + own.ray.way * own.t, 1.0);
+    let went = vec3<f32>(dot(slide.went[0], end), dot(slide.went[1], end), dot(slide.went[2], end));
+    let ray = sent_off(pixel, facing);
+    let across = step_to(ray, own.t, pixel, vec2<i32>(1, 0));
+    let down = step_to(ray, own.t, pixel, vec2<i32>(0, 1));
+    let a = dot(across, across);
+    let b = dot(across, down);
+    let c = dot(down, down);
+    let whole = a * c - b * b;
+    if (whole <= 1e-6 * a * c || all(slide.blur.xy == vec2<f32>(0.0))) {
+        return vec4<f32>(0.0, 0.0, slide.blur.z, away);
+    }
+    let by = vec2<f32>(dot(across, went), dot(down, went));
+    let alone = vec2<f32>(c * by.x - b * by.y, a * by.y - b * by.x) / whole * slide.blur.xy;
+
+    // The picture is smeared by where the camera had this surface as well: only what the two together lack.
+    let place = vec2<f32>(at.x, u.size.y - at.y) * 2.0 / u.size.xy - 1.0;
+    let was = slides.back * vec4<f32>(place * select(d, 1.0, u.eye.w > 0.5), d, 1.0);
+    var camera = vec2<f32>(0.0);
+    if (was.w > 1e-6) {
+        camera = (place - was.xy / was.w) * vec2<f32>(0.5, -0.5) * u.size.xy * slides.blur.xy;
+    }
+    let v = lacking(alone + camera, camera);
+    return vec4<f32>(v * min(1.0, slides.size.z / max(length(v), 1e-6)), slide.blur.z, away);
+}
+
+// What smeared after `had` comes nearest to a smear by `all`: as wide each way as that is and `had` isn't.
+fn lacking(all: vec2<f32>, had: vec2<f32>) -> vec2<f32> {
+    let xx = all.x * all.x - had.x * had.x;
+    let xy = all.x * all.y - had.x * had.y;
+    let yy = all.y * all.y - had.y * had.y;
+    let half = (xx - yy) * 0.5;
+    let most = (xx + yy) * 0.5 + sqrt(half * half + xy * xy);
+    let way = select(vec2<f32>(xy, most - xx), vec2<f32>(most - yy, xy), half >= 0.0);
+    if (most <= 0.0 || dot(way, way) <= 1e-12) {
+        return vec2<f32>(0.0);
+    }
+    return normalize(way) * (sqrt(most) * select(-1.0, 1.0, dot(way, all) >= 0.0));
+}
+
 // ─── Softened by how rough it is ────────────────────────────────────────────
 
 @vertex

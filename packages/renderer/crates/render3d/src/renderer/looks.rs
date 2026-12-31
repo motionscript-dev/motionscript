@@ -256,6 +256,7 @@ impl Ahead {
             out.extend(ray_passes::passes(ray_passes::Takes {
                 lit: on(does::LIT_BY_RAYS),
                 mirrored: on(does::MIRRORED_BY_RAYS),
+                smeared: on(does::MOTION_BLUR),
                 through: any(&|m, look, _| (look.reads || m.transparent) && look.blend < 3),
                 moved: any(&|_, look, uses| look.pipe.moved || uses & user_programs::HAS_VERTEX != 0),
                 cut: any(&|_, look, uses| look.pipe.cuts || uses & user_programs::DISCARDS != 0),
@@ -270,6 +271,7 @@ impl Ahead {
         }
         if on(does::MOTION_BLUR) {
             out.extend(passes::MOTION.map(Program::Over));
+            out.extend(passes::SLID.map(Program::Over).into_iter().filter(|_| on(does::MIRRORED_BY_RAYS)));
         }
         if on(does::BLOOM) {
             out.extend(passes::BLOOM.map(Program::Over));

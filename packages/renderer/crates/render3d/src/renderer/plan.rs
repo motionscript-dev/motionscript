@@ -20,6 +20,8 @@ pub(super) struct Plan<'a> {
     /// What is out of focus, blurred over the lit scene.
     pub(super) blur: Option<Blur>,
     pub(super) motion: Option<&'a Motion>,
+    /// The motion blur, where reflections show what moves by itself.
+    pub(super) slid: Option<&'a Motion>,
     /// That goes by something that left no depth.
     pub(super) through: bool,
     /// Something runs over the lit scene as one picture.
@@ -91,6 +93,7 @@ impl<'a> Plan<'a> {
             air,
             blur,
             motion,
+            slid: motion.filter(|m| rays && m.slides()),
             through: blur.is_some() && draws.items().any(|it| it.through),
             effects,
             late_depth,

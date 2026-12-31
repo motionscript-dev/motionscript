@@ -576,7 +576,7 @@ impl Renderer3D {
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
-        frame.rays[2] = plan.reflected.map_or(0.0, |layer| (layer + reflected::LAYERS) as f32);
+        frame.rays[2] = plan.reflected.map_or(0.0, |layer| (reflected::shown_in(layer, plan.slid.is_some()) + 1) as f32);
         frame.rays[3] = if through { wide_layers as f32 } else { 0.0 };
         // A studio's panels cast shadows of their own, which the picture takes off its light by itself.
         frame.rays[0] = (plan.traced && lighting.studio == 0) as u32 as f32;
@@ -631,7 +631,7 @@ impl Renderer3D {
             }
         }
         if let (Some(((r, _), world)), Some(aimed)) = (&rayed, &aimed) {
-            self.draw_reflected(r, encoder, &f, &frame, aimed, world, &around_rays, |enc| {
+            self.draw_reflected(r, encoder, &f, &frame, aimed, world, &around_rays, plan.slid, |enc| {
                 if let Some(bound) = &spots {
                     self.light_far(&rays, enc, bound, r);
                 }

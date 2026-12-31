@@ -16,6 +16,8 @@ pub(super) struct RayPass {
 pub(super) struct Takes {
     pub lit: bool,
     pub mirrored: bool,
+    /// What moves is smeared.
+    pub smeared: bool,
     /// There is something light goes through.
     pub through: bool,
     /// Something is moved, or cut out, where only the GPU knows.
@@ -24,7 +26,7 @@ pub(super) struct Takes {
 }
 
 pub(super) fn passes(takes: Takes) -> Vec<RayPass> {
-    let Takes { lit, mirrored, through, moved, cut } = takes;
+    let Takes { lit, mirrored, smeared, through, moved, cut } = takes;
     let mut all: Vec<(&'static str, u32, u32)> = Vec::new();
     let mut with = |on: bool, some: &[(&'static str, u32, u32)]| all.extend(some.iter().filter(|_| on));
     with(lit, &bounced::PASSES);
@@ -33,6 +35,7 @@ pub(super) fn passes(takes: Takes) -> Vec<RayPass> {
     with(lit, &[("sort_spots", 0, 0)]);
     with(mirrored, &[("sort_pixels", 0, 0), ("aim", 0, 0), ("fs_missed", 0, 0), ("fs_width", 0, 0), ("fs_soften", 0, 0)]);
     with(mirrored && through, &[("past_first", 0, 0), ("past_next", 0, 0), ("fs_over", 0, 0)]);
+    with(mirrored && smeared, &[("fs_slid", 0, 0)]);
     with(lit || mirrored, &[("sum", 0, 0), ("lay", 0, 0)]);
     with(moved, &[("stand_triangles", 0, 0), ("stand_nodes", 0, 0), ("stand_things", 0, 0)]);
     with(cut, &[("pack_cells", 0, 0)]);
@@ -41,13 +44,13 @@ pub(super) fn passes(takes: Takes) -> Vec<RayPass> {
 
 /// Every one there is, for words to name one by its place.
 pub(super) fn all() -> Vec<RayPass> {
-    passes(Takes { lit: true, mirrored: true, through: true, moved: true, cut: true })
+    passes(Takes { lit: true, mirrored: true, smeared: true, through: true, moved: true, cut: true })
 }
 
 impl Shared3D {
     pub(super) fn make_ray_pass(&self, pass: RayPass) -> Making {
         match pass.entry {
-            "aim" | "past_first" | "past_next" | "fs_missed" | "fs_over" | "fs_width" | "fs_soften" => self.reflected().make(&self.device, pass.entry),
+            "aim" | "past_first" | "past_next" | "fs_missed" | "fs_over" | "fs_width" | "fs_soften" | "fs_slid" => self.reflected().make(&self.device, pass.entry),
             "stand_triangles" | "stand_nodes" | "stand_things" | "pack_cells" => self.stood().make(&self.device, pass.entry),
             _ => self.bounced().make(&self.device, pass),
         }

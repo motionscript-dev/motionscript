@@ -112,6 +112,8 @@ pub enum Over {
     Post(&'static str, wgpu::TextureFormat),
     /// Of `motion.wgsl`: motion blur.
     Motion(&'static str),
+    /// The same of a picture that is only there in places: what is reflected.
+    Slid(&'static str),
     /// Of `present.part.txt`: the end of a frame.
     End(&'static str, wgpu::TextureFormat),
 }
@@ -119,6 +121,8 @@ pub enum Over {
 pub const BLOOM: [Over; 4] = [Over::Bloom("fs_bloom_bright"), Over::Bloom("fs_bloom_down"), Over::Bloom("fs_bloom_up"), Over::Bloom("fs_bloom_add")];
 pub const LENS_BLUR: [Over; 3] = [Over::Depth, Over::Post("fs_dof", HDR_FORMAT), Over::Post("fs_dof_fill", HDR_FORMAT)];
 pub const MOTION: [Over; 7] = [Over::Depth, Over::Motion("fs_moved"), Over::Motion("fs_tiles"), Over::Motion("fs_near"), Over::Motion("fs_next"), Over::Motion("fs_edges"), Over::Motion("fs_smear")];
+/// What reflections take beside those, where what they show moves.
+pub const SLID: [Over; 2] = [Over::Slid("fs_edges"), Over::Slid("fs_smear")];
 pub const RESOLVE: Over = Over::End("fs_resolve", HDR_FORMAT);
 
 /// What a frame puts on a canvas: its samples, or of the one picture its effects left all, what stands still, or what moves.
@@ -149,7 +153,7 @@ pub fn end(shows: Shows, marks: bool, format: wgpu::TextureFormat) -> Over {
 pub fn all(canvas: wgpu::TextureFormat) -> Vec<Over> {
     let ends = |shows: [Shows; 2]| shows.into_iter().flat_map(move |s| [false, true].map(|marks| end(s, marks, canvas)));
     let over = ["fs_outline", "fs_mark", "fs_around"].map(|entry| Over::Post(entry, canvas));
-    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends([Shows::Samples, Shows::Picture])).chain(over).chain(MOTION.into_iter().skip(1)).chain(ends([Shows::Rest, Shows::Ghosts])).collect()
+    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends([Shows::Samples, Shows::Picture])).chain(over).chain(MOTION.into_iter().skip(1)).chain(ends([Shows::Rest, Shows::Ghosts])).chain(SLID).collect()
 }
 
 /// Whether `entry` of `post.wgsl` is drawn over what is there.
@@ -203,7 +207,7 @@ impl Passes {
             Over::Depth => vec![Some(Slot::Uniform), Some(Slot::Depth)],
             Over::Bloom(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Picture)],
             Over::Post(..) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)],
-            Over::Motion(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels)],
+            Over::Motion(_) | Over::Slid(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels)],
             Over::End(entry, _) => {
                 let picture = entry.starts_with("fs_picture");
                 let apart = entry.contains("_rest") || entry.contains("_ghosts");
@@ -220,12 +224,13 @@ impl Passes {
             Over::Bloom(entry) => (self.bloom.get_or_init(|| source("r3d-passes", include_str!("shaders/passes.wgsl"))), entry, HDR_FORMAT, None),
             // A line and a mark go onto the picture, the rest in its place.
             Over::Post(entry, format) => (self.post.get_or_init(|| source("r3d-post", include_str!("shaders/post.wgsl"))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-            Over::Motion(entry) => (self.motion.get_or_init(|| source("r3d-motion", include_str!("shaders/motion.wgsl"))), entry, HDR_FORMAT, None),
+            Over::Motion(entry) | Over::Slid(entry) => (self.motion.get_or_init(|| source("r3d-motion", include_str!("shaders/motion.wgsl"))), entry, HDR_FORMAT, None),
             Over::End(entry, format) => (self.end.get_or_init(|| source("r3d-present", PRESENT_WGSL)), entry, format, None),
         };
         // A smear also says how much of it is of what moves.
         let targets = if entry == "fs_smear" { 2 } else { 1 };
-        over_all(&self.device, &[Some(&self.layout(over))], Module::made(module), ["vs", entry], &vec![format; targets], blend, &[])
+        let constants: &[_] = if let Over::Slid(_) = over { &[("PLACES", 1.0)] } else { &[] };
+        over_all(&self.device, &[Some(&self.layout(over))], Module::made(module), ["vs", entry], &vec![format; targets], blend, constants)
     }
 
     /// An end of a frame by an author's tone curve.

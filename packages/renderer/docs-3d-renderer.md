@@ -212,6 +212,11 @@ bit however it was reached.
 
 - **A lamp's glint on what a ray meets** is as wide as things turn from one ray to the next (`spread` in `mesh/hit.wgsl`). One thinner than that would be on a ray in one
   frame and between two in the next, and all it is softened over would flicker.
+- **What moves is smeared in them too**, under a one-draw [motion blur](#motion-blur): that goes by how far each surface went, and a mirror
+  stands still while a thing passes in it. `fs_slid` looks up how far the thing a ray met went, and by how far apart the rays of neighbours
+  end, whatever the mirror's shape, how many pixels that is. The smear then runs over the reflections alone, before they are softened, by
+  what the later one over the whole picture lacks (`lacking`). It runs only where something moves by itself. A mirror that moves smears what
+  it shows as itself, still things too, and what the camera's movement does to a reflection is what it does to its surface.
 - **There is no noise**, and nothing is kept from frame to frame: a rough surface shows a mirror's picture softened, not rays drawn at random.
 - **Between roughness 0.35 and 0.5** it gives way to the environment, darkened by what stands near.
 - **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before.

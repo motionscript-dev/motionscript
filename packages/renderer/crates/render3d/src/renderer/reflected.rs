@@ -10,6 +10,10 @@ use crate::passes::over_all;
 pub(super) const FACING_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// The layers a frame needs for them: what rays met, how wide it is softened, and what surfaces reflect.
 pub(super) const LAYERS: u32 = 3;
+/// Which layer surfaces find them in: smeared, they went by the last.
+pub(super) fn shown_in(first: u32, slid: bool) -> u32 {
+    first + if slid { 0 } else { 2 }
+}
 /// So much of the source as the blend constant says, and of what is there the rest.
 pub(super) const MEAN: wgpu::BlendState = {
     let part = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Constant, dst_factor: wgpu::BlendFactor::OneMinusConstant, operation: wgpu::BlendOperation::Add };
@@ -66,6 +70,7 @@ pub(super) struct ReflectedPasses {
     aim_layout: wgpu::BindGroupLayout,
     past_layout: wgpu::BindGroupLayout,
     soft_layout: wgpu::BindGroupLayout,
+    slid_layout: wgpu::BindGroupLayout,
 }
 
 #[repr(C)]
@@ -107,12 +112,14 @@ impl ReflectedPasses {
             module: Module::of("r3d-reflected", REFLECTED_WGSL.into()),
             aim_layout: layout("r3d-aim", wgpu::ShaderStages::COMPUTE, &[(0, uniform), (1, words(true)), (2, picture(false)), (3, words(false))]),
             soft_layout: layout("r3d-soften", wgpu::ShaderStages::FRAGMENT, &[(0, uniform), (2, picture(false)), (4, words(true)), (5, picture(true)), (6, picture(true)), (7, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering))]),
+            slid_layout: layout("r3d-slid", wgpu::ShaderStages::FRAGMENT, &[(0, uniform), (2, picture(false)), (4, words(true)), (8, words(true))]),
             past_layout: layout("r3d-past", wgpu::ShaderStages::COMPUTE, &[(0, uniform), (1, words(true)), (3, words(false)), (4, words(true))]),
         }
     }
 
     pub(super) fn make(&self, device: &wgpu::Device, entry: &'static str) -> Making {
-        let picture = |blend| Making::Draws(over_all(device, &[Some(&self.soft_layout)], self.module.clone(), ["vs", entry], &[HDR_FORMAT], blend, &[]));
+        let layout = if entry == "fs_slid" { &self.slid_layout } else { &self.soft_layout };
+        let picture = |blend| Making::Draws(over_all(device, &[Some(layout)], self.module.clone(), ["vs", entry], &[HDR_FORMAT], blend, &[]));
         match entry {
             "aim" => Working::of(device, &[Some(&self.aim_layout)], &self.module, entry, &[]),
             "past_first" | "past_next" => Working::of(device, &[Some(&self.past_layout)], &self.module, entry, &[]),
@@ -180,7 +187,7 @@ impl Renderer3D {
 
     /// What the rays met as it looks, and as each surface shows it. `light` finds what lights where they ended.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_reflected(&self, r: &Reflected, enc: &mut Recorder, f: &Frame, frame: &FrameU, aimed: &Aimed, world: &wgpu::Buffer, sky: &bounced::Sky, light: impl Fn(&mut Recorder)) {
+    pub(super) fn draw_reflected(&self, r: &Reflected, enc: &mut Recorder, f: &Frame, frame: &FrameU, aimed: &Aimed, world: &wgpu::Buffer, sky: &bounced::Sky, slid: Option<&Motion>, light: impl Fn(&mut Recorder)) {
         let mut hit = frame.of_hits(r.size, SIDE);
         if r.light.is_some() {
             hit.wide = [0.0, 1.0, 1.0, 1.0];
@@ -192,8 +199,7 @@ impl Renderer3D {
         let wide = r.light.as_ref().map_or(&sh.no_layers, |l| &l.all);
         let frames = self.frame_group_of(&r.frame, sky.shadow, &sh.no_layers, &sh.far, sky.view, wide, Some([world, &r.hits]));
         let layers = self.layers.as_ref().unwrap();
-        let [raw, width, kept] = [0, 1, 2].map(|i| &layers.levels[(aimed.layer + i) as usize][0]);
-        let [raws, widths] = [0, 1].map(|i| layers.one(aimed.layer + i));
+        let [raw, width, last] = [0, 1, 2].map(|i| &layers.levels[(aimed.layer + i) as usize][0]);
         let missed = self.softening(r, &aimed.rays[0].0, [&sh.white, &sh.white]);
         let through = r.through.as_ref().map(|t| {
             // What light goes through shows what is behind it: the one layer there is.
@@ -259,12 +265,34 @@ impl Renderer3D {
                 }
             }
             if ray == 0 {
+                if let (Some(motion), Some(moved)) = (slid, &self.moved) {
+                    self.slide(r, enc, aimed, motion, &moved.smears);
+                }
                 self.soften(r, enc, aimed, "fs_width", width, [&sh.white, &sh.white]);
             }
         }
-        self.draw_mips(enc, aimed.layer);
+        let kept = shown_in(aimed.layer, slid.is_some());
+        let (seen, kept) = if let Some(motion) = slid {
+            self.smear_reflected(enc, motion, raw, last);
+            (aimed.layer + 2, &layers.levels[kept as usize][0])
+        } else {
+            (aimed.layer, last)
+        };
+        self.draw_mips(enc, seen);
         self.draw_mips(enc, aimed.layer + 1);
-        self.soften(r, enc, aimed, "fs_soften", kept, [&raws, &widths]);
+        self.soften(r, enc, aimed, "fs_soften", kept, [&layers.one(seen), &layers.one(aimed.layer + 1)]);
+    }
+
+    /// How far what each pixel reflects went on the picture, by the first ray of each.
+    fn slide(&self, r: &Reflected, enc: &mut Recorder, aimed: &Aimed, motion: &Motion, smears: &wgpu::TextureView) {
+        let Some(pipeline) = self.ray_picture("fs_slid") else { return };
+        let slides = self.scratch.push(&motion.slid());
+        let entries = [(0, aimed.rays[0].0.binding()), (2, wgpu::BindingResource::TextureView(&r.facing)), (4, r.hits.as_entire_binding()), (8, slides.binding())].map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-slid"), layout: &self.shared.reflected().slid_layout, entries: &entries });
+        let mut pass = enc.over("r3d-slid", smears, false);
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     fn softening(&self, r: &Reflected, u: &crate::scratch::Slice, [raw, width]: [&wgpu::TextureView; 2]) -> wgpu::BindGroup {
