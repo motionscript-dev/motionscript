@@ -408,7 +408,7 @@ export type {
     SolidTaperOptions, SolidDisplaceOptions, SolidSimplifyOptions, SolidCutawayOptions,
     SolidStepData, SolidRecipe, SolidData3D,
     SculptShape3D, SculptEdit, SculptArg, SculptForm, SculptTube, SculptWork,
-    SculptEditOptions, SculptFormOptions, SculptLine, SculptPlace,
+    SculptEditOptions, SculptFormOptions, SculptLine, SculptPlace, SculptStampPlace,
     Fill3D,
     Geometry3D,
     BufferGeometry3D,

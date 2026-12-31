@@ -293,7 +293,7 @@ Every form takes `blend`, the radius of the ball that would roll along the seam 
 | `flatten` `smooth` | Shaves it off along a plane; evens out lumps, creases and seams smaller than `amount` |
 | `crease` `groove` | A furrow of a `depth` along `points`, with a sharp or a round bottom |
 | `noise` | Skin, bark, stone: `size` of a lump and `amount`, over all of it or in one place. Along `points` a `size` of `[across, along]` follows the line: `[0.05, 0.6]` is hair, `[0.6, 0.05]` the rings of a trunk |
-| `stamp` | Presses a height picture on |
+| `stamp` | Presses a height picture on. With `places`, a list of `position`, `rotation` and `scale`, it does so at each of them, and where copies overlap the highest counts: scales, roof tiles, feathers. Stamps of their own add up |
 | `paint` | Only gives a place another `part` |
 
 It works in a ball (`position` and `radius`) or along a line (`points` and `radius`, `closed` if it goes around), strongest in the middle; `soft` is how much of the radius it fades over. A line that gets narrower does less there, so a fold with a last radius near 0 runs out by itself.
@@ -424,7 +424,7 @@ const nodes = [
 
 ## What it costs
 
-* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 416 KB, before its frame is drawn.
+* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 419 KB, before its frame is drawn.
 * **Each step is made once** and kept. Moving a door makes the wall again and not the windows, and a scene seen before is instant.
 * **A tween that changes the solid makes it again each frame.** That is fine for a wall. When it is too slow to play, one warning names the step that takes longest. Animate the node, a material, or a count that changes a few times.
 * **Every frame has its model.** Seeking, exporting and `motionscript still` never show a half made one. In a player, an edit to a solid that takes long is made beside the page, and the one before stays in view until then.

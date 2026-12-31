@@ -67,7 +67,7 @@ export type {
 } from "./solid/steps";
 export type {
     SculptShape3D, SculptEdit, SculptArg, SculptForm, SculptTube, SculptWork,
-    SculptEditOptions, SculptFormOptions, SculptLine, SculptPlace,
+    SculptEditOptions, SculptFormOptions, SculptLine, SculptPlace, SculptStampPlace,
 } from "./solid/sculpt";
 
 export {

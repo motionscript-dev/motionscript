@@ -797,6 +797,7 @@ const KINDS: [Kind; 36] = [
             r#""symmetry":"x","edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"noise","size":[0.1,0.8],"amount":0.05,"points":[[0,0.4,-0.3],[0.2,0.4,0],[0.4,0.4,0.3]],"radius":0.3}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","position":[0.1,0.1,0.45],"width":0.6,"height":0.5,"depth":0.1,"picture":["0290","9999","0590"]}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","position":[0.1,0.1,0.45],"width":0.6,"height":0.5,"depth":-0.1,"soft":0.6,"align":false,"picture":[[0,0.5],[1,0.2]]}]"#,
+            r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"stamp","places":[{"position":[-0.1,0.1,0]},{"position":[0.1,0.1,0],"rotation":[0,0,20]},{"position":[0,-0.1,0],"scale":0.7,"mirror":"x"}],"onto":"front","part":"scale","width":0.3,"height":0.3,"depth":0.06,"picture":["0290","9999","0590"]}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"paint","part":"spot","position":[0,0.4,0],"radius":0.3}]"#,
             r#""edits":[{"op":"box","width":1,"height":0.8,"depth":0.9},{"op":"paint","part":"line","points":[[-0.4,0.4,0],[0.4,0.4,0]],"radius":0.1,"soft":0.5,"closed":false}]"#,
             r#""of":"two","edits":[{"op":"sphere","radius":0.3,"position":[-0.5,0.4,0.1],"mode":"carve"}]"#,
