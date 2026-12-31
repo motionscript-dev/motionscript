@@ -368,7 +368,9 @@ impl Places {
 
     /// Every copy's place in `world`.
     pub fn within(&self, world: Mat4) -> Vec<Mat4> {
+        let moved = world != Mat4::IDENTITY;
         match self {
+            Places::Each(all) if !moved => all.clone(),
             Places::Each(all) => all.iter().map(|at| world * *at).collect(),
             Places::Flat { at, turns, scales } => {
                 let three = |of: &[f32], k: usize| Vec3::new(of[k * 3], of[k * 3 + 1], of[k * 3 + 2]);
@@ -381,7 +383,8 @@ impl Places {
                             _ => Vec3::splat(scales[k]),
                         };
                         let turn = if turns.is_empty() { Quat::IDENTITY } else { turning.by(three(turns, k)) };
-                        world * Mat4::from_scale_rotation_translation(scale, turn, three(at, k))
+                        let own = Mat4::from_scale_rotation_translation(scale, turn, three(at, k));
+                        if moved { world * own } else { own }
                     })
                     .collect()
             }
