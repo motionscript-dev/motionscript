@@ -17,10 +17,10 @@ const LIB: &str = include_str!("shaders/lib.wgsl");
 const SPACES: [(&str, &str); 3] = [
     ("to_camera", "// The direction from a world point to the camera, the same everywhere for an orthographic one.
 fn to_camera(world: vec3f) -> vec3f {
-    if (ms_frame.camera.w > 0.5) {
+    if (ms_seen_along()) {
         return ms_frame.camera_dir.xyz;
     }
-    return normalize(ms_frame.camera.xyz - world);
+    return normalize(ms_seen_from() - world);
 }
 "),
     ("to_world", "// A point of the mesh's space in the world. An instance's own transform is not in it.
@@ -237,7 +237,7 @@ fn surface_in(source: &str, time: &str) -> String {
     let instance = if mentions(source, "instance") { "in.user_instance" } else { "0u" };
     format!(
         "fn ms_surface_in(in: ms_VsOut, n: vec3f, front: bool) -> SurfaceIn {{\n{matrix}    \
-         let view = select(normalize(ms_frame.camera.xyz - in.world_pos), ms_frame.camera_dir.xyz, ms_frame.camera.w > 0.5);\n    \
+         let view = select(normalize(ms_seen_from() - in.world_pos), ms_frame.camera_dir.xyz, ms_seen_along());\n    \
          return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.depth_and_off.x, {time}, {instance}, front);\n}}\n"
     )
 }

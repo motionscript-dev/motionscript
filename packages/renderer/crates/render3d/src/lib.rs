@@ -24,6 +24,7 @@ pub mod renderer;
 pub mod sample;
 pub mod scene;
 mod scratch;
+pub mod tree;
 pub mod trimmed;
 pub mod folds;
 pub mod within;

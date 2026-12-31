@@ -1,0 +1,148 @@
+// ─── What a ray meets ───────────────────────────────────────────────────────
+// `ray_world` (renderer/rays.rs): one vec4 that says where the tree of things begins, the things, that tree, then each mesh's tree,
+// triangles, vertices and colours. A thing is `COPY_WORDS` vec4s: three rows into its own space, where its mesh lies, what it is
+// drawn as, and its instance.
+
+const COPY_WORDS: u32 = 13u;
+const RAY_NOTHING: u32 = 0xffffffffu;
+const RAY_LEAF: u32 = 0x80000000u;
+
+struct Met {
+    // In lengths of the ray's direction.
+    t: f32,
+    triangle: u32,
+    copy: u32,
+};
+
+fn ray_ids(copy: u32) -> vec4<u32> {
+    return bitcast<vec4<u32>>(ray_world[1u + copy * COPY_WORDS + 3u]);
+}
+
+fn ray_drawn(copy: u32) -> vec4<u32> {
+    return bitcast<vec4<u32>>(ray_world[1u + copy * COPY_WORDS + 4u]);
+}
+
+fn into_copy(copy: u32, p: vec4<f32>) -> vec3<f32> {
+    let at = 1u + copy * COPY_WORDS;
+    return vec3<f32>(dot(ray_world[at], p), dot(ray_world[at + 1u], p), dot(ray_world[at + 2u], p));
+}
+
+fn turned_over(way: vec3<f32>) -> vec3<f32> {
+    let least = vec3<f32>(1e-20);
+    return 1.0 / select(way, select(-least, least, way >= vec3<f32>(0.0)), abs(way) < least);
+}
+
+// The nearest thing the ray meets before `most`.
+fn meet(origin: vec3<f32>, way: vec3<f32>, most: f32) -> Met {
+    var best = Met(most, 0u, RAY_NOTHING);
+    let top = bitcast<u32>(ray_world[0].x);
+    let world_over = turned_over(way);
+    var o = origin;
+    var d = way;
+    var over = world_over;
+    var nodes = top;
+    var triangles = 0u;
+    var copy = RAY_NOTHING;
+    var leave = 0u;
+    var stack: array<u32, 64>;
+    var height = 0u;
+    var at = 0u;
+    loop {
+        if ((at & RAY_LEAF) == 0u) {
+            let i = nodes + at * 4u;
+            let a = ray_world[i];
+            let b = ray_world[i + 1u];
+            let c = ray_world[i + 2u];
+            let e = ray_world[i + 3u];
+            let a0 = (a.xyz - o) * over;
+            let a1 = (b.xyz - o) * over;
+            let b0 = (c.xyz - o) * over;
+            let b1 = (e.xyz - o) * over;
+            let near = vec2<f32>(max3_of(min(a0, a1)), max3_of(min(b0, b1)));
+            let far = vec2<f32>(min3_of(max(a0, a1)), min3_of(max(b0, b1)));
+            let hit = (max(near, vec2<f32>(0.0)) <= min(far, vec2<f32>(best.t)));
+            let first = bitcast<u32>(a.w);
+            let second = bitcast<u32>(b.w);
+            if (hit.x && hit.y) {
+                let swap = near.y < near.x;
+                stack[height] = select(second, first, swap);
+                height = min(height + 1u, 63u);
+                at = select(first, second, swap);
+                continue;
+            }
+            if (hit.x) {
+                at = first;
+                continue;
+            }
+            if (hit.y) {
+                at = second;
+                continue;
+            }
+        } else if (copy == RAY_NOTHING) {
+            copy = at & 0x0fffffffu;
+            let ids = ray_ids(copy);
+            o = into_copy(copy, vec4<f32>(origin, 1.0));
+            d = into_copy(copy, vec4<f32>(way, 0.0));
+            over = turned_over(d);
+            nodes = ids.x;
+            triangles = ids.y;
+            leave = height;
+            at = 0u;
+            continue;
+        } else {
+            let first = at & 0x0fffffffu;
+            let count = ((at >> 28u) & 3u) + 1u;
+            for (var k = 0u; k < count; k = k + 1u) {
+                let i = triangles + (first + k) * 3u;
+                let a = ray_world[i].xyz;
+                let e1 = ray_world[i + 1u].xyz - a;
+                let e2 = ray_world[i + 2u].xyz - a;
+                let p = cross(d, e2);
+                let det = dot(e1, p);
+                let s = o - a;
+                let q = cross(s, e1);
+                let by = 1.0 / det;
+                let u = dot(s, p) * by;
+                let v = dot(d, q) * by;
+                let t = dot(e2, q) * by;
+                if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0 && t < best.t) {
+                    best = Met(t, first + k, copy);
+                }
+            }
+        }
+        if (copy != RAY_NOTHING && height == leave) {
+            copy = RAY_NOTHING;
+            o = origin;
+            d = way;
+            over = world_over;
+            nodes = top;
+        }
+        if (height == 0u) {
+            break;
+        }
+        height = height - 1u;
+        at = stack[height];
+    }
+    return best;
+}
+
+fn max3_of(v: vec3<f32>) -> f32 {
+    return max(v.x, max(v.y, v.z));
+}
+
+fn min3_of(v: vec3<f32>) -> f32 {
+    return min(v.x, min(v.y, v.z));
+}
+
+// A direction as two numbers in one word, and back.
+fn packed_way(way: vec3<f32>) -> u32 {
+    let n = way / (abs(way.x) + abs(way.y) + abs(way.z));
+    let side = select(vec2<f32>(-1.0), vec2<f32>(1.0), n.xy >= vec2<f32>(0.0));
+    return pack2x16snorm(select((1.0 - abs(n.yx)) * side, n.xy, n.z >= 0.0));
+}
+
+fn unpacked_way(word: u32) -> vec3<f32> {
+    let e = unpack2x16snorm(word);
+    let n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
+    return normalize(vec3<f32>(n.xy - select(vec2<f32>(-1.0), vec2<f32>(1.0), n.xy >= vec2<f32>(0.0)) * max(-n.z, 0.0), n.z));
+}

@@ -545,7 +545,7 @@ fn other(in: Else) -> f32 { return in.b; }
             valid(&told, &["vs_main", "fs_marked"]);
         }
         let all: Vec<(&str, bool)> = names.iter().map(|n| (*n, true)).collect();
-        for entries in [&["vs_main"][..], &["vs_main", "world_pos"], &["vs_background", "fs_main"], &["vs_main", "fs_prepass"], &["vs_main", "fs_wide"], &["vs_main", "fs_wide_lit"], &["vs_main", "fs_through"], &["vs_dressed_shadow", "fs_cut_shadow"], &["vs_dressed_shadow"]] {
+        for entries in [&["vs_main"][..], &["vs_main", "world_pos"], &["vs_background", "fs_main"], &["vs_main", "fs_prepass"], &["vs_main", "fs_wide"], &["vs_main", "fs_wide_lit"], &["vs_main", "fs_through"], &["vs_dressed_shadow", "fs_cut_shadow"], &["vs_hit", "fs_hit"], &["vs_hit", "fs_hit_matt"], &["vs_dressed_shadow"]] {
             valid(&all, entries);
         }
     }

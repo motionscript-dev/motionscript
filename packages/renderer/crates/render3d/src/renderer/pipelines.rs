@@ -80,12 +80,13 @@ pub(super) struct Switches {
     pub scatter: bool,
     pub cuts: bool,
     pub copies: bool,
+    pub hit: bool,
 }
 
 impl Switches {
     /// For what is drawn for its place alone, or for where its colour lets light through (`base_color`), whichever material it has.
     pub fn colour(shape: VertexShape) -> Switches {
-        Switches { reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: true, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, scatter: false, cuts: true, copies: shape.copies }
+        Switches { reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: true, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, scatter: false, cuts: true, copies: shape.copies, hit: false }
     }
 
     /// The same for what an author draws, who says its colour.
@@ -95,11 +96,11 @@ impl Switches {
 
     /// For an author's pass over the picture, which may light what it likes.
     pub fn all() -> Switches {
-        Switches { reflections: true, shadows: true, areas: true, lit: true, toon: true, ground: true, moved: true, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, scatter: true, cuts: true, copies: false }
+        Switches { reflections: true, shadows: true, areas: true, lit: true, toon: true, ground: true, moved: true, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, scatter: true, cuts: true, copies: false, hit: false }
     }
 
     /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
-    pub fn told(&self, prefix: &str) -> [(String, bool); 23] {
+    pub fn told(&self, prefix: &str) -> [(String, bool); 24] {
         [
             ("REFLECTIONS", self.reflections),
             ("SHADOWS", self.shadows),
@@ -124,6 +125,7 @@ impl Switches {
             ("SCATTER", self.scatter),
             ("CUTS", self.cuts),
             ("COPIES", self.copies),
+            ("HIT", self.hit),
         ]
         .map(|(name, on)| (format!("{prefix}{name}"), on))
     }
@@ -150,6 +152,15 @@ pub(super) enum Into {
     FarSides,
     /// Depth alone, multisampled: of what left none.
     Through,
+    /// Where rays met it (`rays.rs`), and there with the light it sends; one sample, no depth.
+    Hit,
+    HitMatt,
+}
+
+impl Into {
+    pub(super) fn hit(self) -> bool {
+        matches!(self, Into::Hit | Into::HitMatt)
+    }
 }
 
 /// What a fragment writes of what it is part of, in the modules that tell (`hooks::identified`, `hooks::traced`).
@@ -228,8 +239,8 @@ impl PipeKey {
     }
 
     fn switches(self) -> Switches {
-        let PipeKey { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, shape, .. } = self;
-        Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, copies: shape.copies }
+        let PipeKey { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, shape, into, .. } = self;
+        Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, copies: shape.copies, hit: into.hit() }
     }
 
     /// The pictures it binds in an author's shader (bits by slot), which has its own beside them: a stage reads sixteen at most.
@@ -285,6 +296,8 @@ impl Shared3D {
         let prefix = if program.is_some() { "ms_" } else { "" };
         let layouts = user::vertex_layouts(key.shape);
         let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background { &[] } else { &layouts };
+        let hit = key.into.hit();
+        let buffers = if hit { &rays::CORNERS[..] } else { buffers };
         let target = |format, blend| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
         let color = target(HDR_FORMAT, blend_state(key.blend));
         let (entry, targets) = match key.into {
@@ -295,10 +308,12 @@ impl Shared3D {
             Into::Wide => ("fs_wide", vec![target(HDR_FORMAT, None)]),
             Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
             Into::Through => ("fs_through", Vec::new()),
+            Into::Hit => ("fs_hit", vec![target(HDR_FORMAT, None)]),
+            Into::HitMatt => ("fs_hit_matt", vec![target(HDR_FORMAT, None)]),
         };
         let told = key.switches().told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let vertex = format!("{prefix}{}", if key.background { "vs_background" } else { "vs_main" });
+        let vertex = format!("{prefix}{}", if hit { "vs_hit" } else if key.background { "vs_background" } else { "vs_main" });
         let entry = format!("{prefix}{entry}");
         let entries = [&vertex[..], &entry];
         let module = self.stage(program, &told, &entries[..if key.into == Into::First { 1 } else { 2 }]);
@@ -321,7 +336,7 @@ impl Shared3D {
                 },
                 ..Default::default()
             },
-            depth_stencil: Some(wgpu::DepthStencilState {
+            depth_stencil: (!hit).then_some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(key.depth_write),
                 // Reversed Z; equal passes, so a depth-only copy of a mesh
@@ -330,7 +345,7 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides | Into::Hit | Into::HitMatt) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
             fragment: (key.into != Into::First).then_some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some(&entry),

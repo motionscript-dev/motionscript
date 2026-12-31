@@ -40,7 +40,8 @@ impl Program {
             Program::Draw(key) if matches!(key.into, Into::Scene | Into::Marked) && !key.background => 6,
             Program::Draw(key) | Program::User(_, Stage::Draw(key)) => match key.into {
                 Into::Scene | Into::Marked if !key.background => 5,
-                Into::WideLit => 4,
+                Into::Hit => 5,
+                Into::WideLit | Into::HitMatt => 4,
                 Into::First | Into::Through => 1,
                 _ => 3,
             },
@@ -275,7 +276,7 @@ impl Shared3D {
                     Stage::End(over) => self.passes.make_toned(over, p),
                 });
             }
-            Program::Draw(key) => self.make_pipeline(*key, &self.pipe_layout, None),
+            Program::Draw(key) => self.make_pipeline(*key, if key.into.hit() { &self.hit_pipe_layout } else { &self.pipe_layout }, None),
             Program::Shadow(shape) => self.make_shadow_pipeline(*shape),
             Program::DressedShadow(cut, shape) => self.make_dressed_shadow(*cut, *shape),
             Program::Told(asked, key) => self.make_id_pipeline(*asked, *key, &self.pipe_layout, None),

@@ -22,6 +22,9 @@ pub struct Shared3D {
     pub(super) some_maps: RefCell<HashMap<u16, wgpu::BindGroupLayout>>,
     pub(super) mip_layout: wgpu::BindGroupLayout,
     pub(super) pipe_layout: wgpu::PipelineLayout,
+    /// The frame's with what rays go through and what they met (`rays.rs`).
+    pub(super) hit_frame_layout: wgpu::BindGroupLayout,
+    pub(super) hit_pipe_layout: wgpu::PipelineLayout,
     pub(super) shadow_pipe_layout: wgpu::PipelineLayout,
     pub(super) mip_pipeline: wgpu::RenderPipeline,
     pub(super) reduce_layout: wgpu::BindGroupLayout,
@@ -148,9 +151,7 @@ impl Shared3D {
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: dynamic, min_binding_size: None },
             count: None,
         };
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("r3d-frame"),
-            entries: &[
+        let mut frame_entries = vec![
                 uniform(0, vf, false),
                 texture_entry(1, vf, float, d2),
                 sampler_entry(2, vf, wgpu::SamplerBindingType::Filtering),
@@ -163,8 +164,8 @@ impl Shared3D {
                 sampler_entry(9, vf, wgpu::SamplerBindingType::Filtering),
                 texture_entry(10, fs, float, wgpu::TextureViewDimension::D2Array),
                 sampler_entry(11, fs, wgpu::SamplerBindingType::NonFiltering),
-            ],
-        });
+        ];
+        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-frame"), entries: &frame_entries });
         let words = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
@@ -193,6 +194,13 @@ impl Shared3D {
         let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("r3d"),
             bind_group_layouts: &[Some(&frame_layout), Some(&draw_layout), Some(&maps_layout)],
+            immediate_size: 0,
+        });
+        frame_entries.extend([words(12, fs), words(13, fs)]);
+        let hit_frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-hit-frame"), entries: &frame_entries });
+        let hit_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("r3d-hit"),
+            bind_group_layouts: &[Some(&hit_frame_layout), Some(&draw_layout), Some(&maps_layout)],
             immediate_size: 0,
         });
         let shadow_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -309,6 +317,8 @@ impl Shared3D {
             some_maps: Default::default(),
             mip_layout,
             pipe_layout,
+            hit_frame_layout,
+            hit_pipe_layout,
             shadow_pipe_layout,
             mip_pipeline,
             reduce_layout,

@@ -140,6 +140,8 @@ struct DrawU {
     // where the colour picture lies by itself (`F_FILL`): rows of a 3x2, from uvs or (`F_FILL_OBJECT`) `local_pos.xy`
     fill0: vec4<f32>,
     fill1: vec4<f32>,
+    // what it is to the rays (`renderer/rays.rs`)
+    ray: vec4<u32>,
 };
 
 const F_VERTEX_COLORS: u32 = 1u;
@@ -243,6 +245,8 @@ override SCATTER: bool;
 override CUTS: bool;
 // It is drawn for scattered copies: `VsIn` holds a set's (`stood`).
 override COPIES: bool;
+// It is shaded where a ray met it (`hit.wgsl`).
+override HIT: bool;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;

@@ -52,6 +52,7 @@ mod packs;
 mod panels;
 mod pipelines;
 mod plan;
+mod rays;
 mod scene_passes;
 mod shadows;
 mod shared;

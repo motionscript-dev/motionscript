@@ -51,7 +51,12 @@ fn fs_wide(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
 @fragment
 fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
-    let seen = unlit(in_picture(in), front);
+    return sent_light(in, in_picture(in), front);
+}
+
+// `pictured`: it as one of the picture's pixels.
+fn sent_light(in: VsOut, pictured: VsOut, front: bool) -> Wide {
+    let seen = unlit(pictured, front);
     let n = seen.facing;
     let kind = draw.flags.x;
     var color = seen.diffuse.rgb;

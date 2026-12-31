@@ -135,10 +135,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
 
     if (LIT || TOON) {
         var v: vec3<f32>;
-        if (frame.camera.w > 0.5) {
+        if (seen_along()) {
             v = frame.camera_dir.xyz;
         } else {
-            v = normalize(frame.camera.xyz - in.world_pos);
+            v = normalize(seen_from() - in.world_pos);
         }
         let metal = base_metalness;
         var m: Material;

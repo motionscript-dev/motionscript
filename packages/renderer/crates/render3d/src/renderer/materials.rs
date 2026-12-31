@@ -169,6 +169,7 @@ impl Renderer3D {
                 copies: [[0.0; 4]; 6],
                 fill0: [fill[0], fill[1], fill[2], 0.0],
                 fill1: [fill[3], fill[4], fill[5], 0.0],
+                ray: [0; 4],
             },
             keys,
         }

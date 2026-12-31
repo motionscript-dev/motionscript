@@ -134,6 +134,8 @@ pub(super) struct DrawU {
     /// Where the colour picture lies by itself (`F_FILL`): rows of a 3x2, from uvs or (`F_FILL_OBJECT`) the mesh's own metres.
     pub(super) fill0: [f32; 4],
     pub(super) fill1: [f32; 4],
+    /// Which of the frame's items it is, for the rays that met it.
+    pub(super) ray: [u32; 4],
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.

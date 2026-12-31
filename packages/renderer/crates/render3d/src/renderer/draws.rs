@@ -111,7 +111,7 @@ impl ShadowCaster {
 impl Item {
     /// The user shader it is drawn with in a pass.
     pub(super) fn shader(&self, into: Into) -> Option<usize> {
-        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked) || self.told && into == Into::WideLit)
+        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked | Into::Hit) || self.told && matches!(into, Into::WideLit | Into::HitMatt))
     }
 
     /// Depth alone keeps it in front of what it was drawn over, and what covers it in front of it.
@@ -640,6 +640,7 @@ impl Renderer3D {
                     let mut u = dressed.uniform;
                     u.flags[1] |= flags | side_flag;
                     u.flags[2] |= object << 8;
+                    u.ray[0] = uniform;
                     if mirror_strength > 0.0 {
                         u.layer1[2] = mirror_strength;
                     }

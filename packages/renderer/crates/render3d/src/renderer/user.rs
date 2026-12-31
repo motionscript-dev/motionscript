@@ -98,7 +98,7 @@ pub(super) fn key_of(key: impl Hash) -> u64 {
 
 impl Shared3D {
     pub(super) fn make_user_pipeline(&self, program: &Program3D, key: PipeKey) -> wgpu::RenderPipeline {
-        self.make_pipeline(key, &self.user_pipe_layout(program, key.slots()), Some(program))
+        self.make_pipeline(key, &self.user_layout(if key.into.hit() { &self.hit_frame_layout } else { &self.frame_layout }, program, key.slots()), Some(program))
     }
 
     pub(super) fn make_user_shadow(&self, program: &Program3D, shape: VertexShape) -> wgpu::RenderPipeline {
@@ -127,9 +127,13 @@ impl Shared3D {
     }
 
     pub(super) fn user_pipe_layout(&self, program: &Program3D, slots: u16) -> wgpu::PipelineLayout {
+        self.user_layout(&self.frame_layout, program, slots)
+    }
+
+    fn user_layout(&self, frame: &wgpu::BindGroupLayout, program: &Program3D, slots: u16) -> wgpu::PipelineLayout {
         self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("user-3d"),
-            bind_group_layouts: &[Some(&self.frame_layout), Some(&self.draw_layout), Some(&self.some_maps(slots)), Some(&program.layout)],
+            bind_group_layouts: &[Some(frame), Some(&self.draw_layout), Some(&self.some_maps(slots)), Some(&program.layout)],
             immediate_size: 0,
         })
     }

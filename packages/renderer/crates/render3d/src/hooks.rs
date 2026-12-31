@@ -28,6 +28,8 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/shade.wgsl"),
     include_str!("shaders/mesh/prepass.wgsl"),
     include_str!("shaders/mesh/panels.wgsl"),
+    include_str!("shaders/mesh/trace.wgsl"),
+    include_str!("shaders/mesh/hit.wgsl"),
 );
 
 /// What works out the folds at each vertex (`renderer/felt.rs`).
@@ -110,6 +112,20 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
             if ours { "stood(raw)" } else { "user_vertex(stood(raw), ii, vi)" }
         ),
     );
+    // Where a ray met it, it stands as it does in the picture.
+    edit(
+        "fn vertex_again(v: VsIn, ii: u32, vi: u32) -> VsOut {\n",
+        &format!("fn vertex_again(raw: VsIn, ii: u32, vi: u32) -> VsOut {{\n    let v = {};\n", if ours { "stood(raw)" } else { "user_vertex(stood(raw), ii, vi)" }),
+    );
+    edit(
+        "    // @handed\n",
+        "    out.user_local = a.user_local * w.x + b.user_local * w.y + c.user_local * w.z;\n    out.user_instance = a.user_instance;\n    \
+         out.user_n0 = a.user_n0;\n    out.user_n1 = a.user_n1;\n    out.user_n2 = a.user_n2;\n",
+    );
+    let mut edit = |from: &str, to: &str| {
+        assert_eq!(s.matches(from).count(), 2, "the mesh shaders changed under a hook: {from}");
+        s = s.replace(from, to);
+    };
     edit(
         "    return seen_vertex(v);",
         &format!(
@@ -183,9 +199,11 @@ fn identified_in(mesh: &str) -> String {
     };
     edit("    @location(6) model_scale: vec3<f32>,\n};", "    @location(6) model_scale: vec3<f32>,\n    @location(7) @interpolate(flat) object: u32,\n};");
     edit("fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {\n", "fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {\n");
-    edit(
-        "    return seen_vertex(v);",
-        "    var out = seen_vertex(v);\n    out.object = select(draw.flags.z >> 8u, ii + 1u, draw.flags.z < 256u);\n    return out;",
+    let whole = "    return seen_vertex(v);\n}\n\nfn seen_vertex";
+    assert_eq!(s.matches(whole).count(), 1, "the mesh shaders changed under a hook: {whole}");
+    s = s.replace(
+        whole,
+        "    var out = seen_vertex(v);\n    out.object = select(draw.flags.z >> 8u, ii + 1u, draw.flags.z < 256u);\n    return out;\n}\n\nfn seen_vertex",
     );
     s.push_str(
         "\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    if (base_color(in).a < draw.pbr.z) {\n        discard;\n    }\n    \
