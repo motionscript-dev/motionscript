@@ -127,7 +127,6 @@ Canvas3D({ lights: [
 | `'lamp'` | `intensity` (`10`), `position` (`[2, 3, 2]`), `distance` (`0`), `size` (`0.1`), `shadow` (`true`) | one metre away | A bare bulb, lighting all round. A quarter of its light is left at two metres and a ninth at three |
 | `'sky'` | `sky` (white), `ground` (`#807a70`), `intensity` (`0.4`) | anywhere | Outdoor light: one colour from above and one from below |
 | `'ambient'` | `intensity` (`0.3`) | anywhere | An even floor of light, so nothing is pure black. Flat, and casts no shadow |
-
 | `Light.shader(SOURCE)` | As a `spot`; or `orbit` and `elevation`, and it is parallel | at `target` | A light as you write it in WGSL: a slide, blinds, leaves. See [Looks](./looks#lights) |
 
 All but the sky also take `color` (white) and `temperature`, the white of a lamp in **kelvin** as its box says it: `2700` is a warm bulb, `3200` a studio lamp, `5600` daylight and `9000` shade. It changes the colour and not the brightness.
@@ -178,6 +177,8 @@ Canvas3D({ environment: { type: 'image', src: '/sky.hdr', rotation: 40, backgrou
 Canvas3D({ environment: { type: 'shader', source: SKY, uniforms: { haze: [0.8, 0.8, 0.78] }, background: true } })
 Canvas3D({ environment: null })
 ```
+
+`SKY` is a sky of your own in WGSL, as [Shaders](./shaders#skies) has one.
 
 | `type` | What it is |
 |---|---|
@@ -246,7 +247,7 @@ Canvas3D({
 | `intensity` | `number` | `10` | How bright it is, where `1` is the white of a page. `0` is a black flag, which draws a dark edge on glass and metal |
 | `softness` | `number` | `0.2` | How much of the panel fades out toward its edge, `0` to `1` |
 
-An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment. The panel that lights the ground most casts a shadow, so things stand on one of their own. It fades as lights in `lights` that cast come in, and is gone where they bring half of a well lit scene's light.
+An upright surface seen from above mirrors what is below the horizon, so a panel meant to show on a bottle or a can reaches down there. The studio is infinitely far away, like any environment. The panel that lights the ground most casts a shadow, so things stand on one of their own. It fades as lights in `lights` that cast come in, and is gone where they bring `0.25`, a quarter of a well lit scene's light.
 
 ### A sky's sun
 
@@ -267,6 +268,8 @@ Canvas3D({ fill: '#0b0d12', fog: { type: 'distance', near: 15, far: 36 } })
 Canvas3D({ fill: '#0b0d12', fog: { type: 'thick', density: 0.04 } })
 Canvas3D({ fog: { type: 'volume', source: MIST, uniforms: { density: 0.3 } } })
 ```
+
+`MIST` is WGSL too: a `fn medium`, as for [smoke and clouds](./shaders#volumes-and-air).
 
 | `type` | Fields (defaults) | What it is |
 |---|---|---|
@@ -289,7 +292,7 @@ A custom 3D node whose `render` calls `ctx.camera`, `ctx.light`, `ctx.fog` or `c
 * **Fog and an environment** have no position: the last one set wins, and `ctx.fog(null)` or `ctx.environment(null)` clears it.
 
 ```ts
-import { component3d } from '@motionscript/sdk/v1';
+import { component3d, Env } from '@motionscript/sdk/v1';
 
 export const Studio = component3d({
   key: 'studio',
@@ -395,7 +398,7 @@ It sees what the picture shows and a little past its edges. What is hidden behin
 Canvas3D({ lighting: Lighting.toon({ ramp: 'bands.png' }) })
 ```
 
-`Lighting.realistic()` is the default `Lighting.unlit()` draws every colour as it is, and `Lighting.shader(SOURCE)` does what [you write](./looks). A [material's own `lighting`](./materials#drawn-surfaces) wins.
+`Lighting.realistic()` is the default, `Lighting.unlit()` draws every colour as it is, and `Lighting.shader(SOURCE)` does what [you write](./looks). A [material's own `lighting`](./materials#drawn-surfaces) wins.
 
 ## Tone mapping
 
@@ -440,6 +443,8 @@ Full-frame passes applied after the scene renders and before tone mapping, in th
 Canvas3D({ post: Post.bloom({ threshold: 1, strength: 0.6 }) })
 Canvas3D({ post: [Post.bloom(), Post.shader(LENS, { uniforms: { amount: 0.3 } })] })
 ```
+
+`LENS` is the pass [Shaders](./shaders#post-passes) writes.
 
 A pass is plain data, so a document can hold one: `post: [{ type: 'bloom', strength: 0.6 }]`.
 

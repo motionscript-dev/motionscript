@@ -32,6 +32,7 @@ These are settings of the thing doing the rendering rather than objects in the s
 | `antialias` | `boolean` | `true` | Multisample the 3D pass |
 | `shadows` | `boolean \| { quality }` | `true` | Shadows, at `'low'`, `'medium'` (unless you say so) or `'high'` quality |
 | `indirect` | `boolean \| { strength, reach, bounce, rays }` | on | Corners and creases darken, and things lend their colour to what is near them. `false` for none, as with `tone: null`. See [Indirect light](./scene#indirect-light) |
+| `lighting` | `LightingData3D` | as the real thing | How surfaces answer light where a material says no `lighting` of its own: `Lighting.toon({ ramp })`, `Lighting.unlit()` or a script. See [Lighting](./scene#lighting) |
 | `tone` | `Tone3D \| null` | `{ type: 'neutral' }` | How HDR colour is compressed to what the screen shows. `null` for [exact colours](./scene#exact-colours) |
 | `clock` | `{ fps, camera } \| null` | `null` | The steps the scene moves in. See [Stop motion](#stop-motion) |
 | `exposure` | `number` | `0` | Brighter or darker before tone mapping, in stops: `1` is twice as bright |
@@ -66,9 +67,9 @@ The camera, the lights, the air and the sky are props of the viewport, so a scen
 | `projection` / `frustumHeight` | `'perspective' \| 'orthographic'` / `number` | `'perspective'` / `10` | The projection, and an orthographic camera's visible height |
 | `target` | `Vector3Input` | origin | What the camera looks at and orbits |
 | `lights` | `StageLight3D[]` | empty | The lights, as a list of typed items |
-| `environment` | `StageEnvironment3D` | a product studio | The surroundings that light the scene and may show behind it: a photo studio, a panorama or a sky written in WGSL. Dims to a fill beside `lights`; `null` is none |
+| `environment` | `StageEnvironment3D \| null` | a product studio | The surroundings that light the scene and may show behind it: a photo studio, a panorama or a sky written in WGSL. Dims to a fill beside `lights`; `null` is none |
 | `ground` | `boolean \| number` | `true` | An unseen ground that shows only the shadows on it: at `0` or under what reaches lower at rest, at a height, or none. A scene with a floor of its own under all that casts, of boxes or planes, has none |
-| `fog` | `Fog3D \| null` | `null` | The air: distance or thick fog, or a volume written in WGSL |
+| `fog` | `StageFog3D \| null` | `null` | The air: distance or thick fog, or a volume written in WGSL |
 
 [Scene setup](./scene) covers each of them. Four things to know:
 
@@ -179,7 +180,7 @@ Ellipse({ width: 420, height: 420, fill: () => scene('#e0533d') })
 Path({
   width: 420,
   height: 420,
-  data: 'M50,88 C-20,45 8,2 50,26 C92,2 120,45 50,88 Z',
+  data: 'M 0 0.38 C -0.7 -0.05 -0.42 -0.48 0 -0.24 C 0.42 -0.48 0.7 -0.05 0 0.38 Z',
   fill: () => Fills.canvas3D(scene('#4ea1ff')),
 })
 
@@ -196,14 +197,19 @@ A `Scene3D` starts with nothing: no light, no ground and no shadows but those yo
 A fill array can hold more than one 3D layer:
 
 ```ts
+const ring = (color: string, x: number) => new Scene3D()
+  .perspective({ position: [0, 0, 6], lookAt: 0, fov: 45 })
+  .environment(Env.studio())
+  .draw(new Graphics3D().torus({ radius: 1, thickness: 0.35, position: [x, 0, 0], fill: color }));
+
 Rect({
   width: 720,
   height: 720,
   cornerRadius: 32,
-  fill: () => [
+  fill: [
     '#0b0d12',
-    Fills.canvas3D(knot('#e0533d', -0.7)),
-    Fills.canvas3D(knot('#4ea1ff', 0.7), { opacity: 0.55 }),
+    Fills.canvas3D(ring('#e0533d', -0.7)),
+    Fills.canvas3D(ring('#4ea1ff', 0.7), { opacity: 0.55 }),
   ],
 })
 ```
@@ -282,4 +288,5 @@ The 3D pass renders into its own buffer and is composited into the 2D frame. It 
 * Lower `maxPixelRatio` on large viewports.
 * Turn `antialias` off when the scene has no long straight edges.
 * Prefer `Instances3D` over many separate meshes. Where thousands move, give their places as flat arrays. See [Objects](./objects#instances).
+* Prepare a model of millions of triangles once, when it comes in, and it is drawn with what the picture can show of it. See [Large models](./objects#large-models).
 * Avoid tweening geometry parameters. See [Animating](./animating#what-is-cheap-to-change).

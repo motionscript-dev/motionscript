@@ -1,5 +1,5 @@
 ---
-sidebar_position: 9
+sidebar_position: 10
 ---
 
 # Shaders
@@ -7,7 +7,7 @@ sidebar_position: 9
 When no [material](./materials) says what you mean, write the surface yourself. Every builder here takes WGSL source, the language of WebGPU, and the same three kinds of input:
 
 ```ts
-import { Graphics3D, Mat } from '@motionscript/sdk/v1';
+import { Mat } from '@motionscript/sdk/v1';
 
 Mat.shader(SOURCE, {
   uniforms: { amount: 0.4, tint: [1, 0.3, 0.2, 1], lit: true },
@@ -22,7 +22,7 @@ Mat.shader(SOURCE, {
 | `textures` | an image, a `Tex` descriptor, a program's grid | `sample_foam(uv)`, with `uv` a `vec2f`; `load_foam(at)`, with `at` a `vec2u` in texels; `size_foam()`, a `vec2u` |
 | `buffers` | a program's buffer | the array `drops[i]` |
 
-Names start with a lowercase letter and hold letters and digits only; a name that does not throws when the descriptor is built. A shader reads at most 8 textures and 7 buffers. You never write `@group` or `@binding`.
+Names start with a lowercase letter and hold letters and digits only; a name that does not throws when the descriptor is built. A shader reads at most 8 textures and 7 buffers, and the shaders of one material no more than 4 buffers between them, 3 where one of them sends [rays](#rays). A program has 8 of each, its own and those it reads. You never write `@group` or `@binding`.
 
 Keep the source in a constant: it is what the shader is compiled under, so a source built per frame compiles per frame. Put what changes in a uniform. Uniform values are free to animate, and everything else about a descriptor may be rebuilt every frame: the renderer knows a shader by its source.
 
@@ -54,7 +54,7 @@ fn surface(in: SurfaceIn) -> Surface {
 new Graphics3D().sphere({ radius: 1, material: Mat.shader(RUST, { uniforms: { amount: 0.8 } }) });
 ```
 
-`SurfaceIn` holds `world`, `local` (before `vertex` moved it), `normal`, `view` (toward the camera), `uv`, `color`, `screen` (0 to 1), `depth` (distance from the camera along its axis), `time` and `instance`. `VertexIn` holds `position`, `normal`, `uv`, `color`, `time`, `instance` and `vertex`.
+`SurfaceIn` holds `world`, `local` (before `vertex` moved it), `normal`, `view` (toward the camera), `uv`, `color`, `screen` (0 to 1), `pixel` (the same place in the picture's pixels), `depth` (distance from the camera along its axis), `time`, `instance` and `front`, `false` where its back is seen. `VertexIn` holds `position`, `normal`, `uv`, `color`, `time`, `instance` and `vertex`.
 
 Start from `new_surface(in)` and `new_vertex(in)` and change what you need.
 
@@ -148,12 +148,14 @@ It is there for a surface, a volume, volumetric fog, a post pass, a [lighting, a
 
 - **Rays meet** solid things as they are drawn: moved by a `vertex`, cut by `discard` or `alphaTest`, posed or morphed, each copy of an instance. They go through what light goes through, and don't know scattered copies, particles, `gpu` meshes and lines measured in pixels. [Relief by pixels](./materials) is flat to them.
 - **Each ray costs.** One a pixel is little; sixteen are sixteen times that, and twice as many again on a mesh whose triangles are only a few pixels wide. A GPU built into a processor takes a second or more over a frame with many rays a pixel. A script that calls none pays nothing.
-- **They take the room of a buffer.** A material's scripts read up to four `buffers`, three where one of them traces. Where the scene asks for `rays` of its own, a thing whose scripts read more than two (one, where they trace) is drawn, but no reflection shows it. An issue says so.
+- **They take the room of a buffer**, so three are left for a material's scripts. Where the scene asks for `rays` of its own, a thing whose scripts read more than two (one, where they trace) is drawn, but no reflection shows it. An issue says so.
 - **Spread them by the place, not the frame.** `hash3` of `in.world`, or a fixed set of directions, gives the same picture each time. Add `time` and a still scene flickers.
 
 ## Skies
 
 ```ts
+import { component3d, Env } from '@motionscript/sdk/v1';
+
 const SKY = `
 struct Params { sun: vec3f, haze: vec3f }
 

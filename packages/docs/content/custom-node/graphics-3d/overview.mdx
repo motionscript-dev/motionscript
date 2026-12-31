@@ -44,7 +44,7 @@ export default {
 
 Moving the `Group3D` moves everything under it, so a rig animates as one thing.
 
-There are 23 node types in all: the viewport (`Canvas3D`), a group, the meshes, and the drawables that are not meshes. The camera, lights, fog and environment are not nodes but props of the viewport. The pages that follow cover them in the order you meet them.
+The node types are the viewport (`Canvas3D`), a group, the meshes, and the drawables that are not meshes: copies, lines, points, sprites, models, callouts and drawings. The camera, lights, fog and environment are not nodes but props of the viewport. The pages that follow cover them in the order you meet them.
 
 | Page | Covers |
 |---|---|
@@ -53,9 +53,13 @@ There are 23 node types in all: the viewport (`Canvas3D`), a group, the meshes, 
 | [Objects](./objects) | Meshes, groups, instances, lines, points, sprites and models |
 | [Scattering](./scattering) | Grass, pebbles, leaves, rivets and books: copies over a surface or along a line |
 | [Solids](./solids) | Building your own objects: shapes cut, joined, repeated and bevelled, letters, named parts, callouts |
-| [Materials and textures](./materials) | The `fill` shorthand, `Mat`, `Tex`, and what the shorthand leaves out |
+| [Materials and textures](./materials) | The `fill` shorthand, `Mat`, `Tex`, layers and masks, and what the shorthand leaves out |
 | [Animating](./animating) | `to`, variables, cameras, and what is cheap to change |
 | [2D on 3D](./surfaces) | `Tex.surface`: 2D content as a texture |
+| [Shaders](./shaders) | WGSL of your own: surfaces, moving points, volumes, skies, post effects, and programs that compute |
+| [Looks](./looks) | Scripts for the light itself: cartoons, hatching, prints, a light through blinds |
+| [Rays](./rays) | Reflections, glass and bounced light that know what the camera doesn't see |
+| [A custom 3D component](./custom-component) | A node of your own, from its props to its handles |
 
 ## Two trees, one API
 
@@ -113,7 +117,7 @@ Each of these replaced a pair of fields that could disagree, and they are the qu
 * **A unit is a metre, and `1` is a well lit subject.** Lengths, the camera's distance and the width of a light are in metres; `intensity` is on [one scale](./scene#lights) for every kind of light.
 * **Axes are real props.** `x`/`y`/`z`, `rotationX/Y/Z` and `scaleX/Y/Z` are the props; `position`, `rotation` and `scale` distribute into them. That is why `to({ y: 3 })` moves one axis and leaves the others alone.
 * **`transparent` and `depthWrite` are derived** from `opacity`, the fill's alpha, an `opacity` picture or `glass`. `opacity: 0.5` on its own is enough.
-* **There is no `key`.** Identity is the node's id plus a content signature, so a builder that emits things conditionally reuses the right cache entry with nothing written by hand.
+* **Nothing needs a `key` to be found again.** What the renderer keeps of a thing goes by the node's id and by what it draws, so a builder that emits things conditionally reuses the right entry with nothing written by hand. A node's `key` is a name for you to call it by, as in a light's [`only`](./scene#lights).
 * **The background is the viewport's own 2D `fill`.** There is no background node.
 
 ## The three values
@@ -169,7 +173,7 @@ By convention `g` is a `Graphics2D` and `g3` is a `Graphics3D`. A scene routinel
 
 Every angle in the 3D API (Euler rotations, camera orbit and field of view, a sun's place and width, spot cone angles, sweep arcs, texture rotation) is in degrees, matching 2D `rotation`. You never write `Math.PI`.
 
-A line's `weight` is in pixels, or in metres with `weightUnit: 'm'`: see [Lines](./objects#lines).
+A line's `weight` is in pixels in `Graphics3D.line` and in millimetres in a node's `stroke`, unless its `weightUnit` says `'px'` or `'m'`: see [Lines](./objects#lines).
 
 ## What is cheap to animate
 

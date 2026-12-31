@@ -1,5 +1,5 @@
 ---
-sidebar_position: 5
+sidebar_position: 6
 ---
 
 # Scattering
@@ -107,8 +107,8 @@ An edge that is rounded or beveled counts where it turns within half of `edge`. 
 `along` puts copies on a line in place of a whole surface: `every` so many metres, `count` of them spread over it, or with neither side by side, `spacing` apart. With `on` they are put on the surface nearest to the line. The line is in the scatter's own space, so its `position`, `rotation` and `scale` move it along with `on`. Each copy has its x along the line.
 
 ```ts
-g.scatter({ on: tank, along: seam, every: 0.08, things: { geometry: rivet, fill: '#5c6f7a', metalness: 0.7 } })
-g.scatter({ along: [[-0.8, 0, 0], [0.8, 0, 0]], spacing: 0.002, things: books, size: [0.9, 1.15] })
+g3.scatter({ on: tank, along: seam, every: 0.08, things: { geometry: rivet, fill: '#5c6f7a', metalness: 0.7 } })
+g3.scatter({ along: [[-0.8, 0, 0], [0.8, 0, 0]], spacing: 0.002, things: books, size: [0.9, 1.15] })
 ```
 
 ## Moving
