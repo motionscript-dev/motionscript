@@ -14,7 +14,7 @@ A Ryzen 7 9700X with an RTX 5070 Ti, other programs open, Chrome at 1920x1080.
 | 10 million triangles, native, 6 threads | 5 s | 2.5 s, up to 3.7 s with other work on the machine | pass |
 | the same as WASM, 6 workers | 5 s | 2.5 s, 3.9 s with other work | pass |
 | what is saved, against the mesh | 1.5x | 1.08x land, statue and rock, 1.16x the hard case, 1.21x blades alone | pass |
-| 1,000 statues, 200 million triangles | 3 ms | 23.8 ms to 2.0 ms a frame at 0.25 pixels | pass |
+| 1,000 statues, 200 million triangles | 3 ms | 23.8 ms to 2.5 ms a frame at 0.25 pixels | pass |
 | no visible change of level | | none measured at 0.25 pixels, see below | pass |
 
 - three.js takes 37.4 s on one core for that land and 6.3 s in tiles on six. One WASM worker takes 13.7 s.
@@ -33,6 +33,11 @@ A Ryzen 7 9700X with an RTX 5070 Ti, other programs open, Chrome at 1920x1080.
 
 Simplifying moves a corner onto a neighbour's, never to a new place: every level uses the mesh's own vertices, and uvs and normals stay the
 author's. An error is a distance to the original, asked at 64 of its points per cluster.
+
+It is also no less than `TURN` (0.3) times the side of a triangle times the root of how far its normal is turned from the original's at those
+points, by root mean square. A flattened ripple is seen in the light before its height is. In the light a triangle of four pixels may be
+turned by about 2.5 degrees, and one of less than a pixel by any angle, as all of it is one colour there. Counting the side alone, and not the area, looked the same close by and drew
+1,000 statues in 5.2 ms. Where a corner has several normals, as on a hard edge or a mesh without smooth ones, only the distance counts. An unlit material gets the same clusters.
 
 A cluster is drawn when what it was made with is fine enough and its parent isn't:
 
@@ -59,7 +64,7 @@ renderer's own file has none of it.
 
 **An exact frame** (`exact` on the backend: what `setDecodePolicy` made exact, so stills and exports) waits: `prepare()` gives a promise, as it does for a
 pipeline that compiles. A scene that holds still and could be drawn by clusters is drawn again when a preview becomes exact, and when its clusters
-come. Natively they are built in the frame that wants them, on six threads, and every frame is exact.
+come. Where the shader for drawing by clusters isn't compiled yet, a preview goes on drawing whole as well. Natively they are built in the frame that wants them, on six threads, and every frame is exact.
 
 **Which meshes** (`worth_clusters`): of 10,000 triangles or more, with 2 million or more in all its copies, that stays as it is. An exact frame may not
 ask what was drawn before it, so there it takes the kinds that never change, solids and model files, or 16 copies and 16 million triangles of any mesh. A
@@ -86,14 +91,12 @@ Frame, GPU and CPU in ms, least of alternating rounds; the triangles of one fram
 | 1,000 statues | Frame | GPU | CPU | Triangles | PSNR |
 |---|---|---|---|---|---|
 | whole | 23.8 | 23.6 | 1.8 | 200 million | 30.2 dB |
-| 1 pixel | 0.78 | 0.49 | 0.49 | 1.4 million | 30.7 |
-| 0.5 | 0.97 | 0.68 | 0.47 | | 32.0 |
-| **0.25** | **2.0** | **1.98** | 0.77 | 5.8 million | **32.8** |
-| 0.125 | 5.6 | 5.5 | 1.2 | | 32.4 |
+| 0.25, by distance alone | 2.0 | 1.98 | 0.63 | 5.8 million | 32.8 |
+| **0.25** | **2.5** | **2.5** | 0.54 | | **32.8** |
 
-Of the 1.97 ms, picking takes 0.57 and drawing 1.10. PSNR is against the whole mesh drawn at four times the size and shrunk: far off, clusters are nearer the
-truth than the mesh itself, which flickers with triangles smaller than a pixel. Close by (50 statues) the mesh has 38.3 dB, clusters 37.1 at 0.25,
-34.2 at 0.5 and 31.9 at 1.
+PSNR is against the whole mesh drawn at four times the size and shrunk: far off, clusters are nearer the
+truth than the mesh itself, which flickers with triangles smaller than a pixel. Close by (50 statues, 10 million triangles) the mesh has 38.3 dB in 1.93 ms, clusters 38.1 in 1.50;
+by distance alone they had 37.1, with ripples in the marble visibly flattened.
 
 **One big mesh gains less.** The land of 10 million goes from 2.0 ms a frame to 0.94 (on the GPU 1.8 to 0.52), the one of 4 million
 from 1.14 to 0.77 (0.78 to 0.48). The one of 1 million loses: 0.66 to 0.86 (0.35 to 0.40).
@@ -101,24 +104,21 @@ from 1.14 to 0.77 (0.78 to 0.48). The one of 1 million loses: 0.66 to 0.86 (0.35
 **No change of level shows at 0.25.** Over six frames of a moving camera, how much a pixel's distance from the truth changes from one frame to
 the next, root mean square of 255:
 
-| | Whole | 1 pixel | 0.5 | 0.25 | 0.125 |
-|---|---|---|---|---|---|
-| 50 statues | 4.22 | 4.82 | 4.57 | 4.16 | 4.06 |
-| 1,000 statues | 9.96 | 6.93 | 6.42 | 6.87 | 8.04 |
-
-At 1 pixel it changes more than the mesh does, and ripples in the marble are visibly flattened close up. The error is one of place, not of shading, which is
-why the value is 0.25 and not 1.
+| | Whole | 0.25 |
+|---|---|---|
+| 50 statues | 4.22 | 4.04 |
+| 1,000 statues | 9.96 | 7.08 |
 
 **Worst error in pixels**, nine distances from close by to 32 times the mesh's size, sampled both ways:
 
-| | Asked for 1: worst | Asked for 0.25: worst |
+| | Asked for 0.25: worst | 999 in 1,000 of the original's points |
 |---|---|---|
-| land, 10 million | 1.12 | 0.39 |
-| statue, 200 thousand | 1.42 | 0.45 |
-| rock, 1 million | 1.68 | 0.46 |
-| hard: blades, wires, plates, uv seams, sharp edges | 2.14 | 0.60 |
+| land, 10 million | 0.27 | 0.17 |
+| statue, 200 thousand | 0.31 | 0.18 |
+| rock, 1 million | 0.45 | 0.20 |
+| hard: blades, wires, plates, uv seams, sharp edges | 0.45 | 0.17 |
 
-The bound is broken by up to 2.4 times, as errors are asked at points and not everywhere. Of the original's own points, 999 in 1,000 are within 0.78 and 0.21.
+The bound is broken by up to 1.8 times, as errors are asked at points and not everywhere.
 
 Tests: `crates/clusters/tests` (no cracks, the same bytes on any number of threads, levels, cones, all that is drawn is looked at and has room),
 `crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, the same frame twice, who waits), and
@@ -147,7 +147,6 @@ In the order to take them. Size is of the work: small is a file, large is a part
 | Step | Why | What it costs, by estimate | Size |
 |---|---|---|---|
 | Save them with an asset | A model would be ready when loaded. | 1.08x its size | small |
-| Shading in the error | A flattened ripple is seen before its distance is. Needs the turn of the normal beside the error of a group. | 4 bytes a group, more triangles where it is smooth and shiny | small |
 | Shadows | They draw the whole mesh. The same pass with the light as the eye. | A cut a map (picking alone was 0.1 to 0.6 ms for the statues); a caster and the picture at different levels need a bias | medium |
 | What is hidden | Draw some, make a depth pyramid, ask the rest of it. Which are first must come from this frame alone, or be shown never to change the picture. | A second cut and draw, and the pyramid, before it gains | large |
 | All kinds of mesh | Parts with their own material, tangents, folds, heights, `fn vertex` with a `reach`, skinned meshes with stated bounds. | Storage buffers: the vertex stage uses 6 of the 8 a device must have | medium |

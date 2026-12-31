@@ -20,6 +20,11 @@ const FAR: f32 = 0.35;
 /// As the modeler has it: a turn of the normal by one, over a face, counts as moving it by the root of this share of its size.
 const SHADE: f32 = 0.003;
 
+/// A ripple that is flattened is seen in the light long before its height is. So an error is also no less than this share of a face's side
+/// times the root of how far its normal is turned: the larger a face is in the picture, the less turn it may have, and one below
+/// a pixel may have any, as the light over it is one colour.
+const TURN: f32 = 0.3;
+
 type V3 = [f32; 3];
 
 #[inline(always)]
@@ -84,6 +89,31 @@ pub struct Sample {
     pub p: [f32; 3],
     /// The place it is near.
     pub at: u32,
+    /// The normal it had, or 0 where it had several.
+    pub normal: u32,
+}
+
+/// In 16 bits a side of the octahedron it is on, never 0.
+fn folded(n: V3) -> u32 {
+    let by = 1.0 / (n[0].abs() + n[1].abs() + n[2].abs()).max(f32::MIN_POSITIVE);
+    let [x, y] = [n[0] * by, n[1] * by];
+    let side = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+    let [x, y] = if n[2] < 0.0 { [(1.0 - y.abs()) * side(x), (1.0 - x.abs()) * side(y)] } else { [x, y] };
+    let bits = |v: f32| ((v * 0.5 + 0.5) * 65534.0) as u32 + 1;
+    bits(x) | bits(y) << 16
+}
+
+fn unfolded(n: u32) -> V3 {
+    let of = |v: u32| (v as f32 - 1.0) * (2.0 / 65534.0) - 1.0;
+    let [x, y] = [of(n & 0xffff), of(n >> 16)];
+    let z = 1.0 - x.abs() - y.abs();
+    let t = (-z).max(0.0);
+    unit([x - if x < 0.0 { -t } else { t }, y - if y < 0.0 { -t } else { t }, z])
+}
+
+fn unit(n: V3) -> V3 {
+    let by = 1.0 / dot(n, n).sqrt().max(f32::MIN_POSITIVE);
+    n.map(|v| v * by)
 }
 
 /// Room for one group, used again and again.
@@ -101,6 +131,8 @@ pub struct Reducer {
     p: Vec<V3>,
     /// As the tile has it.
     point: Vec<V3>,
+    /// Where all its vertices agree on one, `folded`.
+    shown: Vec<u32>,
     kind: Vec<u8>,
     inside: Vec<bool>,
     line: Vec<[u16; 2]>,
@@ -173,14 +205,16 @@ impl Reducer {
 
     /// The group in numbers of its own, from its middle and in units of its size.
     fn take(&mut self, c: &Corners, tris: &[[u32; 3]]) -> (V3, f32) {
-        (self.name.clear(), self.at.clear(), self.place.clear(), self.tris.clear(), self.normal.clear(), self.p.clear(), self.point.clear());
+        (self.name.clear(), self.at.clear(), self.place.clear(), self.tris.clear(), self.normal.clear(), self.p.clear(), self.point.clear(), self.shown.clear());
         for t in tris {
             let t = t.map(|v| {
                 let n = &mut self.vertex_of[v as usize];
                 if *n == NO {
                     *n = self.name.len() as u16;
                     self.name.push(v);
-                    self.normal.push(c.normals.get(v as usize).copied().unwrap_or_default());
+                    let normal = c.normals.get(v as usize).copied().unwrap_or_default();
+                    let shown = if normal == [0.0; 3] { 0 } else { folded(normal) };
+                    self.normal.push(normal);
                     let place = c.place[v as usize];
                     let n = &mut self.place_of[place as usize];
                     if *n == NO {
@@ -188,6 +222,9 @@ impl Reducer {
                         self.place.push(place);
                         self.p.push(c.points[v as usize]);
                         self.point.push(c.points[v as usize]);
+                        self.shown.push(shown);
+                    } else if self.shown[*n as usize] != shown {
+                        self.shown[*n as usize] = 0;
                     }
                     self.at.push(*n);
                 }
@@ -547,12 +584,13 @@ impl Reducer {
         let mut found = std::mem::take(&mut self.found);
         found.clear();
         self.holds.clear();
-        let gone = (0..self.p.len()).filter(|i| self.went[*i] as usize != *i).map(|i| (self.p[i], i as u16, self.point[i]));
+        let gone = (0..self.p.len()).filter(|i| self.went[*i] as usize != *i).map(|i| (self.p[i], i as u16, self.point[i], self.shown[i]));
         let by = 1.0 / size;
-        let before = samples.iter().map(|s| (sub(s.p, middle).map(|v| v * by), self.place_of[s.at as usize], s.p));
+        let before = samples.iter().map(|s| (sub(s.p, middle).map(|v| v * by), self.place_of[s.at as usize], s.p, s.normal));
         // Only the farthest counts, so what is nearer than another needn't be looked at closely.
         let mut most = floor * by * floor * by;
-        for (p, at, own) in before.chain(gone) {
+        let (mut turned, mut asked) = (0.0f32, 0u32);
+        for (p, at, own, normal) in before.chain(gone) {
             let (mut far, mut tri, mut at) = self.near(p, self.went[at as usize], most);
             if far > most {
                 if self.holds.is_empty() {
@@ -573,7 +611,13 @@ impl Reducer {
                 }
                 most = most.max(far);
             }
-            found.push((far, tri, Sample { p: own, at: self.place[at as usize] }));
+            if normal != 0 {
+                let t = self.tris[tri as usize];
+                let (n, wide) = shown(p, t.map(|v| self.p[self.at[v as usize] as usize]), t.map(|v| self.normal[v as usize]));
+                turned += (2.0 - 2.0 * dot(n, unfolded(normal))).max(0.0) * wide * wide;
+                asked += 1;
+            }
+            found.push((far, tri, Sample { p: own, at: self.place[at as usize], normal }));
         }
         if found.len() > room {
             let worst = room / 4;
@@ -609,7 +653,8 @@ impl Reducer {
         }
         self.found = found;
         // Always more than below it, by what rounding can't undo: a view that takes this one has to leave those.
-        (most.sqrt() * size).max(floor * 1.001)
+        let turned = TURN * (turned / asked.max(1) as f32).sqrt().sqrt();
+        (most.sqrt().max(turned) * size).max(floor * 1.001)
     }
 
     /// The samples kept that are nearest to a triangle of what was left.
@@ -659,6 +704,16 @@ fn around([a, b, c]: [V3; 3]) -> [f32; 4] {
     let m = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) * (1.0 / 3.0));
     let r = [a, b, c].map(|v| sub(v, m)).map(|d| dot(d, d)).into_iter().fold(0.0, f32::max);
     [m[0], m[1], m[2], r.sqrt() * 1.000_01]
+}
+
+/// The normal a triangle shows at `p`, and how large it is.
+fn shown(p: V3, [a, b, c]: [V3; 3], [na, nb, nc]: [V3; 3]) -> (V3, f32) {
+    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+    let (d00, d01, d11, d20, d21) = (dot(ab, ab), dot(ab, ac), dot(ac, ac), dot(ap, ab), dot(ap, ac));
+    let all = (d00 * d11 - d01 * d01).max(f32::MIN_POSITIVE);
+    let v = ((d11 * d20 - d01 * d21) / all).clamp(0.0, 1.0);
+    let w = ((d00 * d21 - d01 * d20) / all).clamp(0.0, 1.0 - v);
+    (unit([0, 1, 2].map(|k| na[k] * (1.0 - v - w) + nb[k] * v + nc[k] * w)), all.sqrt())
 }
 
 /// Squared distance.

@@ -200,3 +200,23 @@ fn a_mesh_is_known_by_its_corners() {
     assert_ne!(key(&Mesh { indices: &turned, ..m.mesh() }), of);
     assert_ne!(key(&Mesh { uvs: &[], ..m.mesh() }), of);
 }
+
+/// A flat plate whose normals alone ripple: no place is off however few triangles are left.
+#[test]
+fn a_ripple_in_the_light_stays_while_it_shows() {
+    let side = 161u32;
+    let at = |i: u32| ((i % side) as f32 / 160.0 - 0.5, (i / side) as f32 / 160.0 - 0.5);
+    let positions: Vec<[f32; 3]> = (0..side * side).map(at).map(|(x, y)| [x, y, 0.0]).collect();
+    let rippled = |turn: f32| -> Vec<[f32; 3]> { (0..side * side).map(at).map(|(x, _)| (turn * (x * 60.0).sin()).sin_cos()).map(|(s, c)| [s, 0.0, c]).collect() };
+    let indices: Vec<u32> = (0..side - 1).flat_map(|j| (0..side - 1).map(move |i| j * side + i)).flat_map(|v| [v, v + 1, v + side, v + side, v + 1, v + side + 1]).collect();
+    let drawn = |turn: f32, far: f32| {
+        let normals = rippled(turn);
+        let c = build(&Mesh { positions: &positions, normals: &normals, uvs: &[], indices: &indices }, 1);
+        cut(&c, Eye { at: [0.0, 0.0, far], scale: 1500.0 }, 0.25).iter().map(|i| c.clusters[*i as usize].triangles as usize).sum::<usize>()
+    };
+    let all = indices.len() / 3;
+    assert!(drawn(0.0, 2.0) < all / 20);
+    assert!(drawn(0.3, 2.0) > all / 4, "{} of {all}", drawn(0.3, 2.0));
+    // A ripple is a sixth of a pixel wide from here.
+    assert!(drawn(0.3, 1000.0) < all / 20, "{}", drawn(0.3, 1000.0));
+}
