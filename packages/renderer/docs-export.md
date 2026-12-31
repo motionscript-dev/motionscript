@@ -28,7 +28,19 @@ the frame goes to the encoder.
   GPU converts (`renderer-native/native/src/export/convert.rs`), and videos with
   alpha are read by libvpx, as ffmpeg's own VP8 and VP9 decoders leave it out.
 - **Supersampling.** The default `supersample: 2` renders 4× the pixels and
-  lets the encoder's `transform` scale the canvas down to the output size.
+  lets the encoder's `transform` scale the canvas down to the output size
+  (`convert.rs` on a server). Both average stored values, which 2D matches the
+  preview by. A 3D picture is averaged as light before it is laid in
+  (`average3d.rs`, for both): every block of pixels that becomes one gets its
+  own average, and averaging those again changes nothing. The loop says how many
+  pixels that is across (`oversample` on the render context). It is done only
+  where the picture's pixels are the frame's, so not for a viewport that is
+  turned, scaled or between pixels, or drawn smaller than the frame because of
+  its `maxPixelRatio`. An edge that ends on nothing is mixed with the viewport's
+  own plain `fill` (`under`), as present does; what lies behind the viewport
+  isn't looked at, as every edge would change when something passes there. It
+  takes a texture of the output's size (8 MB at 1080p, 33 MB at 4K) and no time
+  that shows in an export's.
 - **Subframes.** With `sampling.samples` above 1 each sample is drawn into an
   offscreen target and added, linear and premultiplied, into an f32 buffer
   (`accum.rs`, `accum_add.wgsl`); `accum_end` resolves the average onto the

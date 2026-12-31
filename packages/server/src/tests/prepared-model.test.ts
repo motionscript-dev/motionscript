@@ -1,8 +1,9 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { component3d, Graphics3D } from '@motionscript/core/sdk';
 import type { ProjectDocument } from '@motionscript/core';
 import { NativeRenderer } from '@motionscript/renderer-native';
 import { createServerEngine, prepareModel3D } from '../index.js';
+import { NativeSink } from '../native/sink.js';
 
 process.env.MS_CLUSTERS = '0.25';
 
@@ -59,13 +60,15 @@ const documentOf = (view: object, moves: Record<string, object>) => ({
     ] } }],
 }) as unknown as ProjectDocument;
 
+const engineOf = (file: Uint8Array) => createServerEngine({
+    project: { nodes: [land as never], shaders: {} } as never,
+    loadBytes: async (src: string) => (src.endsWith('hills.glb') ? new Blob([file as BlobPart]) : null),
+    manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'hills.glb': { src: 'hills.glb' } } } as never,
+    softwareRender: process.platform === 'linux',
+} as never);
+
 async function drawn(file: Uint8Array, view = {}, moves: Record<string, object> = {}, frame = 0): Promise<{ bytes: Uint8Array; clustered: number }> {
-    const e = createServerEngine({
-        project: { nodes: [land as never], shaders: {} } as never,
-        loadBytes: async (src: string) => (src.endsWith('hills.glb') ? new Blob([file as BlobPart]) : null),
-        manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'hills.glb': { src: 'hills.glb' } } } as never,
-        softwareRender: process.platform === 'linux',
-    } as never);
+    const e = engineOf(file);
     try {
         const { bytes } = await e.renderImage({ document: documentOf(view, moves), frame }) as unknown as { bytes: Uint8Array };
         return { bytes, clustered };
@@ -100,4 +103,38 @@ it.skipIf(!adapter)('a model on a clock stands as at its step, whichever cluster
     const [free, there] = [await drawn(file, { clock }, { ...along, view: { orbit: 60 } }, 10), await drawn(file, { clock: { ...clock, camera: true } }, { ...along, view: { orbit: 60 } }, 10)];
     expect(free.clustered).toBe(there.clustered);
     expect(Buffer.from(free.bytes).equals(Buffer.from(there.bytes))).toBe(false);
+}, 120_000);
+
+it.skipIf(!adapter)('a model in a sampled export that is drawn larger is by its clusters what it is whole', async () => {
+    const file = await prepareModel3D(hills()), frames: { px: Uint8Array; clustered: number }[] = [];
+    vi.spyOn(NativeSink.prototype, 'start').mockImplementation(async () => {});
+    vi.spyOn(NativeSink.prototype, 'addFrame').mockImplementation(async function (this: NativeSink) {
+        const px = new Uint8Array(await this['options'].context.readPixels());
+        frames.push({ px, clustered });
+    });
+    vi.spyOn(NativeSink.prototype, 'finalize').mockImplementation(async () => new Uint8Array(1));
+    const exported = async (range: { start: number; end: number }) => {
+        const e = engineOf(file);
+        frames.length = 0;
+        try {
+            await e.renderVideo({ document: documentOf({}, { land: { x: 4 }, view: { orbit: 60 } }), supersample: 2, samples: 4, frames: range } as never);
+            return frames.slice();
+        } finally {
+            await e.close();
+        }
+    };
+    try {
+        const all = await exported({ start: 8, end: 11 }), alone = await exported({ start: 10, end: 11 });
+        expect(all.map((f) => f.clustered > 0)).toEqual([true, true, true]);
+        expect(all[2]!.px).toEqual(alone[0]!.px);
+        process.env.MS_CLUSTERS = '0';
+        const [whole] = await exported({ start: 10, end: 11 });
+        expect(whole!.clustered).toBe(0);
+        const off = whole!.px.reduce((n, v, i) => n + Math.abs(v - alone[0]!.px[i]!), 0) / whole!.px.length;
+        expect(off).toBeLessThan(0.5);
+        expect(new Set(whole!.px).size).toBeGreaterThan(20);
+    } finally {
+        process.env.MS_CLUSTERS = '0.25';
+        vi.restoreAllMocks();
+    }
 }, 120_000);

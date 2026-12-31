@@ -70,6 +70,10 @@ export class NativeRenderer {
         this.r.setOptions(linear, dither);
     }
 
+    set_oversample(n: number): void {
+        this.r.setOversample(n);
+    }
+
     resize(width: number, height: number): void {
         this.r.resize(width, height);
     }
