@@ -1,6 +1,7 @@
 import { clamp01 } from "@/util/clamp";
 import { unknownInMaterial3D } from "@/render3d/material-lit";
 import type { Material3D } from "@/render3d/material";
+import { writeInstead3D } from "@/render3d/material-table";
 import { applySnapshotLayer, captureLayer, type PropLayer, type ReactiveHost } from "@/components/trees/node/node-reactive";
 import type { Node, NodeDimension } from "@/components/trees/node/node";
 import type { Canvas2D } from "@/components/trees/root/canvas2d-node";
@@ -15,7 +16,6 @@ import { diffClip, jsonEqual } from "./diff";
 import { indexDocument, type DocIndex } from "./doc-index";
 import { expressionOps } from "./expression/ops";
 import { MISSING_TYPE, missingNode, missingNodeOf, placeholderProps } from "./missing-node";
-import { didYouMean } from "@/util/nearest-word";
 import { migrateNodeProps, propEvolutionOf, type PropMigration } from "./prop-evolution";
 import { COLOR, isComputed3D, misfit3D, numberFit, POINT, shown3D, type Fit3D } from "@/render3d/fits3d";
 import { checkStageProps } from "./stage-issues";
@@ -347,7 +347,7 @@ export class ClipTimeline {
         const words = [...Object.keys(known.properties ?? {}), ...PLACEMENT_SUGAR_3D, ...Object.keys(propEvolutionOf(this._registry.node(type)!.ctor)?.within ?? {})];
         return Object.keys(props)
             .filter((key) => props[key] !== undefined && !Object.hasOwn(known.properties ?? {}, key) && !NO_ENTRY.has(key) && !(known.dimension === "3d" ? PLACEMENT_SUGAR_3D : PLACEMENT_SUGAR_2D).has(key))
-            .map((prop) => ({ prop, message: didYouMean(prop, words, "check its spelling.") }));
+            .map((prop) => ({ prop, message: writeInstead3D(prop, words, "check its spelling.") }));
     }
 
     private _unknownInMaterials(type: string, props: Record<string, unknown>): Array<{ at: string; message: string }> {

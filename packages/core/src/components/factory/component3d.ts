@@ -1,12 +1,12 @@
 import type { AssetScope } from "@/assets/scope";
 import { getNodeDescriptor } from "@/document/node-decorator";
 import type { Node } from "@/components/trees/node/node";
-import { didYouMean } from "@/util/nearest-word";
 import { propEvolutionOf } from "@/document/prop-evolution";
 import { extentAxisOf, Node3D, type Axis3D, type ChildSpace3D, type InsideBox3D } from "@/components/trees/three/node3d";
 import { cameraMatrix4, type CameraData3D } from "@/render3d/camera";
 import type { Graphics3D } from "@/render3d/graphics3d";
 import type { LightData3D } from "@/render3d/light";
+import { writeInstead3D } from "@/render3d/material-table";
 import { identity4, type Matrix4 } from "@/render3d/matrix4";
 import type { Scene3D } from "@/render3d/scene3d";
 import type { RenderContext3D as SceneTarget } from "@/render3d/render-context3d";
@@ -109,7 +109,7 @@ export function component3d<
 
         protected override renderSelf(ctx: SceneTarget): void {
             for (const key of this._strays ?? NONE) {
-                const message = `"${l.spec.key}" has no \`${key}\`: ${didYouMean(key, words!, "check its spelling.")} It is left out.`;
+                const message = `"${l.spec.key}" has no \`${key}\`: ${writeInstead3D(key, words!, "check its spelling.")} It is left out.`;
                 (ctx as Partial<Pick<Scene3D, "issues">>).issues?.push({ kind: "missing", feature: `3d:prop:${key}`, message, nodeId: this.id });
             }
             if (!s.render) return;

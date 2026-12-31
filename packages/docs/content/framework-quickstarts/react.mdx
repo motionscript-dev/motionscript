@@ -67,7 +67,7 @@ The object is plain data, so a `.json` file works just as well.
 
 ## 4. Build the engine
 
-An **engine** holds the renderer and knows which node types exist. Building one is asynchronous, and `useEngine` does the waiting for you: give it a function that builds the engine, and it returns `null` until the engine is ready. Make **one** for the whole app and open as many documents on it as you like — a fresh engine per render rebuilds the WebGL surface behind every player on it.
+An **engine** holds the renderer and knows which node types exist. Building one is asynchronous, and `useEngine` does the waiting for you: give it a function that builds the engine, and it returns `null` until the engine is ready. Make **one** for the whole app and open as many documents on it as you like — a fresh engine per render rebuilds the WebGPU surface behind every player on it.
 
 ```tsx
 import { createBrowserEngine } from '@motionscript/browser';
