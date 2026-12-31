@@ -195,7 +195,7 @@ Rect({ fill: Fills.fractalNoise({ basis: 'ridged', octaves: 5, colors: ['#1a1206
 
 **Animating:** tween `offset` to travel *through* the field (it flows); tween `seed` to shift to a different field entirely (it churns). `basis` and `octaves` snap rather than interpolating, because both are baked into the compiled shader.
 
-It composes with the effect layer rather than duplicating it — [duotone](../effects/implementations/duotone) over it is marble, [threshold](../effects/implementations/threshold) over it is an organic matte, [posterize](../effects/implementations/posterize) over it is topographic banding, and [displace](../effects/implementations/displace) is water.
+It composes with the effect layer rather than duplicating it — [duotone](../effects/implementations/duotone) over it is marble, [threshold](../effects/implementations/threshold) over it is an organic matte, and [posterize](../effects/implementations/posterize) over it is topographic banding.
 
 ### Custom shader — your own WGSL
 

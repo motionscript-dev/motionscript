@@ -1,0 +1,80 @@
+---
+title: Kits from other people
+sidebar_position: 90
+---
+
+# Kits from other people
+
+Anyone can publish a kit, on GitHub or on a website of their own. You add it by its
+address, with the command you use for ours, and it becomes files in your project in
+the same way.
+
+**Nobody at Motionscript has checked these kits.** A component is code, and it runs
+on your computer when you preview or render. Add one from somebody you trust, or read
+its code first: it is all in the repository, and in your project once you add it.
+
+## From GitHub
+
+```bash
+npx @motionscript/cli add github:owner/repo             # the whole kit
+npx @motionscript/cli add github:owner/repo/brick       # one part of it
+npx @motionscript/cli add github:owner/repo#v2          # at a tag, branch or commit
+```
+
+When the kit is in a folder of the repository, put the folder first:
+`github:owner/repo/kits/realism/brick`. A link copied from the browser,
+`https://github.com/owner/repo`, works too. The repository has to be public.
+
+## From a website
+
+Give the address of the kit's `kit.json`, and after a `#` the part you want:
+
+```bash
+npx @motionscript/cli add https://example.com/realism/kit.json
+npx @motionscript/cli add https://example.com/realism/kit.json#brick
+```
+
+The address has to start with `https://` and cannot carry a password or a `?`.
+
+## What it asks
+
+Before it writes anything, `add` says what you are about to take:
+
+- where the kit is from, and the exact version;
+- how many of its parts run code;
+- every file it would write;
+- the packages its code imports, which it does not install;
+- anything in the code that reaches for the network or the page.
+
+Then it asks whether to add it. Where nobody can answer, in a script or when an agent
+runs it, it stops with `NOT_CHECKED` and writes nothing. `--yes` answers for you: use
+it once a person has agreed to that kit.
+
+If a kit is found to do harm, Motionscript can block its address, and `add` then
+refuses it.
+
+## It stays at that version
+
+What you add is held to one exact commit, or for a website to the exact files its
+`kit.json` listed. The author can change the kit afterwards, and your copy stays as it
+is. `kits.json`, beside the copies, notes where each part is from and which version it
+is, so commit it with the rest.
+
+A project has one kit of each name. A second kit called `realism`, from another
+address, is refused.
+
+## Updating
+
+```bash
+npx @motionscript/cli update github:owner/repo          # what is new
+npx @motionscript/cli update github:owner/repo#v3       # move to another tag
+```
+
+`update` shows each file that would change, line by line, and asks. A file you edited
+is asked about on its own, so nothing of yours is written over without a yes. A part
+the kit no longer has stays in your project.
+
+## Whose work it is
+
+A kit keeps its author's licence. Look for one in the repository before you publish a
+video made with it, and for the credit of any picture, sound or data in it.

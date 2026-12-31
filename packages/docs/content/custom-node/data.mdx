@@ -91,3 +91,5 @@ createBrowserEngine({
 ```
 
 `createServerEngine` takes the same option, and a project's entry can export it as `data`. In a folder the `motionscript` command draws, a file in `public/data/<collection>/` answers first, and what was downloaded is kept.
+
+An answer is kept for as long as the engine is. After the app replaces an item, `engine.data.forget('atlas/countries', 'countries/FR')` makes the next draw ask for it again.

@@ -3,6 +3,6 @@
   "position": 2,
   "link": {
     "type": "generated-index",
-    "description": "The math kit, coordinate systems, plots and 3D graphs, and LaTeX formulas from @motionscript/math."
+    "description": "LaTeX formulas, from @motionscript/math. Graphs and plots are the math kit."
   }
 }

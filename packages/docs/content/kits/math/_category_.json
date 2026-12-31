@@ -1,0 +1,8 @@
+{
+  "label": "Math",
+  "position": 3,
+  "link": {
+    "type": "generated-index",
+    "description": "The math kit: coordinate systems, plots, the marks that go on them and 3D graphs."
+  }
+}

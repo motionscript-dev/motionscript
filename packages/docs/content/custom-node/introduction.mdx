@@ -381,7 +381,7 @@ A node is written against `@motionscript/sdk` whether it lives in your project o
 }
 ```
 
-Import from `@motionscript/sdk/v1`, never from `@motionscript/core`, which is the engine and its host machinery as well as everything here. What a component package needs beyond that, a scene does not, so it sits on a subpath, `@motionscript/sdk/v1/component`: number formatting, text defaults, the named shape outlines and the orbit-camera lerps. Formulas and code blocks are packages with a `/v1` path of their own, `@motionscript/math/v1` and `@motionscript/code/v1`. The parts of a [kit](/docs/framework-quickstarts/command-line#parts-from-a-kit) are source in your project, so import them by relative path.
+Import from `@motionscript/sdk/v1`, never from `@motionscript/core`, which is the engine and its host machinery as well as everything here. What a component package needs beyond that, a scene does not, so it sits on a subpath, `@motionscript/sdk/v1/component`: number formatting, text defaults, the named shape outlines and the orbit-camera lerps. Formulas and code blocks are packages with a `/v1` path of their own, `@motionscript/math/v1` and `@motionscript/code/v1`. The parts of a [kit](/docs/kits/overview) are source in your project, so import them by relative path.
 
 ### Why `/v1`
 
