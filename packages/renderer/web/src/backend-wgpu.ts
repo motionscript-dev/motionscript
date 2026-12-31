@@ -1011,7 +1011,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: img.scale3d ?? pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: img.scale3d ?? pw / img.width, rays: img.rays3d, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
                 let faces = this.faces3d.get(img.id);
                 if (!faces) this.faces3d.set(img.id, (faces = new SharedFaces()));
                 report.issues.push(...faces.find(img.scene3d!, (s) => solids?.mesh(s, "", []) ?? null, solids?.playing()));

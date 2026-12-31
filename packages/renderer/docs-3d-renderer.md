@@ -168,22 +168,31 @@ Every scene then goes through the same passes, in linear light until the last.
 ### The world rays go through
 
 `renderer/rays.rs`, `shaders/mesh/trace.wgsl`: one storage buffer, `ray_world`. A tree over each mesh's triangles, built once and kept while the mesh is, and two
-trees over the things, built each frame: one of what is solid, one of what light goes through. A thing says where its mesh lies, what it is drawn as, and its
+trees over the things (`tree.rs`, `Kept`): one of what is solid, one of what light goes through. A thing says where its mesh lies, what it is drawn as, and its
 instance, so that whatever a ray meets is shaded by its own scripts (`mesh/hit.wgsl`), which run its vertex stage again for the three corners.
+
+Only what moved is worked out again:
+
+- **Nothing did**: the trees stay, and nothing is written.
+- **Things did**: the tree's boxes are fitted to where they are now (`refit`), and it is built anew once that makes it 2% dearer for rays than it was when it was built.
+- **A mesh is filled again** with the same triangles elsewhere (`faces`): it takes the place of the one it was, in the same words of the buffer, and its tree is fitted. Built anew at 10% dearer.
+
+So a tree goes by what was drawn before, and what a ray meets must not: a box is tested a hair larger than it is, and of two triangles as near, the one of the
+lower thing and the lower vertex is met, whichever a tree comes to first. A thing's number is its place in the scene, never in a tree.
 
 What only the GPU knows of a thing it writes there itself before any ray is sent (`renderer/stood.rs`, `shaders/stood.wgsl`):
 
 | What | How |
 |---|---|
-| Moved by its heights or a script's `vertex` | `vs_stand` writes where each vertex stands into a picture, a pixel each. From that come its triangles, and the boxes of its own copy of the mesh's tree, row by row from the leaves up, then of both trees over the things |
+| Moved by its heights or a script's `vertex`, posed by a skeleton or morphed | `vs_stand` writes where each vertex stands into a picture, a pixel each. From that come its triangles, and the boxes of its own copy of the mesh's tree, row by row from the leaves up, then of both trees over the things |
 | Cut out by `alphaTest` or a script's `discard` | `vs_cells` draws a square for each triangle, 256 cells a side or fewer where there are many triangles, and a bit for each cell says whether it is there. A ray goes through where it isn't. Copies share their squares, but for up to 64 of a script's own |
-| Its layout, its inside, its worn edges | copied from the buffers the vertex stage reads |
+| Its layout, its inside, its worn edges, its vertices in a pose | copied from the buffers the vertex stage reads |
 
 - **What light goes through** takes no part in the light that bounces. A reflection shows the four nearest in front of what a ray ends at, by the way each blends.
-- **What rays don't know** (`Item::met`): what a program moves on the GPU (`gpu` geometry, skinned and morphed meshes), scattered copies, particles, sprites, points and lines a pixel
+- **What rays don't know** (`Item::met`): what a program moves on the GPU (`gpu` geometry), scattered copies, particles, sprites, points and lines a pixel
   or so wide, and what is drawn with a `subtractive` or `multiply` blend. They are drawn as ever, but are in no reflection and block no light that bounces. A line
   as wide as it says in metres is a ribbon or a tube, which they meet.
-- **A mesh drawn by its clusters** they meet whole. What the picture shows of it is a quarter of a pixel off at most, and a ray starts half a pixel above it. The first frame that sends rays builds the tree over all its triangles: a second or more for 2 million of them.
+- **A mesh drawn by its clusters** they meet whole. What the picture shows of it is a quarter of a pixel off at most, and a ray starts half a pixel above it. The first frame that sends rays builds the tree over all its triangles: a quarter of a second for 2 million of them natively, on several threads, and longer in a browser, on one.
 - **Relief by pixels** is in no triangle, so they meet the flat wall under it, in its colours. A ray sent off such a wall starts from the relief and goes by its normal.
 
 ### Bounced light by rays
@@ -244,6 +253,19 @@ bit however it was reached.
 - **Between roughness 0.35 and 0.5** it gives way to the environment, darkened by what stands near.
 - **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before, but for glass.
 - An RTX 5070 Ti takes 2.9 ms for it at 1440 x 1440, over what the light that bounces takes.
+
+### A preview with fewer rays
+
+`rays` on the surface (`RenderSurface`, core) is the host's and no part of a scene; the encoder writes it into what the scene asks for, so a changed setting
+is a changed scene. An export's surface leaves it at `"full"`.
+
+| | Bounced light | Reflections and glass |
+|---|---|---|
+| `"full"` | as above | four rays a pixel of a smooth surface |
+| `"balanced"` (`Settings::fewer_rays`) | spots twice as wide, so a quarter as many (`LARGE_SPOT`) | the first of the four |
+| `"light"` | the scene is sent as if it asked for no rays, with an issue (`3d:rays`) | the same |
+
+None of them goes by how fast the GPU is or by the frame before. What scripts send with `trace()` stays.
 
 ### Glass by rays
 
@@ -683,13 +705,13 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 40, f how many drawn pixels one of the picture's is wide (v37)
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 41, f how many drawn pixels one of the picture's is wide (v37)
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
             u background, f blur, u n (at most 2) + environment*n (v9)
             u ground, [f its height, NaN under all there is] (v14)
-            u indirect (2: by rays (v40)), [f reach, f ownReach (how much of the renderer's own comes on top: a fifth of the picture's height where the camera looks), f strength, f bounce] (v18)
+            u indirect (2: by rays (v40), 3: by fewer (v41)), [f reach, f ownReach (how much of the renderer's own comes on top: a fifth of the picture's height where the camera looks), f strength, f bounce] (v18)
 environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, f shadow: how much of a studio's own is left (v16), then
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it
@@ -772,7 +794,7 @@ picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag ne
 ```
 
 then, after the ops (and, v5, after the settings' environments: u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
-strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7) | 6 the same by rays (v40))):
+strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7) | 6 the same by rays (v40), 7 by fewer (v41))):
 
 ```
 defs        u count, then per def: u id, geometry      (v3)

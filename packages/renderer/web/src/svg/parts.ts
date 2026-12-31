@@ -45,6 +45,7 @@ export function cloneInto(doc: Doc, node: Node, parent: Node | null, images = ne
         else if (a.scene3d) {
             b = doc.addScene3D(a.scene3d, a.width, a.height, a.links3d);
             b.scale3d = a.scale3d;
+            b.rays3d = a.rays3d;
             // Drawn once, a sample that only moves the lights would leave its own point's shadow.
             if (!a.sample3d?.[7]) b.sample3d = a.sample3d;
             b.motion3d = a.motion3d;

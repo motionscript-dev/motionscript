@@ -1,7 +1,7 @@
 import { Env, Geo, Gpu, Graphics3D, Mask, Mat, Post, Scene3D, Solid, type LightData3D, type Material3D } from "@motionscript/core";
 import { NativeRenderer } from "../index.js";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { adapter, grey, lab, linear, model, most, picture, SIZE, type Rgb } from "./lab.js";
+import { adapter, boards, grey, lab, linear, model, most, picture, SIZE, type Rgb } from "./lab.js";
 
 /** Rays beside what else decides how a thing is drawn, moved or lit. */
 
@@ -145,6 +145,15 @@ describe.skipIf(!adapter)("what a mirror shows of", () => {
         expect(colors.size).toBeGreaterThan(100);
     });
 
+    it("a model that morphs: where the morph has it", async () => {
+        const board = (z: number) => mirror((g) => g.model({ src: "board.glb", position: [0.3, 0, z], parts: { board: matt("#000000", { emission: "#00ff00", faces: "both" }) } }));
+        const [near, far] = [await one.draw(board(1), {}, await boards({ name: "board" })), await one.draw(board(3), {}, await boards({ name: "board" }))];
+        expect(at(far, 0.53, 0.5)[1]).toBeGreaterThan(0.9);
+        expect(most(near, far)).toBeGreaterThan(100);
+        expect(most(await one.draw(board(1), {}, await boards({ name: "board", morph: 2 })), far)).toBeLessThanOrEqual(1);
+        expect(one.issues()).toEqual([]);
+    });
+
     let revision = 0;
     it("a mesh that is filled again each frame: where it is now", async () => {
         const card = (x: number, z = 1) => new Float32Array([-1, -1.5, 0, 1, -1.5, 0, 1, 1.5, 0, -1, 1.5, 0].map((v, i) => v + (i % 3 === 0 ? x : i % 3 === 2 ? z : 0)));
@@ -154,6 +163,38 @@ describe.skipIf(!adapter)("what a mirror shows of", () => {
             expect(at(px, 0.5 + x * 0.17, 0.5)[1], `${x}`).toBeGreaterThan(0.9);
             expect(at(px, 0.5 - x * 0.17, 0.5)[1] > 0.5, `${x}`).toBe(x === 0);
         }
+    });
+});
+
+describe.skipIf(!adapter)("what moves", () => {
+    const side = 24;
+    const index = Uint32Array.from(Array.from({ length: side * side }, (_, i) => { const v = i + Math.floor(i / side), below = v + side + 1; return [v, below, v + 1, v + 1, below, below + 1]; }).flat());
+    let revision = 0;
+    /** Waves over a sheet that is turned, and stretched more and more. */
+    const sheet = (t: number) => Geo.buffer({ index, revision: ++revision, position: Float32Array.from(Array.from({ length: (side + 1) ** 2 }, (_, i): Rgb => {
+        const [x, z] = [(i % (side + 1)) / side - 0.5, Math.floor(i / (side + 1)) / side - 0.5];
+        return [x * 2 * (1 + t), 0.8 + 0.3 * Math.sin(x * 9 + t * 5) * Math.cos(z * 7), z * 2 - 0.4];
+    }).flat()) });
+    const swarm = (t: number) => Float32Array.from(Array.from({ length: 300 }, (_, k): Rgb => [Math.cos(k * 2.4 + t * 3) * Math.sqrt(k / 30), 0.2 + Math.abs(Math.sin(k + t * 4)) * 1.6, Math.sin(k * 2.4 + t * 3) * Math.sqrt(k / 60)]).flat());
+    const kinds: Record<string, (g: Graphics3D, t: number) => Graphics3D> = {
+        "a mesh": (g, t) => g.mesh(sheet(t), { material: Mat.lit({ fill: "#3060c0", roughness: 0.5, faces: "both" }) }),
+        "many copies": (g, t) => g.instances(Solid.box({ width: 0.12, height: 0.12, depth: 0.12 }), { instances: { positions: swarm(t) }, material: matt("#c06030") } as never),
+        // Two walls in one place, so that a ray meets both as near.
+        "things in one place": (g, t) => g.box({ width: 1, height: 1, depth: 1, position: [t, 0.6, 0], material: glow("#ff0000") }).box({ width: 1, height: 1, depth: 1, position: [t, 0.6, 0], material: glow("#0000ff") })
+            .instances(Solid.box({ width: 0.12, height: 0.12, depth: 0.12 }), { instances: { positions: swarm(t).slice(0, 60) }, material: matt("#c06030") } as never),
+    };
+    // Its tree is the one of another frame there, fitted to where it is now.
+    it.each(Object.entries(kinds))("is met where it is, whatever was drawn before: %s", { timeout: 60_000 }, async (_, draw) => {
+        const scene = (t: number) => room((g) => draw(g, t));
+        const played = lab(192);
+        for (const t of [0, 0.05, 0.1, 0.9, 0.15]) await played.draw(scene(t));
+        for (const t of [0.2, 0.7]) {
+            const alone = lab(192);
+            expect(most(await played.draw(scene(t)), await alone.draw(scene(t))), `${t}`).toBe(0);
+            alone.free();
+        }
+        expect(played.issues()).toEqual([]);
+        played.free();
     });
 });
 
