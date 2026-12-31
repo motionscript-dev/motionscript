@@ -780,12 +780,13 @@ fn type_name(module: &naga::Module, ty: naga::Handle<naga::Type>) -> String {
 const AUTHORS: &str = "// ── the author's code ──\n";
 
 /// What takes an author's code to run it.
-const RUN: [&str; 8] = ["ms_vs_main", "ms_fs_main", "ms_own_here", "ms_own_respond", "ms_own_bounce", "ms_own_lighting", "ms_own_light", "ms_own_shadow"];
+const RUN: [&str; 10] = ["ms_vs_main", "ms_fs_main", "ms_vs_full", "ms_fs_post", "ms_own_here", "ms_own_respond", "ms_own_bounce", "ms_own_lighting", "ms_own_light", "ms_own_shadow"];
 
 /// `wgsl` as far as naga or a browser has to read it to say what is wrong with the author's code. A surface's is a module of 160 KB, which
-/// takes either 30 ms, and its pipelines have their own.
+/// takes either 30 ms, and its pipelines have their own. A browser refuses the whole one, too: with its switches open, a toon edge's
+/// `fwidth` hangs on which light it is.
 fn checkable(wgsl: &str) -> std::borrow::Cow<'_, str> {
-    if !wgsl.contains("fn ms_fs_main(") || wgsl.contains("fn ms_fs_post(") {
+    if !wgsl.contains("fn ms_fs_main(") {
         return wgsl.into();
     }
     let off = three::mesh_switched_off(wgsl);
@@ -858,9 +859,23 @@ fn fill(in: FillIn) -> vec4f {
             let said = compile(three::KIND_SURFACE, &format!("{source}\n{wrong}")).unwrap_err();
             assert_eq!(said[0].line, line, "{said:?}");
         }
-        for flat in [compile(KIND_FILL, "fn fill(in: FillIn) -> vec4f { return vec4f(1.0); }"), compile(three::KIND_POST, "fn post(in: PostIn) -> vec4f { return in.color; }")] {
-            let whole = flat.unwrap().wgsl;
-            assert_eq!(checkable(&whole), whole);
+        let flat = compile(KIND_FILL, "fn fill(in: FillIn) -> vec4f { return vec4f(1.0); }").unwrap().wgsl;
+        assert_eq!(checkable(&flat), flat);
+    }
+
+    #[test]
+    fn what_a_browser_checks_has_no_switch_left_open() {
+        let sources = [
+            (three::KIND_POST, "fn post(in: PostIn) -> vec4f { return in.color * in.shadow + vec4f(light_at(in.normal), 0.0); }"),
+            (three::KIND_AIR, "fn medium(in: VolumeIn) -> Medium { return new_medium(in); }"),
+            (three::KIND_VOLUME, "fn medium(in: VolumeIn) -> Medium { return new_medium(in); }"),
+            (three::KIND_LIGHTING, "fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { return s.color * light_here(0u).color; }"),
+        ];
+        for (kind, source) in sources {
+            let whole = compile(kind, source).unwrap().wgsl;
+            let left = checkable(&whole);
+            assert!(left.contains(source) && left.len() < whole.len(), "{kind}");
+            assert!(!left.contains("override ") && !left.contains("fwidth("), "{kind}: {:?}", left.lines().find(|l| l.contains("override ") || l.contains("fwidth(")));
         }
     }
 

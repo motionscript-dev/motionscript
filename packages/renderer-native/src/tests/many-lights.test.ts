@@ -1,6 +1,6 @@
 import { Fog, Gpu, Graphics3D, Lighting, Mat, Post, Scene3D, Solid, Tone, type LightData3D, type Material3D, type VolumeMaterial3D } from "@motionscript/core";
 import { afterAll, describe, expect, it } from "vitest";
-import { adapter, lab, linear, most, SIZE, type Rgb } from "./lab.js";
+import { adapter, lab, linear, most, picture, SIZE, type Rgb } from "./lab.js";
 
 /** More than sixteen lights: those past them light from a grid over the scene, as they would among the first. */
 
@@ -16,6 +16,7 @@ const lamps = (count: number, more: Partial<LightData3D> = {}, first = 0): Light
 /** So many lamps that light nothing that is seen, for the others to be past the sixteenth. */
 const idle = (count = 17): LightData3D[] => Array.from({ length: count }, (_, i) => ({ type: "lamp", position: [900 + i, 0, 0], distance: 1, shadow: false }));
 
+const CHECKS = picture(8, (x, y) => ((x + y) % 2 ? [255, 255, 255] : [90, 90, 90]));
 const LIT: Material3D = Mat.lit({ fill: "#c0a080", roughness: 0.35 });
 const MATERIALS: Record<string, Material3D | VolumeMaterial3D> = {
     lit: LIT,
@@ -24,6 +25,8 @@ const MATERIALS: Record<string, Material3D | VolumeMaterial3D> = {
     wax: Mat.lit({ fill: "#c0a080", roughness: 1, subsurface: { radius: 0.05 } }),
     respond: Mat.lit({ fill: "#c0a080", lighting: Lighting.shader("fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f { return s.color * l.color * max(dot(s.normal, l.direction), 0.0); }") }),
     lighting: Mat.lit({ fill: "#c0a080", lighting: Lighting.shader("fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { var c = around; for (var i = 0u; i < light_count(); i++) { let l = light_here(i); c += s.color * l.color * max(dot(s.normal, l.direction), 0.0); } return c; }") }),
+    "respond, with a picture": Mat.lit({ fill: "#c0a080", lighting: Lighting.shader("fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f { return s.color * l.color * sample_ink(in.uv * 3.0).rgb * max(dot(s.normal, l.direction), 0.0); }", { textures: { ink: CHECKS } }) }),
+    "lighting, with a picture": Mat.lit({ fill: "#c0a080", lighting: Lighting.shader("fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { var c = around; for (var i = 0u; i < light_count(); i++) { let l = light_here(i); c += s.color * l.color * sample_ink(in.uv * 3.0).rgb * max(dot(s.normal, l.direction), 0.0); } return c; }", { textures: { ink: CHECKS } }) }),
     surface: Mat.shader("fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = light_at(in.world) * 0.2; return s; }"),
     shade: Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(light_at(in.world) * 0.2, 1.0); }"),
     volume: Mat.volume("fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = 0.8; return m; }", { steps: 24 }),
