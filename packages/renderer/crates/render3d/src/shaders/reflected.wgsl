@@ -219,12 +219,13 @@ fn go_through(id: vec2<u32>, first: bool) {
     if (goes) {
         met = meet_in(bitcast<u32>(ray_world[0].z), start, way, most, RAY_NOTHING);
     }
+    // Also of one that met nothing: beside an edge it says how what the next one met changes (`hit_here`).
+    hits[at + 1u] = vec4<u32>(bitcast<vec3<u32>>(start), sent.w);
     if (met.copy == RAY_NOTHING) {
         hits[at] = vec4<u32>(0u, 0u, RAY_NOTHING, RAY_NOTHING);
         return;
     }
     hits[at] = vec4<u32>(bitcast<u32>(met.t), met.triangle, met.copy, ray_drawn(met.copy).x);
-    hits[at + 1u] = vec4<u32>(bitcast<vec3<u32>>(start), sent.w);
     if (atomicOr(&of_square, 1u) == 0u) {
         let n = atomicAdd(&later[3], 1u);
         atomicStore(&later[4u + n], (id.x >> 3u) | ((id.y >> 3u) << 16u));

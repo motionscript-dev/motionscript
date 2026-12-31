@@ -1226,6 +1226,9 @@ fn show_far(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_i
     }
     let own = far_at(id.xy);
     if (!own.ok) {
+        // What light went through on its way to the sky stands in the open (`sky_seen`).
+        textureStore(far_bounce, id.xy, vec4<f32>(0.0, 0.0, 0.0, 1.0));
+        textureStore(far_sky, id.xy, vec4<f32>(0.0));
         return;
     }
     var out = lit_at(own.copy, own.p, own.s.face, own.s.round, own.away);

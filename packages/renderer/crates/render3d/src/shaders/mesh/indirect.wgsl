@@ -99,7 +99,11 @@ fn sky_traced() -> bool {
 // That light, as a white matt surface sends it back, where `find_wide` was told: over how much of the environment it sees, which
 // it is multiplied by again. `whole`: that of the whole sky.
 fn sky_seen(visibility: f32, whole: vec3<f32>) -> vec3<f32> {
-    let found = textureSampleLevel(wide_tex, lin_sampler, wide_at, 1, 0.0).rgb / max(visibility, 1e-3);
+    let sky = textureSampleLevel(wide_tex, lin_sampler, wide_at, 1, 0.0);
+    if (HIT && sky.a == 0.0) {
+        return whole;
+    }
+    let found = sky.rgb / max(visibility, 1e-3);
     if (!has(F_INDIRECT)) {
         var own = whole;
         if (frame.rays.w > 0.0) {
