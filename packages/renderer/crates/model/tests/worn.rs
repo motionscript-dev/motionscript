@@ -163,3 +163,31 @@ fn what_cannot_be_done_is_told() {
     assert!(told(&worn(open, "", CHIPS)).contains("needs a solid"));
     assert!(told(&worn(STEPS, "", "").replace(r#""of":"steps","#, r#""of":"stepz","#)).contains("did you mean `steps`"));
 }
+
+#[test]
+fn a_crack_does_not_make_the_rest_coarser() {
+    let block = r#""steps":{"op":"box","width":1.3,"height":1,"depth":1.3}"#;
+    let made = |edits: &str| build(&worn(block, "", edits)).unwrap_or_else(|e| panic!("{e:?}"));
+    let smooth = r#"{"op":"smooth","amount":0.06,"mask":{"type":"edges","width":0.12}}"#;
+    let crack = r#"{"op":"crease","points":[[-0.2,0.2,0.65],[0,0.05,0.65],[0.1,-0.15,0.65]],"radius":0.02,"depth":0.03}"#;
+    let (without, with) = (made(smooth), made(&format!("{smooth},{crack}")));
+    assert!(without.notes.is_empty() && with.notes.is_empty(), "{:?} {:?}", without.notes, with.notes);
+    assert!(with.mesh.indices.len() > without.mesh.indices.len());
+}
+
+/// What a mask lets grow is covered by what the same mask paints.
+#[test]
+fn edits_on_top_agree_on_where_that_is() {
+    let b = made(r#""detail":0.04,"#, r#"{"op":"inflate","amount":0.12,"mask":{"type":"top"}},{"op":"paint","part":"snow","mask":{"type":"top"}}"#);
+    let snow = b.mesh.parts.iter().position(|p| p == "snow").unwrap() as u32;
+    let (mut raised, mut bare) = (0, 0);
+    let parts = b.mesh.groups.iter().flat_map(|g| std::iter::repeat_n(g.part, g.count as usize / 3));
+    for (t, part) in tris(&b.mesh).iter().zip(parts) {
+        // Well above the top of the upper block.
+        if t.iter().all(|p| p[1] > 1.1 + 0.08) {
+            raised += 1;
+            bare += (part != snow) as u32;
+        }
+    }
+    assert!(raised > 100 && bare * 50 < raised, "{bare} of {raised}");
+}

@@ -225,6 +225,9 @@ struct Search<'a> {
 
 /// What one costs that takes about a second, which is for how fine one gets by itself.
 pub const USUAL: u64 = 900_000_000;
+/// So many times that for one that starts from a solid, where every point asks for the nearest triangle: some seconds on
+/// one thread. It takes no more of what a model may take.
+const PATIENCE: u64 = 4;
 
 /// More blocks than this are not made for the sake of narrow seams.
 const SEAMED: usize = 4000;
@@ -302,7 +305,7 @@ impl Search<'_> {
             return Ok(());
         }
         if self.cost > self.most {
-            return Err(format!("it takes too much work with triangles as long as {}{}; make `detail` larger, or work on fewer places at once", self.grid.cell, costliest(self.said, &self.costs)));
+            return Err(self.too_slow());
         }
         let level = (0..=FINEST).find(|l| wide(*l) == wide_);
         if let Some(level) = level
@@ -315,6 +318,10 @@ impl Search<'_> {
             return Ok(());
         }
         self.settled(lo, wide_, level, list)
+    }
+
+    fn too_slow(&self) -> String {
+        format!("it takes too much work with triangles as long as {}{}; make `detail` larger, or work on fewer places at once", self.grid.cell, costliest(self.said, &self.costs))
     }
 
     fn too_many(&self) -> String {
@@ -345,6 +352,9 @@ impl Search<'_> {
                 let found = &self.seen.1[*self.seen.0.get(&key(&l)).unwrap() as usize];
                 l.list.live.retain(|l| found.iter().all(|(act, found)| *found || *act != l.act));
                 self.settled(l.lo, wide(l.level), Some(l.level), l.list)?;
+                if self.cost > self.most {
+                    return Err(self.too_slow());
+                }
             }
         }
         Ok(())
@@ -569,8 +579,9 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, (usual, most):
         return Ok(Made { mesh: Corners::default(), parts, notes, short: false, most: String::new() });
     }
     let grid = Grid { cell };
-    let most = most.min(steps(limits));
-    let usual = usual.min(most);
+    let patience = if acts.iter().any(|a| matches!(&a.what, What::Form { shape, .. } if matches!(shape.form, super::form::Form::Mesh(_)))) { PATIENCE } else { 1 };
+    let most = most.min(steps(limits)) * patience;
+    let usual = usual.saturating_mul(patience).min(most);
     let laid: Vec<u64> = said.iter().map(|s| s.1).collect();
     let mut search = Search { acts: &acts, said: &said, grid, leaves: Vec::new(), cost, steps: 0, costs: laid.clone(), most: usual, room: limits.room, seams: 2, open: Vec::new(), seen: Default::default() };
     kept.grids.resize_with(kept.threads.max(1), Default::default);
@@ -591,7 +602,7 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, (usual, most):
         let made = search.cube(None, first.map(|v| v as i32 * root), blocks * root).and_then(|_| search.look(&mut kept.grids));
         if search.seams == 0 || made.is_ok() && search.leaves.len() <= SEAMED {
             // What came to nothing took its time too.
-            limits.work = limits.work.saturating_sub(if made.is_err() { search.steps * STEP / 6 } else { 0 });
+            limits.work = limits.work.saturating_sub(if made.is_err() { search.steps * STEP / 6 / patience } else { 0 });
             made?;
             break;
         }
@@ -605,7 +616,7 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, (usual, most):
     }
     let Search { leaves, cost, costs, .. } = search;
     let who = costliest(&said, &costs);
-    limits.work = limits.work.saturating_sub(cost * STEP / 6);
+    limits.work = limits.work.saturating_sub(cost * STEP / 6 / patience);
     limits.room = limits.room.saturating_sub(leaves.len() * ROOM);
     let mut at: FastMap<(u8, I3), u32> = FastMap::with_room(leaves.len());
     let mut inner: FastMap<(u8, I3), ()> = FastMap::default();

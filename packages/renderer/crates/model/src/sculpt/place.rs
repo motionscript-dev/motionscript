@@ -92,7 +92,7 @@ impl Laying {
 }
 
 pub fn place(s: &Sculpt, start: &Start, cell: f64, laying: &mut Laying, kept: &mut Kept) -> Result<Placed, String> {
-    let mut p = Placer { finest: if start.pieces.is_empty() { FINEST } else { FINEST_ON_SOLIDS }, kept, parts: if start.parts.is_empty() { vec![None] } else { start.parts.clone() }, notes: Vec::new(), told: [0; 6], coarse: Vec::new(), thin: Vec::new(), asked: Vec::new(), lumps: Vec::new(), said: Vec::new(), now: 0, under: None, arounds: Vec::new(), cost: laying.cost(), next: 0, laying, cell };
+    let mut p = Placer { finest: if start.pieces.is_empty() { FINEST } else { FINEST_ON_SOLIDS }, kept, parts: if start.parts.is_empty() { vec![None] } else { start.parts.clone() }, notes: Vec::new(), told: [0; 6], coarse: Vec::new(), thin: Vec::new(), asked: Vec::new(), lumps: Vec::new(), said: Vec::new(), now: 0, under: None, arounds: Vec::new(), raised: 0.0, cost: laying.cost(), next: 0, laying, cell };
     let (acts, bounds) = p.list(&s.edits, s.symmetry, start)?;
     let Placer { finest, parts, notes, told, coarse, thin, lumps, asked, cost, said, laying, .. } = p;
     let mut notes: Vec<String> = notes
@@ -179,6 +179,8 @@ struct Placer<'a> {
     /// What the edit at hand is laid on, if it names that.
     under: Option<Rc<Base>>,
     arounds: Vec<Arc<Around>>,
+    /// How far anything was raised where it looks up.
+    raised: f64,
     /// How many places it has asked for.
     next: usize,
     cost: u64,
@@ -887,8 +889,12 @@ impl Placer<'_> {
             On::All => Mask { on, around: None, low: -0.24, soft: 0.48, noise: noise(0.25) },
             _ => {
                 let up = on == On::Top;
-                // What is laid on top grows past where it was looked for, so it is looked for as far off.
-                let width = m.width.unwrap_or(if up { usual.max(moved / 1.5) } else { usual });
+                // What is laid on top grows past where it was looked for, so it is looked for as far off, and by the edits
+                // after it too, or they would find other places.
+                if up {
+                    self.raised = self.raised.max(moved);
+                }
+                let width = m.width.unwrap_or(if up { usual.max(self.raised / 1.5) } else { usual });
                 *level = (*level).max(self.work(e, &Spot { at: None, soft: 1.0, masks: Vec::new() }, if up { 2.0 * width } else { width }));
                 let (spread, soft) = match on {
                     On::Edges => (0.4, 1.0),
