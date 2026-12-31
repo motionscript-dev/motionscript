@@ -141,7 +141,7 @@ impl Renderer3D {
         let over = passes::end(shows, from.marks.is_some(), self.format);
         let own = toned.and_then(|(shader, program)| {
             let none = Uses::default();
-            let (buf, at, uses) = self.full_uniforms(program, shader, &none, bytemuck::cast_slice(&[frame.viewport[0], frame.viewport[1], shader.time, frame.pixel[1]]));
+            let (buf, at, uses) = self.full_uniforms(program, shader, &none, bytemuck::cast_slice(&[frame.viewport[0], frame.viewport[1], shader.time, frame.pixel[2]]));
             let given = self.user_group(program, &uses, &buf, 16, &self.no_order)?;
             Some((self.user_pipe(program, Stage::End(over))?, (given, at)))
         });

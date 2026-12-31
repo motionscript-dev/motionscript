@@ -121,9 +121,10 @@ Every scene then goes through the same passes, in linear light until the last.
   drawn larger and averaged down averages its 3D as light too
   (`docs-export.md`, Supersampling).
 - **A pixel in a script** is one of the picture's, however large it is drawn: `in.pixel` and `viewport()` are the drawn ones over
-  `frame.pixel.x`, which the host's stream says and by which it has multiplied a line's `weight`. What the renderer itself looks up or
+  `frame.pixel.xy`, which the host's stream says and by which it has multiplied a line's `weight`. What the renderer itself looks up or
   shifts by a pixel (shadows, noise, the wide view) goes by the drawn one. In a grid of its own size (`Gpu.scene`) one is the
-  picture's as large as it lies there, so dots and patterns cover the same share of it.
+  picture's as large as it lies there, across and up by themselves (`aside.rs`), so dots and patterns cover the same share of it, and
+  are round again when a grid of another shape is laid over the picture.
 - **Colours that are already display colours** (`toneMapped: false`, normal and
   depth materials, fog, whose colour is matched to the page behind) skip the
   curve, with or without effects. Present needs to know how much of a pixel

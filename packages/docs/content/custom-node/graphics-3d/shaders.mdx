@@ -252,7 +252,7 @@ A program is a value like any other descriptor. The renderer knows it by everyth
 
 ### The scene in a grid
 
-`Gpu.scene` draws objects of the scene into a grid, from the scene's camera. The same `uv` is the same place in the grid and in the picture, whatever the grid's size. A light that spills out from behind one object:
+`Gpu.scene` draws objects of the scene into a grid, from the scene's camera. The same `uv` is the same place in the grid and in the picture, whatever the grid's size and shape, and `in.pixel` counts the picture's pixels there too: dots and patterns are as large and as round as in the picture once the grid is laid over it. A light that spills out from behind one object:
 
 ```ts
 const GLOW = `

@@ -160,9 +160,9 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.clip = frame.proj * mv;
     if (has(F_POINTS)) {
         // points.glsl: a gl_PointSize square, attenuated by scale / -z, or in the picture's pixels.
-        var size = draw.pbr.w * frame.pixel.x;
+        var size = draw.pbr.w * frame.pixel.xy;
         if (has(F_SIZE_ATTENUATION) && frame.camera.w < 0.5) {
-            size = draw.pbr.w * (frame.viewport.y * 0.5) / -mv.z;
+            size *= frame.viewport.y * 0.5 * frame.pixel.w / -mv.z;
         }
         out.clip = vec4<f32>(out.clip.xy + v.uv * size * 2.0 * frame.viewport.zw * frame.wide.zw * out.clip.w, out.clip.zw);
     }
