@@ -773,13 +773,17 @@ fn type_name(module: &naga::Module, ty: naga::Handle<naga::Type>) -> String {
 /// What of a module is before the author's code (`user-shaders.ts` looks for it too).
 const AUTHORS: &str = "// ── the author's code ──\n";
 
+/// What takes an author's code to run it.
+const RUN: [&str; 8] = ["ms_vs_main", "ms_fs_main", "ms_own_here", "ms_own_respond", "ms_own_bounce", "ms_own_lighting", "ms_own_light", "ms_own_shadow"];
+
 /// `wgsl` as far as naga or a browser has to read it to say what is wrong with the author's code. A surface's is a module of 160 KB, which
 /// takes either 30 ms, and its pipelines have their own.
 fn checkable(wgsl: &str) -> std::borrow::Cow<'_, str> {
     if !wgsl.contains("fn ms_fs_main(") || wgsl.contains("fn ms_fs_post(") {
         return wgsl.into();
     }
-    ms_render3d::trimmed::checkable(wgsl, AUTHORS, &["ms_vs_main", "ms_fs_main", "ms_own_here", "ms_own_respond", "ms_own_bounce", "ms_own_lighting", "ms_own_light", "ms_own_shadow"]).into()
+    let off = three::mesh_switched_off(wgsl);
+    ms_render3d::trimmed::checkable(off.as_deref().unwrap_or(wgsl), AUTHORS, &RUN).into()
 }
 
 /// A compile result as the JSON `validate_shader` returns.
@@ -838,6 +842,7 @@ fn fill(in: FillIn) -> vec4f {
         let source = "fn mine(p: vec3f) -> f32 {\n    return fbm(p.xz);\n}\nfn unused() -> f32 { return 1.0; }\nfn surface(in: SurfaceIn) -> Surface {\n    var s = new_surface(in);\n    s.color = vec3f(mine(in.world));\n    return s;\n}\nfn vertex(in: VertexIn) -> Vertex { return new_vertex(in); }";
         let whole = compile(three::KIND_SURFACE, source).unwrap().wgsl;
         let left = checkable(&whole);
+        assert_eq!(left, ms_render3d::trimmed::checkable(&whole, AUTHORS, &RUN));
         assert!(left.len() * 3 < whole.len(), "{} of {}", left.len(), whole.len());
         assert_eq!(left.split_once(AUTHORS).unwrap().1, whole.split_once(AUTHORS).unwrap().1);
         let module = naga::front::wgsl::parse_str(&left).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&left)));

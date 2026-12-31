@@ -52,18 +52,23 @@ const PLACES: u32 = 16;
 /// to run it, what it calls or names anew, and all else it is given that isn't a function. Its switches are all off.
 pub fn checkable(wgsl: &str, mark: &str, entries: &[&str]) -> String {
     let Some(own) = wgsl.find(mark) else { return wgsl.into() };
-    let told: Vec<(&str, bool)> = wgsl[..own].lines().filter_map(|l| Some((l.strip_prefix("override ")?.split_once(": bool;")?.0, false))).collect();
-    let mut left = settled(&wgsl[..own], &told);
+    let mut left = switched_off(&wgsl[..own]);
     let own_from = left.len();
     left.push_str(&wgsl[own..]);
     let tokens = Tokens::of(&left);
     let given = |name: &str, range: &Range<usize>| !name.starts_with("ms_") && !tokens.all[range.clone()].iter().any(|t| t.0 == Token::Word("fn"));
     let mut all: Vec<&str> = entries.to_vec();
     all.extend(tokens.declared().into_iter().filter(|(name, range)| tokens.all[range.start].1.start >= own_from || given(name, range)).map(|d| d.0));
-    let mut out = reached(&left, &all, own_from);
+    let mut out = reached_in(&tokens, &all, own_from);
     out.push('\n');
     out.push_str(&wgsl[own..]);
     out
+}
+
+/// `wgsl` with all its switches off, and without what they close.
+pub fn switched_off(wgsl: &str) -> String {
+    let told: Vec<(&str, bool)> = wgsl.lines().filter_map(|l| Some((l.strip_prefix("override ")?.split_once(": bool;")?.0, false))).collect();
+    if told.is_empty() { wgsl.into() } else { settled(wgsl, &told) }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -338,7 +343,10 @@ fn settled(wgsl: &str, told: &[(&str, bool)]) -> String {
 
 /// `wgsl` up to `end`, without what none of `entries` reaches.
 fn reached(wgsl: &str, entries: &[&str], end: usize) -> String {
-    let tokens = Tokens::of(wgsl);
+    reached_in(&Tokens::of(wgsl), entries, end)
+}
+
+fn reached_in(tokens: &Tokens, entries: &[&str], end: usize) -> String {
     let named = tokens.declared();
     let by_name: HashMap<&str, &Range<usize>> = named.iter().map(|(name, range)| (*name, range)).collect();
     let mut live: HashSet<&str> = HashSet::new();

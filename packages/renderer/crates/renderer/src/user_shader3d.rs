@@ -6,6 +6,8 @@
 use crate::user_shader::{declared_names, declares, mentions, prefixed};
 use ms_render3d::hooks::{self, Fragment};
 use ms_render3d::parts::{OWN, handed};
+use ms_render3d::trimmed::switched_off;
+use std::sync::OnceLock;
 pub use ms_render3d::programs::*;
 
 const API: &str = include_str!("shaders/surface_api.part.txt");
@@ -570,6 +572,29 @@ pub struct Assembly {
     pub uses: u32,
 }
 
+/// The renderer's own text around an author's, which is a quarter of a megabyte to rename and the same for every program: made once.
+static MESH: [OnceLock<String>; 3] = [const { OnceLock::new() }; 3];
+static MESH_OFF: [OnceLock<String>; 3] = [const { OnceLock::new() }; 3];
+static BARE: OnceLock<String> = OnceLock::new();
+static TONED: OnceLock<String> = OnceLock::new();
+
+fn once(kept: &'static OnceLock<String>, make: impl FnOnce() -> String) -> &'static str {
+    kept.get_or_init(make)
+}
+
+fn mesh(fragment: Fragment) -> &'static str {
+    once(&MESH[fragment as usize], || prefixed(&hooks::hooked(fragment), &hooks::HOOK_NAMES))
+}
+
+/// `wgsl` with the switches of the renderer's part off, where that is in it as it is.
+pub fn mesh_switched_off(wgsl: &str) -> Option<String> {
+    MESH.iter().zip(&MESH_OFF).find_map(|(mesh, off)| {
+        let mesh = mesh.get()?;
+        let (before, after) = wgsl.split_once(mesh.as_str())?;
+        Some([before, once(off, || switched_off(mesh)), after].concat())
+    })
+}
+
 /// The header of `kind` for `source`, with its inputs declared.
 pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, String> {
     let has = |name: &str| declares(source, "fn", name);
@@ -619,7 +644,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             out.push_str(&called(&SPACES, source));
             out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
             inputs(3, 2, &mut out)?;
-            out.push_str(&prefixed(&hooks::hooked(fragment), &hooks::HOOK_NAMES));
+            out.push_str(mesh(fragment));
             out.push_str(INSTANCES);
             out.push_str(&surface_in(source, "ms_engine.time"));
             out.push_str(&SURFACE_BRIDGE.replace("MS_VERTEX", if has("vertex") { "vertex" } else { "new_vertex" }));
@@ -652,7 +677,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             steps.iter().for_each(|s| flag(true, s.1));
             let own = steps.iter().fold(0, |all, s| all | s.1);
             out.push_str(API);
-            out.push_str(&handed(&prefixed(&hooks::hooked(Fragment::Ours), &hooks::HOOK_NAMES), &[(own, "")]));
+            out.push_str(&handed(mesh(Fragment::Ours), &[(own, "")]));
             out.push_str(INSTANCES);
             out.push_str(OWN);
             out.push_str(&called(&SPACES, source));
@@ -675,7 +700,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             steps.iter().for_each(|s| flag(true, s.1));
             let own = steps.iter().fold(0, |all, s| all | s.1);
             out.push_str(API);
-            out.push_str(&handed(&prefixed(&hooks::hooked(Fragment::Ours), &hooks::HOOK_NAMES), &[(own, "")]));
+            out.push_str(&handed(mesh(Fragment::Ours), &[(own, "")]));
             out.push_str(INSTANCES);
             out.push_str(OWN);
             out.push_str(&given(kind));
@@ -690,7 +715,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             }
             flag(true, MASKS);
             out.push_str(API);
-            out.push_str(&handed(&prefixed(&hooks::hooked(Fragment::Ours), &hooks::HOOK_NAMES), &[(MASKS, "")]));
+            out.push_str(&handed(mesh(Fragment::Ours), &[(MASKS, "")]));
             out.push_str(INSTANCES);
             out.push_str(OWN);
             out.push_str(&called(&SPACES, source));
@@ -708,7 +733,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             out.push_str(API);
             out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
             inputs(3, 2, &mut out)?;
-            out.push_str(&prefixed(&hooks::without_maps(), &[]));
+            out.push_str(once(&BARE, || prefixed(&hooks::without_maps(), &[])));
             out.push_str(FULLSCREEN);
             if kind == KIND_POST {
                 out.push_str(POST_BRIDGE);
@@ -721,7 +746,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             need("tone", "(in: ToneIn) -> vec3f", "a tone curve")?;
             out.push_str("@group(1) @binding(0) var<uniform> u: Params;\n");
             inputs(1, 2, &mut out)?;
-            out.push_str(&prefixed(&hooks::toned(), &["user_tone"]));
+            out.push_str(once(&TONED, || prefixed(&hooks::toned(), &["user_tone"])));
             out.push_str(TONE_BRIDGE);
         }
         KIND_SKY => {
