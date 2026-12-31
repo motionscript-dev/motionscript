@@ -17,6 +17,7 @@ mod dfg;
 mod gather;
 pub mod geometry;
 pub mod hooks;
+pub mod lines;
 mod material;
 pub mod parts;
 mod passes;

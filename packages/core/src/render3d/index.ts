@@ -2,9 +2,12 @@
 
 export { Graphics3D } from "./graphics3d";
 export type {
-    Graphics3DOp, LineMode3D, LineStroke3D, ModelAnimation3D,
+    Graphics3DOp, LineMode3D, ModelAnimation3D,
     MaterialParts3D, MaterialBesideFill3D, MaterialPartsInput3D, MaterialShorthand3D, MeshShorthand3D, PointsShorthand3D,
 } from "./graphics3d";
+export type { FlatInstances3D, Instances3DInput } from "./copies";
+/** @internal */ export { isFlat3D, placesOf3D } from "./copies";
+export type { LineShape3D, LineStroke3D, WeightUnit3D } from "./line-stroke";
 /** @internal */ export { DRAWABLE_KINDS, resolveMaterialShorthand3D } from "./graphics3d";
 
 export { Scene3D } from "./scene3d";

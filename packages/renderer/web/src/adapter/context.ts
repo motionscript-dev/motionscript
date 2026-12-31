@@ -207,6 +207,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     override readonly readsSpaceRects = true;
     override readonly drawsVisibleOnly = true;
     override pixelRatio = 1;
+    /** What is behind all a frame draws. */
+    frameBackground: "black" | "transparent" = "black";
     doc!: Doc;
     /** What scenes asked for that the adapter doesn't draw yet (by kind, and the nodes it was on). */
     readonly missing = new MissingKinds(() => this.currentNodeStack[this.currentNodeStack.length - 1]);
@@ -402,7 +404,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     }
 
     protected clearColor(): [number, number, number, number] {
-        return [0, 0, 0, 1];
+        return this.frameBackground === "transparent" ? [0, 0, 0, 0] : [0, 0, 0, 1];
     }
 
     /** The group the scene draws into under the root (a host's frame clip). */

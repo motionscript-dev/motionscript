@@ -9,6 +9,7 @@ import {
 } from '@/render3d/vector3';
 import { isDataTexture3D, isSurfaceTexture3D, resolveSurfaceSource, texture3DSource } from '@/render3d/texture';
 import { Rect } from "@/components/builtins/geometry/geometry";
+import type { LineStroke3D } from '@/render3d/line-stroke';
 import { declare3DResources } from '@/render3d/tracking';
 import type { AssetScope } from '@/assets/scope';
 
@@ -148,6 +149,7 @@ describe('Graphics3D', () => {
             geometry: { type: 'buffer', position: new Float32Array([0, 0, 0, 1, 2, 3]) },
             material: { type: 'lineBasic', color: 'white' },
             mode: 'strip',
+            shape: { weight: 1, weightUnit: 'px', dash: [], dashOffset: 0, cap: 'butt', startCap: 'butt', endCap: 'butt', join: 'miter', miterLimit: 4 },
             transform: undefined,
         });
     });
@@ -200,6 +202,18 @@ describe('Graphics3D', () => {
         const placements = [{ position: [0, 0, 0] }, { position: [1, 0, 0] }] as const;
         const g3 = new Graphics3D().instances(Solid.box(), { instances: placements, material: Mat.lit() });
         expect(g3.ops()[0]).toMatchObject({ kind: 'instances', instances: placements });
+    });
+
+    it('instances() takes its places as flat arrays, and says what is wrong with them', () => {
+        const flat = (instances: unknown) => () => new Graphics3D().instances(Solid.box(), { instances, material: Mat.lit() } as never);
+        const positions = [0, 0, 0, 1, 2, 3];
+        expect(flat({ positions, rotations: new Float32Array(6), scales: [1, 2] })().ops()[0]).toMatchObject({ kind: 'instances', instances: { positions } });
+        expect(flat({ positions, scales: positions })).not.toThrow();
+        expect(flat({ positions: [0, 0] })).toThrow("three numbers a copy, and 2 don't come out in threes");
+        expect(flat({ positions, rotations: [0, 90] })).toThrow('6 for these 2, not 2');
+        expect(flat({ positions, scales: [1, 2, 3] })).toThrow('2 or 6 for these 2, not 3');
+        expect(flat({ rotations: [0, 0, 0] })).toThrow('flat arrays');
+        expect(flat(undefined)).toThrow('a list with a place for each copy');
     });
 
     it('instances() carries per-instance colours and the node transform, and omits them when absent', () => {
@@ -313,23 +327,46 @@ describe('Graphics3D', () => {
     });
 
     describe('line() strokes and points', () => {
-        it('builds a dashed material from stroke.dash, with width and colour', () => {
+        it('takes the words of a 2D stroke, its paint apart from its shape', () => {
             const op = new Graphics3D().line({
                 points: [[0, 0, 0], [1, 0, 0]],
                 stroke: { fill: 'white', weight: 2, dash: [0.3, 0.1] },
                 opacity: 0.6,
             }).ops()[0] as { material: unknown };
             expect(op.material).toEqual({
-                type: 'lineDashed', color: 'white', width: 2, dashSize: 0.3, gapSize: 0.1, opacity: 0.6,
+                type: 'lineBasic', color: 'white', opacity: 0.6,
             });
+            expect(op).toMatchObject({ shape: { weight: 2, weightUnit: 'px', dash: [0.3, 0.1], cap: 'butt', join: 'miter', miterLimit: 4 } });
         });
 
         it('repeats the dash as the gap when the pair has one entry', () => {
             const op = new Graphics3D().line({
                 points: [[0, 0, 0], [1, 0, 0]],
                 stroke: { dash: [0.25] as unknown as [number, number] },
-            }).ops()[0] as { material: unknown };
-            expect(op.material).toEqual({ type: 'lineDashed', dashSize: 0.25, gapSize: 0.25 });
+            }).ops()[0];
+            expect(op).toMatchObject({ shape: { dash: [0.25, 0.25] } });
+            expect(new Graphics3D().line({ points: [[0, 0, 0], [1, 0, 0]], stroke: { dash: 0.25 } }).ops()[0]).toMatchObject({ shape: { dash: [0.25, 0.25] } });
+        });
+
+        it('counts a material\'s own width and dashes where the stroke says none', () => {
+            const shape = (stroke?: LineStroke3D) => (new Graphics3D().line({
+                points: [[0, 0, 0], [1, 0, 0]], material: Mat.lineDashed({ width: 3, dashSize: 0.4, gapSize: 0.2, scale: 2 }), stroke,
+            }).ops()[0] as unknown as { shape: unknown }).shape;
+            expect(shape()).toMatchObject({ weight: 3, dash: [0.2, 0.1] });
+            expect(shape({ weight: 0.01, weightUnit: 'm', dash: [1], startCap: 'round' })).toMatchObject({ weight: 0.01, weightUnit: 'm', dash: [1, 1], cap: 'butt', startCap: 'round' });
+        });
+
+        it('paints with any fill, laid over the whole line', () => {
+            const fill = { type: 'linearGradient', colors: ['red', 'blue'] } as never;
+            expect(new Graphics3D().line({ points: [[0, 0, 0], [1, 0, 0]], stroke: { fill } }).ops()[0]).toMatchObject({ material: { type: 'lit', lighting: { type: 'unlit' }, fill, fillSpan: 'object' } });
+        });
+
+        it('leaves out what only a flat stroke has, and says so', () => {
+            const stroke = { weight: 2, align: 'inside', brush: 'ink', endCap: 'arrow', widthUnit: 'm' } as never;
+            const [op] = new Graphics3D().line({ points: [[0, 0, 0], [1, 0, 0]], stroke }).ops() as unknown as [{ strays: Record<string, string>; shape: unknown }];
+            expect(Object.keys(op.strays)).toEqual(['stroke.align', 'stroke.brush', 'stroke.widthUnit', 'stroke.endCap']);
+            expect(op.strays['stroke.endCap']).toBe('`stroke.endCap` is "arrow", and a 3D line\'s is "butt", "round", "square".');
+            expect(op.shape).toMatchObject({ weight: 2, weightUnit: 'px', endCap: 'butt' });
         });
 
         it('keeps a given material whole, ignoring the stroke and opacity', () => {

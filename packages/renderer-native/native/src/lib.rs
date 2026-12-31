@@ -42,6 +42,8 @@ pub struct VideoExportOptions {
     /// An ffmpeg encoder by name; else the best that opens on this GPU, hardware first unless `prefer_software`.
     pub encoder: Option<String>,
     pub prefer_software: Option<bool>,
+    /// Keep what is see-through: `vp9` in `webm` only.
+    pub transparent: Option<bool>,
     /// NVENC encoders taking GOPs in turn: two by default on the GPU-memory route, one through ffmpeg.
     pub lanes: Option<u32>,
     /// Allow NVENC to encode frames where they lie in GPU memory (NVIDIA under Vulkan, Windows and Linux); default true.
@@ -321,6 +323,7 @@ impl Renderer {
             ffmpeg: PathBuf::from(options.ffmpeg),
             encoder: options.encoder,
             prefer_software: options.prefer_software.unwrap_or(false),
+            transparent: options.transparent.unwrap_or(false),
             lanes: options.lanes.map(|n| n.max(1) as usize),
             direct: options.direct.unwrap_or(true),
             out: PathBuf::from(options.out),

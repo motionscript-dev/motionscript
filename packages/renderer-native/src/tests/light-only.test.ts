@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Lighting, Mat, Scene3D, type LightData3D, type Material3D } from "@motionscript/core";
+import { Graphics3D, Lighting, Mat, Scene3D, type LightData3D, type LineStroke3D, type Material3D } from "@motionscript/core";
 import { adapter, lab, most, SIZE, type Rgb } from "./lab.js";
 
 /** Lights that are for some of a scene's objects only. */
@@ -56,6 +56,35 @@ describe.skipIf(!adapter)("a light for some objects only", () => {
         expect(at(px, 0.45, 0)[0]).toBeLessThan(20);
         expect(at(px, 0.45, -0.5)[0]).toBeGreaterThan(100);
         expect([at(px, 0.45, 0.6), at(px, -0.45, -0.5)]).toEqual([[0, 0, 0], [0, 0, 0]]);
+    });
+
+    it("is for the lines it names as for any other object, and takes their shadows", { timeout: 60_000 }, async () => {
+        const sun: LightData3D = { type: "sun", orbit: 90, elevation: 20 };
+        const ropes = (one: ReturnType<typeof lab>, stroke: LineStroke3D, light: LightData3D) => {
+            const s = one.front(new Graphics3D()).light(light).shadows();
+            [-0.5, 0.5].forEach((x, i) => {
+                s.begin({ id: `n${i}`, name: ["left", "right"][i], transform: {} });
+                s.draw(new Graphics3D().line({ points: [[x, -0.8, 0], [x, 0.8, 0]], stroke, material: WHITE }));
+                s.end();
+            });
+            return s;
+        };
+        for (const stroke of [{ weight: 14 }, { weight: 0.3, weightUnit: "m" }] as LineStroke3D[]) {
+            const all = (await drawn((one) => ropes(one, stroke, sun))).px, some = (await drawn((one) => ropes(one, stroke, { ...sun, only: ["right"] }))).px;
+            const said = JSON.stringify(stroke);
+            expect(at(all, -0.5)[0], said).toBeGreaterThan(40);
+            expect([at(some, -0.5), at(some, 0.5)], said).toEqual([[0, 0, 0], at(all, 0.5)]);
+        }
+        // A bar that isn't in it is still in its way.
+        const under = async (bar: boolean) => (await drawn((one) => {
+            const s = boards(one, [{ type: "sun", orbit: 90, elevation: 45, only: ["right"] }]);
+            s.begin({ id: "d", name: "bar", transform: {} });
+            if (bar) s.draw(new Graphics3D().line({ points: [[-0.9, 0.6, 0.6], [0.9, 0.6, 0.6]], stroke: { weight: 0.2, weightUnit: "m" }, material: WHITE }));
+            s.end();
+            return s;
+        })).px;
+        expect(at(await under(false), 0.45, 0)[0]).toBeGreaterThan(100);
+        expect(at(await under(true), 0.45, 0)[0]).toBeLessThan(20);
     });
 
     it("tells equal objects apart that are drawn as one", { timeout: 60_000 }, async () => {

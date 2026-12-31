@@ -223,6 +223,6 @@ export function howLit(scene: Scene3D, subject: Vector3): Lit3D {
         if (!(brings > 0)) return;
         light += brings;
         if (own.type !== "ambient" && own.type !== "sky" && own.shadow !== false) cast += brings;
-    });
+    }, undefined, "light");
     return { light: Math.min(light, 1), cast: Math.min(cast / OUTSHONE, 1) };
 }

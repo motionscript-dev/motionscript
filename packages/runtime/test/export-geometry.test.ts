@@ -3,10 +3,10 @@ import { exportBitrate, exportGeometry, fittedSupersample, MAX_RENDER_AXIS, moti
 import { stillFrameSpec } from "../src/still-frame";
 
 describe("motionGraphicsBitrate", () => {
-    it("is 0.2 bits per pixel per frame", () => {
-        expect(motionGraphicsBitrate(1920, 1080, 60)).toBe(24_883_200);
-        expect(motionGraphicsBitrate(1920, 1080, 30)).toBe(12_441_600);
-        expect(motionGraphicsBitrate(1280, 720, 24)).toBe(4_423_680);
+    it("is 0.8 bits per pixel per frame", () => {
+        expect(motionGraphicsBitrate(1920, 1080, 60)).toBe(99_532_800);
+        expect(motionGraphicsBitrate(1920, 1080, 30)).toBe(49_766_400);
+        expect(motionGraphicsBitrate(1280, 720, 24)).toBe(17_694_720);
     });
 
     it("doubles with the frame rate, which a resolution-only quality level would not", () => {
@@ -18,10 +18,10 @@ describe("motionGraphicsBitrate", () => {
         expect(motionGraphicsBitrate(1, 1, 1)).toBe(2_000_000);
     });
 
-    it("is capped at 100 Mbps, which 4K at 60 fps is already near", () => {
-        expect(motionGraphicsBitrate(3840, 2160, 60)).toBe(99_532_800);
-        expect(motionGraphicsBitrate(3840, 2160, 120)).toBe(100_000_000);
-        expect(motionGraphicsBitrate(7680, 4320, 60)).toBe(100_000_000);
+    it("is capped at 200 Mbps, which 4K at 30 fps is already near", () => {
+        expect(motionGraphicsBitrate(3840, 2160, 30)).toBe(199_065_600);
+        expect(motionGraphicsBitrate(3840, 2160, 60)).toBe(200_000_000);
+        expect(motionGraphicsBitrate(7680, 4320, 60)).toBe(200_000_000);
     });
 
     it("rounds to a whole number of bits", () => {
@@ -32,7 +32,7 @@ describe("motionGraphicsBitrate", () => {
 describe("exportBitrate", () => {
     it("is motionGraphicsBitrate at high and half of it at standard, for H.264", () => {
         expect(exportBitrate("high", 1920, 1080, 30)).toBe(motionGraphicsBitrate(1920, 1080, 30));
-        expect(exportBitrate("standard", 1920, 1080, 30)).toBe(6_220_800);
+        expect(exportBitrate("standard", 1920, 1080, 30)).toBe(24_883_200);
     });
 
     it("scales with the frame rate, unlike a resolution-only preset", () => {
@@ -45,7 +45,7 @@ describe("exportBitrate", () => {
 
     it("keeps the floor and the ceiling", () => {
         expect(exportBitrate("standard", 64, 64, 10)).toBe(2_000_000);
-        expect(exportBitrate("high", 7680, 4320, 60)).toBe(100_000_000);
+        expect(exportBitrate("high", 7680, 4320, 60)).toBe(200_000_000);
     });
 });
 

@@ -133,7 +133,7 @@ impl Renderer3D {
         let ops: Option<HashSet<u32>> = of.ops.as_ref().map(|ops| ops.iter().copied().collect());
         for d in &mut scene.draws {
             d.unseen = ops.as_ref().is_some_and(|ops| !ops.contains(&d.made.0));
-            if let Some(m) = of.material.as_ref().filter(|_| !d.unseen && d.kind == DrawKind::Mesh) {
+            if let Some(m) = of.material.as_ref().filter(|_| !d.unseen && (d.kind == DrawKind::Mesh || matches!(d.geometry, GeometryDesc::Line { .. }))) {
                 (d.materials, d.parts) = (vec![m.clone()], Vec::new());
             }
             if !reads(d).all(|p| there.contains(&p)) {
@@ -170,7 +170,7 @@ impl Renderer3D {
         }
         let around = if lit { self.surroundings(encoder, &scene.settings.environments, programs) } else { None };
         let mut stats = Stats::default();
-        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, &written.uses, false, &mut stats);
+        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, Canvas::new(frame, (width, height)), &lighting, &written.uses, false, &mut stats);
         self.sort_particles(encoder, &scene, programs, eye.world);
         let users = self.user_draws(&mut draws);
         self.upload(&draws, &lighting.layers);

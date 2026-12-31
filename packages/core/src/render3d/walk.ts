@@ -35,7 +35,7 @@ export function forEachProgram3D(
 interface NodeScope {
     readonly node: string;
     readonly time: number | undefined;
-    readonly seen: Set<GpuProgram3D>;
+    seen: Set<GpuProgram3D> | undefined;
 }
 
 function walk(
@@ -45,13 +45,13 @@ function walk(
 ): void {
     // Structural, not `instanceof`: `scene3d` reads this module.
     const scene = "postEffects" in g3 ? g3 : null;
-    const root: NodeScope = { node: "", time: scene?.elapsed, seen: new Set() };
+    const root: NodeScope = { node: "", time: scene?.elapsed, seen: undefined };
     const scopes: NodeScope[] = [root];
     let scope = root;
 
     const enter = (of: GpuProgram3D): void => {
-        if (scope.seen.has(of)) return;
-        scope.seen.add(of);
+        if (scope.seen?.has(of)) return;
+        (scope.seen ??= new Set()).add(of);
         program(of, scope.node, scope.time);
         inputs(of.inputs);
         for (const pass of of.passes) if (pass.kind === "scene") material(pass.material);
@@ -94,10 +94,10 @@ function walk(
         }
     };
 
-    for (const op of g3.ops()) {
+    for (const op of !scene || scene.reads() ? g3.ops() : []) {
         switch (op.kind) {
             case "push":
-                scopes.push(scope = { node: op.transform?.key ?? "", time: op.transform?.time, seen: new Set() });
+                scopes.push(scope = { node: op.transform?.key ?? "", time: op.transform?.time, seen: undefined });
                 break;
             case "pop":
                 if (scopes.length > 1) scopes.pop();

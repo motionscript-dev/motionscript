@@ -208,6 +208,8 @@ pub struct Settings {
     pub width: u32,
     pub height: u32,
     pub pitch: u32,
+    /// Frames are `yuva420p` rather than NV12, and so is the video.
+    pub transparent: bool,
     /// Frames per second × 1000.
     pub fps_milli: u32,
     pub bitrate: u32,
@@ -263,8 +265,8 @@ fn rate(fps_milli: u32) -> String {
 
 impl Encoder {
     pub fn start(s: &Settings) -> Result<Encoder, String> {
-        let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "nv12"].map(String::from).to_vec();
-        // The input's own colour, before `-i`: raw NV12 is otherwise taken as BT.601, and a software encoder's
+        let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", if s.transparent { "yuva420p" } else { "nv12" }].map(String::from).to_vec();
+        // The input's own colour, before `-i`: raw YUV is otherwise taken as BT.601, and a software encoder's
         // conversion to planar 4:2:0 would then re-matrix it to the BT.709 the output is tagged with (red 97 -> 83 luma).
         args.extend(["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"].map(String::from));
         args.extend(["-s".into(), format!("{}x{}", s.pitch, s.height), "-r".into(), rate(s.fps_milli), "-thread_queue_size".into(), "64".into()]);
@@ -387,7 +389,9 @@ fn encoder_args(s: &Settings) -> Vec<String> {
                 "libvpx-vp9" => &["-row-mt", "1", "-deadline", "good", "-cpu-used", "4"],
                 _ => &[],
             };
-            return own.iter().chain(&["-pix_fmt", "yuv420p"]).map(|x| x.to_string()).collect();
+            // libvpx makes no frames of its own between those it is given where there is alpha.
+            let pixels: &[&str] = if s.transparent { &["-pix_fmt", "yuva420p", "-auto-alt-ref", "0"] } else { &["-pix_fmt", "yuv420p"] };
+            return own.iter().chain(pixels).map(|x| x.to_string()).collect();
         }
     }
     .into_iter()

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { Graphics3D } from "@/render3d/graphics3d";
-import { nodePlace3D } from "@/render3d/place3d";
+import { identity4 } from "@/render3d/matrix4";
+import { drawnBox3D, nodePlace3D } from "@/render3d/place3d";
 import { Scene3D } from "@/render3d/scene3d";
 
 describe("where a node of a scene is", () => {
@@ -27,5 +28,14 @@ describe("where a node of a scene is", () => {
         expect(at("rig")).toEqual([0, 11, -2]);
         expect(at("bulb")).toEqual([0, 13, 0]);
         expect(at("nobody")).toBeNull();
+    });
+});
+
+describe("how much room a line takes", () => {
+    const box = (stroke: object) => drawnBox3D(new Graphics3D().line({ points: [[0, 0, 0], [1, 0, 0]], stroke }).ops()[0]!, identity4());
+
+    it("is its points, and its width where that is in metres", () => {
+        expect(box({ weight: 40 })).toEqual({ min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 0, z: 0 } });
+        expect(box({ weight: 0.5, weightUnit: "m" })).toEqual({ min: { x: -0.25, y: -0.25, z: -0.25 }, max: { x: 1.25, y: 0.25, z: 0.25 } });
     });
 });

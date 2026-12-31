@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::folds::Asked;
+use crate::geometry::Vertices;
+use crate::scene::BufferDesc;
 use crate::within::octahedral;
 
 /// How a geometry's index buffer is built: triangles, or one of the line
@@ -10,9 +12,8 @@ use crate::within::octahedral;
 pub(super) enum Mode {
     Tri,
     Wire,
-    LineStrip,
+    /// Pairs of a GPU program's vertices, or of a model's that move.
     LineSegments,
-    LineLoop,
     /// Each vertex expanded to a quad (`gl_PointSize` squares).
     Points,
 }
@@ -31,8 +32,9 @@ pub(super) struct GpuGeom {
     pub(super) groups: Vec<Group>,
     pub(super) has_color: bool,
     pub(super) bounds: Option<(Vec3, Vec3)>,
-    pub(super) sphere: (Vec3, f32),
-    pub(super) closed: bool,
+    pub(super) middle: Vec3,
+    /// Whether it shuts something in; of one that moved, once something asks (`Renderer3D::closes`).
+    pub(super) closed: Option<bool>,
     /// It fills the box around it.
     pub(super) is_box: bool,
     /// How large its triangles are together, in its own space.
@@ -47,6 +49,9 @@ pub(super) struct GpuGeom {
     /// Why there is nothing in it, or not all of it.
     pub(super) flaw: Option<String>,
     pub(super) deform: Option<DeformSource>,
+    pub(super) band: Option<BandSource>,
+    /// The middle of a line in metres at each vertex.
+    pub(super) middles: Option<wgpu::Buffer>,
 }
 
 /// How a geometry's uvs lie on it (`charts::Lay` per vertex), beside it: only what a material asks for is measured.
@@ -114,7 +119,16 @@ impl Renderer3D {
                 b.compute_normals.hash(h);
                 b.parts.iter().for_each(|g| (g.start, g.count, &g.part).hash(h));
             }
+            GeometryDesc::Line { source, line } => {
+                19u8.hash(h);
+                line.words().hash(h);
+                Self::hash_geometry(source, h);
+            }
             GeometryDesc::SpriteQuad => 10u8.hash(h),
+            GeometryDesc::Moved { of, .. } => {
+                20u8.hash(h);
+                of.hash(h);
+            }
             GeometryDesc::Ref(id) => {
                 17u8.hash(h);
                 id.hash(h);
@@ -193,54 +207,17 @@ impl Renderer3D {
                 };
                 MeshData { flaw: of.flaw, ..lines }
             }
-            GeometryDesc::Unsupported(_) | GeometryDesc::Ref(_) | GeometryDesc::Gpu { .. } => MeshData::default(),
+            GeometryDesc::Line { source, line } => line.mesh(&Self::build_mesh(source, false)),
+            GeometryDesc::Unsupported(_) | GeometryDesc::Ref(_) | GeometryDesc::Moved { .. } | GeometryDesc::Gpu { .. } => MeshData::default(),
         }
     }
 
     pub(super) fn line_indices(m: &MeshData, mode: Mode) -> Vec<u32> {
         let seq: Vec<u32> = m.indices.clone().unwrap_or_else(|| (0..m.vertex_count()).collect());
-        let mut out = Vec::new();
         match mode {
-            Mode::Wire => return m.wireframe_indices(),
-            Mode::LineSegments => out = seq.chunks_exact(2).flatten().copied().collect(),
-            Mode::LineStrip | Mode::LineLoop => {
-                for w in seq.windows(2) {
-                    out.extend_from_slice(&[w[0], w[1]]);
-                }
-                if mode == Mode::LineLoop && seq.len() > 1 {
-                    out.extend_from_slice(&[seq[seq.len() - 1], seq[0]]);
-                }
-            }
-            Mode::Tri | Mode::Points => {}
-        }
-        out
-    }
-
-    /// three's `computeLineDistances` (non-indexed only, as there), stored in
-    /// the normal's x: lines are unlit. Cumulative along the vertices for a
-    /// strip or loop, per pair for segments.
-    pub(super) fn line_distances(m: &mut MeshData, mode: Mode) {
-        if m.indices.is_some() {
-            return;
-        }
-        let p = |i: usize| glam::DVec3::new(m.positions[i][0] as f64, m.positions[i][1] as f64, m.positions[i][2] as f64);
-        let n = m.positions.len();
-        let mut d = vec![0f64; n];
-        if mode == Mode::LineSegments {
-            let mut i = 0;
-            while i + 1 < n {
-                d[i] = if i == 0 { 0.0 } else { d[i - 1] };
-                d[i + 1] = d[i] + p(i).distance(p(i + 1));
-                i += 2;
-            }
-        } else {
-            for i in 1..n {
-                d[i] = d[i - 1] + p(i - 1).distance(p(i));
-            }
-        }
-        m.normals.resize(n, [0.0; 3]);
-        for (nm, v) in m.normals.iter_mut().zip(d) {
-            *nm = [v as f32, 0.0, 0.0];
+            Mode::Wire => m.wireframe_indices(),
+            Mode::LineSegments => seq.chunks_exact(2).flatten().copied().collect(),
+            Mode::Tri | Mode::Points => Vec::new(),
         }
     }
 
@@ -279,7 +256,8 @@ impl Renderer3D {
     fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
-        let id = match desc {
+        let of = if let GeometryDesc::Line { source, .. } = desc { source } else { desc };
+        let id = match of {
             GeometryDesc::Ref(id) => Some(*id),
             _ => None,
         };
@@ -290,16 +268,22 @@ impl Renderer3D {
         };
         let key = if pushed { key ^ PUSHED } else { key };
         let build = || {
-            let m = Self::build_mesh(def.unwrap_or(desc), matches!(mode, Mode::Tri | Mode::Wire));
+            let m = match (desc, def) {
+                (GeometryDesc::Line { line, .. }, Some(def)) => line.mesh(&Self::build_mesh(def, false)),
+                _ => Self::build_mesh(def.unwrap_or(desc), matches!(mode, Mode::Tri | Mode::Wire)),
+            };
             if pushed { m.pushed() } else { m }
         };
         let mut built = None;
+        if let (GeometryDesc::Ref(id), Some(GeometryDesc::Buffer(b)), Mode::Tri, false) = (desc, def, mode, pushed || self.geoms.contains_key(&key)) {
+            self.move_geometry(defs, *id, b, key, bulges);
+        }
         if let Some(g) = self.geoms.get_mut(&key) {
             g.used = self.frame_no;
             if bulges && !g.bulges {
                 g.bulges = true;
                 let m = build();
-                fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(&m, true)));
+                fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(m.vertices(), true)));
                 built = Some(m);
             }
         } else {
@@ -368,28 +352,62 @@ impl Renderer3D {
         Kept { geom: key, laid: Some(laid), folds }
     }
 
+    /// Def `id` in the buffers of the def it is but for its vertices, where nothing draws that one any more: `b`, under `key`.
+    fn move_geometry(&mut self, defs: &HashMap<u32, GeometryDesc>, id: u32, b: &BufferDesc, key: u64, bulges: bool) {
+        let Some(of) = self.remade.get(&id).filter(|of| !defs.contains_key(of)) else { return };
+        let old = Self::geometry_key(&GeometryDesc::Ref(*of), Mode::Tri);
+        let positions: &[[f32; 3]] = bytemuck::cast_slice(&b.positions);
+        let same = |g: &GpuGeom| g.flaw.is_none() && g.deform.is_none() && g.vbuf.size() == positions.len() as u64 * 32;
+        if !self.geoms.get(&old).is_some_and(same) {
+            return;
+        }
+        let mut v = Vertices {
+            positions,
+            normals: b.normals.as_deref().map_or(&[], bytemuck::cast_slice),
+            uvs: b.uvs.as_deref().map_or(&[], bytemuck::cast_slice),
+            colors: b.colors.as_deref().map(bytemuck::cast_slice),
+            indices: b.indices.as_deref(),
+        };
+        let smooth = if b.compute_normals && b.normals.is_none() { v.smooth_normals() } else { Vec::new() };
+        if !smooth.is_empty() {
+            v.normals = &smooth;
+        }
+        // What isn't a number is told of, and left out, by building it anew.
+        let (laid, bounds, numbers) = v.laid();
+        if !numbers {
+            return;
+        }
+        let mut g = self.geoms.remove(&old).unwrap();
+        fill_buffer(&self.queue, &g.vbuf, bytemuck::cast_slice(&laid));
+        if bulges || g.bulges {
+            fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(v, bulges)));
+        }
+        g.inner.take().iter().for_each(wgpu::Buffer::destroy);
+        let is_box = bounds.is_some_and(|around| v.is_box_in(around));
+        let g = GpuGeom { bounds, middle: middle(bounds), closed: None, is_box, area: v.area(), bulges, measured: false, used: self.frame_no, ..g };
+        self.geoms.insert(key, g);
+    }
+
+    /// Whether the geometry under `key`, of a draw of `desc`, shuts something in.
+    pub(super) fn closes(&mut self, key: u64, desc: &GeometryDesc) -> bool {
+        let g = self.geoms.get_mut(&key).unwrap();
+        *g.closed.get_or_insert_with(|| match desc {
+            GeometryDesc::Ref(id) => self.defs.get(id).is_some_and(|def| Self::build_mesh(def, true).vertices().closed()),
+            _ => false,
+        })
+    }
+
     fn new_geometry(&mut self, desc: &GeometryDesc, built: &MeshData, mode: Mode, bulges: bool) -> GpuGeom {
-        let lines;
+        let quads;
         let m = match mode {
             Mode::Points => {
-                lines = Self::point_quads(built);
-                &lines
+                quads = Self::point_quads(built);
+                &quads
             }
-            Mode::LineStrip | Mode::LineLoop | Mode::LineSegments => {
-                let mut l = built.clone();
-                Self::line_distances(&mut l, mode);
-                lines = l;
-                &lines
-            }
-            Mode::Tri | Mode::Wire => built,
+            _ => built,
         };
-        let mut verts: Vec<f32> = Vec::with_capacity(m.positions.len() * 8);
-        for i in 0..m.positions.len() {
-            verts.extend_from_slice(&m.positions[i]);
-            verts.extend_from_slice(m.normals.get(i).unwrap_or(&[0.0; 3]));
-            verts.extend_from_slice(m.uvs.get(i).unwrap_or(&[0.0; 2]));
-        }
-        let colors = colors(m, bulges);
+        let v = m.vertices();
+        let (verts, colors) = (v.laid().0, colors(v, bulges));
         let (indices, groups) = if mode.lines() {
             (Self::line_indices(m, mode), Vec::new())
         } else {
@@ -416,6 +434,12 @@ impl Renderer3D {
                 )
             }
         };
+        let band = m.band.as_ref().and_then(|b| BandSource::new(&self.device, &self.queue, b));
+        let mut flaw = built.flaw.clone();
+        if m.band.is_some() && band.is_none() && !m.positions.is_empty() {
+            flaw = Some("a line has more points than this device can draw at once: it is left out".into());
+        }
+        let bounds = v.bounds();
         GpuGeom {
             vbuf,
             cbuf,
@@ -423,16 +447,19 @@ impl Renderer3D {
             count: indices.len() as u32,
             groups,
             has_color: m.colors.is_some(),
-            bounds: m.bounds(),
-            sphere: m.bounding_sphere(),
-            closed: m.closed(),
-            is_box: m.is_box(),
-            area: if mode == Mode::Tri { m.area() } else { 0.0 },
+            bounds,
+            middle: middle(bounds),
+            closed: Some(v.closed()),
+            is_box: v.is_box(),
+            area: if mode == Mode::Tri { v.area() } else { 0.0 },
             bulges,
             inner: None,
             measured: false,
             used: self.frame_no,
-            flaw: built.flaw.clone(),
+            flaw,
+            band,
+            middles: (m.middles.len() == m.positions.len() && !m.middles.is_empty())
+                .then(|| init_buffer(&self.device, &self.queue, "r3d-line-middles", bytemuck::cast_slice(&m.middles), wgpu::BufferUsages::STORAGE)),
             // Points are copied into quads, so their vertices are no longer the geometry's.
             deform: match desc {
                 GeometryDesc::Buffer(b) if mode != Mode::Points => DeformSource::new(&self.device, &self.queue, b),
@@ -442,10 +469,14 @@ impl Renderer3D {
     }
 }
 
+fn middle(bounds: Option<(Vec3, Vec3)>) -> Vec3 {
+    bounds.map_or(Vec3::ZERO, |(lo, hi)| (lo + hi) * 0.5)
+}
+
 /// Each vertex's colour and how far its faces bulge, 0 without `bulges`.
-fn colors(m: &MeshData, bulges: bool) -> Vec<f32> {
+fn colors(m: Vertices, bulges: bool) -> Vec<f32> {
     let mut out = [1.0, 1.0, 1.0, 0.0].repeat(m.positions.len());
-    if let Some(colors) = &m.colors {
+    if let Some(colors) = m.colors {
         out.chunks_exact_mut(4).zip(colors).for_each(|(v, c)| v[..3].copy_from_slice(c));
     }
     if bulges {

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { component3d, Graphics3D, Types, type LineStroke3D } from '@motionscript/core/sdk';
 import { createServerEngine, type MotionScriptServerEngine } from '../index.js';
 import { BOOT_TIMEOUT_MS, decodePng } from './server.fixtures.js';
 
@@ -17,11 +18,18 @@ const project = (scene: object, rows: Row[], moves: Record<string, object>) => (
 const view = { width: WIDTH, height: HEIGHT, orbit: 90, elevation: 0, distance: 10, fov: 40, environment: null, indirect: false, shadows: false, lights: [{ type: 'ambient', intensity: 1 }] };
 const box = (id: string, props: object): Row => [id, 'box3d', { width: 1, height: 1, depth: 1, fill: '#ffffff', ...props }, 'v'];
 
+/** A line two metres up and two down. */
+const rope = component3d({
+    key: 'rope',
+    state: { stroke: Types.custom<LineStroke3D>({}) },
+    render: (ctx, s) => ctx.draw(new Graphics3D().line({ points: [[0, -2, 0], [0, 2, 0]], stroke: { fill: '#ffffff', ...s.stroke } })),
+});
+
 describe('motionBlur', () => {
     let engine: MotionScriptServerEngine;
 
     beforeAll(async () => {
-        engine = createServerEngine({ project: { nodes: [] }, softwareRender: process.platform !== 'darwin' });
+        engine = createServerEngine({ project: { nodes: [rope as never] }, softwareRender: process.platform !== 'darwin' });
         await engine.start();
     }, BOOT_TIMEOUT_MS);
 
@@ -86,6 +94,28 @@ describe('motionBlur', () => {
         const [free, along] = [await light({ motionBlur: 360 }, ...stepped(panned, clock)), await light({ motionBlur: 360 }, ...stepped(panned, { ...clock, camera: true }))];
         expect(partly(free.row(60))).toBeGreaterThan(12);
         expect(partly(along.row(60))).toBeLessThanOrEqual(3);
+    });
+
+    it('holds a line on a clock, while a free camera keeps turning it to face it', async () => {
+        const moving = (stroke: object): [Row[], Record<string, object>] => [[['v', 'canvas3d', view], ['a', 'rope', { stroke, x: -5 }, 'v']], { a: { x: 5 } }];
+        const on = ([[[id, type, props], ...rest], moves]: [Row[], Record<string, object>], more: object, camera?: object): [Row[], Record<string, object>] => [[[id, type, { ...props, ...more }], ...rest], camera ? { v: camera } : moves];
+        for (const stroke of [{ weight: 6, weightUnit: 'px' }, { weight: 0.5, weightUnit: 'm' }]) {
+            const clock = { fps: 5 }, said = JSON.stringify(stroke);
+            const [held, blurred, at, loose] = [await light({}, ...on(moving(stroke), { clock })), await light({ motionBlur: 360 }, ...on(moving(stroke), { clock })), await light({}, ...moving(stroke), 4), await light({}, ...moving(stroke))];
+            expect(Math.max(...at.row(45)), said).toBeGreaterThan(0.9);
+            expect([apart(held.all, at.all), apart(blurred.all, at.all)].every((v) => v < 0.002), said).toBe(true);
+            expect(apart(loose.all, at.all), said).toBeGreaterThan(0.01);
+            // Halfway around, a line seen from any side is as wide as from the front.
+            const [turned, front] = [await light({}, ...on(moving(stroke), { clock }, { orbit: 270 })), await light({}, ...on(moving(stroke), { clock, orbit: 180 }, { fov: 40 }))];
+            expect(apart(turned.all, front.all), said).toBeLessThan(0.002);
+        }
+    });
+
+    it('leaves no trail of a thin thing on what is far behind it as the camera turns', async () => {
+        const posts = Array.from({ length: 5 }, (_, i) => box(`p${i}`, { x: i * 2 - 4, width: 0.4, height: 3, depth: 0.4 }));
+        const rows: Row[] = [['v', 'canvas3d', { ...view, orbit: 70 }], ...posts], turn = { v: { orbit: 130 } };
+        const [sharp, fast, exact] = [await light({}, rows, turn), await light({ motionBlur: 360 }, rows, turn), await light({ motionBlur: 360, samples: 16 }, rows, turn)];
+        expect(apart(fast.all, exact.all)).toBeLessThan(apart(sharp.all, exact.all));
     });
 
     it('leaves what stands still as it is', async () => {

@@ -648,6 +648,8 @@ fn band_area(band_off: u32, band: u32, p: vec2f, fw: vec2f) -> f32 {
     var acc = 0.0;
     for (var i = 0u; i < count; i++) {
         var s = segs[bands[start + i]];
+        // Above, below or left of the pixel it covers nothing, and right of it all it spans.
+        if (max(s.y, s.w) <= y0 || min(s.y, s.w) >= y1 || max(s.x, s.z) <= x0) { continue; }
         var dir = 1.0;
         if (s.y > s.w) {
             s = vec4f(s.zw, s.xy);
@@ -656,6 +658,10 @@ fn band_area(band_off: u32, band: u32, p: vec2f, fw: vec2f) -> f32 {
         let ya = max(s.y, y0);
         let yb = min(s.w, y1);
         if (yb <= ya) { continue; }
+        if (min(s.x, s.z) >= x0 + fw.x) {
+            acc += dir * (yb - ya);
+            continue;
+        }
         let slope = (s.z - s.x) / (s.w - s.y);
         let xa = s.x + (ya - s.y) * slope;
         let xb = s.x + (yb - s.y) * slope;

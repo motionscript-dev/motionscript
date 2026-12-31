@@ -1,6 +1,6 @@
 import { DEFAULT_OUTPUT, placeTracks, Registry, renderIssueKey, resolveProjectDocument, totalFramesOf, type AssetManifest } from "@motionscript/core";
 import { createSegmentJoiner, type ConcatOptions } from "../concat";
-import { plainVideoEncoding, resolveVideoEncoding, type ExportParams } from "../exporter";
+import { plainVideoEncoding, resolveVideoEncoding, videoFormatOf, type ExportParams } from "../exporter";
 import { formatSpec } from "../formats";
 import { mixTimelineAudioInPage } from "../mix-timeline-audio";
 import { exportGeometry, exportSupersample, planChunks, runLanes } from "@motionscript/runtime";
@@ -27,9 +27,10 @@ const DRAWN = 0.97;
 /** {@link exportVideo} rendered in chunks across `lanes` and joined without re-encoding. Each chunk is a frame range of the **whole** project, so layered and gapped timelines split like any other. All chunks use one pinned encoding, the audio is mixed once over the whole timeline (joined AAC would click at every seam), and each chunk is muxed as soon as it and the ones before it are done. Progress is frames drawn across every lane, so it never goes back. */
 export async function exportVideoParallel(params: ParallelExportParams): Promise<Uint8Array> {
     const {
-        registry = new Registry(), scale = 1, format = "mp4", manifest = EMPTY_MANIFEST,
+        registry = new Registry(), scale = 1, transparent = false, manifest = EMPTY_MANIFEST,
         includeAudio = true, audio = {}, signal, onProgress, sampling,
     } = params;
+    const format = videoFormatOf(params.format, transparent);
     if (formatSpec(format).kind !== "video") {
         throw new RangeError(`exportVideoParallel writes video; "${format}" is audio, which exportAudio writes.`);
     }
@@ -41,7 +42,7 @@ export async function exportVideoParallel(params: ParallelExportParams): Promise
     const totalFrames = totalFramesOf(placeTracks(project.tracks, fps));
 
     const { output } = exportGeometry(project.viewport!, scale, supersample);
-    const encoding = plainVideoEncoding(await resolveVideoEncoding(params.video, format, output, fps), output);
+    const encoding = plainVideoEncoding(await resolveVideoEncoding(params.video, format, output, fps, transparent), output);
     const spec: SegmentSpec = {
         project, manifest, theme: params.theme, scale, supersample, sampling, format, encoding, host: params.host,
     };

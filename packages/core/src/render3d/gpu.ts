@@ -209,7 +209,7 @@ function scene(o: {
     into: string;
     /** The nodes it draws, by `key` or `id`, each with all that is in it. All there are, unset. */
     only?: readonly string[];
-    /** What their meshes are made of there. What they are made of, unset. */
+    /** What their meshes and lines are made of there. What they are made of, unset. */
     material?: Material3D;
 }): GpuScenePass3D {
     if (typeof o?.into !== "string") throw new TypeError("Gpu.scene needs `into`, the grid it draws into.");

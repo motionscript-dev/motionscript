@@ -5,6 +5,7 @@ import { Fills } from "@/attributes/shape/fill/chain";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import { Graphics2D } from "@/render/graphics2d";
 import { geometryBounds3D, transformBox3, unionBox3, type Box3 } from "@/render3d/bounds3d";
+import { placesOf3D } from "@/render3d/copies";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { Mat } from "@/render3d/builders";
@@ -139,7 +140,7 @@ function boundsInside(node: Node3D, name: string): Box3 | null {
         if (op.kind !== "mesh" && op.kind !== "instances") continue;
         const own = name === "" ? geometryBounds3D(op.geometry) : partOf(op.geometry, name);
         if (!own) continue;
-        const placed = op.kind === "mesh" ? [own] : op.instances.map((t) => transformBox3(own, transformMatrix4(t, null)));
+        const placed = op.kind === "mesh" ? [own] : placesOf3D(op.instances).map((t) => transformBox3(own, transformMatrix4(t, null)));
         for (const b of placed) box = unionBox3(box, transformBox3(b, transformMatrix4(op.transform, null)));
     }
     return box;

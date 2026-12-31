@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Gpu, Graphics3D, Lighting, Mat, Post, Scene3D, type GpuProgram3D, type Material3D } from "@motionscript/core";
-import { adapter, lab, SIZE, type Rgb } from "./lab.js";
+import { Gpu, Graphics3D, Lighting, Mat, Post, Scene3D, type GpuProgram3D, type LineStroke3D, type Material3D } from "@motionscript/core";
+import { adapter, lab, linear, SIZE, type Rgb } from "./lab.js";
 
 /** The scene's own objects, drawn into a grid of a GPU program. */
 
@@ -51,6 +51,53 @@ describe.skipIf(!adapter)("a program draws the scene into a grid", () => {
         const program = Gpu.program({ textures: { shapes: Gpu.grid([48, 48]), out: Gpu.grid([48, 48]) }, passes: [Gpu.scene({ into: "shapes", only: ["ball"], material: Mat.lit({ fill: "#ff0000", lighting: Lighting.unlit() }) }), Gpu.kernel(TURNED, { over: "out" })] });
         const { at } = await drawn((one) => scene(one).post([Post.shader("fn post(in: PostIn) -> vec4f { return vec4f(sample_shapes(in.uv).rgb, 1.0); }", { textures: { shapes: program.textures.out } })]));
         expect([at(-0.4, 0), at(0.5, 0)]).toEqual([[0, 0, 255], [0, 0, 0]]);
+    });
+
+    it("lines as wide as the picture has them, in a grid of any size, and in the material it says", { timeout: 60_000 }, async () => {
+        const strokes: LineStroke3D[] = [{ weight: 16 }, { weight: 16 / 48, weightUnit: "m" }, { weight: 16, dash: [0.4, 0.2], join: "round" }];
+        const ropes = (one: ReturnType<typeof lab>, stroke: LineStroke3D) => {
+            const s = one.front(new Graphics3D().plane({ width: 2, height: 2, position: [0, 0, -1], material: lit("#00ff00") }));
+            s.begin({ id: "n1", name: "rope", transform: {} });
+            s.draw(new Graphics3D().line({ points: [[-0.8, -0.4, 0], [0, 0.4, 0], [0.8, -0.4, 0]], stroke: { ...stroke, fill: "#ff0000" } }));
+            s.end();
+            s.begin({ id: "n2", name: "other", transform: {} });
+            s.draw(new Graphics3D().line({ points: [[-0.8, 0.8, 0], [0.8, 0.8, 0]], stroke: { ...stroke, fill: "#0000ff" } }));
+            s.end();
+            return s;
+        };
+        const red = (px: Uint8Array) => Array.from({ length: SIZE * SIZE }, (_, i) => px[i * 4]!);
+        const off = (a: number[], b: number[]) => a.filter((v, i) => Math.abs(v - b[i]!) > 128).length;
+        for (const stroke of strokes) {
+            const there = red((await drawn((one) => ropes(one, stroke))).px), area = there.filter((v) => v > 128).length;
+            expect(area).toBeGreaterThan(600);
+            for (const size of ["frame", [SIZE / 2, SIZE / 2], [SIZE * 2, SIZE]] as const) for (const material of [undefined, WHITE]) {
+                const { px, at } = await drawn((one) => ropes(one, stroke).post([shown(inks({ only: ["rope"], ...(material && { material }) }, size as "frame"))]));
+                const what = `${JSON.stringify(stroke)} in ${size}`;
+                expect(off(red(px), there), what).toBeLessThan(area * (size === "frame" ? 0.02 : 0.1));
+                expect(Math.max(...px.filter((_, i) => i % 4 === 2)), what).toBe(material ? 255 : 0);
+                expect(at(0, 0.8), what).toEqual([0, 0, 0]);
+            }
+        }
+    });
+
+    it("a line of a pixel as one of its own where those are larger, and points as large as the picture has them", { timeout: 60_000 }, async () => {
+        const sum = async (g: Graphics3D, size: "frame" | [number, number]) => (await drawn((one) => one.front(g).post([shown(inks({}, size))]))).px.reduce((all, v, i) => all + (i % 4 === 0 ? linear(v) : 0), 0);
+        for (const stroke of [{ weight: 1 }, { weight: 0.001, weightUnit: "m" }] as LineStroke3D[]) {
+            // Four samples tell a texel's height in quarters: over many heights that evens out.
+            let [full, quarter] = [0, 0];
+            for (let i = 0; i < 8; i++) {
+                const y = (i + 0.3) / (SIZE / 4) / 4, g = () => new Graphics3D().line({ points: [[-0.8, y, 0], [0.8, y, 0]], stroke: { ...stroke, fill: "white" } });
+                full += await sum(g(), "frame");
+                quarter += await sum(g(), [SIZE / 4, SIZE / 4]);
+            }
+            expect(quarter / full, JSON.stringify(stroke)).toBeGreaterThan(3.5);
+            expect(quarter / full, JSON.stringify(stroke)).toBeLessThan(4.5);
+        }
+        const dots = () => new Graphics3D().points({ type: "buffer", position: [-0.5, 0, 0, 0.5, 0, 0] }, { material: { type: "points", color: "white", size: 16, sizeAttenuation: false } });
+        const [full, half] = [await sum(dots(), "frame"), await sum(dots(), [SIZE / 2, SIZE / 2])];
+        expect(full).toBeGreaterThan(400);
+        expect(half / full).toBeGreaterThan(0.85);
+        expect(half / full).toBeLessThan(1.15);
     });
 
     it("for one of its own objects to show", { timeout: 60_000 }, async () => {

@@ -1,11 +1,12 @@
 import { Lighting } from "@/render3d/lighting";
 import type { NormalizedColor } from "@/attributes/shape/fill/color/parser";
 import type { FillResolved } from "@/attributes/shape/fill/union";
-import type { StrokeResolved } from "@/attributes/shape/stroke/stroke";
+import type { StrokeCap, StrokeResolved } from "@/attributes/shape/stroke/stroke";
 import type { Fill3D } from "@/render3d/fill3d";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Solid } from "@/render3d/solid/solid";
 import type { Graphics3D, MaterialParts3D } from "@/render3d/graphics3d";
+import type { LineStroke3D } from "@/render3d/line-stroke";
 import type { LitMaterial3D, Material3D } from "@/render3d/material";
 import { lerpParts3D } from "@/render3d/material-lit";
 import type { Transform3D } from "@/render3d/transform";
@@ -86,15 +87,15 @@ export interface LinesOptions {
     readonly through?: boolean;
     /**
      * Added to both ends of every segment: a surface's normal times the gap. A line laid on a face needs a gap of at
-     * least the camera distance ÷ 2000 (`docs/3d.md`, Depth rule 2); a bar centred on a solid's edge needs none. Leave
+     * least the camera distance ÷ 2000 (`docs/3d.md`, Depth rule 2); one centred on a solid's edge needs none. Leave
      * it out to place the segments yourself.
      */
     readonly lift?: Vec3;
-    /** Runs a dash on from a segment to the next where that starts at its end, for a curve in short pieces. Left out, each segment starts the pattern again. */
+    /** Runs a dash on from a segment to the next where that starts at its end, for a curve in short pieces. Left out, each segment starts the pattern again, and where there is none those that meet are joined. */
     readonly joined?: boolean;
     /** Multiplies every layer's own, for lines that fade with what they are drawn on. Default 1. */
     readonly opacity?: number;
-    /** A transform for the whole draw, as `Graphics3D.instances` takes one. */
+    /** A transform for the whole draw, as `Graphics3D.line` takes one. */
     readonly transform?: Transform3D;
 }
 
@@ -125,14 +126,6 @@ export function bar(p: Vec3, q: Vec3, w: number, extend = 0): Transform3D {
     };
 }
 
-/** The pattern a `dash` repeats, in metres: an odd list runs twice, as in SVG; `null` for a solid line. */
-function dashPattern(dash: readonly number[] | undefined): number[] | null {
-    if (dash === undefined || dash.length === 0) return null;
-    const units = dash.map((d) => Math.max(0, d) * STROKE_UNIT);
-    const pattern = units.length % 2 === 1 ? [...units, ...units] : units;
-    return pattern.reduce((sum, d) => sum + d, 0) > 1e-9 ? pattern : null;
-}
-
 /** The stretches `[from, to]` along a segment `length` long that a dash pattern draws, starting `offset` into it. */
 export function dashes(length: number, pattern: readonly number[], offset = 0): [number, number][] {
     const period = pattern.reduce((sum, d) => sum + d, 0);
@@ -155,34 +148,20 @@ export function dashes(length: number, pattern: readonly number[], offset = 0): 
     return out;
 }
 
-/** The bars one stroke layer draws along `segments`. */
-function barsFor(stroke: StrokeResolved, segments: readonly Segment3D[], { lift, joined }: LinesOptions): Transform3D[] {
-    const w = stroke.weight * STROKE_UNIT;
-    // `round` has no round end to draw on a box, so it ends flush, as `butt` does.
-    const extend = stroke.cap === "square" ? w / 2 : 0;
-    const pattern = dashPattern(stroke.dash);
-    const offset = stroke.dashOffset * STROKE_UNIT;
-    const out: Transform3D[] = [];
-    let run = 0;
-    let end: Vec3 | undefined;
-    for (const [a, b] of segments) {
-        if (!joined || end?.[0] !== a[0] || end[1] !== a[1] || end[2] !== a[2]) run = 0;
-        end = b;
-        const p: Vec3 = lift ? [a[0] + lift[0], a[1] + lift[1], a[2] + lift[2]] : a;
-        const q: Vec3 = lift ? [b[0] + lift[0], b[1] + lift[1], b[2] + lift[2]] : b;
-        const length = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
-        if (length <= 1e-9) continue;
-        if (pattern === null) {
-            out.push(bar(p, q, w, extend));
-            continue;
-        }
-        const at = (s: number): Vec3 => {
-            const t = s / length;
-            return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
-        };
-        for (const [from, to] of dashes(length, pattern, offset + run)) out.push(bar(at(from), at(to), w, extend));
-        run += length;
-    }
+/** One layer of a 2D stroke as a line in space takes it, `unit` metres to a unit of its weight and dashes. Its paint is not in it. */
+export function lineStroke({ weight, dash, dashOffset, cap, startCap, endCap, join, miterLimit, brush, profile }: StrokeResolved, unit = STROKE_UNIT): LineStroke3D {
+    return {
+        weight: weight * unit, weightUnit: "m", ...(dash?.length && { dash: dash.map((d) => d * unit) }), dashOffset: dashOffset * unit,
+        // A marker, a brush and a profile are told of by the line, which has none.
+        cap, startCap: startCap as StrokeCap | undefined, endCap: endCap as StrokeCap | undefined, join, miterLimit, ...(brush && { brush }), ...(profile && { profile }),
+    };
+}
+
+/** `segments` one after another, moved by `lift`. */
+function flatten(segments: readonly Segment3D[], lift: Vec3 = [0, 0, 0]): Float32Array {
+    const out = new Float32Array(segments.length * 6);
+    let i = 0;
+    for (const segment of segments) for (const point of segment) for (let k = 0; k < 3; k++) out[i++] = point[k]! + lift[k]!;
     return out;
 }
 
@@ -203,26 +182,35 @@ function strokeMaterial(stroke: StrokeResolved, through: boolean, fade: number):
     } as Material3D;
 }
 
+/** Draws one line with each layer of `stroke`, or with its top one made of `material`. */
+/** @internal */
+export function lineOf(g3: Graphics3D, stroke: readonly StrokeResolved[], line: Pick<Parameters<Graphics3D["line"]>[0], "points" | "geometry" | "closed" | "segments">, { material, opacity = 1 }: { material?: Material3D; opacity?: number }): Graphics3D {
+    for (const layer of material ? stroke.slice(-1) : stroke) {
+        const ink = layer.weight > 0 ? material ?? strokeMaterial(layer, false, opacity) : null;
+        if (ink) g3.line({ ...line, stroke: lineStroke(layer), material: ink });
+    }
+    return g3;
+}
+
 /**
- * Draws `segments` with each layer of `stroke`, one `g3.instances` call of unit boxes per layer, bottom to top.
+ * Draws `segments` with each layer of `stroke`, one `g3.line` in metres per layer, bottom to top.
  *
  * - **`weight`, `dash` and `dashOffset` are in millimetres**: weight 5.5 is a 0.0055-wide bar, a CAD
  *   hairline on a model a few units across.
- * - **Caps**: `square` runs each bar (and each dash) half the weight past its ends, so outline corners close; `butt`
- *   ends flush. `round` ends flush too, as `butt` does: a box has no round end.
- * - **Colour** is the layer's first solid fill, its alpha the bar's `opacity` (below 1 the bars blend and stop writing
+ * - **Caps and joins** are the stroke's. Segments that meet are joined where nothing is dashed, or with `joined`.
+ * - **Colour** is the layer's first solid fill, its alpha the line's `opacity` (below 1 the lines blend and stop writing
  *   depth). A layer with no solid fill, or nothing opaque in it, draws nothing; so does an empty `stroke`.
- * - `align`, `join`, markers and the shape of `startCap`/`endCap` are 2D path ideas and are ignored.
+ * - `align` is a 2D path's idea and is ignored; a marker, a `brush` and a `profile` are left out, and said to be.
  */
 export function lines(g3: Graphics3D, stroke: readonly StrokeResolved[], segments: readonly Segment3D[], options: LinesOptions = {}): Graphics3D {
-    const through = options.through ?? false;
+    if (segments.length === 0) return g3;
+    let geometry: Geometry3D | undefined;
     for (const layer of stroke) {
         if (!(layer.weight > 0)) continue;
-        const ink = strokeMaterial(layer, through, options.opacity ?? 1);
+        const ink = strokeMaterial(layer, options.through ?? false, options.opacity ?? 1);
         if (ink === null) continue;
-        const bars = barsFor(layer, segments, options);
-        if (bars.length === 0) continue;
-        g3.instances(BAR, { ...options.transform, instances: bars, material: ink });
+        geometry ??= { type: "buffer", position: flatten(segments, options.lift) };
+        g3.line({ ...options.transform, geometry, segments: true, joined: options.joined ?? !layer.dash?.length, stroke: lineStroke(layer), material: ink });
     }
     return g3;
 }

@@ -278,7 +278,7 @@ Canvas3D({ post: [Post.shader(GLOW, { textures: hero.textures })] });
 
 * **`into`** is the grid: one with two sides, in `rgba16float`.
 * **`only`** names nodes by their `key` or `id`. Each comes with all that is in it, and is drawn whole, whatever stands before it. Without `only` everything is drawn.
-* **`material`** is what their meshes are made of there. Lines, points, sprites, particles and volumes keep their own material, and a mesh loses what its own did to its shape. Without `material` each looks as it does in the picture, in the scene's light and shadows.
+* **`material`** is what their meshes and lines are made of there, a line as wide as it is in the picture. Points, sprites, particles and volumes keep their own material, and a mesh loses what its own did to its shape. Without `material` each looks as it does in the picture, in the scene's light and shadows.
 
 What is drawn is linear light, premultiplied, before fog, tone mapping and post, and transparent where nothing is. The passes after it read the grid as they read any other. The grid may also go on an object of the scene, such as a screen. If that object is drawn into the same grid, it needs a `material`: made of the grid itself, it is left out.
 
