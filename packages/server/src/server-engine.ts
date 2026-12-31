@@ -162,9 +162,9 @@ export interface ServerVideoOptions {
     container?: 'mp4' | 'webm';
     /** The container's own by default; one it cannot hold, or this ffmpeg has no encoder for, is `INVALID_OPTION`. */
     codec?: 'avc' | 'hevc' | 'av1' | 'vp9';
-    /** `'high'` (0.2 bits per pixel per frame) or `'standard'` (half), sized for the codec: the same bitrate every platform encodes at (`exportBitrate`). Ignored when `bitrate` is given. */
+    /** `'high'` (0.8 bits per pixel per frame) or `'standard'` (half), sized for the codec: the same bitrate every platform encodes at (`exportBitrate`). Ignored when `bitrate` is given. */
     quality?: ExportQuality;
-    /** Bits per second; defaults to `quality`'s, else 0.2 bits per pixel per frame. */
+    /** Bits per second; defaults to `quality`'s, else 0.8 bits per pixel per frame. */
     bitrate?: number;
     /** Default `'no-preference'`: the machine's hardware encoder where one works (VideoToolbox on a Mac, NVENC on an NVIDIA GPU), else ffmpeg's software one. `'prefer-software'` for the same bytes across machines. */
     hardwareAcceleration?: 'no-preference' | 'prefer-hardware' | 'prefer-software';

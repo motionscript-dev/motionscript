@@ -14,12 +14,12 @@ export function exportSupersample(supersample: number | undefined, sampling?: Fr
 /** AAC, Opus and MP3, in bits per second. */
 export const DEFAULT_AUDIO_BITRATE = 192_000;
 
-/** Bits per pixel per frame for the default bitrate. Motion graphics (hard glyph edges, flat fields, noise-free gradients) compress worse than camera footage, so this is well above a streaming preset. */
-const BITS_PER_PIXEL = 0.2;
+/** Bits per pixel per frame for the default bitrate: what moving grass, rain or confetti needs. Encoders spend it only where the picture asks for it, so a calm one is hardly larger than at a quarter of this. */
+const BITS_PER_PIXEL = 0.8;
 /** Floor, so a tiny viewport still gets enough bits to be legible. */
 const MIN_VIDEO_BITRATE = 2_000_000;
-/** Ceiling: past it the returns are gone and AVC levels start excluding hardware decoders (4K60 lands here; level 5.1 allows 240 Mbps). */
-const MAX_VIDEO_BITRATE = 100_000_000;
+/** Ceiling, which 4K reaches: AVC level 5.1 allows 240 Mbps, and past it hardware decoders drop out. */
+const MAX_VIDEO_BITRATE = 200_000_000;
 
 /** Default video bitrate scaled by **both** axes: resolution-only quality presets halve the bits per frame when the frame rate doubles (clean stills, mushy video). */
 export function motionGraphicsBitrate(width: number, height: number, fps: number): number {

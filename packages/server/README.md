@@ -178,7 +178,7 @@ extension.
   for, is `INVALID_OPTION`); `quality` (`'high'` or `'standard'`) sizes the
   bitrate the way every platform does (`exportBitrate` in
   `@motionscript/runtime`), and an explicit `bitrate` (bits per second) wins,
-  else 0.2 bits per pixel per frame; `includeAudio: false` writes no audio
+  else 0.8 bits per pixel per frame, of which a calm picture takes a fraction; `includeAudio: false` writes no audio
   track. Video is BT.709 4:2:0 with a key frame every second. `frames`
   (`{ start, end }`, end excluded) renders only those frames, timestamped from
   0 and silent: one segment of a split export, which begins on a key frame and

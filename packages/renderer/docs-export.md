@@ -13,7 +13,8 @@ the frame goes to the encoder.
   same as a copy through a 2D canvas, so frames are encoded from the WebGPU
   canvas directly.
 - **Encoder settings** are the exporter's defaults: avc,
-  `motionGraphicsBitrate` (0.2 bits per pixel per frame), a key frame every
+  `motionGraphicsBitrate` (0.8 bits per pixel per frame, at most 200 Mbps;
+  encoders leave what a calm picture does not need), a key frame every
   1 s, `latencyMode: quality`, `contentHint: detail`,
   `hardwareAcceleration: no-preference`.
 - **A see-through export** (`transparent`) sets the render context's

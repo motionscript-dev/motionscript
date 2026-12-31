@@ -85,8 +85,8 @@ and each command's settled frame, labelled (--from 2s --to 6s --scale 0.2 --cols
     render: {
         takes: '[file]',
         does: `The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale);
---bitrate 70M sets the bits a second itself, in place of --quality: for fine detail that all
-moves, as grass, rain or confetti, which the usual rate blurs;
+--bitrate 70M sets the bits a second itself, in place of --quality: 12M for a smaller
+file, or more than the usual 50M at 1080p30 where everything moves, as in a field of grass;
 --shutter 180 blurs motion across that many degrees of each frame, --samples 16 the
 subframes averaged for it (16 by default with --shutter; also on still);
 --transparent keeps what is see-through, in a .webm with an alpha channel (also on still: a PNG with one);
