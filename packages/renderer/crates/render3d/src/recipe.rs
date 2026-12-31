@@ -106,7 +106,7 @@ impl Making {
 
 impl Recipe {
     /// One that draws `entry` over the whole of a target.
-    pub fn over_all(label: &'static str, layout: wgpu::PipelineLayout, module: Arc<Module>, [vs, entry]: [&str; 2], format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>) -> Recipe {
+    pub fn over_all(label: &'static str, layout: wgpu::PipelineLayout, module: Arc<Module>, [vs, entry]: [&str; 2], formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>) -> Recipe {
         Recipe {
             label,
             layout,
@@ -116,7 +116,7 @@ impl Recipe {
             primitive: Default::default(),
             depth_stencil: None,
             samples: 1,
-            fragment: Some(Fragment { module, entry: entry.into(), targets: vec![Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })], constants: Vec::new() }),
+            fragment: Some(Fragment { module, entry: entry.into(), targets: formats.iter().map(|&format| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })).collect(), constants: Vec::new() }),
         }
     }
 

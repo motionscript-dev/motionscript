@@ -98,7 +98,6 @@ const ENTRY_FITS: Fits3D = {
         says: "true, false or `{ strength, reach, bounce }`: a strength and a bounce of 0 or more, 1 as it would be, and a reach of 0 or more, in metres",
     },
     exposure: numberFit({ least: -10, most: 10 }, "stops, 1 twice as bright"),
-    shutter: numberFit({ least: 0, most: 720 }, "degrees, 180 a film camera's"),
     lights: { takes: Array.isArray, says: 'a list, `[{ type: "sun" }]`' },
 };
 

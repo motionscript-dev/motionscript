@@ -22,6 +22,8 @@ export interface Packed {
     /** Blur feeding `blurred()`: sigma along `angle`, sigma across it (logical px), angle in radians. */
     blur?: [number, number, number];
     aux?: AuxTexture;
+    /** It draws its input elsewhere, by matrices of the frame's own units: its last 45 params are five of them, from a point of the input to where it shows (`motionSmear`). */
+    travels?: boolean;
     /** Read the node outline's inside distance field (`field(p)`, `max_distance()` in WGSL). */
     field?: boolean;
 }

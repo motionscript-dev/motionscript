@@ -14,3 +14,8 @@ fn fs_share() -> @location(0) vec4<f32> {
 fn fs_shown(@location(0) world_pos: vec3<f32>) -> @location(0) vec4<f32> {
     return shown(world_pos);
 }
+
+@fragment
+fn fs_motion(@builtin(position) at: vec4<f32>, @location(0) world_pos: vec3<f32>) -> @location(0) vec4<f32> {
+    return smear_of(world_pos, at.xy);
+}

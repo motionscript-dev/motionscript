@@ -8,12 +8,11 @@ const word = createRef<Text>();
 
 /**
  * Fast translation, rotation, scale and letter animation through the mid frame,
- * for an export that averages subframes (`sampling: { samples, shutter: true }`):
+ * through 16 samples a frame:
  * each must blur along its own path, an arc for the spin, a radial smear for the scale.
- * Without sampling it draws as any scene does.
  */
 export default scene((stage) => {
-    stage.set({ fill: 'bg' });
+    stage.set({ fill: 'bg', motionBlur: 180, samples: 16 });
     stage.add(
         el(Rect, { width: 'fill', height: 'fill', flow: 'freeform', align: { x: 0, y: 0 }, children: [
             el(Rect, { ref: slide, width: 140, height: 90, cornerRadius: 12, fill: 'primary', x: -380, y: -170 }),

@@ -18,7 +18,7 @@ export class NullRenderContext extends CanvasRenderContext2D {
 
     protected drawGraphics(graphics: Graphics2D): void { }
 
-    measureText(): Size2D {
+    measureText(..._args: Parameters<CanvasRenderContext2D["measureText"]>): Size2D {
         return ZERO_SIZE;
     }
 

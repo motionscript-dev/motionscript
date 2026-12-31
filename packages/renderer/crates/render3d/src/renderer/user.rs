@@ -264,7 +264,7 @@ impl Shared3D {
         } else {
             self.user_pipe_layout(program, OWN_SLOTS)
         };
-        Recipe::over_all("user-full", layout, module, ["ms_vs_full", entry], HDR_FORMAT, None)
+        Recipe::over_all("user-full", layout, module, ["ms_vs_full", entry], &[HDR_FORMAT], None)
     }
 }
 

@@ -1,5 +1,6 @@
 import type { DotGridFillResolved, DrawnMaterialPlace, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, OutlineDraw, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
 import type { ModelFile } from "./r3d/gltf";
+import type { Motion3D } from "./r3d/moves";
 import type { SolidStore } from "./r3d/solid-store";
 import type { SkySun } from "./r3d/sun";
 // The document both backends draw: a small Figma-like node tree. It stands in
@@ -70,6 +71,12 @@ export interface ImageAsset {
     scale3d?: number;
     /** A sampled frame's subframe, for a 3D scene: shift x, y in its texels, lens point x, y, light point x, y, and how much of a light's width it stands for; last, whether only soft boxes are sampled. */
     sample3d?: [number, number, number, number, number, number, number, boolean?];
+    /** The motion blur of a 3D scene, where it has any. */
+    motion3d?: Motion3D;
+    /** Where a motion blur leaves what moves in a see-through 3D scene, to be laid over it as light. */
+    ghosts?: ImageAsset;
+    /** The 3D scene this is the `ghosts` of, which draws it. */
+    ghostOf?: ImageAsset;
     /** The viewport a 3D scene is of, and how much of the scene drawn is its box, across and down, where that is not all. */
     of3d?: { nodeId: string; box?: [number, number] };
     /** What a host marks over a 3D scene. */
@@ -174,6 +181,8 @@ export const BLEND_MODES = [
     "hardLight", "softLight", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "plus",
 ] as const;
 export type BlendMode = (typeof BLEND_MODES)[number];
+/** Normal, but mixed with what is under it as light, as a smear is; nothing a scene can ask for. */
+export const BLEND_LIGHT = "light";
 
 export const VERB = { move: 0, line: 1, quad: 2, cubic: 3, close: 4 } as const;
 
@@ -304,7 +313,7 @@ export class Node {
     children: Node[] = [];
     transform: Xform = [1, 0, 0, 1, 0, 0];
     opacity = 1;
-    blend: BlendMode = "normal";
+    blend: BlendMode | typeof BLEND_LIGHT = "normal";
     w = 0;
     h = 0;
     radii: [number, number, number, number] = [0, 0, 0, 0];
@@ -401,6 +410,13 @@ export class Doc {
     addScene3D(scene: Scene3D, width: number, height: number, links3d?: Links3D): ImageAsset {
         const asset: ImageAsset = { id: this.images.length, width, height, source: null, mipmaps: false, version: 1, scene3d: scene, links3d };
         this.images.push(asset);
+        return asset;
+    }
+
+    addGhosts(of: ImageAsset): ImageAsset {
+        const asset: ImageAsset = { id: this.images.length, width: of.width, height: of.height, source: null, mipmaps: false, version: of.version, ghostOf: of };
+        this.images.push(asset);
+        of.ghosts = asset;
         return asset;
     }
 

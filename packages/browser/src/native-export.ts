@@ -84,8 +84,8 @@ export async function exportVideoNative(params: NativeExportParams): Promise<Uin
         document: source, registry = new Registry(), scale = 1, manifest = EMPTY_MANIFEST, theme,
         includeAudio = true, video, audio = {}, frames, onProgress, signal, sampling, transport,
     } = params;
-    const supersample = exportSupersample(params.supersample, sampling);
     const project = resolveProjectDocument(source, params, DEFAULT_OUTPUT);
+    const supersample = exportSupersample(params.supersample, sampling, project);
     if (project.tracks.length === 0) return;
     signal?.throwIfAborted();
     const viewport = project.viewport!;

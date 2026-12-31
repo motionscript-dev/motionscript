@@ -181,22 +181,24 @@ var<private> hit_front: bool;
 
 // How far what a highlight goes by turns from one ray to the next, squared; none for what the eye sees.
 fn turned_between(n: vec3<f32>, p: vec3<f32>) -> f32 {
-    if (!HIT) {
-        return 0.0;
+    // Not left early: FXC trips over what would lie dead behind that.
+    var turned = 0.0;
+    if (HIT) {
+        let way = (frame.view * vec4<f32>(normalize(p - ray_from), 0.0)).xyz;
+        let across = dpdx(n) - dpdx(way) * 0.5;
+        let down = dpdy(n) - dpdy(way) * 0.5;
+        turned = min(dot(across, across) + dot(down, down), 0.18);
     }
-    let way = (frame.view * vec4<f32>(normalize(p - ray_from), 0.0)).xyz;
-    let across = dpdx(n) - dpdx(way) * 0.5;
-    let down = dpdy(n) - dpdy(way) * 0.5;
-    return min(dot(across, across) + dot(down, down), 0.18);
+    return turned;
 }
 
 // `roughness` with that in it. A lamp's glint thinner than a ray is between two in one frame and on one in the next, and what is
 // softened over many pixels would all flicker with it.
 fn spread(roughness: f32, turned: f32) -> f32 {
-    if (!HIT) {
-        return roughness;
+    if (HIT) {
+        return sqrt(sqrt(pow2(pow2(roughness)) + turned));
     }
-    return sqrt(sqrt(pow2(pow2(roughness)) + turned));
+    return roughness;
 }
 
 // What stands at this pixel's end of its ray, if it is this mesh. Beside its edge a pixel that met another thing goes on in the plane
@@ -264,7 +266,7 @@ struct Matt {
 @fragment
 fn fs_hit_matt(@builtin(position) at: vec4<f32>) -> Matt {
     let here = hit_here(at);
-    let sent = sends(here, here, hit_front);
+    let sent = sends(here, unlit(here, hit_front), hit_front);
     if (hit_missed(at)) {
         discard;
     }

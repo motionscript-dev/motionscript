@@ -3,11 +3,10 @@
  *
  *   tsx scripts/shoot.ts                                # every scene
  *   tsx scripts/shoot.ts --scenes rect-basic,text-basic
- *   tsx scripts/shoot.ts --scenes subframe-motion --samples 16 --shutter 180
+ *   tsx scripts/shoot.ts --scenes subframe-motion --samples 16
  *
- * `--samples` averages that many subframes into each frame, and `--shutter`
- * spreads them across that many degrees of it (motion blur); either writes to
- * out/wgpu-s<samples>[-<angle>]/ so the lane's out/wgpu/ is left alone.
+ * `--samples` averages that many subframes into each frame, at least, and writes
+ * to out/wgpu-s<samples>/ so the lane's out/wgpu/ is left alone.
  *
  * Renders through `@motionscript/server`, in-process on the native renderer
  * with a software adapter (`MS_E2E_GPU=1` draws on the GPU, for macOS, which
@@ -50,20 +49,16 @@ function parseArgs(argv: string[]): Args {
     let scenes: string[] | undefined;
     let scale = 1;
     let samples: number | undefined;
-    let shutterAngle: number | undefined;
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === '--samples') samples = Number(argv[++i]);
-        else if (a === '--shutter') shutterAngle = Number(argv[++i]);
         if (a === '--scenes') scenes = splitScenes(argv[++i]);
         else if (a.startsWith('--scenes=')) scenes = splitScenes(a.slice('--scenes='.length));
         else if (a === '--scale') scale = Number(argv[++i]);
         else if (a.startsWith('--scale=')) scale = Number(a.slice('--scale='.length));
     }
     if (!Number.isFinite(scale) || scale <= 0) throw new Error(`Invalid --scale: ${scale}`);
-    const sampling = samples === undefined && shutterAngle === undefined
-        ? undefined
-        : { samples: samples ?? 1, shutter: shutterAngle !== undefined, shutterAngle };
+    const sampling = samples === undefined ? undefined : { samples };
     return { scenes, scale, sampling };
 }
 
@@ -292,13 +287,11 @@ async function main(): Promise<void> {
     }
 
     const projectRoot = pkgRoot;
-    const outDir = path.join(pkgRoot, 'out', sampling
-        ? `wgpu-s${sampling.samples}${sampling.shutter ? `-${sampling.shutterAngle}` : ''}`
-        : 'wgpu');
+    const outDir = path.join(pkgRoot, 'out', sampling ? `wgpu-s${sampling.samples}` : 'wgpu');
     fs.mkdirSync(outDir, { recursive: true });
 
     console.log(
-        `Shooting ${selected.length} scene(s) [scale=${scale}${sampling ? `, samples=${sampling.samples}, shutter=${sampling.shutter ? sampling.shutterAngle : 'off'}` : ''}]\n` +
+        `Shooting ${selected.length} scene(s) [scale=${scale}${sampling ? `, samples=${sampling.samples}` : ''}]\n` +
         `  project: ${projectRoot}\n  output:  ${path.relative(pkgRoot, outDir)}/`,
     );
 

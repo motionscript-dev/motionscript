@@ -131,6 +131,7 @@ impl Renderer3D {
         let scene = self.target.iter().flat_map(|t| &t.textures);
         let early = self.prepass.iter().flat_map(|t| &t.textures).chain(self.wide.iter().flat_map(|t| &t.textures));
         let rest = self.pictures.iter().flat_map(|t| &t.textures).chain(self.seen.iter().map(|t| &t.texture));
+        let rest = rest.chain(self.moved_bytes());
         let arrays = self.layers.iter().map(|t| &t.texture).chain(self.shadow_maps.iter().map(|t| &t.texture));
         let glow = self.bloom.iter().flatten().flat_map(|(a, _, b, _)| [a, b]);
         let ids = self.ids.iter().flat_map(|t| &t.textures);

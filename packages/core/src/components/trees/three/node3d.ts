@@ -1,7 +1,8 @@
 import { AssetNotLoadedError } from "@/assets/errors";
 import { getNodeDescriptor } from "@/document/node-decorator";
 import { declareMembers, property } from "@/attributes/properties/decorator";
-import { optionalVector3Property, quaternionProperty } from "@/attributes/properties/typed";
+import { motionBlurProperty, optionalVector3Property, quaternionProperty } from "@/attributes/properties/typed";
+import { motionBlurGiven, type MotionBlur, type MotionBlurResolved } from "@/attributes/motion/motion-blur";
 import {
     resolveVector3,
     type Euler3, type EulerOrder, type Quaternion, type Vector3, type Vector3Input,
@@ -46,6 +47,8 @@ export interface Node3DProps extends NodeProps {
     visible: boolean;
     /** Shadow participation. Unset, a mesh casts and receives, but for what light comes from (see {@link Shadow3D}); `true` casts whatever it is, `false` opts out, `"cast"`/`"receive"` are one half. */
     shadow: Shadow3D | undefined;
+    /** How much of what the object moves on the screen within a frame it smears across, in degrees, as a 2D node's. Unset it is its parent's, up to the viewport's and the scene's. */
+    motionBlur: MotionBlur | undefined;
     /** Draw-order override, for tuning transparent sorting. */
     renderOrder: number;
 }
@@ -176,6 +179,7 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
     declare lookAt: Vector3Input | undefined;
     declare visible: boolean;
     declare shadow: Shadow3D | undefined;
+    declare motionBlur: MotionBlur | undefined;
     declare renderOrder: number;
 
     constructor(props?: NodeConfig<any, P>) {
@@ -329,7 +333,8 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
             ctx.end();
             return;
         }
-        ctx.begin({ id: this.id, transform: this.groupTransform(), time: this._recordedTime() });
+        const motionBlur = motionBlurGiven() ? (this.motionBlur as MotionBlurResolved | undefined) : undefined;
+        ctx.begin({ id: this.id, transform: this.groupTransform(), time: this._recordedTime(), motionBlur });
         ctx.recorded(this.id, () => this.renderSelf(ctx), (error) => this._leftOut(error));
         for (const child of this._children) {
             if (child instanceof Node3D) child.render(ctx);
@@ -435,6 +440,7 @@ declareMembers(Node3D, {
     lookAt: optionalVector3Property("snap"),
     visible: property({ default: true }),
     shadow: property(),
+    motionBlur: motionBlurProperty(),
     renderOrder: property({ default: 0 }),
 
     moveTo: command({ args: ["x", "y", "z"] }),

@@ -87,9 +87,9 @@ and each command's settled frame, labelled (--from 2s --to 6s --scale 0.2 --cols
         does: `The video (--out out/name.mp4 --codec avc|hevc|av1|vp9 --quality high|standard --scale);
 --bitrate 70M sets the bits a second itself, in place of --quality: for fine detail that all
 moves, as grass, rain or confetti, which the usual rate blurs;
---shutter 180 blurs motion across that many degrees of each frame, --samples 16 the
-subframes averaged for it (16 by default with --shutter; also on still)`,
-        examples: ['motionscript render --out out/final.mp4', 'motionscript render intro.json --scale 0.5 --shutter 180', 'motionscript render meadow.json --bitrate 70M'],
+--samples 16 averages that many draws into each frame, more than its scenes ask for
+themselves: exact motion blur and depth of field, at 16 times the drawing (also on still)`,
+        examples: ['motionscript render --out out/final.mp4', 'motionscript render intro.json --scale 0.5 --samples 16', 'motionscript render meadow.json --bitrate 70M'],
     },
     review: {
         takes: '[file]',

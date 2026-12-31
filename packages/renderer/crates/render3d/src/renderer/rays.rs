@@ -335,7 +335,7 @@ impl Renderer3D {
         let Some(pipeline) = pipeline else { return false };
         pass.set_pipeline(&pipeline);
         self.bind_look(pass, f, it, user, key);
-        self.bind_draw(pass, it);
+        self.bind_draw(pass, it, it.uniform);
         true
     }
 

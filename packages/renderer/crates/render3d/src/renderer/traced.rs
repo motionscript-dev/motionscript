@@ -131,6 +131,11 @@ impl Renderer3D {
 
     /// Draws `it` as what is `asked` of it.
     pub(super) fn draw_told(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told) {
+        self.draw_told_by(pass, f, it, asked, it.uniform);
+    }
+
+    /// The same, with other uniforms than its own.
+    pub(super) fn draw_told_by(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told, uniform: u32) {
         match it.user.filter(|_| it.own) {
             Some(u) => {
                 let Some(d) = &f.users[u] else { return };
@@ -146,7 +151,7 @@ impl Renderer3D {
                 pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
             }
         }
-        self.draw_mesh(pass, f, it, View::Picture);
+        self.draw_mesh_by(pass, f, it, View::Picture, uniform);
     }
 
     fn traced_group(&self, frame: &FrameU) -> wgpu::BindGroup {

@@ -1,6 +1,6 @@
 ---
-"@motionscript/core": major
-"@motionscript/renderer": major
+"@motionscript/core": minor
+"@motionscript/renderer": minor
 "@motionscript/renderer-native": patch
 ---
 

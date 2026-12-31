@@ -51,7 +51,7 @@ fn fs_wide(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
 @fragment
 fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
-    return sent_light(in, in_picture(in), front);
+    return sent_light(in, unlit(in_picture(in), front), front);
 }
 
 // The light a surface sends to anywhere: what comes straight from lights, from all around it, and its own.
@@ -63,9 +63,9 @@ struct Sent {
     facing: vec3<f32>,
 };
 
-// `pictured`: it as one of the picture's pixels.
-fn sent_light(in: VsOut, pictured: VsOut, front: bool) -> Wide {
-    let all = sends(in, pictured, front);
+// `seen` is told by who calls: FXC fails on a `discard` any deeper.
+fn sent_light(in: VsOut, seen: Unlit, front: bool) -> Wide {
+    let all = sends(in, seen, front);
     let sent = all.direct + all.around + all.own;
     let shares = vec2<f32>(luminance(all.around), luminance(all.own)) / max(luminance(sent), 1e-6);
     return Wide(
@@ -74,8 +74,7 @@ fn sent_light(in: VsOut, pictured: VsOut, front: bool) -> Wide {
     );
 }
 
-fn sends(in: VsOut, pictured: VsOut, front: bool) -> Sent {
-    let seen = unlit(pictured, front);
+fn sends(in: VsOut, seen: Unlit, front: bool) -> Sent {
     let n = seen.facing;
     let kind = draw.flags.x;
     var color = seen.diffuse.rgb;

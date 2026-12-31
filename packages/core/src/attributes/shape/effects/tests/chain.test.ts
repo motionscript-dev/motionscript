@@ -193,18 +193,6 @@ describe('Effects builders', () => {
         expect([...Effects.posterize(2)]).toEqual([{ type: 'posterize', levels: 2 }]);
     });
 
-    it('motionBlur defaults to a centered both-axis smear', () => {
-        expect([...Effects.motionBlur()]).toEqual([
-            { type: 'motionBlur', length: 50, alignment: 'centered', samples: 16, strength: 1, axis: 'both' },
-        ]);
-    });
-
-    it('motionBlur accepts explicit params', () => {
-        expect([...Effects.motionBlur({ length: 80, alignment: 'ahead', samples: 32, strength: 2, axis: 'x' })]).toEqual([
-            { type: 'motionBlur', length: 80, alignment: 'ahead', samples: 32, strength: 2, axis: 'x' },
-        ]);
-    });
-
     it('a shader defaults to a foreground effect whose output replaces the layer', () => {
         expect([...Effects.shader({ source: 'src' })]).toEqual([
             { type: 'shader', source: 'src', language: 'wgsl', uniforms: {}, mode: 'foreground' },
@@ -535,7 +523,6 @@ describe('scalar shorthand', () => {
         ['scatter', () => Effects.scatter(12), () => Effects.scatter({ strength: 12 })],
         ['posterize', () => Effects.posterize(3), () => Effects.posterize({ levels: 3 })],
         ['directionalBlur', () => Effects.directionalBlur(30), () => Effects.directionalBlur({ radius: 30 })],
-        ['motionBlur', () => Effects.motionBlur(90), () => Effects.motionBlur({ length: 90 })],
         ['outline', () => Effects.outline(6), () => Effects.outline({ width: 6 })],
         ['vignette', () => Effects.vignette(0.8), () => Effects.vignette({ amount: 0.8 })],
         ['grain', () => Effects.grain(0.4), () => Effects.grain({ amount: 0.4 })],

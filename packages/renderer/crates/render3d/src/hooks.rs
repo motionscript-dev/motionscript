@@ -67,7 +67,7 @@ pub fn toned() -> String {
     };
     edit("fn tone_map(c: vec3<f32>)", "fn our_curve(c: vec3<f32>)", 1);
     edit("tone_map(", "user_tone(", 3);
-    edit("(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n", "(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n    tone_at = pos;\n", 5);
+    edit("(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n", "(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n    tone_at = pos;\n", 9);
     s + "\nvar<private> tone_at: vec4<f32>;\n"
 }
 
@@ -217,7 +217,7 @@ fn identified_in(mesh: &str) -> String {
 /// Fragments that write what `identified`'s and `traced`'s do where nothing of a material changes it, for any mesh module's
 /// vertices: one small shader for all of them, which would each be compiled, and kept, with all that a material is.
 pub fn told() -> String {
-    let source = lf(concat!(include_str!("shaders/mesh/frame.wgsl"), include_str!("shaders/shown.part.txt"), include_str!("shaders/told.part.txt")));
+    let source = lf(concat!(include_str!("shaders/mesh/frame.wgsl"), include_str!("shaders/shown.part.txt"), include_str!("shaders/moved.part.txt"), include_str!("shaders/told.part.txt")));
     // It reads none, and a pipeline has to say what each there is stands for.
     source.lines().filter(|line| !line.starts_with("override ")).flat_map(|line| [line, "\n"]).collect()
 }
@@ -232,7 +232,7 @@ fn traced_in(mesh: &str) -> String {
     let mesh = lf(mesh);
     let from = "        let metal = mix(out.metalness, to.y, mask * amounts.y);\n";
     assert_eq!(mesh.matches(from).count(), 1, "the mesh shaders changed under a hook: {from}");
-    mesh.replace(from, &format!("        laid(f32(i + 1u), mask);\n{from}")) + &lf(include_str!("shaders/traced.part.txt"))
+    mesh.replace(from, &format!("        laid(f32(i + 1u), mask);\n{from}")) + &lf(concat!(include_str!("shaders/moved.part.txt"), include_str!("shaders/traced.part.txt")))
 }
 
 #[cfg(test)]

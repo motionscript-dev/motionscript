@@ -2,6 +2,9 @@ import type { ProjectDocument, Track } from "@/document/project";
 import { isAudioDocument } from "@/document/types";
 import type { NodeEditorStates } from "@/components/trees/node/node-editor-state";
 import type { Canvas2D } from "@/components/trees/root/canvas2d-node";
+import type { Node } from "@/components/trees/node/node";
+import { motionBlurGiven, type MotionBlurResolved } from "@/attributes/motion/motion-blur";
+import { MotionTrace } from "@/render/motion-trace";
 import type { MeasureContext2D } from "@/render/measure-context";
 import type { RenderPass2D } from "@/render/render-context2d";
 import type { ClipInstance, RuntimeScope } from "./clip-instance";
@@ -9,12 +12,14 @@ import { ClipStore } from "./clip-store";
 import { clipFrameToTime } from "./frame-time";
 import { LiveEdits } from "./live-edit";
 import { frameTime, placeTracks, spansCovering, type TrackSpan } from "./placement";
-import { shutterClasses, type Shutter, type ShutterClass } from "./subframes";
+import { sceneShutter, shutterClasses, shutterOffset, type Shutter, type ShutterClass } from "./subframes";
 
 interface Slot {
     track: Track;
     span: TrackSpan;
     instance: ClipInstance | null;
+    /** Where its nodes stood a frame before the one it is at, while one of them has a motion blur. */
+    before: MotionTrace | null;
     /** The store's generation for the track when {@link instance} was last evaluated. */
     generation: number;
 }
@@ -115,24 +120,38 @@ export class StateEvaluator {
      * Call {@link stateAt} for the frame first, which seeds what a node remembers of the first frame it was on.
      */
     stateAtSample(frame: number, offset: number): void {
+        this._toSample(frame, () => offset);
+    }
+
+    /** {@link stateAtSample} at a point `through` (0…1) `shutter`, or, without one, each track's own scene's. */
+    stateThrough(frame: number, through: number, shutter?: Shutter): void {
+        this._toSample(frame, (instance) => shutterOffset(through, shutter ?? sceneShutter(instance.canvas)));
+    }
+
+    private _toSample(frame: number, offset: (instance: ClipInstance) => number): void {
         if (this._disposed) return;
         if (this._stale || Math.max(0, Math.floor(frame)) !== this._currentFrame) this.stateAt(frame);
         this.edits.lift();
         for (const slot of this._active) {
-            if (slot.instance) this._evaluate(slot, this._currentFrame - slot.span.startFrame, offset);
+            if (slot.instance) this._evaluate(slot, this._currentFrame - slot.span.startFrame, offset(slot.instance));
         }
         this.edits.lay();
         // What is in the trees is no frame's own: `stateAt` evaluates again, even for this frame.
         this._sampled = true;
     }
 
-    /** The nodes on the current frame whose shutter differs from the scene's `shutter`. */
-    shutterClasses(shutter: Shutter | null): ShutterClass[] {
+    /** The most samples a scene on the current frame asks for. */
+    samples(): number {
+        return Math.max(1, ...this._active.map((slot) => this._live(slot)?.canvas.samples ?? 1));
+    }
+
+    /** The nodes on the current frame whose shutter is not the one of what they are in. */
+    shutterClasses(): ShutterClass[] {
         const out: ShutterClass[] = [];
         for (const slot of this._active) {
             const canvas = this._live(slot)?.canvas;
             if (!canvas) continue;
-            for (const c of shutterClasses(canvas, shutter)) {
+            for (const c of shutterClasses(canvas)) {
                 const same = out.find((o) => o.shutter.angle === c.shutter.angle && o.shutter.phase === c.shutter.phase);
                 if (same) same.nodeIds.push(...c.nodeIds);
                 else out.push(c);
@@ -147,7 +166,17 @@ export class StateEvaluator {
     }
 
     render(pass: RenderPass2D): void {
-        for (const slot of this._active) this._live(slot)?.render(pass);
+        for (const slot of this._active) {
+            const instance = this._live(slot);
+            if (!instance) continue;
+            // What is changed by hand is not in the frame before, and would smear as far as it was dragged.
+            pass.setMotion(slot.track.id === this._currentTrackId && this.edits.active ? null : slot.before);
+            try {
+                instance.render(pass);
+            } finally {
+                pass.setMotion(null);
+            }
+        }
     }
 
     invalidate(): void {
@@ -215,7 +244,7 @@ export class StateEvaluator {
                 old.span = spans[i];
                 return old;
             }
-            return { track, span: spans[i], instance: null, generation: -1 };
+            return { track, span: spans[i], instance: null, before: null, generation: -1 };
         });
     }
 
@@ -267,6 +296,8 @@ export class StateEvaluator {
         instance.evaluateAt(previous, undefined, offset === undefined ? previous : at);
         instance.layout();
         instance.primeMotion(previous);
+        slot.before = previous < time && motionBlurGiven() && hasMotionBlur(instance.canvas) ? new MotionTrace(this._scope.measurer) : null;
+        if (slot.before) instance.render(slot.before);
 
         instance.evaluateAt(time, undefined, at);
         instance.layout();
@@ -276,6 +307,12 @@ export class StateEvaluator {
 
 function firstVisual(slots: readonly Slot[]): Slot | undefined {
     return slots.find(slot => !isAudioDocument(slot.track.clip));
+}
+
+function hasMotionBlur(node: Node): boolean {
+    if (!node.mounted) return false;
+    if ((node as { motionBlur?: MotionBlurResolved }).motionBlur !== undefined) return true;
+    return node._allChildren.some(hasMotionBlur);
 }
 
 function sameSlots(a: readonly Slot[], b: readonly Slot[]): boolean {

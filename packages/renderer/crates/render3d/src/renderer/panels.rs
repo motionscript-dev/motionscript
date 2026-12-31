@@ -22,7 +22,7 @@ impl Shared3D {
             let make = |entry: &str| {
                 let module = self.mesh_module(&[], &["vs_panels", entry]);
                 let into = Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL });
-                let mut recipe = Recipe::over_all("r3d-panels", layout.clone(), module, ["vs_panels", entry], HDR_FORMAT, None);
+                let mut recipe = Recipe::over_all("r3d-panels", layout.clone(), module, ["vs_panels", entry], &[HDR_FORMAT], None);
                 recipe.fragment.as_mut().unwrap().targets.push(into);
                 recipe.make(&self.device)
             };

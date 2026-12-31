@@ -112,7 +112,7 @@ impl ReflectedPasses {
     }
 
     pub(super) fn make(&self, device: &wgpu::Device, entry: &'static str) -> Making {
-        let picture = |blend| Making::Draws(over_all(device, &[Some(&self.soft_layout)], self.module.clone(), ["vs", entry], HDR_FORMAT, blend, &[]));
+        let picture = |blend| Making::Draws(over_all(device, &[Some(&self.soft_layout)], self.module.clone(), ["vs", entry], &[HDR_FORMAT], blend, &[]));
         match entry {
             "aim" => Working::of(device, &[Some(&self.aim_layout)], &self.module, entry, &[]),
             "past_first" | "past_next" => Working::of(device, &[Some(&self.past_layout)], &self.module, entry, &[]),

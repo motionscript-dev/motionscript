@@ -226,7 +226,7 @@ impl Renderer3D {
                 let Some(pipeline) = pipeline else { continue };
                 pass.set_pipeline(&pipeline);
                 self.bind_look(&mut pass, f, it, user, key);
-                self.bind_draw(&mut pass, it);
+                self.bind_draw(&mut pass, it, it.uniform);
                 self.bind_vertices(&mut pass, f, it);
                 pass.draw(0..m.vertices, it.first_instance..it.first_instance + it.instances);
             }

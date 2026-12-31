@@ -1,5 +1,5 @@
-// Nodes drawn at another time than the frame around them (a subframe's own
-// shutter, see core's `runtime/subframes`): what each drew, captured from a
+// Nodes drawn at another time than the frame around them (a
+// `motionBlur` of their own, see core's `runtime/subframes`): what each drew, captured from a
 // pass of its own, takes the place of what it drew in the frame's pass.
 
 import { D, type Doc, type ImageAsset, mulX, type Node, type Xform } from "../doc";
@@ -40,26 +40,32 @@ export function invertXform(m: Xform): Xform | null {
     return [r[0], r[3], r[1], r[4], r[2], r[5], r[6], r[7], r[8]];
 }
 
-/** Each node in `scene` opened for an id in `ids` (not one inside another), with the transform above it. */
+/** Each node in `scene` opened for an id in `ids`, with the transform above it. */
 export function capturedParts(scene: SceneRoot, ids: ReadonlySet<string>): Map<string, CapturedNode> {
     const out = new Map<string, CapturedNode>();
-    walk(scene, ids, (parent, index, world) => {
+    const find = (inside: SceneRoot, above: Xform) => walk(inside, above, ids, (parent, index, world) => {
         const node = parent.children[index];
         out.set(node.source!, { node, parent: world });
+        find({ group: node, from: 0 }, mulX(world, node.transform));
     });
+    find(scene, IDENTITY);
     return out;
 }
 
 /**
  * Puts each captured node in place of the node of the same id in `scene` (part of `doc`), placed so that it lands
- * where it was drawn in its own pass: its parents' motion is the capture's too. A node the scene did not draw stays
- * out.
+ * where it was drawn in its own pass: its parents' motion is the capture's too. One inside another takes its place in
+ * what that one drew. A node the scene did not draw stays out.
  */
 export function spliceCaptured(doc: Doc, scene: SceneRoot, captured: ReadonlyMap<string, CapturedNode>): void {
     if (captured.size === 0) return;
+    spliceInto(doc, scene, IDENTITY, captured);
+}
+
+function spliceInto(doc: Doc, inside: SceneRoot, above: Xform, captured: ReadonlyMap<string, CapturedNode>): void {
     const images = new Map<ImageAsset, ImageAsset>();
     const found: { parent: Node; index: number; world: Xform; cap: CapturedNode }[] = [];
-    walk(scene, new Set(captured.keys()), (parent, index, world) => {
+    walk(inside, above, new Set(captured.keys()), (parent, index, world) => {
         found.push({ parent, index, world, cap: captured.get(parent.children[index].source!)! });
     });
     for (const { parent, index, world, cap } of found) {
@@ -71,6 +77,7 @@ export function spliceCaptured(doc: Doc, scene: SceneRoot, captured: ReadonlyMap
         clone.transform = mulX(mulX(inverse, cap.parent), cap.node.transform);
         parent.children[index] = clone;
         doc.touch(parent, D.CHILDREN);
+        spliceInto(doc, { group: clone, from: 0 }, mulX(cap.parent, cap.node.transform), captured);
     }
 }
 
@@ -93,7 +100,7 @@ function dropScenes(node: Node): void {
     go(node);
 }
 
-function walk(scene: SceneRoot, ids: ReadonlySet<string>, visit: (parent: Node, index: number, world: Xform) => void): void {
+function walk(scene: SceneRoot, above: Xform, ids: ReadonlySet<string>, visit: (parent: Node, index: number, world: Xform) => void): void {
     const go = (parent: Node, world: Xform, from: number) => {
         const children = parent.children;
         for (let i = from; i < children.length; i++) {
@@ -102,5 +109,5 @@ function walk(scene: SceneRoot, ids: ReadonlySet<string>, visit: (parent: Node, 
             else go(n, mulX(world, n.transform), 0);
         }
     };
-    go(scene.group, IDENTITY, scene.from);
+    go(scene.group, above, scene.from);
 }
