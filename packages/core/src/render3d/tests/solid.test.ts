@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { Mask } from "../masks";
 import { plainNames, Solid } from "../solid/solid";
 import { SHAPES } from "../solid/shapes";
 import type { SolidRecipe } from "../solid/steps";
@@ -200,6 +201,28 @@ describe("Solid.sculpt", () => {
             { op: "groove", points: [[0, 0, 0], [1, 0, 0]], radius: 0.1, depth: -0.1 }, { op: "noise", size: 1, amount: 0.1, octaves: 2.5 },
         ] }).recipe.nodes.sculpt as unknown as { edits: object[] };
         expect(edits).toMatchObject([{ radius: 0 }, { amount: 0.9, soft: 1 }, { amount: -0.1 }, { depth: -0.1 }, { octaves: 2 }]);
+    });
+
+    it("starts from any solid, which keeps its parts, and says where with masks", () => {
+        const block = Solid.union(Solid.box({ width: 2, part: "stone" }), Solid.cylinder({ radius: 0.2, height: 3, part: "bar" }));
+        const worn = block.sculpt({ edits: [
+            { op: "inflate", amount: 0.1, mask: Mask.edges({ width: 0.1, spread: 1.2, noise: { seed: 2.5 } }) },
+            { op: "inflate", amount: -0.1, mask: [Mask.top({ noise: null }), Mask.noise()] },
+            { op: "noise", size: 1, amount: 0, mask: null },
+            { op: "paint", part: "chip", mask: Mask.creases() },
+        ] });
+        const step = worn.recipe.nodes[worn.recipe.root] as unknown as { of: string; edits: object[] };
+        expect(worn.recipe.nodes[step.of].op).toBe("union");
+        expect(step.edits).toEqual([
+            { op: "inflate", amount: 0.1, mask: { type: "edges", width: 0.1, spread: 1, noise: { seed: 2 } } },
+            { op: "inflate", amount: -0.1, mask: [{ type: "top", noise: null }, { type: "noise" }] },
+            { op: "noise", size: 1, amount: 0 },
+            { op: "paint", part: "chip", mask: { type: "creases" } },
+        ]);
+        expect([...worn.partNames].sort()).toEqual(["bar", "chip", "stone"]);
+        expect(worn.bounds!.max).toMatchObject({ x: expect.closeTo(1.1), y: expect.closeTo(1.6) });
+        expect(worn.boundsOf("bar")!.max).toMatchObject({ x: expect.closeTo(0.3), y: expect.closeTo(1.6) });
+        expect(Solid.from(JSON.parse(JSON.stringify(worn.recipe)) as never).key).toBe(worn.key);
     });
 });
 

@@ -33,6 +33,8 @@ pub(crate) enum Made {
     Shell(Rc<Shell>),
     /// The names of its styles' parts too, as their numbers are the model's.
     Worked(Rc<Shaped>, Rc<Vec<Option<String>>>, Affine),
+    /// What a sculpture starts from.
+    Start(Rc<crate::sculpt::Start>),
 }
 
 struct Kept {
@@ -83,6 +85,7 @@ impl Cache {
             + match &made {
                 Made::Shell(s) => s.solid.verts.len() * 12 + s.solid.tris.len() * 16,
                 Made::Worked(s, ..) => s.room(),
+                Made::Start(s) => s.pieces.iter().map(|p| p.0.room()).sum(),
             };
         // One that would push out most of the others isn't worth it.
         if room > self.most / 2 {

@@ -7,7 +7,8 @@
 use crate::geometry::MeshData;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
-use std::collections::{HashMap, HashSet};
+use ms_model::fast::FastMap;
+use std::collections::HashMap;
 
 /// A vertex's share, as `mesh/vertex.wgsl` reads it.
 #[repr(C)]
@@ -174,11 +175,13 @@ pub struct Net {
     pieces: usize,
     /// The pieces that have each triangle both ways around.
     twice: Vec<bool>,
+    /// Those whose corners all lie on their rim, as a leaf's: they hold nothing in, and a way in only meets what is behind.
+    flat: Vec<bool>,
 }
 
 /// Nets by their triangles, and the frame each was last used in.
 #[derive(Default)]
-pub struct Nets(HashMap<u64, (std::rc::Rc<Net>, u64)>);
+pub struct Nets(HashMap<u64, (std::sync::Arc<Net>, u64)>);
 
 impl Nets {
     pub fn retire(&mut self, frame: u64) {
@@ -206,7 +209,7 @@ pub fn measure(m: &MeshData, nets: &mut Nets, frame: u64) -> Vec<Within> {
             normals[corner[i] as usize] = Vec3::from(m.normals[i]).normalize_or_zero();
         }
     }
-    let of = nets.0.entry(key).or_insert_with(|| (std::rc::Rc::new(Net::new(m, &points, &place, &corner, corners)), frame));
+    let of = nets.0.entry(key).or_insert_with(|| (std::sync::Arc::new(Net::new(m, &points, &place, &corner, corners)), frame));
     of.1 = frame;
     let net = of.0.clone();
 
@@ -248,15 +251,29 @@ pub fn measure(m: &MeshData, nets: &mut Nets, frame: u64) -> Vec<Within> {
     let last = all.last_mut().unwrap();
     let mut sums = vec![[0.0f32; 2]; last.len()];
     let mut pieces = vec![(0u32, 0u32, 0.0f32); net.pieces];
-    for (t, whose) in &net.asked {
+    // `None` for a triangle that isn't asked. The corners of one, asked one after the other, share what is found.
+    let ask = |(t, whose): &(u32, u32)| {
         let p = net.tris[*t as usize].map(|i| points[i as usize]);
         let face = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
         let piece = net.piece[*whose as usize] as usize;
-        if face == Vec3::ZERO || net.twice[piece] {
-            continue;
-        }
+        (face != Vec3::ZERO && !net.twice[piece] && !net.flat[piece]).then(|| tree.out((p[0] + p[1] + p[2]) / 3.0, (aside - face).normalize(), *t, size * 1e-5))
+    };
+    let depths = shared_out(&net.asked, |some| {
+        let mut last = (NONE, None);
+        some.iter()
+            .map(|a| {
+                if last.0 != a.0 {
+                    last = (a.0, ask(a));
+                }
+                last.1
+            })
+            .collect()
+    });
+    for ((_, whose), depth) in net.asked.iter().zip(depths) {
+        let Some(depth) = depth else { continue };
+        let piece = net.piece[*whose as usize] as usize;
         pieces[piece].0 += 1;
-        if let Some(d) = tree.out((p[0] + p[1] + p[2]) / 3.0, (aside - face).normalize(), *t, size * 1e-5) {
+        if let Some(d) = depth {
             pieces[piece] = (pieces[piece].0, pieces[piece].1 + 1, pieces[piece].2 + d);
             let s = &mut sums[*whose as usize];
             *s = [s[0] + d, s[1] + 1.0];
@@ -282,6 +299,19 @@ pub fn measure(m: &MeshData, nets: &mut Nets, frame: u64) -> Vec<Within> {
         }
     }
     corner.iter().map(|i| Within { curved: all[0][*i as usize][0], depth: all[0][*i as usize][1], ..Within::UNKNOWN }).collect()
+}
+
+/// What `make` gives for each of `all`, in order, by several threads where there are many.
+fn shared_out<T: Sync, R: Send>(all: &[T], make: impl Fn(&[T]) -> Vec<R> + Sync) -> Vec<R> {
+    const EACH: usize = 6000;
+    let threads = if cfg!(target_arch = "wasm32") { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get() / 2).min(8).min(all.len() / EACH) };
+    if threads < 2 {
+        return make(all);
+    }
+    std::thread::scope(|s| {
+        let parts: Vec<_> = all.chunks(all.len().div_ceil(threads)).map(|some| s.spawn(|| make(some))).collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    })
 }
 
 impl Net {
@@ -317,21 +347,29 @@ impl Net {
             let first = (0..3).min_by_key(|i| t[*i]).unwrap();
             [t[first], t[(first + 1) % 3], t[(first + 2) % 3]]
         };
-        let known: HashSet<[u32; 3]> = tris.iter().map(from_least).collect();
-        let mut names: HashMap<u32, u32> = HashMap::new();
+        let mut known: FastMap<[u32; 3], ()> = FastMap::default();
+        tris.iter().for_each(|t| {
+            known.insert(from_least(t), ());
+        });
+        let mut names = vec![NONE; points.len()];
         let mut twice = Vec::new();
         let mut of_place = vec![0u32; points.len()];
         for (i, p) in of_place.iter_mut().enumerate() {
-            let next = names.len() as u32;
-            *p = *names.entry(root(&mut whole, i as u32)).or_insert(next);
-            if *p == next {
+            let name = &mut names[root(&mut whole, i as u32) as usize];
+            if *name == NONE {
+                *name = twice.len() as u32;
                 twice.push(true);
             }
+            *p = *name;
         }
+        // A disc without a corner inside has two triangles less than corners, and nothing closed or bent around has so few.
+        let mut room = vec![-2i64; twice.len()];
+        of_place.iter().for_each(|p| room[*p as usize] += 1);
         for t in &tris {
-            if !known.contains(&from_least(&[t[0], t[2], t[1]])) {
-                twice[of_place[t[0] as usize] as usize] = false;
-            }
+            let piece = of_place[t[0] as usize] as usize;
+            room[piece] -= 1;
+            let twice = &mut twice[piece];
+            *twice = *twice && known.contains_key(&from_least(&[t[0], t[2], t[1]]));
         }
 
         let edges = by_corner.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).collect();
@@ -367,7 +405,7 @@ impl Net {
                 }
             }
         }
-        Net { tris, tree, fine, coarse, asked, piece, pieces: twice.len(), twice }
+        Net { tris, tree, fine, coarse, asked, piece, pieces: twice.len(), flat: room.iter().map(|r| *r >= 0).collect(), twice }
     }
 
     /// The tree around where the points are now.
@@ -620,6 +658,18 @@ mod tests {
             }
         }
         m
+    }
+
+    #[test]
+    fn a_leaf_is_a_sheet_whatever_is_behind_it() {
+        let mut m = MeshData::default();
+        for k in 0..40 {
+            let z = k as f32 * 0.1;
+            m.positions.extend([[0.0, 0.0, z], [1.0, 0.0, z], [1.0, 1.0, z], [0.0, 1.0, z]]);
+            m.normals.extend([[0.0, 0.0, 1.0]; 4]);
+            m.indices.get_or_insert_default().extend([0, 1, 2, 0, 2, 3].map(|i| i + 4 * k));
+        }
+        assert!(measured(&m).iter().all(|w| w.depth == -1.0));
     }
 
     #[test]
