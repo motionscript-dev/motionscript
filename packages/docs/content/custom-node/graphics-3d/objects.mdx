@@ -252,8 +252,8 @@ To cover a surface with copies you don't place yourself (grass, pebbles, rivets)
 ## Lines
 
 ```ts
-Line3D({ points: [[0, 0, 0], [1, 2, 0], [3, 1, 2]], stroke: { fill: '#6990DD', weight: 2 } })
-Line3D({ points: ring, closed: true, stroke: { fill: 'white', dash: [0.2, 0.1] } })
+Line3D({ points: [[0, 0, 0], [1, 2, 0], [3, 1, 2]], stroke: { fill: '#6990DD', weight: 20 } })
+Line3D({ points: ring, closed: true, stroke: { fill: 'white', weight: 40, dash: [200, 100], cap: 'round' } })
 Line3D({ geometry: Geo.edges(box), segments: true, stroke: { fill: 'white' }, opacity: 0.4 })
 ```
 
@@ -263,11 +263,29 @@ Line3D({ geometry: Geo.edges(box), segments: true, stroke: { fill: 'white' }, op
 | `geometry` | `Geometry3D` | – | A geometry to draw as lines. Wins over `points` |
 | `closed` | `boolean` | `false` | Join the last point back to the first, the same prop the 2D `Line` has |
 | `segments` | `boolean` | `false` | Treat the points as disjoint start/end pairs, the form `Geo.edges` produces |
-| `stroke` | `{ fill, weight, dash }` | – | The line's paint, named after the 2D `Stroke`. `dash` is `[dash, gap]` in metres |
+| `stroke` | `Stroke` | white, 20 mm | The line's paint, a 2D `Stroke`. `weight` and `dash` are in millimetres |
 | `opacity` | `number` | – | Alpha |
-| `material` | `Material3D` | – | A full line material. Wins over `stroke` and `opacity` |
+| `material` | `Material3D` | – | What the line is made of. Wins over the stroke's `fill` and `opacity`; the width stays the stroke's |
 
-A GL line has no outline to cap or join, so `cap` and `join` do not exist here. A `weight` above `1` is ignored by most WebGL implementations and nothing substitutes a thicker line for it, so for a genuinely thick line draw a `Tube3D`.
+A line is a round bar in the scene: it gets smaller with distance, casts shadows, hides what is behind it and is picked like any mesh. Corners and ends are the stroke's `join`, `miterLimit`, `cap`, `startCap` and `endCap`, with the same words and defaults as in 2D.
+
+### A width in pixels
+
+`Graphics3D.line` takes the same stroke with its weight in either unit:
+
+```ts
+g3.line({ points: route, stroke: { fill: 'white', weight: 3 } });                                  // 3 pixels, near or far
+g3.line({ points: rope, stroke: { fill: 'tan', weight: 0.04, weightUnit: 'm', join: 'round' } });  // 4 cm thick
+```
+
+* **`weightUnit: 'px'`** (the default) keeps the line as thick at any distance, flat to the camera. Use it for routes, outlines, grids and anything read as a drawing. It is a pixel wide when you leave `weight` out, casts no shadow, and shows cleanly on a surface it lies on.
+* **`weightUnit: 'm'`** is the round bar `Line3D` draws. Give it a `material` to light it. Laid on a face, lift it like anything else (see [Thin and touching geometry](#thin-and-touching-geometry)).
+* **`dash` and `dashOffset` are in metres** here, in both units.
+* **`fill`** takes a colour, or any other fill, laid over the whole line.
+* What only a flat stroke can have (`align`, `profile`, `brush`, arrow heads) is left out, with an issue that says so.
+* **Animate anything**: the points, the weight and the dashes move without compiling a shader again.
+
+Geometry a GPU program makes (`Geo.gpu`) draws its lines one pixel wide.
 
 ## Painting a custom 3D node
 
@@ -296,10 +314,11 @@ export const Crate3D = component3d({
 
 `Paint3D.material(fill)` is an unlit material; pass `{ lighting: { type: 'realistic' }, roughness: 0.6 }` to light it. A plain colour stays a colour and tweens, and its alpha is the opacity. A gradient, a pattern, a shader, an image or a video becomes a texture, and its pictures load before the frame.
 
-`Paint3D.lines(g3, stroke, segments)` draws each `[from, to]` segment as a thin square bar, one batch per stroke layer:
+`Paint3D.lines(g3, stroke, segments)` draws the `[from, to]` segments as thin round bars, one line per stroke layer:
 
 * **`weight` and `dash` are in millimetres.** A weight of 5 is a bar 5 mm across, a fine line on a model a unit or two in size.
-* **`cap: 'square'`** runs each bar half its weight past both ends, so outline corners close. `'butt'` and `'round'` end flush.
+* **Corners close by themselves**: segments that end where the next begins are joined with the stroke's `join`. Where the stroke is dashed, each segment starts its dashes anew unless you pass `joined: true`.
+* **`cap`** shapes the loose ends and the dashes, as in 2D.
 * **The colour is the stroke's first solid fill**, and its alpha fades the line. An empty stroke draws nothing. `Paint3D`'s `stroke` declares `types: ['solid']` and `blend: false`, so a host offers only a colour.
 * **`through: true`** draws the line through solids, for hidden lines.
 * **`lift`** moves every segment by a vector. A line laid on a face needs a real gap above it (see [Thin and touching geometry](#thin-and-touching-geometry)); a line on a solid's edge does not.

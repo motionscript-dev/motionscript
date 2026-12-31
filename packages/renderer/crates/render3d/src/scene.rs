@@ -6,13 +6,14 @@
 
 use crate::gather::Gather;
 use crate::geometry::Group;
+use crate::lines::{Cap, Join, LineDesc};
 pub use crate::material::*;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 27;
+pub const VERSION: u32 = 28;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -43,6 +44,8 @@ pub enum GeometryDesc {
     Edges { source: Box<GeometryDesc>, threshold: f32 },
     /// `WireframeGeometry(source)`.
     Wireframe { source: Box<GeometryDesc> },
+    /// A line along the points of another.
+    Line { source: Box<GeometryDesc>, line: LineDesc },
     /// The unit quad three's `Sprite` shares.
     SpriteQuad,
     /// A geometry def the renderer keeps across frames (v3), by id.
@@ -268,8 +271,8 @@ pub struct GpuProgramDesc {
 pub enum DrawKind {
     Mesh,
     Points,
-    /// 0 strip, 1 segments, 2 loop.
-    Line(u32),
+    /// One whose width is in pixels: any other is a mesh.
+    Line,
     Sprite,
     /// Copies placed by the material's vertex function (v5).
     Particles,
@@ -594,6 +597,8 @@ pub struct Scene {
     /// And for lists of copies (v27).
     pub lists: Vec<(u32, ListDesc)>,
     pub list_refs: Vec<u32>,
+    /// The ops of lines that are no node's, a floor grid's: there is nothing of them to pick.
+    pub scenery: Vec<u32>,
     /// Textures the host will not draw with again.
     pub dropped_textures: Vec<u32>,
     /// What the scene's GPU programs keep (v5).
@@ -906,6 +911,38 @@ fn read_shape(r: &mut Reader, kind: u32) -> Result<Shape, String> {
     })
 }
 
+/// v28: how a line is stroked.
+fn read_line(r: &mut Reader) -> Result<LineDesc, String> {
+    fn cap(r: &mut Reader) -> Result<Cap, String> {
+        Ok(match r.u()? {
+            1 => Cap::Round,
+            2 => Cap::Square,
+            _ => Cap::Butt,
+        })
+    }
+    Ok(LineDesc {
+        mode: r.u()?,
+        solid: r.flag()?,
+        width: or(r.f()?, 1.0),
+        cap: cap(r)?,
+        start_cap: cap(r)?,
+        end_cap: cap(r)?,
+        join: match r.u()? {
+            1 => Join::Round,
+            2 => Join::Bevel,
+            _ => Join::Miter,
+        },
+        miter_limit: or(r.f()?, 4.0).max(1.0),
+        dash_offset: or(r.f()?, 0.0),
+        dash: r.list(|r| r.f())?,
+    })
+}
+
+/// A line's own geometry, unless a GPU program draws it: that is a pixel wide.
+fn lined(source: GeometryDesc, line: LineDesc) -> GeometryDesc {
+    if matches!(source, GeometryDesc::Gpu { .. } | GeometryDesc::Unsupported(_)) { source } else { GeometryDesc::Line { source: Box::new(source), line } }
+}
+
 fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
     let from = r.i;
     let ty = r.u()?;
@@ -1105,7 +1142,7 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[u32], DrawKind, M
         let kind = match r.u()? {
             0 => DrawKind::Mesh,
             1 => DrawKind::Points,
-            2 => DrawKind::Line(0),
+            2 => DrawKind::Line,
             3 => DrawKind::Sprite,
             4 => DrawKind::Particles,
             // Copies of a mesh, as the shape they come in says.
@@ -1303,7 +1340,10 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         materials.push(read_material(&mut r)?);
                     }
                 }
-                let mode = if op == 8 { r.u()? } else { 0 };
+                let line = if op == 8 { Some(read_line(&mut r)?) } else { None };
+                if line.is_some() && stack.len() < 2 {
+                    scene.scenery.push(at);
+                }
                 // A GPU geometry's own draw arguments (v5).
                 let indirect = if matches!(geometry, GeometryDesc::Gpu { .. }) { r.resource()? } else { None };
                 let t = Transform::read(&mut r)?;
@@ -1336,10 +1376,12 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 }
                 let world = top.0 * t.local(&top.0, false);
                 let (cast, receive) = t.shadows();
+                let thin = line.as_ref().is_some_and(|l| !l.solid) || matches!(geometry, GeometryDesc::Gpu { .. });
+                let geometry = if let Some(line) = line { lined(geometry, line) } else { geometry };
                 scene.draws.push(Draw {
                     kind: match op {
                         7 => DrawKind::Points,
-                        8 => DrawKind::Line(mode),
+                        8 if thin => DrawKind::Line,
                         9 => DrawKind::Sprite,
                         _ => DrawKind::Mesh,
                     },
@@ -1448,9 +1490,13 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let (cast, receive) = t.shadows();
                 let first = order;
                 for nth in 0..r.u()? {
+                    let mut width = 1.0;
                     let kind = match r.u()? {
                         1 => DrawKind::Points,
-                        2 => DrawKind::Line(1),
+                        2 => {
+                            width = r.f()?;
+                            DrawKind::Line
+                        }
                         _ => DrawKind::Mesh,
                     };
                     let geometry = read_geometry(&mut r)?;
@@ -1477,7 +1523,11 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     if !shown || places.is_empty() {
                         continue;
                     }
-                    scene.draws.push(Draw {
+                    // Each copy of a line faces the eye by itself. One that moves is a pixel wide.
+                    let lines = kind == DrawKind::Line && flags & 3 == 0;
+                    let geometry = if lines { lined(geometry, LineDesc { mode: 1, width, ..Default::default() }) } else { geometry };
+                    let apart = if lines && places.len() > 1 { std::mem::take(&mut places) } else { Vec::new() };
+                    let draw = Draw {
                         kind,
                         geometry,
                         materials: vec![material],
@@ -1499,8 +1549,15 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         deform: (flags != 0).then_some(deform),
                         model: Some(first),
                         copies: None,
-                    });
-                    order += 1;
+                    };
+                    for place in &apart {
+                        scene.draws.push(Draw { world: world * *place, order, ..draw.clone() });
+                        order += 1;
+                    }
+                    if apart.is_empty() {
+                        scene.draws.push(draw);
+                        order += 1;
+                    }
                 }
             }
             // v18: copies of a mesh, by a set of them.

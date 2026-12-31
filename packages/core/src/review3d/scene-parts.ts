@@ -1,4 +1,4 @@
-import { geometryBounds3D, centeredBox3, corners3, transformBox3, unionBox3, type Box3 } from "@/render3d/bounds3d";
+import { drawnAround3, geometryBounds3D, centeredBox3, corners3, transformBox3, unionBox3, type Box3 } from "@/render3d/bounds3d";
 import type { CameraData3D, PerspectiveCameraData3D } from "@/render3d/camera";
 import { evaluateParametric, type BufferGeometry3D, type Geometry3D } from "@/render3d/geometry";
 import type { Material3D } from "@/render3d/material";
@@ -125,7 +125,8 @@ function boundsOf(op: Scene3DOp, world: Matrix4, { models, solids }: SceneLookup
         for (const instance of op.instances) box = unionBox3(box, geometryBox(op.geometry, multiply4(world, transformMatrix4(instance, null)), solids));
         return box;
     }
-    return geometryBox(op.geometry, world, solids);
+    const at = geometryBox(op.geometry, world, solids);
+    return at && drawnAround3(at, op);
 }
 
 /** Around the vertices where there are some: the box of a turned box is too big to frame by. */

@@ -29,6 +29,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+mod bands;
 mod camera;
 mod casters;
 mod compiled;
@@ -64,6 +65,7 @@ mod uniforms;
 mod user;
 use camera::{Blur, Eye};
 pub use camera::{orthographic_reversed, perspective_reversed};
+use bands::BandSource;
 use casters::{Stops, boxed};
 use compiled::{Compiled, Program, Stage};
 pub use compiled::Lacking;
@@ -186,6 +188,8 @@ pub struct Renderer3D {
     ids: Option<IdTarget>,
     /// Skinned and morphed draws' vertices, by the draw's order.
     deformed: HashMap<u32, Deformed>,
+    /// The bands lines are drawn as, by draw, and the frame each was last in.
+    bands: HashMap<u32, (wgpu::Buffer, u64)>,
     #[allow(clippy::type_complexity)]
     bloom: Option<Vec<(wgpu::Texture, wgpu::TextureView, wgpu::Texture, wgpu::TextureView)>>,
     /// What the last frame's user shaders could not do, for the host.
@@ -260,6 +264,7 @@ impl Drop for Renderer3D {
         self.outline_frames.iter().for_each(wgpu::Buffer::destroy);
         self.environments.destroy();
         self.deformed.values().for_each(Deformed::destroy);
+        self.bands.values().for_each(|(b, _)| b.destroy());
         self.felt.values().for_each(GpuFelt::destroy);
         self.laid.values().map(|l| &l.buf).chain(self.folded.values().map(|f| &f.buf)).chain(&self.spare_laid).for_each(wgpu::Buffer::destroy);
         if let Some(t) = &self.ids {
@@ -275,6 +280,7 @@ impl Drop for Renderer3D {
             g.ibuf.destroy();
             g.inner.iter().for_each(wgpu::Buffer::destroy);
             g.deform.iter().for_each(DeformSource::destroy);
+            g.band.iter().for_each(BandSource::destroy);
         }
         if let Some(m) = &self.shadow_maps {
             m.texture.destroy();
@@ -360,6 +366,7 @@ impl Renderer3D {
             environments: Environments::default(),
             ids: None,
             deformed: HashMap::new(),
+            bands: HashMap::new(),
             bloom: None,
             issues: Vec::new(),
             refusals: Default::default(),
@@ -498,9 +505,12 @@ impl Renderer3D {
         self.ensure_shadow_maps(maps as u32 * (1 + twice as u32), if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
-        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);
+        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, (width, height), &lighting, background, &mut stats);
         self.sort_particles(encoder, &scene, programs, eye.world);
-        let area = inside.filter(|_| !background).and_then(|b| eye.area(b, width, height));
+        let area = inside.filter(|_| !background).and_then(|b| {
+            let past = scene.draws.iter().filter_map(|d| if let GeometryDesc::Line { line, .. } = &d.geometry { Some(line.reach()) } else { None });
+            eye.area(b, past.fold(0.0, f32::max), width, height)
+        });
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = far(span);
@@ -675,6 +685,7 @@ impl Renderer3D {
             g.ibuf.destroy();
             g.inner.iter().for_each(wgpu::Buffer::destroy);
             g.deform.iter().for_each(DeformSource::destroy);
+            g.band.iter().for_each(BandSource::destroy);
         }
         let frame_no = self.frame_no;
         let swept: Vec<u64> = self.geoms.iter().filter(|(_, g)| g.used != frame_no).map(|(k, _)| *k).collect();
@@ -698,6 +709,7 @@ impl Renderer3D {
             f.used == frame_no
         });
         self.sweep_deformed();
+        self.sweep_bands();
         self.sweep_felt();
         self.nets.retire(frame_no);
         self.lamps_off.retain(|_, l| l.1 == frame_no);

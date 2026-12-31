@@ -13,6 +13,7 @@ import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-
 import { BESIDE_FILL, isBesideFill, MOVED_FROM_MESH } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
+import { lineMaterial3D, lineShape3D, type LineShape3D, type LineStroke3D } from "./line-stroke";
 import type { ScatteredThing3D, ScatterOp3D, ScatterOptions3D, ScatterStance3D, ScatterThing3D } from "./scatter";
 import type { Transform3D } from "./transform";
 import type { Vector3Input } from "./vector3";
@@ -77,6 +78,9 @@ export type Graphics3DOp =
         geometry: Geometry3D;
         material: Material3D;
         mode: LineMode3D;
+        /** Of `segments`: one that starts where the one before ends goes on from it. */
+        joined?: true;
+        shape: LineShape3D;
         strays?: Strays;
         transform?: Transform3D;
     }
@@ -167,7 +171,7 @@ const SURFACE_KEYS = ["wireframe", "faces", "blend"] as const;
 const NOTHING: ReadonlySet<string> = new Set();
 
 /** The words each call takes that is not a mesh's, beside those that place it. */
-const LINE_WORDS: ReadonlySet<string> = new Set(["points", "geometry", "closed", "segments", "stroke", "material", "opacity", ...TRANSFORM_KEYS]);
+const LINE_WORDS: ReadonlySet<string> = new Set(["points", "geometry", "closed", "segments", "joined", "stroke", "material", "opacity", ...TRANSFORM_KEYS]);
 const POINTS_WORDS: ReadonlySet<string> = new Set(["fill", "material", "opacity", ...TRANSFORM_KEYS]);
 const SPRITE_WORDS = POINTS_WORDS;
 const MODEL_WORDS: ReadonlySet<string> = new Set(["src", "animation", "parts", ...TRANSFORM_KEYS]);
@@ -481,41 +485,36 @@ export class Graphics3D {
         return this;
     }
 
-    /** Records a line from explicit `points` or a `geometry` (typically `Geo.edges(...)`). `closed` joins the last point to the first; `segments` treats points as disjoint start/end pairs, the form `Geo.edges(...)` produces. */
+    /** Records a line from explicit `points` or a `geometry` (typically `Geo.edges(...)`). `closed` joins the last point to the first; `segments` treats points as start/end pairs, the form `Geo.edges(...)` produces, each a line of its own unless `joined` has those that meet go on from one another. How thick it is, its caps, joins and dashes are its `stroke`'s, whatever its `material`. */
     line(options: {
         points?: readonly Vector3Input[];
         geometry?: Geometry3D;
         material?: Material3D;
         closed?: boolean;
         segments?: boolean;
-        /** The line's paint. Cap and join have no meaning on a GL line. */
+        joined?: boolean;
         stroke?: LineStroke3D;
         opacity?: number;
     } & Transform3D): this {
-        const { points, geometry, material, closed, segments, stroke, opacity } = options;
+        const { points, geometry, material, closed, segments, joined, stroke, opacity } = options;
         noTransform("A line", options, "`points`");
 
         if (!points && !geometry) {
             throw new Error("Graphics3D.line() needs either `points` or `geometry`.");
         }
 
-        const resolved: Material3D = material ?? {
-            type: stroke?.dash !== undefined ? "lineDashed" : "lineBasic",
-            ...(stroke?.fill !== undefined ? { color: stroke.fill } : {}),
-            ...(stroke?.weight !== undefined ? { width: stroke.weight } : {}),
-            ...(stroke?.dash !== undefined
-                ? { dashSize: stroke.dash[0], gapSize: stroke.dash[1] ?? stroke.dash[0] }
-                : {}),
-            ...(opacity !== undefined ? { opacity } : {}),
-        } as Material3D;
+        const { shape, strays } = lineShape3D(stroke, material);
+        const all = { ...othersOf("A line", options, LINE_WORDS)?.strays, ...strays };
 
         this.record({
             kind: "line",
             geometry: geometry ?? lineBuffer(points!),
-            material: resolved,
+            material: material ?? lineMaterial3D(stroke?.fill, opacity),
             mode: segments ? "segments" : closed ? "loop" : "strip",
+            ...(segments && joined && { joined: true as const }),
+            shape,
             transform: pickTransform(options),
-            ...othersOf("A line", options, LINE_WORDS),
+            ...(Object.keys(all).length > 0 && { strays: all }),
         });
         return this;
     }
@@ -615,15 +614,6 @@ export class Graphics3D {
 }
 
 const UNIT_QUAD: Geometry3D = Solid.plane();
-
-/** A 3D line's paint, mirroring the 2D `Stroke`. `cap`/`join` are absent (a GL line has no outline to cap); `weight` above 1 is ignored by most WebGL implementations, so draw a `tube` for a thick line. */
-export interface LineStroke3D {
-    /** The line's colour. Named `fill` to match the 2D `Stroke`. */
-    fill?: Color;
-    weight?: number;
-    /** Dash and gap lengths, in metres. */
-    dash?: readonly [number, number?];
-}
 
 /** The buffer each points array was last flattened into. */
 const lineBuffers = new WeakMap<readonly Vector3Input[], Float32Array>();

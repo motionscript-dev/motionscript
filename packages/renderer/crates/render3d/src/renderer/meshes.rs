@@ -10,9 +10,8 @@ use crate::within::octahedral;
 pub(super) enum Mode {
     Tri,
     Wire,
-    LineStrip,
+    /// Pairs of a GPU program's vertices, or of a model's that move.
     LineSegments,
-    LineLoop,
     /// Each vertex expanded to a quad (`gl_PointSize` squares).
     Points,
 }
@@ -47,6 +46,7 @@ pub(super) struct GpuGeom {
     /// Why there is nothing in it, or not all of it.
     pub(super) flaw: Option<String>,
     pub(super) deform: Option<DeformSource>,
+    pub(super) band: Option<BandSource>,
 }
 
 /// How a geometry's uvs lie on it (`charts::Lay` per vertex), beside it: only what a material asks for is measured.
@@ -113,6 +113,11 @@ impl Renderer3D {
                 b.indices.hash(h);
                 b.compute_normals.hash(h);
                 b.parts.iter().for_each(|g| (g.start, g.count, &g.part).hash(h));
+            }
+            GeometryDesc::Line { source, line } => {
+                19u8.hash(h);
+                line.words().hash(h);
+                Self::hash_geometry(source, h);
             }
             GeometryDesc::SpriteQuad => 10u8.hash(h),
             GeometryDesc::Ref(id) => {
@@ -193,54 +198,17 @@ impl Renderer3D {
                 };
                 MeshData { flaw: of.flaw, ..lines }
             }
+            GeometryDesc::Line { source, line } => line.mesh(&Self::build_mesh(source, false)),
             GeometryDesc::Unsupported(_) | GeometryDesc::Ref(_) | GeometryDesc::Gpu { .. } => MeshData::default(),
         }
     }
 
     pub(super) fn line_indices(m: &MeshData, mode: Mode) -> Vec<u32> {
         let seq: Vec<u32> = m.indices.clone().unwrap_or_else(|| (0..m.vertex_count()).collect());
-        let mut out = Vec::new();
         match mode {
-            Mode::Wire => return m.wireframe_indices(),
-            Mode::LineSegments => out = seq.chunks_exact(2).flatten().copied().collect(),
-            Mode::LineStrip | Mode::LineLoop => {
-                for w in seq.windows(2) {
-                    out.extend_from_slice(&[w[0], w[1]]);
-                }
-                if mode == Mode::LineLoop && seq.len() > 1 {
-                    out.extend_from_slice(&[seq[seq.len() - 1], seq[0]]);
-                }
-            }
-            Mode::Tri | Mode::Points => {}
-        }
-        out
-    }
-
-    /// three's `computeLineDistances` (non-indexed only, as there), stored in
-    /// the normal's x: lines are unlit. Cumulative along the vertices for a
-    /// strip or loop, per pair for segments.
-    pub(super) fn line_distances(m: &mut MeshData, mode: Mode) {
-        if m.indices.is_some() {
-            return;
-        }
-        let p = |i: usize| glam::DVec3::new(m.positions[i][0] as f64, m.positions[i][1] as f64, m.positions[i][2] as f64);
-        let n = m.positions.len();
-        let mut d = vec![0f64; n];
-        if mode == Mode::LineSegments {
-            let mut i = 0;
-            while i + 1 < n {
-                d[i] = if i == 0 { 0.0 } else { d[i - 1] };
-                d[i + 1] = d[i] + p(i).distance(p(i + 1));
-                i += 2;
-            }
-        } else {
-            for i in 1..n {
-                d[i] = d[i - 1] + p(i - 1).distance(p(i));
-            }
-        }
-        m.normals.resize(n, [0.0; 3]);
-        for (nm, v) in m.normals.iter_mut().zip(d) {
-            *nm = [v as f32, 0.0, 0.0];
+            Mode::Wire => m.wireframe_indices(),
+            Mode::LineSegments => seq.chunks_exact(2).flatten().copied().collect(),
+            Mode::Tri | Mode::Points => Vec::new(),
         }
     }
 
@@ -279,7 +247,8 @@ impl Renderer3D {
     fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
-        let id = match desc {
+        let of = if let GeometryDesc::Line { source, .. } = desc { source } else { desc };
+        let id = match of {
             GeometryDesc::Ref(id) => Some(*id),
             _ => None,
         };
@@ -290,7 +259,10 @@ impl Renderer3D {
         };
         let key = if pushed { key ^ PUSHED } else { key };
         let build = || {
-            let m = Self::build_mesh(def.unwrap_or(desc), matches!(mode, Mode::Tri | Mode::Wire));
+            let m = match (desc, def) {
+                (GeometryDesc::Line { line, .. }, Some(def)) => line.mesh(&Self::build_mesh(def, false)),
+                _ => Self::build_mesh(def.unwrap_or(desc), matches!(mode, Mode::Tri | Mode::Wire)),
+            };
             if pushed { m.pushed() } else { m }
         };
         let mut built = None;
@@ -369,19 +341,13 @@ impl Renderer3D {
     }
 
     fn new_geometry(&mut self, desc: &GeometryDesc, built: &MeshData, mode: Mode, bulges: bool) -> GpuGeom {
-        let lines;
+        let quads;
         let m = match mode {
             Mode::Points => {
-                lines = Self::point_quads(built);
-                &lines
+                quads = Self::point_quads(built);
+                &quads
             }
-            Mode::LineStrip | Mode::LineLoop | Mode::LineSegments => {
-                let mut l = built.clone();
-                Self::line_distances(&mut l, mode);
-                lines = l;
-                &lines
-            }
-            Mode::Tri | Mode::Wire => built,
+            _ => built,
         };
         let mut verts: Vec<f32> = Vec::with_capacity(m.positions.len() * 8);
         for i in 0..m.positions.len() {
@@ -416,6 +382,11 @@ impl Renderer3D {
                 )
             }
         };
+        let band = m.band.as_ref().and_then(|b| BandSource::new(&self.device, &self.queue, b));
+        let mut flaw = built.flaw.clone();
+        if m.band.is_some() && band.is_none() && !m.positions.is_empty() {
+            flaw = Some("a line has more points than this device can draw at once: it is left out".into());
+        }
         GpuGeom {
             vbuf,
             cbuf,
@@ -432,7 +403,8 @@ impl Renderer3D {
             inner: None,
             measured: false,
             used: self.frame_no,
-            flaw: built.flaw.clone(),
+            flaw,
+            band,
             // Points are copied into quads, so their vertices are no longer the geometry's.
             deform: match desc {
                 GeometryDesc::Buffer(b) if mode != Mode::Points => DeformSource::new(&self.device, &self.queue, b),

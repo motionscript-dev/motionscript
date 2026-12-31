@@ -81,20 +81,19 @@ describe('Points3D', () => {
 });
 
 describe('Line3D', () => {
-    it('paints its points as bars, a 2D stroke\'s layers in thousandths of a unit', () => {
+    it('paints its points as a line in metres, a 2D stroke\'s layers in thousandths of a unit', () => {
         const [op] = drawn(new Line3D({ points: [[0, 0, 0], [1, 0, 0], [1, 1, 0]] }));
-        expect(op).toMatchObject({ kind: 'instances' });
-        expect(op.kind === 'instances' && op.instances).toHaveLength(2);
+        expect(op).toMatchObject({ kind: 'line', mode: 'strip', shape: { weight: 0.02, weightUnit: 'm' }, material: { fill: [1, 1, 1, 1] } });
     });
 
     it('closes the loop, or pairs the points into separate segments', () => {
-        const bars = (props: Record<string, unknown>) => {
+        const mode = (props: Record<string, unknown>) => {
             const [op] = drawn(new Line3D({ points: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], ...props } as never));
-            return op.kind === 'instances' ? op.instances.length : 0;
+            return op.kind === 'line' && op.mode;
         };
-        expect(bars({})).toBe(3);
-        expect(bars({ closed: true })).toBe(4);
-        expect(bars({ segments: true })).toBe(2);
+        expect(mode({})).toBe('strip');
+        expect(mode({ closed: true })).toBe('loop');
+        expect(mode({ segments: true })).toBe('segments');
     });
 
     it('draws each stroke layer, and nothing for an empty stroke', () => {
@@ -103,10 +102,11 @@ describe('Line3D', () => {
         expect(drawn(new Line3D({ points, stroke: [] } as never))).toEqual([]);
     });
 
-    it('prefers a geometry over points, drawn as a GPU line in the stroke\'s colour', () => {
+    it('prefers a geometry over points, with the stroke\'s width', () => {
         const geometry = Geo.edges(Solid.box());
         const [op] = drawn(new Line3D({ geometry, points: [[0, 0, 0], [1, 1, 1]] }));
         expect(op.kind === 'line' && op.geometry).toBe(geometry);
+        expect(op).toMatchObject({ shape: { weight: 0.02, weightUnit: 'm' } });
     });
 
     it('keeps an explicit material', () => {

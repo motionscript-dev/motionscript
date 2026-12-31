@@ -1,4 +1,4 @@
-import { geometryBounds3D, transformBox3, unionBox3, type Box3 } from "./bounds3d";
+import { drawnAround3, geometryBounds3D, transformBox3, unionBox3, type Box3 } from "./bounds3d";
 import type { Geometry3D } from "./geometry";
 import { identity4, multiply4, transformMatrix4, type Matrix4 } from "./matrix4";
 import { scatterBounds3D } from "./scatter";
@@ -34,7 +34,7 @@ export function drawnBox3D(op: Scene3DOp, world: Matrix4, measure: (geometry: Ge
     if (!own) return null;
     const at = multiply4(world, transformMatrix4(op.transform, world));
     const each = op.kind === "instances" ? op.instances.map((t) => multiply4(at, transformMatrix4(t, null))) : [at];
-    return each.reduce<Box3 | null>((box, m) => unionBox3(box, transformBox3(own, m)), null);
+    return each.reduce<Box3 | null>((box, m) => unionBox3(box, transformBox3(drawnAround3(own, op), m)), null);
 }
 
 /** Where the node `id` is in a recorded scene: the middle of what it and its children draw, or its own origin where that can't be measured (a model, a light). `null` where the scene has no such node. */

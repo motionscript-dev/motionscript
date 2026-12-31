@@ -1,4 +1,5 @@
 import { evaluateParametric, type BufferGeometry3D, type Geometry3D } from "./geometry";
+import type { LineShape3D } from "./line-stroke";
 import { applyMatrix4, transformMatrix4, type Matrix4 } from "./matrix4";
 import { solidOf } from "./solid/solid";
 import type { Transform3D } from "./transform";
@@ -65,6 +66,13 @@ export function transformBox3(box: Box3, m: Matrix4): Box3 {
         if (p.z > maxZ) maxZ = p.z;
     }
     return { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
+}
+
+/** @internal `box`, a geometry's own, with what `op` draws around it: half the width of a line in metres. */
+export function drawnAround3(box: Box3, op: { readonly kind: string; readonly shape?: LineShape3D }): Box3 {
+    if (op.kind !== "line" || op.shape?.weightUnit !== "m") return box;
+    const half = op.shape.weight / 2, { min, max } = box;
+    return { min: { x: min.x - half, y: min.y - half, z: min.z - half }, max: { x: max.x + half, y: max.y + half, z: max.z + half } };
 }
 
 /** The local-space bounds of a geometry descriptor, or `null` when it can't be measured from the descriptor alone (see the module note). */

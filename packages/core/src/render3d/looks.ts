@@ -41,8 +41,13 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
                 }
                 break;
             }
+            case "line": {
+                // In metres it is a body as any other.
+                const material = bareMaterial3D(op.material, lighting);
+                if (material) add({ kind: op.shape.weightUnit === "m" ? "mesh" : "line", material });
+                break;
+            }
             case "points":
-            case "line":
             case "sprite":
             case "particles": {
                 const material = bareMaterial3D(op.material, lighting);

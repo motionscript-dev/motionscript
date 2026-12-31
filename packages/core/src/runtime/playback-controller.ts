@@ -960,7 +960,7 @@ export class PlaybackController {
     /**
      * What a click at `point` lands on, by what the frame shows there: {@link pickNode}, but a node of a 3D scene answers
      * where it is drawn rather than all over its box, and says where on it that is (`at`). `tolerance` as there: the
-     * nearest within it, where nothing is right under the point. A node drawn in lines or particles alone answers by its box, behind any that has a surface. The
+     * nearest within it, where nothing is right under the point. A node drawn in points or particles alone answers by its box, behind any that has a surface. The
      * answer comes from the GPU, so ask once a frame at most; without one it is `pickNode`'s.
      */
     async nodeAt(point: Vector2, tolerance = 0): Promise<SeenNode | null> {

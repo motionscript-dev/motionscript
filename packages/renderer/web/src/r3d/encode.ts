@@ -30,7 +30,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 27;
+export const VERSION = 28;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -751,6 +751,19 @@ export function encodeScene3D(
         } else writeGeometry(w, g, report, takesLight(kind));
         return g;
     };
+    const ratio = host?.pixelRatio ?? 1;
+    const writeLine = ({ mode, joined, shape }: Extract<Scene3DOp, { kind: "line" }>) => {
+        const metres = shape.weightUnit === "m";
+        w.u(mode === "segments" ? (joined ? 3 : 1) : mode === "loop" ? 2 : 0);
+        w.u(metres ? 1 : 0);
+        w.f(metres ? shape.weight : shape.weight * ratio);
+        for (const cap of [shape.cap, shape.startCap, shape.endCap]) w.u(cap === "round" ? 1 : cap === "square" ? 2 : 0);
+        w.u(shape.join === "round" ? 1 : shape.join === "bevel" ? 2 : 0);
+        w.f(shape.miterLimit);
+        w.f(shape.dashOffset);
+        w.u(shape.dash.length);
+        w.floats(shape.dash);
+    };
     let opAt = 0;
     const drawnWith = (materials: DrawnMaterials["materials"]) => report.drawn?.set(opAt, { node: ctx().at.node, materials });
     /** The words of this frame's plain materials: of many meshes few differ in what they are made of. */
@@ -1037,9 +1050,11 @@ export function encodeScene3D(
                 writeTransform(w, op.transform, report);
                 break;
             case "line":
+                drawnWith([{ material: op.material }]);
                 w.u(8); geometry(op.geometry, op.kind); writeMaterial(w, op.material, ctx());
                 misfit(op);
-                w.u(op.mode === "segments" ? 1 : op.mode === "loop" ? 2 : 0);
+                if (op.geometry.type === "gpu" && (op.shape.weightUnit === "m" || op.shape.weight !== 1)) materialIssue(report, ctx().at.node, "stroke.weight", "The lines a GPU program makes are one pixel wide, whatever their `stroke`.");
+                writeLine(op);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
                 break;
@@ -1080,6 +1095,7 @@ export function encodeScene3D(
                 for (const p of parts) {
                     const { geometry: g, kind } = p.primitive;
                     w.u(kind === "points" ? 1 : kind === "segments" ? 2 : 0);
+                    if (kind === "segments") w.f(ratio);
                     if (geometries) { w.u(REF); w.u(geometries.drawn(geometries.model(g, kind), ctx().at.node)); }
                     else writeBuffer(w, g, takesLight(kind));
                     if (kind === "mesh") missingUvs(g, [p.material], ctx().at.node, report);
