@@ -433,7 +433,7 @@ A layer takes `fill`, `roughness`, `metalness`, `ior`, `emission`, `coat`, `shee
 - **See-through at the bottom.** `strength` beside `layers` says how solid the mesh's own material is where nothing lies on it: at `0` only the layers are there, as frost on nothing. `opacity` fades all of it together.
 - **Glass under something solid.** Give the mesh's material `glass` and a layer a `fill`: a label on a bottle. The other way around, a layer of `glass` is a window in the wall.
 - **One reach for light inside.** A mesh has one `subsurface.radius`, the largest of its materials'. Each still has its own `amount` and `color`.
-- **Pictures are drawn as finely as they are**, while a stack's colours take up to 512 MB on the graphics card and its other pictures as much again. That is five of 4096 pixels a side, or 22 of 2048; with more, all of them are halved.
+- **Pictures are drawn as finely as they are**, while a stack's take up to 512 MB on the graphics card: six of 4096 pixels a side, or 24 of 2048. A layer's colour is one picture, and its bumps, roughness and metalness together are another, each kept as large as the largest of its kind. With more, the colours or the others are halved, whichever take more, and the scene says which and to what size.
 
 ### Worn edges and dirt
 

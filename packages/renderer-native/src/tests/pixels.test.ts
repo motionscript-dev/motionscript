@@ -82,6 +82,23 @@ describe.skipIf(!adapter)("a pixel in a script, in a picture that is drawn twice
         }
     });
 
+    /** How wide and how high what is drawn in the middle is, by the light in the row and the column through it. */
+    const across = (px: Float64Array) => [1, SIZE].map((step) => {
+        const start = (SIZE / 2) * (SIZE + 1 - step);
+        return Array.from({ length: SIZE }, (_, i) => linear(px[start + i * step]!) / linear(255)).reduce((a, b) => a + b, 0);
+    });
+    const DOTS: Record<string, (l: ReturnType<typeof lab>) => Scene3D> = {
+        "a disc a script draws": (l) => l.front(new Graphics3D().plane({ width: 4, height: 4, material: Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(vec3f(step(length(in.pixel - viewport() * 0.5), 20.0)), 1.0); }") })),
+        "a dot in pixels": (l) => l.front(new Graphics3D().points(Geo.buffer({ position: [0, 0, 0] }), { material: Mat.points({ size: 40, sizeAttenuation: false, color: "#ffffff" }) })),
+        // Half the picture's height over how far off it is, times its size.
+        "a dot in the scene's units": (l) => l.front(new Graphics3D().points(Geo.buffer({ position: [0, 0, 0] }), { material: Mat.points({ size: 2.5, color: "#ffffff" }) })).perspective({ position: [0, 0, 3], target: [0, 0, 0] }),
+    };
+    for (const [name, dot] of Object.entries(DOTS)) for (const [shape, size] of [["wide", [SIZE * 4, SIZE]], ["tall", [SIZE, SIZE * 4]], ["low", [SIZE, SIZE / 2]]] as const) {
+        it(`is as wide as it is high in ${name} in a ${shape} grid`, async () => {
+            for (const px of await both((l) => gridded(dot(l), [...size]))) for (const side of across(px)) expect(Math.abs(side - 40), `${side}`).toBeLessThan(1.5);
+        });
+    }
+
     // Strokes and dots of a look: apart by what the picture shows, with edges as sharp as it is drawn.
     for (const [name, uniforms] of [["hatching", { paper: [1, 1, 1], ink: [0, 0, 0], gap: 7, wobble: 0.6 }], ["risograph", null]] as const) {
         it(`keeps the pattern of ${name}`, async () => {
