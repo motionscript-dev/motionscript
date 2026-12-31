@@ -41,7 +41,7 @@ const USER: u32 = 6;
 const SKY: u32 = 7;
 const POST: u32 = 8;
 
-const TELLINGS: [Told; 4] = [Told::Object, Told::Material, Told::Share, Told::Shown];
+const TELLINGS: [Told; 5] = [Told::Object, Told::Material, Told::Share, Told::Shown, Told::Motion];
 const PASSES: [Into; 8] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through];
 
 struct Words<'a>(std::slice::Iter<'a, u32>);
@@ -113,6 +113,7 @@ fn read_key(w: &mut Words) -> Option<PipeKey> {
         broken: has(23),
         scatter: has(24),
         cuts: has(25),
+        masked: has(26),
         cull: w.u()? as u8,
         blend: w.u()? as u8,
         into: w.of(&PASSES)?,
@@ -160,6 +161,7 @@ fn write(program: &Program, overs: &[Over], shader: &impl Fn(&Of) -> Option<u32>
                 }
                 Stage::Sky => out.push(SKY),
                 Stage::Post => out.push(POST),
+                Stage::End(over) => out.extend([OVER, place(overs, over)?]),
             }
         }
     }
@@ -182,6 +184,7 @@ fn read(w: &mut Words, overs: &[Over], shader: &impl Fn(u32) -> Option<Of>) -> O
                 TOLD => Stage::Told(w.of(&TELLINGS)?, read_key(w)?),
                 SKY => Stage::Sky,
                 POST => Stage::Post,
+                OVER => Stage::End(w.of(overs)?),
                 _ => return None,
             };
             Program::User(of, stage)

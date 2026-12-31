@@ -131,21 +131,34 @@ impl Renderer3D {
 
     /// Draws `it` as what is `asked` of it.
     pub(super) fn draw_told(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told) {
-        match it.user {
+        self.draw_told_by(pass, f, it, asked, it.uniform);
+    }
+
+    /// The same, with other uniforms than its own.
+    pub(super) fn draw_told_by(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told, uniform: u32) {
+        // Of what the picture was, whose depth it is held against.
+        let cut = f.cuts.of(it.uniform, View::Picture).filter(|_| asked == Told::Motion);
+        let pipe = it.pipe.clustered(cut.is_some());
+        let user = it.user.filter(|_| it.own);
+        match user {
             Some(u) => {
                 let Some(d) = &f.users[u] else { return };
-                let Some(pipeline) = self.user_pipe(&d.program, Stage::Told(asked, asked.key(it.pipe, false))) else { return };
+                let key = asked.key(pipe, false);
+                let Some(pipeline) = self.user_pipe(&d.program, Stage::Told(asked, key)) else { return };
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
-                pass.set_bind_group(2, &self.user_map_groups[&it.maps], &[]);
+                pass.set_bind_group(2, &self.user_map_group(it.maps, key.slots()), &[]);
             }
             None => {
-                let Some(pipeline) = self.pipe(Program::Told(asked, asked.key(it.pipe, true))) else { return };
+                let Some(pipeline) = self.pipe(Program::Told(asked, asked.key(pipe, true))) else { return };
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(2, &self.map_groups[&it.maps], &[]);
             }
         }
-        self.draw_mesh(pass, f, it, View::Picture);
+        match cut {
+            Some(cut) => cut.draw(pass, f, user, uniform),
+            None => self.draw_mesh_by(pass, f, it, View::Picture, uniform),
+        }
     }
 
     fn traced_group(&self, frame: &FrameU) -> wgpu::BindGroup {
@@ -246,8 +259,9 @@ impl Renderer3D {
         let (placed, extent) = self.place(&scene, programs);
         let still = crate::sample::Sample3D::default();
         let eye = Eye::new(&scene, &still, extent.span, width, height);
-        let lighting = Lighting::new(&scene, &[], &still, &shadows::Stage { bodies: &[], shot: &eye, all: false, size: scene.settings.shadow_map_size, filter: shadows::Filter::Few });
-        let mut draws = self.collect(&mut enc, &scene, programs, &placed, &eye, &lighting, false, &mut Stats::default());
+        let none = Written::default();
+        let lighting = Lighting::new(&scene, &none, &[], &still, &shadows::Stage { bodies: &[], shot: &eye, all: false, size: scene.settings.shadow_map_size, filter: shadows::Filter::Few });
+        let mut draws = self.collect(&mut enc, &scene, programs, &placed, &eye, &lighting, &none.uses, false, &mut Stats::default());
         let users = self.user_draws(&mut draws);
         let Draws { opaque, readers, transparent, uniforms, .. } = &mut draws;
         let mut made = Vec::new();
@@ -257,9 +271,7 @@ impl Renderer3D {
             *flags = *flags & 0xff | (made.len() as u32) << 8;
         }
         self.upload(&draws, &[]);
-        for it in draws.items() {
-            self.map_group(it.maps, it.user.is_some());
-        }
+        self.map_groups_of(&draws);
 
         // The pixels asked about fill the target.
         let reach = reach.min(PICKED_ROW / 8 / 2 - 1);

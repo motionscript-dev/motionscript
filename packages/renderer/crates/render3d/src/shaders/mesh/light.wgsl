@@ -9,6 +9,17 @@ struct Incident {
 // A light other than an even one or a sky's at `p`, before shadows: a soft box's is all of its light there, from where most of it
 // comes.
 fn incident_light(light: LightU, p: vec3<f32>) -> Incident {
+    if (SHINES) {
+        let plain = plain_light(light, p);
+        if (light.info.z > 0.0) {
+            return author_light(light, p, plain);
+        }
+        return plain;
+    }
+    return plain_light(light, p);
+}
+
+fn plain_light(light: LightU, p: vec3<f32>) -> Incident {
     let kind = u32(light.info.x);
     if (kind == 2u || kind == 6u) {
         return Incident(light.position.xyz, light.color.rgb);
@@ -40,20 +51,49 @@ fn distance_attenuation(d: f32, cutoff: f32, nearest: f32) -> f32 {
 // How much of each map's light gets to the fragment, by its slot. `find_shadows` asks the maps for all of them from one place: a
 // GPU's compiler puts the whole filter in wherever it is called, which takes it longer than all the rest.
 var<private> seen_by: vec4<f32>;
+// The colour of what is left there, where an author says what a shadow looks like.
+var<private> shade_r: vec4<f32>;
+var<private> shade_g: vec4<f32>;
+var<private> shade_b: vec4<f32>;
+
+// `seen` of a light, by who says what its shadow looks like.
+fn shaded(light: LightU, p: vec3<f32>, frag: vec2<f32>, seen: f32) -> f32 {
+    let slot = i32(light.info.y);
+    var left = vec3<f32>(seen);
+    if (light.info.w > 0.0) {
+        left = max(author_shadow(light, p, frag, seen), vec3<f32>(0.0));
+    }
+    let most = max(left.r, max(left.g, left.b));
+    var hue = vec3<f32>(1.0);
+    if (most > 0.0) {
+        hue = left / most;
+    }
+    shade_r = at_slot(shade_r, slot, hue.r);
+    shade_g = at_slot(shade_g, slot, hue.g);
+    shade_b = at_slot(shade_b, slot, hue.b);
+    return most;
+}
+
+fn shade_hue(slot: i32) -> vec3<f32> {
+    return vec3<f32>(shade_r[slot], shade_g[slot], shade_b[slot]);
+}
 
 // `all` with `one` at `slot`. Not `all[slot] = one`: Direct3D's older compiler refuses that in a loop.
 fn at_slot(all: vec4<f32>, slot: i32, one: f32) -> vec4<f32> {
     return select(all, vec4<f32>(one), vec4<i32>(slot) == vec4<i32>(0, 1, 2, 3));
 }
 
-// How much of the environment's light on a white surface the studio's panels no longer send there.
+// How much of the environment's light on a white surface the studio's panels no longer send there; all of theirs, where an author
+// answers for each.
 fn studio_shade(n: vec3<f32>, on: bool) -> vec3<f32> {
     var gone = vec3<f32>(0.0);
     let first = u32(frame.tone.w);
     for (var i = first; i < first + u32(frame.places.w); i = i + 1u) {
         let light = frame.lights[i];
         let slot = i32(light.info.y);
-        if (SHADOWS && on && slot >= 0) {
+        if (RESPONDS) {
+            gone = gone + light.color.rgb * saturate(dot(n, light.position.xyz));
+        } else if (SHADOWS && on && slot >= 0) {
             gone = gone + light.color.rgb * (saturate(dot(n, light.position.xyz)) * (1.0 - seen_by[slot]));
         }
     }

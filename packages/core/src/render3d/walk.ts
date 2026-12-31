@@ -3,10 +3,13 @@
 import type { Geometry3D } from "./geometry";
 import { isGpuBufferRef3D, isGpuTextureRef3D, type GpuBufferRef3D, type GpuProgram3D } from "./gpu";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
+import { lightScripts3D } from "./light";
 import type { ScatterMask3D } from "./scatter";
 import type { Scene3D } from "./scene3d";
 import type { Material3D, VolumeMaterial3D } from "./material";
-import { texturesOfLit3D } from "./material-lit";
+import { lightingOf, type LightingData3D } from "./lighting";
+import { maskScripts3D } from "./masks";
+import { overSurface3D, texturesOfLit3D } from "./material-lit";
 import type { ShaderInputs3D } from "./shader";
 import type { Texture3D } from "./texture";
 
@@ -64,10 +67,16 @@ function walk(
         for (const name in from.buffers) ref(from.buffers[name]);
     };
 
+    const lit = (value: LightingData3D | null | undefined): void => {
+        if (value?.type === "shader") inputs(value);
+    };
     const material = (value: Material3D | VolumeMaterial3D | undefined): void => {
         if (value === undefined) return;
+        if ("lighting" in value) lit(lightingOf(value.lighting));
         if (value.type === undefined || value.type === "lit") texturesOfLit3D(value).forEach(texture);
+        else if (value.type === "surface") texturesOfLit3D(overSurface3D(value)).forEach(texture);
         else if ("map" in value && value.map !== undefined) texture(value.map);
+        if ("layers" in value && Array.isArray(value.layers)) for (const layer of value.layers) maskScripts3D(layer?.mask).forEach(inputs);
         inputs(value as ShaderInputs3D);
     };
     const parts = (value: MaterialParts3D | undefined): void => {
@@ -128,7 +137,10 @@ function walk(
                     else if ("picture" in mask && typeof mask.picture === "string" && mask.picture !== "") texture(mask.picture);
                 });
                 break;
-            // light/camera reference neither.
+            case "light":
+                for (const script of Object.values(lightScripts3D(op.light))) inputs(script);
+                break;
+            // A camera references neither.
         }
     }
 
@@ -137,10 +149,13 @@ function walk(
     scope = root;
     const lighting = scene.lightingDescriptor();
     if (lighting?.type === "toon" && lighting.ramp !== undefined) texture(lighting.ramp);
+    lit(lighting);
     const air = scene.fogDescriptor();
     if (air?.type === "volume") inputs(air);
     const sky = scene.environmentDescriptor()?.shader;
     if (sky) inputs(sky);
+    const tone = scene.toneSettings()?.mapping;
+    if (tone?.type === "shader") inputs(tone);
     for (const effect of scene.postEffects()) {
         inputs(effect as ShaderInputs3D);
     }

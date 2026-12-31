@@ -75,7 +75,8 @@ fn surface(in: SurfaceIn) -> Surface {
   for (var k = 0; k < 3 && !at.found; k++) {
     axis = select(select(2, 1, n.y >= n.z), 0, n.x >= n.y && n.x >= n.z);
     at = place(g, in.local, axis, faces[axis] > 0.0);
-    n[axis] = -1.0;
+    // Whole, as FXC writes no element that a loop picks.
+    n = select(n, vec3f(-1.0), vec3i(axis) == vec3i(0, 1, 2));
   }
   let whole = vec2f(size_color());
   let texel = g.cell / INNER;

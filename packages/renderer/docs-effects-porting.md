@@ -115,5 +115,4 @@ pipelines: a WebGPU validation error in the console and a `gpu` render issue.
 
 ## Out of scope for now
 
-- `motionBlur` (needs velocity; the adapter draws it as a directional blur).
 - `shader` (user effects, DESIGN.md §6.3).

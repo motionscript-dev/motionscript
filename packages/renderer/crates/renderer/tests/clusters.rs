@@ -97,9 +97,9 @@ fn copies() -> Vec<Mat4> {
 
 fn scene(material: MaterialDesc, orbit: f32, kind: CameraKind) -> Scene {
     let from = Vec3::new(orbit.sin() * 4.0, 0.8, orbit.cos() * 4.0);
-    let light = Light { kind: LightKind::Directional, color: Vec3::splat(3.0), measured: 1.0, ground: Vec3::ZERO, position: Vec3::new(2.0, 4.0, 3.0), target: Vec3::ZERO, distance: 0.0, angle: 0.0, penumbra: 0.0, shadow: Casts::Asked, size: 1.0, half_width: Vec3::ZERO, half_height: Vec3::ZERO };
+    let light = Light { kind: LightKind::Directional, color: Vec3::splat(3.0), measured: 1.0, ground: Vec3::ZERO, position: Vec3::new(2.0, 4.0, 3.0), target: Vec3::ZERO, distance: 0.0, angle: 0.0, penumbra: 0.0, shadow: Casts::Asked, size: 1.0, half_width: Vec3::ZERO, half_height: Vec3::ZERO, script: None, shade: None, share: 1.0 };
     let draw = Draw {
-        kind: DrawKind::Mesh, geometry: GeometryDesc::Ref(7), materials: vec![material], parts: Vec::new(), world: Mat4::IDENTITY, unit: Vec3::ONE, instances: copies(), instance_colors: Vec::new(), list: None, members: Vec::new(),
+        kind: DrawKind::Mesh, geometry: GeometryDesc::Ref(7), materials: vec![material], parts: Vec::new(), world: Mat4::IDENTITY, unit: Vec3::ONE, instances: copies(), instance_colors: Vec::new(), motion: 0, list: None, members: Vec::new(),
         cast_shadow: Casts::Default, receive_shadow: true, render_order: 0.0, order: 0, made: (0, 0), particles: None, size: Vec3::ONE, indirect: None, deform: None, model: None, copies: None,
     };
     Scene {
@@ -181,7 +181,7 @@ fn every_kind_of_mesh_looks_the_same_by_its_clusters() {
     let bumpy = MaterialDesc { noise: Noises { of: [None, None, None, Some([4.0, 2.0, 1.0, 0.0])], ..Default::default() }, relief: Relief { height: 0.05, ..Default::default() }, ..lit() };
     let brushed = MaterialDesc { metalness: 1.0, roughness: 0.35, brushed: Brushed { amount: 0.8, angle: 0.3, up: 1.0 }, ..lit() };
     let waxy = MaterialDesc { subsurface: Subsurface { amount: 0.8, color: Vec3::new(1.0, 0.4, 0.2), radius: 0.2 }, ..lit() };
-    let edge = StackLayer { place: LayerWhere::Edges, strength: 1.0, spread: 0.5, width: 0.05, softness: 0.3, whole: true, material: Box::new(MaterialDesc { color: Vec3::ONE, ..lit() }), ..Default::default() };
+    let edge = StackLayer { mask: LayerMask { place: LayerWhere::Edges, spread: 0.5, width: 0.05, softness: 0.3, ..Default::default() }, strength: 1.0, whole: true, material: Box::new(MaterialDesc { color: Vec3::ONE, ..lit() }), ..Default::default() };
     let worn = MaterialDesc { layers: vec![edge], ..lit() };
     for (name, scene) in [("parts", in_parts(1.6)), ("heights", on(bumpy)), ("moved", on(moved(0.03))), ("brushed", on(brushed)), ("waxy", on(waxy)), ("worn", on(worn))] {
         let of = |pixels| {
@@ -338,6 +338,98 @@ fn scattered_copies_look_the_same_by_their_clusters() {
             // Bent as much, more of them has to be fine in a map than a buffer of this device holds.
             assert!(by == 1 && (shadows > 0 || wind > 0.5), "{name} is drawn whole");
             assert!(holes == 0 && near > 34.0, "{name}, tall {tall}, wind {wind}: {near} dB, {holes} holes");
+        }
+    }
+}
+
+/// Scripts by their kind, each under its place from 3 on, and what uses them.
+fn scripts(gpu: &Gpu, sources: &[(u32, &str)]) -> (Programs3D, Vec<ShaderUse>) {
+    let compiled = |(kind, source): &(u32, &str)| Rc::new(Program3D::new(&gpu.device, ms_renderer::user_shader::compile(*kind, source).unwrap().program(*kind)));
+    let ids = 3..3 + sources.len() as u32;
+    (ids.clone().zip(sources.iter().map(compiled)).collect(), ids.map(|program| ShaderUse { program, time: 0.0, params: Vec::new(), textures: Vec::new(), buffers: Vec::new() }).collect())
+}
+
+const STEPPED: &str = "fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f {\n    let lit = max(dot(s.normal, l.direction), 0.0) * l.shadow;\n    return s.color * l.color * mix(lit, smoothstep(0.2, 0.6, lit), 0.5) * (0.8 + 0.2 * sin(in.local.y * 6.0));\n}\nfn bounce(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f {\n    return s.color * around * vec3f(0.6, 0.7, 1.0);\n}";
+const SWELLING: &str = "fn surface(in: SurfaceIn) -> Surface {\n    var s = new_surface(in);\n    s.color *= 0.7 + 0.3 * sin(in.local * 6.0);\n    return s;\n}\nfn vertex(in: VertexIn) -> Vertex {\n    var v = new_vertex(in);\n    v.position += in.normal * 0.03 * sin(in.position.y * 9.0);\n    return v;\n}";
+const SHADED: &str = "fn shade(in: SurfaceIn) -> vec4f {\n    return vec4f(0.5 + 0.5 * in.normal, 1.0);\n}";
+const WARM: &str = "fn light(in: LightIn) -> Light {\n    var o = new_light(in);\n    o.color *= mix(vec3f(1.0, 0.4, 0.2), vec3f(1.0), smoothstep(-1.0, 1.0, in.world.y));\n    return o;\n}";
+
+#[test]
+fn clusters_take_light_as_it_is_written() {
+    use ms_render3d::programs::{KIND_LIGHT, KIND_LIGHTING, KIND_SURFACE};
+    let Some(gpu) = gpu() else { return };
+    let (programs, uses) = scripts(&gpu, &[(KIND_LIGHTING, STEPPED), (KIND_SURFACE, SWELLING), (KIND_LIGHT, WARM), (KIND_SURFACE, SHADED)]);
+    let written = |m: MaterialDesc| MaterialDesc { lighting: Some(uses[0].clone()), ..m };
+    let surface = |at: usize, reach| MaterialDesc { surface: Some(SurfaceDesc { shader: uses[at].clone(), mirror: false, reach, steps: 0, volume: false }), ..lit() };
+    let edge = StackLayer { mask: LayerMask { place: LayerWhere::Edges, spread: 0.5, width: 0.05, softness: 0.3, ..Default::default() }, strength: 1.0, whole: true, material: Box::new(MaterialDesc { color: Vec3::ONE, ..lit() }), ..Default::default() };
+    let on = |m: MaterialDesc| on_a_floor(m, LightKind::Directional);
+    let mut warm = on(written(lit()));
+    warm.lights[0].script = Some(uses[2].clone());
+    // What reads the light beside the picture draws it by the renderer's own shader.
+    let mut indirect = on(written(lit()));
+    indirect.settings.indirect = Some(IndirectDesc { reach: 0.0, own_reach: 1.0, strength: 1.0, bounce: 1.0 });
+    let copies = CopiesDesc { set: 5, error: 0.0, simpler: 0.0, base: -1.0, height: 2.0, high: 0.7, fine: 0.05, tall: false, blades: 0.0, grow: 1.0, wind: WindDesc { way: 30.0, strength: 0.0, speed: 2.0, gust: 5.0, time: 1.3 } };
+    for (name, scene, least) in [
+        ("lighting", on(written(lit())), 38.0),
+        ("lighting on a surface that moves", on(written(surface(1, 0.03))), 38.0),
+        ("lighting on layers", on(written(MaterialDesc { layers: vec![edge], ..lit() })), 38.0),
+        ("a light", warm, 38.0),
+        ("a colour of its own", on(surface(3, 0.0)), 38.0),
+        ("indirect", indirect, 38.0),
+        ("scattered", scattered(600, copies, written(lit()), LightKind::Directional), 34.0),
+    ] {
+        let of = |pixels, scene: &Scene| {
+            let mut r = gpu.renderer(pixels);
+            (gpu.picture(&mut r, scene.clone(), &programs), r.stats.clustered)
+        };
+        let mut plain = scene.clone();
+        plain.lights[0].script = None;
+        plain.draws.iter_mut().flat_map(|d| &mut d.materials).for_each(|m| (m.lighting, m.surface) = (None, None));
+        let ((whole, _), (cut, by), (unwritten, _)) = (of(None, &scene), of(Some(0.25), &scene), of(None, &plain));
+        let (near, holes) = compared(&whole, &cut);
+        eprintln!("{name}: {near:.1} dB, {holes} holes, {by} by clusters");
+        assert!(by > 0, "{name} is drawn whole");
+        assert!(compared(&whole, &unwritten).0 < 34.0, "{name}: the script is not in the picture");
+        assert!(holes == 0 && near > least, "{name}: {near} dB, {holes} holes");
+    }
+}
+
+/// The smears are drawn by the clusters the picture is, whichever program draws those.
+#[test]
+fn what_moves_is_smeared_by_its_clusters() {
+    use ms_render3d::programs::{KIND_LIGHTING, KIND_SURFACE};
+    let Some(gpu) = gpu() else { return };
+    let (programs, uses) = scripts(&gpu, &[(KIND_LIGHTING, STEPPED), (KIND_SURFACE, SWELLING), (KIND_SURFACE, SHADED)]);
+    let surface = |at: usize, reach| MaterialDesc { surface: Some(SurfaceDesc { shader: uses[at].clone(), mirror: false, reach, steps: 0, volume: false }), ..lit() };
+    let written = MaterialDesc { lighting: Some(uses[0].clone()), ..lit() };
+    let on = |m: MaterialDesc| on_a_floor(m, LightKind::Directional);
+    let copies = CopiesDesc { set: 5, error: 0.0, simpler: 0.0, base: -1.0, height: 2.0, high: 0.7, fine: 0.05, tall: false, blades: 0.0, grow: 1.0, wind: WindDesc { way: 30.0, strength: 0.0, speed: 2.0, gust: 5.0, time: 1.3 } };
+    for (name, scene) in [
+        ("lit", on(lit())),
+        ("cut out", on(MaterialDesc { alpha_test: 0.5, ..lit() })),
+        ("a surface that moves", on(surface(1, 0.03))),
+        ("a colour of its own", on(surface(2, 0.0))),
+        ("a written lighting", on(written)),
+        ("scattered", scattered(600, copies, lit(), LightKind::Directional)),
+    ] {
+        let of = |pixels, moves: bool| {
+            let mut scene = scene.clone();
+            if moves {
+                let blur = MotionBlur { amount: 1.0, x: 1.0, y: 1.0, phase: 0.0 };
+                scene.motion = Some(MotionDesc { blur, camera: None, moves: vec![Movement { back: Mat4::from_translation(Vec3::new(0.3, 0.1, 0.0)), blur }], ghosts: None });
+                scene.draws[0].motion = 1;
+            }
+            let mut r = gpu.renderer(pixels);
+            (gpu.picture(&mut r, scene, &programs), r.stats.clustered)
+        };
+        let ((still, _), (whole, _)) = (of(None, false), of(None, true));
+        let smeared = compared(&still, &whole).0;
+        for pixels in [0.25, 4.0] {
+            let ((cut, by), (sharp, _)) = (of(Some(pixels), true), of(Some(pixels), false));
+            let (near, unsmeared) = (compared(&whole, &cut).0, compared(&still, &sharp).0);
+            eprintln!("{name} at {pixels}: {near:.1} dB smeared, {unsmeared:.1} dB still; {smeared:.1} dB from one to the other");
+            assert!(by > 0 && smeared < 34.0, "{name}: {by} by clusters, {smeared} dB smeared");
+            assert!(near > if pixels < 1.0 { 38.0 } else { unsmeared }, "{name} at {pixels}: {near} dB, {unsmeared} dB still");
         }
     }
 }

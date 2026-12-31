@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { fieldOfView3D, lensOf3D } from "@/render3d/camera";
-import { fitLight3D, kelvin3D, LIGHT_DEFAULTS, LIGHT_TYPES, lightColor3D, lightIssues3D } from "@/render3d/light";
+import { lerpStageLights, resolveStageLights } from "@/components/modules/lights3d";
+import { Graphics3D } from "@/render3d/graphics3d";
+import { looksOf3D } from "@/render3d/looks";
+import { Scene3D } from "@/render3d/scene3d";
+import { forEachTexture3D } from "@/render3d/walk";
+import { fitLight3D, kelvin3D, Light, type LightData3D, LIGHT_DEFAULTS, LIGHT_TYPES, lightColor3D, lightIssues3D } from "@/render3d/light";
 import { fogLengths3D } from "@/render3d/scene-settings";
 
 const bright = ([r, g, b]: readonly number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -27,7 +32,7 @@ describe("a light's colour", () => {
 
 describe("what is wrong with a light", () => {
     it("is nothing for each kind as it starts", () => {
-        for (const type of LIGHT_TYPES) expect(lightIssues3D(LIGHT_DEFAULTS[type]), type).toEqual([]);
+        for (const type of LIGHT_TYPES.filter((t) => t !== "shader")) expect(lightIssues3D(LIGHT_DEFAULTS[type]), type).toEqual([]);
         expect(lightIssues3D({ type: "sun", temperature: 5600, size: undefined })).toEqual([]);
     });
 
@@ -36,7 +41,7 @@ describe("what is wrong with a light", () => {
         for (const [old, type] of Object.entries(now)) {
             expect(lightIssues3D({ type: old, intensity: 2 }), old).toEqual([expect.stringContaining(`A light of type "${old}" is a \`${type}\` now`)]);
         }
-        expect(lightIssues3D({ type: "laser" })).toEqual(['There is no light of type "laser". It can be ambient, sun, sky, lamp, spot, softBox.']);
+        expect(lightIssues3D({ type: "laser" })).toEqual(['There is no light of type "laser". It can be ambient, sun, sky, lamp, spot, softBox, shader.']);
         expect(lightIssues3D("sun")).toHaveLength(1);
         // Read off the prototype, it would be a function.
         expect(lightIssues3D({ type: "constructor" })).toEqual([expect.stringContaining("There is no light of type")]);
@@ -50,7 +55,7 @@ describe("what is wrong with a light", () => {
         expect(said({ type: "sky", temperature: 5000 })).toMatch(/no `temperature`/);
         expect(said({ type: "softBox", shadow: false })).toBe("");
         expect(said({ type: "softBox", size: 1 })).toMatch(/no `size`/);
-        expect(said({ type: "sun", shadow: { softness: 1 } })).toMatch(/true or false, not options/);
+        expect(said({ type: "sun", shadow: { softness: 1 } })).toMatch(/true, false or a `Light\.shader.*not options/);
     });
 });
 
@@ -76,6 +81,60 @@ describe("a value of a light", () => {
     });
 });
 
+
+describe("a light written in WGSL", () => {
+    const SLIDE = "fn light(in: LightIn) -> Light { return new_light(in); }", INK = "fn shadow(in: ShadowIn) -> vec3f { return vec3f(in.lit); }";
+
+    it("is a spot with a script, in code as in a document", () => {
+        const made = Light.shader(SLIDE, { position: [0, 3, 4], intensity: 2, uniforms: { open: true }, textures: { slide: "a.png" } });
+        expect(made).toEqual({ type: "shader", position: [0, 3, 4], intensity: 2, source: SLIDE, language: "wgsl", contract: 1, uniforms: { open: 1 }, textures: { slide: "a.png" } });
+        const written = { type: "shader", source: SLIDE, position: [0, 3, 4], intensity: 2, uniforms: { open: 1 }, textures: [{ name: "slide", src: "a.png" }] };
+        expect(resolveStageLights([written as never])).toEqual(resolveStageLights([made]));
+        expect(resolveStageLights([made])[0]).toMatchObject({ angle: 30, target: { x: 0, y: 0, z: 0 }, shadow: true });
+        expect(lightIssues3D(written)).toEqual([]);
+        expect(lightIssues3D({ type: "sun", shadow: Light.shader(INK) })).toEqual([]);
+        expect(lightIssues3D(Light.shader(SLIDE, { angle: 180 }))).toEqual([]);
+    });
+
+    it("is parallel by its angles", () => {
+        const [sun] = resolveStageLights([Light.shader(SLIDE, { orbit: 40 })]);
+        expect(sun).toMatchObject({ orbit: 40, elevation: LIGHT_DEFAULTS.sun.elevation, size: LIGHT_DEFAULTS.sun.size });
+        expect(sun).not.toHaveProperty("position");
+        expect(lightIssues3D(Light.shader(SLIDE, { orbit: 40, position: [1, 2, 3] })).join()).toMatch(/parallel.*`position` does nothing/);
+    });
+
+    it("says what is wrong", () => {
+        const said = (light: object) => lightIssues3D(light).join();
+        expect(said({ type: "shader" })).toMatch(/needs its WGSL `source`/);
+        expect(said({ type: "shader", source: SLIDE, uniforms: { "no-name": 1 } })).toMatch(/"no-name" is not a name/);
+        expect(said({ type: "shader", source: SLIDE, width: 3 })).toMatch(/has no `width`/);
+        expect(said({ type: "sun", shadow: { type: "shader" } })).toMatch(/needs its WGSL `source`/);
+        expect(said({ type: "sun", shadow: Light.shader(INK, { intensity: 2 }) })).toMatch(/`intensity` of it does nothing/);
+        expect(said({ type: "sun", shadow: { size: 3 } })).toMatch(/true, false or a `Light.shader/);
+        expect(() => Light.shader("")).toThrow(/WGSL source/);
+    });
+
+    it("blends its values and its shadow's, and changes to another script at the end", () => {
+        const of = (a: number, source = SLIDE) => resolveStageLights([Light.shader(source, { uniforms: { a }, intensity: a, shadow: Light.shader(INK, { uniforms: { b: a * 2 } }) })]);
+        expect(lerpStageLights(of(0), of(1), 0.5)[0]).toMatchObject({ source: SLIDE, uniforms: { a: 0.5 }, intensity: 0.5, shadow: { source: INK, uniforms: { b: 1 } } });
+        const other = `${SLIDE} `;
+        expect(lerpStageLights(of(0), of(1, other), 0.5)[0]).toMatchObject({ source: SLIDE, intensity: 0 });
+        expect(lerpStageLights(of(0), of(1, other), 1)[0]).toMatchObject({ source: other });
+    });
+
+    it("is compiled with what it lights, once for all of one source, and its pictures are loaded", () => {
+        const scene = (...lights: LightData3D[]) => lights.reduce((s, light) => s.light(light), new Scene3D().draw(new Graphics3D().box({})));
+        const slide = (src: string, a = 1) => Light.shader(SLIDE, { uniforms: { a }, textures: { slide: src } });
+        const lights = (s: Scene3D) => looksOf3D(s).find((l) => l.kind === "mesh")!.lights?.length;
+        expect(lights(scene({ type: "sun" }))).toBeUndefined();
+        expect(lights(scene(slide("a.png", 1), slide("a.png", 2)))).toBe(1);
+        expect(lights(scene(slide("a.png"), slide("b.png"), { type: "sun", shadow: Light.shader(INK) }))).toBe(3);
+        expect(looksOf3D(scene(slide("a.png", 1)))).toEqual(looksOf3D(scene(slide("a.png", 2))));
+        const loaded: unknown[] = [];
+        forEachTexture3D(scene(slide("a.png"), { type: "sun", shadow: slide("b.png") }), (t) => loaded.push(t));
+        expect(loaded).toEqual(["a.png", "b.png"]);
+    });
+});
 
 describe("a lens", () => {
     it("sees as much as its field of view says, both ways round, on the part of the sensor the picture has", () => {

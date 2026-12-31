@@ -5,6 +5,7 @@ import { asTextBlockSource } from "../render/text-layout";
 import { renderIssueKey, type RenderIssue } from "../render/render-issue";
 import type { SvgExport, SvgExportOptions } from "../render/render-context2d";
 import type { Canvas2D } from "@/components/trees/root/canvas2d-node";
+import { samplePasses } from "./sampled-frame";
 import { StateEvaluator } from "./state-evaluator";
 import type { LiveEdit } from "./live-edit";
 import { findNodeByPath } from "./node-path";
@@ -499,6 +500,8 @@ export class PlaybackController {
     private waitingShown(): void {
         const frame = this.unshown;
         if (frame === null || this.disposed) return;
+        // It was a sample that had to wait, and all of them are drawn in one go.
+        if (!this.renderContext.shown) return this.renderAt(frame);
         this.unshown = null;
         this.reportIssues(frame);
         this.announcePaint(frame);
@@ -513,14 +516,28 @@ export class PlaybackController {
         this.stateEvaluator.stateAt(frame);
         if (this.sceneView) this.readCurrent((canvas) => this.lookThrough(canvas), null);
         this.stateEvaluator.layout(this.measurer);
-        this.renderContext.execute(() => {
+        const picture = () => {
             const draw = () => this.stateEvaluator.render(this.renderContext);
             const view = this.capturing ? null : this.sceneViewDraw();
             this.renderContext.markMaterial(this.capturing ? null : this.materialMarkDraw());
             this.renderContext.outlineNodes(this.capturing ? [] : this.outlineDraws());
             if (!view || !this.renderContext.drawSceneView(view, draw)) draw();
-        });
+        };
+        // What is being moved by hand, or looked at from elsewhere, is drawn as it stands.
+        const count = this.sceneView || this.stateEvaluator.edits.active ? 1 : this.stateEvaluator.samples();
+        if (count > 1 && this.renderContext.beginSamples(count)) this.paintSampled(frame, count, picture);
+        else this.renderContext.execute(picture);
         this.reportIssues(frame);
+    }
+
+    private paintSampled(frame: number, count: number, draw: () => void): void {
+        const pixel = 1 / this.renderContext.pixelRatio;
+        for (const pass of samplePasses({ evaluator: this.stateEvaluator, context: this.renderContext, measurer: this.measurer, frame, count, pixel, draw })) {
+            pass();
+            if (!this.renderContext.shown) break;
+        }
+        this.stateEvaluator.stateAt(frame);
+        this.stateEvaluator.layout(this.measurer);
     }
 
     private reportIssues(frame: number): void {

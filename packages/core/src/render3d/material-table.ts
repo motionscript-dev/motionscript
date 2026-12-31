@@ -1,6 +1,6 @@
 import { didYouMean, nearestWord } from "@/util/nearest-word";
 import type { PropertyEditor } from "@/attributes/properties/decorator";
-import type { Brushed3D, Coat3D, Film3D, Glass3D, MaterialBasics3D, MaterialCommon3D, MaterialMaps3D, MaterialOptions3D, Material3D, Mirror3D, Relief3D, Sheen3D, Subsurface3D } from "./material";
+import type { Brushed3D, Coat3D, Film3D, Glass3D, MaterialBasics3D, MaterialCommon3D, MaterialMaps3D, MaterialOptions3D, Material3D, Mirror3D, Relief3D, Sheen3D, Subsurface3D, SurfaceOver3D } from "./material";
 
 /** What one value of a material is: what it may be, what it is unless said, and what a host edits it with. The checks, the tween and the editor all read this table. */
 export type MaterialField =
@@ -175,7 +175,7 @@ const MOVED: Readonly<Record<string, string | null>> = {
 const SAID_DIFFERENTLY: Readonly<Record<string, string>> = {
     vertexColors: "a mesh that has colours of its own is drawn in them, so leave it out",
     color: "a surface's colour is `fill`",
-    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a surface answers light is its `lighting`: `Lighting.unlit()`, or `Lighting.toon({ ramp })`"])),
+    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a surface answers light is its `lighting`: `Lighting.unlit()`, `Lighting.toon({ ramp })` or `Lighting.shader(SOURCE)`"])),
     shininess: "a tight highlight is a low `roughness`",
     specular: "how much a surface reflects is its `ior`, and the colour of a metal's reflections its `fill`",
     specularIntensity: "how much a surface reflects is its `ior`",
@@ -208,7 +208,7 @@ export const MOVED_FROM_MESH: Readonly<Record<string, string>> = {
     color: "a mesh's colour is its `fill`.",
     vertexColors: "a mesh that has colours of its own is drawn in them, so leave it out.",
     override: "it is now `parts`, by the same names.",
-    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a mesh answers light is its `lighting`: `Lighting.unlit()`, or `Lighting.toon({ ramp })`."])),
+    ...Object.fromEntries(["shading", "ramp", "gradientMap", "unlit", "toon"].map((key) => [key, "how a mesh answers light is its `lighting`: `Lighting.unlit()`, `Lighting.toon({ ramp })` or `Lighting.shader(SOURCE)`."])),
     ...Object.fromEntries(["shininess", "specular", "specularIntensity", "specularColor", "emissive", "emissiveIntensity", "side", "flatShading", "blending"].map((key) => [key, `${SAID_DIFFERENTLY[key]}.`])),
 };
 
@@ -248,6 +248,9 @@ export function isBesideFill(key: string, value: unknown): boolean {
 /** What a mesh in a document has to say in a `to` or a `set`, which would take the place of its whole `material`. */
 export const NOT_IN_A_CHANGE: Readonly<Record<string, string>> = Object.fromEntries([...BESIDE_FILL].map((key) => [key, `change it with \`materialTo\`, or write the whole \`material: { ${key}: … }\`.`]));
 
+/** What of a lit material an author's `fn surface` has too. */
+export const SURFACE_OVER: Readonly<Record<SurfaceOver3D, true>> = { coat: true, sheen: true, subsurface: true, glass: true, brushed: true, film: true, layers: true, strength: true, ior: true, environment: true };
+
 type OtherKind = Exclude<NonNullable<Material3D["type"]>, "lit">;
 type KeysOf<K extends OtherKind> = Exclude<keyof Extract<Material3D, { type: K }>, keyof MaterialCommon3D | "type">;
 const OF_KIND: { readonly [K in OtherKind]: Readonly<Record<KeysOf<K>, true>> } = {
@@ -258,7 +261,7 @@ const OF_KIND: { readonly [K in OtherKind]: Readonly<Record<KeysOf<K>, true>> } 
     lineDashed: { color: true, width: true, dashSize: true, gapSize: true, scale: true },
     sprite: { color: true, map: true, rotation: true },
     shadow: { color: true },
-    surface: { source: true, language: true, contract: true, uniforms: true, textures: true, buffers: true, mirror: true, reach: true, coat: true, glass: true, ior: true, fallback: true },
+    surface: { source: true, language: true, contract: true, uniforms: true, textures: true, buffers: true, mirror: true, reach: true, lighting: true, fallback: true, ...SURFACE_OVER },
 };
 
 /** What a material of another kind than a lit one says that its kind doesn't have. */

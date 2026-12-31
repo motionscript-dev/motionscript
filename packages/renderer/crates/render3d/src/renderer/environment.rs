@@ -189,7 +189,7 @@ struct Made {
 
 impl Made {
     fn make_mix(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
-        crate::passes::fullscreen(device, &self.mix.0, &self.module, "fs_mix", HDR_FORMAT, None, &[])
+        crate::passes::fullscreen(device, &self.mix.0, &self.module, "fs_mix", &[HDR_FORMAT], None, &[])
     }
 }
 
@@ -211,7 +211,7 @@ impl EnvPasses {
                 label: Some("r3d-environment-light"),
                 entries: &[entry(1, wgpu::ShaderStages::COMPUTE, picture), entry(5, wgpu::ShaderStages::COMPUTE, storage(false))],
             });
-            let draw = |l: &wgpu::BindGroupLayout, entry| fullscreen(device, l, &module, entry, HDR_FORMAT, None, &[]);
+            let draw = |l: &wgpu::BindGroupLayout, entry| fullscreen(device, l, &module, entry, &[HDR_FORMAT], None, &[]);
             let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
             let add = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("r3d-environment-add"),
@@ -344,8 +344,9 @@ impl Renderer3D {
     fn paint_sky(&self, enc: &mut Recorder, target: &wgpu::TextureView, shader: &ShaderUse, programs: &Programs3D) -> bool {
         let Some(program) = programs.get(&shader.program) else { return false };
         let engine: [f32; 8] = [shader.time, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-        let (buf, at) = self.full_uniforms(program, shader, bytemuck::cast_slice(&engine));
-        let Some(group) = self.user_group(program, shader, &buf, 32, &self.no_order) else { return false };
+        let lights = Uses::default();
+        let (buf, at, uses) = self.full_uniforms(program, shader, &lights, bytemuck::cast_slice(&engine));
+        let Some(group) = self.user_group(program, &uses, &buf, 32, &self.no_order) else { return false };
         let Some(pipeline) = self.user_pipe(program, Stage::Sky) else { return false };
         let mut pass = enc.over("r3d-sky", target, false);
         pass.set_pipeline(&pipeline);

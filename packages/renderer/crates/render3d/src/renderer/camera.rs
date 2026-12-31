@@ -95,7 +95,11 @@ impl Eye {
 
     /// The scene's camera as this sample sees through it, over a `width`x`height` picture.
     pub(super) fn new(scene: &Scene, sample: &crate::sample::Sample3D, span: Option<f32>, width: u32, height: u32) -> Eye {
-        let Eye { view, proj, ortho, blur, .. } = Eye::of(scene.camera.as_ref(), span, width as f32 / height as f32);
+        Eye::sampled(scene.camera.as_ref(), sample, span, width, height)
+    }
+
+    pub(super) fn sampled(camera: Option<&CameraDesc>, sample: &crate::sample::Sample3D, span: Option<f32>, width: u32, height: u32) -> Eye {
+        let Eye { view, proj, ortho, blur, .. } = Eye::of(camera, span, width as f32 / height as f32);
         let view = blur.map_or(view, |b| sample.lens(view, proj.y_axis.y, b.focus, b.reach));
         let proj = sample.jitter(proj, width, height);
         Eye { world: view.inverse(), view, proj, ortho, blur }

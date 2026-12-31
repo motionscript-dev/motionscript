@@ -3,10 +3,11 @@ import type { Color, NormalizedColor } from "@/attributes/shape/fill/color/parse
 import type { Type } from "@/components/factory/api";
 import { Types } from "@/components/factory/types";
 import { optionalColor, optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
-import { fitLight3D, LIGHT_DEFAULTS, LIGHT_TYPES, lightColor3D, type LightData3D, type LightType3D } from "@/render3d/light";
+import { fitLight3D, isParallel3D, LIGHT_DEFAULTS, LIGHT_TYPES, lightColor3D, lightScripts3D, wholeLight3D, type LightData3D, type LightType3D } from "@/render3d/light";
 import { applyMatrix4, invert4 } from "@/render3d/matrix4";
 import { forEachPlaced3D } from "@/render3d/place3d";
 import type { Scene3D } from "@/render3d/scene3d";
+import { lerpScript3D } from "@/render3d/shader";
 import { resolveVector3, type Vector3, type Vector3Input } from "@/render3d/vector3";
 
 /**
@@ -19,11 +20,13 @@ export type StageLight3D = LightData3D;
 export type StageLightType3D = LightType3D;
 
 type Resolved<L> = {
-    readonly [K in keyof L as K extends "temperature" ? never : K]-?: K extends "type" ? L[K]
+    readonly [K in keyof L as K extends "temperature" | Unset<L> ? never : K]-?: K extends "type" ? L[K]
         : K extends "color" | "sky" | "ground" ? NormalizedColor
         : K extends "position" | "target" ? Vector3
         : Exclude<L[K], undefined>;
-} & { readonly temperature?: number };
+} & { readonly temperature?: number } & { readonly [K in Unset<L> & keyof L]?: L[K] };
+/** What a light written in WGSL has only where it is given. */
+type Unset<L> = L extends { type: "shader" } ? "orbit" | "elevation" | "uniforms" | "textures" | "buffers" : never;
 type EachResolved<L> = L extends LightData3D ? Resolved<L> : never;
 
 /** A stage light with every field its type takes filled in; `temperature` only where it is given. */
@@ -53,7 +56,15 @@ export function resolveStageLight(light: StageLight3D): StageLightResolved3D {
     if (!isObject(light) || !isType(light.type)) return light as unknown as StageLightResolved3D;
     const base = LIGHT_DEFAULTS[light.type] as unknown as Record<string, unknown>;
     const given = fitLight3D(light) as unknown as Record<string, unknown>;
-    const out: Record<string, unknown> = { type: light.type };
+    const { light: script, shadow } = lightScripts3D(light);
+    // One whose script is wrong is kept as it is, for the renderer to say so.
+    if (light.type === "shader" && !script) return light as unknown as StageLightResolved3D;
+    const out: Record<string, unknown> = { type: light.type, ...script };
+    if (light.type === "shader" && isParallel3D(light)) {
+        const { orbit, elevation, size } = wholeLight3D(fitLight3D(light));
+        Object.assign(given, { orbit, elevation, size });
+        Object.assign(out, { orbit, elevation });
+    }
     for (const key of Object.keys(base)) {
         if (key === "type") continue;
         const value = given[key] ?? base[key];
@@ -63,6 +74,8 @@ export function resolveStageLight(light: StageLight3D): StageLightResolved3D {
                 ? resolveVector3(value as Vector3Input)
                 : value;
     }
+    if (light.type === "shader" && isParallel3D(light)) delete out.position, delete out.target;
+    if (shadow) out.shadow = { type: "shader", ...shadow };
     if (light.type !== "sky" && given.temperature !== undefined) out.temperature = given.temperature;
     return out as unknown as StageLightResolved3D;
 }
@@ -81,9 +94,16 @@ function lerpLight(from: StageLightResolved3D, to: StageLightResolved3D, t: numb
     if (!isObject(from) || !isObject(to) || from.type !== to.type) return t < 1 ? from : to;
     const out: Record<string, unknown> = { type: to.type };
     const [start3d, end3d] = [{ ...plainWhite(to), ...from }, { ...plainWhite(from), ...to }] as unknown as Record<string, unknown>[];
+    const [a, b] = [lightScripts3D(from as LightData3D), lightScripts3D(to as LightData3D)];
+    if (a.light?.source !== b.light?.source) return t < 1 ? from : to;
+    if (a.light && b.light) Object.assign(out, lerpScript3D(a.light, b.light, t));
     for (const [key, end] of Object.entries(end3d)) {
-        if (key === "type") continue;
+        if (key === "type" || b.light && key in b.light) continue;
         const start = start3d[key];
+        if (key === "shadow" && a.shadow && b.shadow) {
+            out[key] = { type: "shader", ...lerpScript3D(a.shadow, b.shadow, t) };
+            continue;
+        }
         if (typeof start === "number" && typeof end === "number") out[key] = lerp(start, end, t);
         else if (Array.isArray(start) && Array.isArray(end) && start.length === 4) out[key] = lerpColor3D(start as NormalizedColor, end as NormalizedColor, t);
         else if (isObject(start) && isObject(end) && typeof start.x === "number") {
@@ -184,7 +204,7 @@ export function howLit(scene: Scene3D, subject: Vector3): Lit3D {
     forEachPlaced3D(scene, (op, world) => {
         if (op.kind !== "light" || !isType(op.light.type)) return;
         const own: LightData3D = fitLight3D(op.light);
-        const { intensity } = { ...LIGHT_DEFAULTS[own.type], ...own };
+        const { intensity } = wholeLight3D(own) as { intensity: number };
         if (!(intensity > 0)) return;
         let brings = intensity * (own.type === "sky" ? (seen(own.sky ?? LIGHT_DEFAULTS.sky.sky) + seen(own.ground ?? LIGHT_DEFAULTS.sky.ground)) / 2 : seen(own.color, own.temperature));
         if (own.type === "lamp") {

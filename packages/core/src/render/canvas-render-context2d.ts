@@ -1,3 +1,4 @@
+import type { MotionTrace } from "./motion-trace";
 import type { ShaderList } from "@/platform/shader-list";
 import type { DrawnMaterialPlace, MaterialMarkDraw } from "../runtime/material-place";
 import type { OutlineDraw } from "../runtime/node-outline";
@@ -106,6 +107,8 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
     }
     /** Called synchronously as a frame that had to wait comes onto the surface by itself. */
     onShown: (() => void) | null = null;
+    /** Device pixels per viewport unit. */
+    pixelRatio = 1;
     /** Of the shaders and pipelines being compiled for the frames to come, how many are there; `null` while none are. */
     get compiling(): { done: number; total: number } | null {
         return null;
@@ -136,6 +139,8 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
     }
     /** What the next draws shift by and sample from, or `null` for none. */
     setSample(sample: RenderSample | null): void { }
+    /** Where what is drawn from here on stood a frame before, for what has a motion blur; `null` where nothing has. */
+    setMotion(before: MotionTrace | null): void { }
     /** Whether the frame last drawn has a soft box that casts a shadow, which averaging makes smooth. */
     drewSoftBoxShadows(): boolean {
         return false;
@@ -144,6 +149,8 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
     addSample(): void { }
     /** Puts the average on the surface and stops averaging. */
     endSamples(): void { }
+    /** Stops averaging with samples missing: the surface keeps what it shows, and {@link onShown} tells when what they waited for is there and the frame can be drawn again. */
+    dropSamples(): void { }
     /**
      * Draws `draw` aside, keeping what it drew for each of `nodeIds`: the next {@link execute} draws that in place of
      * the node, so a node can be seen at another time than the rest of the frame. A backend that cannot keeps

@@ -11,7 +11,7 @@ import { type ProgramHost, ProgramTable, shaderLacks } from "./r3d/programs";
 import { SharedFaces } from "./r3d/shared-faces";
 import { stepIssue } from "./r3d/solid-store";
 import init, { Renderer } from "../pkg/ms_renderer.js";
-import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
+import { BLEND_LIGHT, BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
 import { checkMaterialLayers3D, type DrawnMaterialPlace, type EnvironmentData3D, isWgslShader, type LitMaterial3D, type Material3D, normalizeUniforms, type PrepareShadersOptions, type RenderIssue, type ShaderList, type Solid, withTheme } from "@motionscript/core";
@@ -638,7 +638,7 @@ export class WgpuBackend {
         }
         if (bits & D.BLEND && (n.blend !== "normal" || !(bits & D.CREATE))) {
             w.begin(3);
-            w.u(OP.BLEND); w.u(id); w.u(BLEND_MODES.indexOf(n.blend));
+            w.u(OP.BLEND); w.u(id); w.u(n.blend === BLEND_LIGHT ? BLEND_MODES.length : BLEND_MODES.indexOf(n.blend));
         }
         if (n.kind === "group") {
             if (bits & D.CLIP && (n.clip || !(bits & D.CREATE))) {
@@ -902,7 +902,7 @@ export class WgpuBackend {
                 const p = port.pack(e);
                 if (!p) continue;
                 this.effectPrograms.use(index);
-                packed.push({ index, flags: (e.clip ? 1 : 0) | (backdrop ? 2 : 0) | (backdrop && surface === "filter" ? 4 : 0) | (p.field ? 8 : 0), aux: this.auxId(p.aux), p });
+                packed.push({ index, flags: (e.clip ? 1 : 0) | (backdrop ? 2 : 0) | (backdrop && surface === "filter" ? 4 : 0) | (p.field ? 8 : 0) | (p.travels ? 16 : 0), aux: this.auxId(p.aux), p });
             }
         }
         const w = this.w;
@@ -979,7 +979,8 @@ export class WgpuBackend {
         // Images first: a GPU copy per new asset or video frame version.
         for (const img of doc.images) {
             if (img.dropped || this.uploaded.get(img.id) === img.version) continue;
-            if (img.surface) {
+            if (img.ghostOf) this.forgetScene3d(img.id);
+            else if (img.surface) {
                 this.forgetScene3d(img.id);
                 this.r.set_surface(img.id, img.surface.id, img.width, img.height);
             } else if (img.scene3d) {
@@ -1006,7 +1007,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
                 let faces = this.faces3d.get(img.id);
                 if (!faces) this.faces3d.set(img.id, (faces = new SharedFaces()));
                 report.issues.push(...faces.find(img.scene3d!, (s) => solids?.mesh(s, "", []) ?? null, solids?.playing()));

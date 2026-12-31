@@ -11,8 +11,6 @@ export type { ChromaticAberrationEffect } from "./implementations/chromatic-aber
 export type { InvertEffect, InvertChannel } from "./implementations/invert";
 export type { ScatterEffect } from "./implementations/scatter";
 export type { PosterizeEffect } from "./implementations/posterize";
-export type { MotionBlurEffect, MotionBlurAlignment } from "./implementations/motion-blur";
-export { resolveMotionBlurAlignment } from "./implementations/motion-blur";
 export type { ShaderEffect } from "./implementations/shader";
 export type { OutlineEffect, OutlinePosition } from "./implementations/outline";
 export type { DropShadowEffect } from "./implementations/drop-shadow";
@@ -61,7 +59,6 @@ export type {
     InvertOptions,
     ScatterOptions,
     PosterizeOptions,
-    MotionBlurOptions,
     ShaderEffectOptions,
     OutlineOptions,
     VignetteOptions,

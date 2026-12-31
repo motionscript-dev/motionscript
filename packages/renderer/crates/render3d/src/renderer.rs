@@ -17,7 +17,7 @@ use crate::dfg::{AREA_TABLES, DFG_LUT};
 use crate::geometry::{self, Group, MeshData};
 use crate::passes::{Passes, Present};
 use crate::record::{PassTime, Recorder, Timers};
-use crate::programs::{self as user_programs, GpuPrograms, Programs3D};
+use crate::programs::{self as user_programs, GpuPrograms, Programs3D, Uses};
 use crate::scene::*;
 use crate::scratch::Scratch;
 use crate::within::Within;
@@ -49,6 +49,7 @@ mod looks;
 mod materials;
 mod meshes;
 mod mirror;
+mod motion;
 mod covers;
 mod packs;
 mod panels;
@@ -77,20 +78,21 @@ use draws::{Draws, Extent, Item, Redrawn};
 use effects::IdTarget;
 use environment::{EnvPasses, Environments, turned};
 use indirect::{Indirect, IndirectPasses, WideView};
-use lights::Lighting;
+use lights::{Lighting, Written};
 use looks::{BACKGROUND, Look, does};
 use materials::*;
 use meshes::*;
 use mirror::{Mirror, Stand};
+use motion::{Motion, Moved};
 pub use mirror::flat_plane;
 use covers::Covers;
 use packs::Packs;
-use pipelines::{Into, PipeKey, Switches, Told};
+use pipelines::{Into, OWN_SLOTS, PipeKey, Switches, Told};
 use plan::{Plan, SceneGroups};
 use scene_passes::Frame;
 pub use shared::{KeptClusters, Shared3D};
 use sight::{Culled, Run, View, Views};
-use shared::upload_rgba;
+use shared::{FRAME_TEXTURES, upload_rgba};
 use stack::Stacks;
 use targets::{Layers, Pictures, Prepass, SceneTarget, Seen, Wide, mip_levels};
 pub(crate) use textures::sampler_key;
@@ -98,7 +100,7 @@ pub use textures::TextureKind;
 use textures::*;
 pub use traced::{Mark3D, Outline3D, Picked};
 use uniforms::*;
-use user::{ENGINE_SIZE, EngineU, GpuMesh, MESH_SHAPE, UserDraw, UserUniforms, VertexShape, engine_bytes};
+use user::{ENGINE_SIZE, EngineU, GpuMesh, MESH_SHAPE, Scripts, UserDraw, UserUniforms, VertexShape, engine_bytes};
 
 pub const SAMPLE_COUNT: u32 = 4;
 /// View distance where nothing is.
@@ -161,7 +163,7 @@ pub struct Renderer3D {
     covers: Covers,
     map_groups: HashMap<MapKey, wgpu::BindGroup>,
     /// The same for user shaders: the first two maps.
-    user_map_groups: HashMap<MapKey, wgpu::BindGroup>,
+    user_map_groups: RefCell<HashMap<(u16, MapKey), wgpu::BindGroup>>,
     frame_buf: wgpu::Buffer,
     /// The same from the eye's reflection, for the wide view, and for the shaders that run over the lit scene.
     mirror_frame_buf: wgpu::Buffer,
@@ -182,6 +184,8 @@ pub struct Renderer3D {
     wide: Option<Wide>,
     seen: Option<Seen>,
     pictures: Option<Pictures>,
+    moved: Option<Moved>,
+    motion_frame_buf: wgpu::Buffer,
     scratch: Scratch,
     /// User shaders: what the scene's GPU programs keep, their uniforms, and the images they read.
     gpu: GpuPrograms,
@@ -242,7 +246,7 @@ pub struct Renderer3D {
 // its JS object, which a WASM heap rarely prompts: what a scene owns goes with it.
 impl Drop for Renderer3D {
     fn drop(&mut self) {
-        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.traced_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
+        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.traced_frame_buf, &self.motion_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
             b.destroy();
         }
         self.scratch.destroy();
@@ -264,6 +268,7 @@ impl Drop for Renderer3D {
         self.wide.iter().for_each(Wide::destroy);
         self.seen.iter().for_each(Seen::destroy);
         self.pictures.iter().for_each(Pictures::destroy);
+        self.moved.iter().for_each(Moved::destroy);
         self.marked.iter().for_each(traced::MarkTarget::destroy);
         self.outlined.iter().for_each(traced::OutlineTarget::destroy);
         self.outline_frames.iter().for_each(wgpu::Buffer::destroy);
@@ -311,6 +316,7 @@ impl Renderer3D {
         let wide_frame_buf = buffer(device, "r3d-frame-wide", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let post_frame_buf = buffer(device, "r3d-frame-post", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let traced_frame_buf = buffer(device, "r3d-frame-traced", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let motion_frame_buf = buffer(device, "r3d-frame-motion", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let user_cap = 4 * UNIFORM_STRIDE;
         let user_buf = buffer(device, "r3d-user", user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let no_order = buffer(device, "r3d-no-order", 16, wgpu::BufferUsages::STORAGE);
@@ -340,7 +346,7 @@ impl Renderer3D {
             packs: Packs::default(),
             covers: Covers::default(),
             map_groups: HashMap::new(),
-            user_map_groups: HashMap::new(),
+            user_map_groups: Default::default(),
             frame_buf,
             mirror_frame_buf,
             wide_frame_buf,
@@ -360,6 +366,8 @@ impl Renderer3D {
             wide: None,
             seen: None,
             pictures: None,
+            moved: None,
+            motion_frame_buf,
             scratch: Scratch::new(device, &shared.queue),
             gpu: GpuPrograms::default(),
             user_buf,
@@ -429,9 +437,15 @@ impl Renderer3D {
     /// `programs` are the host's user shaders, by id; a draw whose program isn't there is skipped. The scene's GPU programs run
     /// first, in submissions of their own. The picture is whole unless the host compiles what it lacks ([`Shared3D::lacked`]).
     pub fn render(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
+        self.render_apart(encoder, target, None, width, height, programs);
+    }
+
+    /// [`render`](Self::render), with what a motion blur leaves of what moves in a picture of its own (`MotionDesc::ghosts`),
+    /// to be laid over `target` as light.
+    pub fn render_apart(&mut self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, ghosts: Option<&wgpu::TextureView>, width: u32, height: u32, programs: &Programs3D) {
         let mut timers = self.timers.take();
         let mut recorder = Recorder::new(encoder, timers.as_mut());
-        self.record(&mut recorder, target, width.max(1), height.max(1), programs);
+        self.record(&mut recorder, target, ghosts, width.max(1), height.max(1), programs);
         self.timers = timers;
     }
 
@@ -448,7 +462,7 @@ impl Renderer3D {
     }
 
     /// One frame, in the order its passes run; `Plan` says which of them it needs.
-    fn record(&mut self, encoder: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, programs: &Programs3D) {
+    fn record(&mut self, encoder: &mut Recorder, target: &wgpu::TextureView, ghosts: Option<&wgpu::TextureView>, width: u32, height: u32, programs: &Programs3D) {
         self.frame_no += 1;
         self.scratch.begin();
         let mut scene = std::mem::take(&mut self.scene);
@@ -468,6 +482,8 @@ impl Renderer3D {
         let shot = Eye::of(shot.0, extent.span, shot.1);
         let studio = lights::studio(&scene);
         let lights = scene.lights.clone();
+        lights::keep_written(&mut scene.lights, programs);
+        scene.draws.iter_mut().flat_map(|d| &mut d.materials).for_each(|m| m.gather_masks(programs, true));
         self.too_deep(&scene, &placed);
         self.let_out(&mut scene, programs, &mut placed, studio.len());
         let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
@@ -489,7 +505,8 @@ impl Renderer3D {
             _ if settings.shadow_map_size <= FEW_SAMPLES => shadows::Filter::Few,
             _ => shadows::Filter::Soft,
         };
-        let mut lighting = Lighting::new(&scene, &studio, &self.sample, &shadows::Stage {
+        let written = Written::new(&scene.lights, programs);
+        let mut lighting = Lighting::new(&scene, &written, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
             shot: &shot,
             all: scene.shot.is_some() || mirrors,
@@ -508,13 +525,17 @@ impl Renderer3D {
         self.ensure_shadow_maps(maps as u32 * (1 + twice as u32), if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
-        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, background, &mut stats);
+        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, &written.uses, background, &mut stats);
         self.sort_particles(encoder, &scene, programs, eye.world);
         let area = inside.filter(|_| !background).and_then(|b| eye.area(b, width, height));
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = far(span);
-        let plan = Plan::new(settings, &draws, mirror, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels), span, &eye, looks, (width, height));
+        let motion = scene.motion.as_ref().and_then(|m| {
+            let before = m.camera.as_ref().or(scene.camera.as_ref());
+            Motion::of(&scene, &mut draws, &placed, &eye, &Eye::sampled(before, &self.sample, span, width, height), (width, height))
+        });
+        let plan = Plan::new(settings, &draws, motion.as_ref(), mirror, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
 
@@ -534,15 +555,14 @@ impl Renderer3D {
         if plan.through {
             self.ensure_seen(width, height);
         }
+        if let Some(motion) = plan.motion {
+            self.ensure_moved(motion);
+        }
         if settings.post.iter().any(|p| matches!(p, PostDesc::Bloom { .. })) {
             self.ensure_bloom(width, height);
         }
         self.upload(&draws, &lighting.layers);
-        self.map_group(NO_MAPS, true);
-        self.map_group(NO_MAPS, false);
-        for it in draws.items() {
-            self.map_group(it.maps, it.user.is_some());
-        }
+        self.map_groups_of(&draws);
 
         let mut frame = FrameU::new(settings, &eye, &lighting, around.as_ref(), width, height);
         frame.places = plan.places(lighting.studio);
@@ -604,7 +624,10 @@ impl Renderer3D {
             SceneGroups { before_capture: group(plan.capture.unwrap_or(plan.layers)), all: group(plan.layers) }
         };
         self.draw_scene(encoder, &f, &plan, &groups);
-        self.finish(encoder, target, &scene, &f, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs);
+        if let Some(ghosts) = ghosts.filter(|_| plan.motion.is_none()) {
+            drop(encoder.over("r3d-no-ghosts", ghosts, false));
+        }
+        self.finish(encoder, target, ghosts, &scene, &f, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs, &written.uses);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);

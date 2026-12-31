@@ -72,6 +72,11 @@ export class LiveEdits {
         };
     }
 
+    /** Whether anything is being changed by hand on the track they are laid over. */
+    get active(): boolean {
+        return this.shown().length > 0;
+    }
+
     /** Whether an edit gives the node at `path` anything. */
     covers(path: string): boolean {
         return this.shown().some(({ given }) => given.has(path));

@@ -491,32 +491,55 @@ impl Placer<'_> {
             }
             Said::Inflate { amount, .. } if *amount == 0.0 => return Ok(None),
             _ if base.bounds.is_empty() => return Err("there is nothing to work on yet; put the forms it changes before it".into()),
-            Said::Stamp { size, depth, picture } => {
-                let mut place = e.place;
+            Said::Stamp { size, depth, picture, places: spread } => {
                 let wide = size[0].max(size[1]);
-                self.lay_whole(e, base, &mut place, wide / 2.0)?;
-                if e.onto.is_none() {
-                    // It is meant for the surface, and that is hard to say to the last digit.
-                    let (p, n) = self.nearest(base, place.at, e)?;
-                    let turned = upright(n).after(&Affine { at: [0.0; 3], ..e.place });
-                    place = Affine { at: p, m: if e.align { turned.m } else { e.place.m } };
-                }
                 let far = wide / 2.0 + depth.abs();
-                let place = place.after(&Affine::scaled([size[0] / 2.0, size[1] / 2.0, 1.0]));
-                let mut places = vec![Place::of(&place)];
                 let corners = Bounds { lo: [-1.0, -1.0, -far], hi: [1.0, 1.0, far] };
-                reach = corners.through(&place);
-                if let Some(m) = &m {
-                    places.push(Place::of(&m.after(&place)));
-                    let other = reach.through(m);
-                    reach.join(&other);
+                let once = [super::Spread { place: Affine::HOME, tall: 1.0 }];
+                let mut places = Vec::new();
+                let mut shares = spread.as_ref().map(|_| Vec::new());
+                let mut least = 1.0f64;
+                reach = Bounds::EMPTY;
+                for copy in spread.as_deref().unwrap_or(&once) {
+                    let from = if spread.is_some() { e.place.after(&copy.place) } else { e.place };
+                    let mut place = from;
+                    self.lay_whole(e, base, &mut place, wide / 2.0)?;
+                    if e.onto.is_none() {
+                        // It is meant for the surface, and that is hard to say to the last digit.
+                        let (p, n) = self.nearest(base, place.at, e)?;
+                        let turned = upright(n).after(&Affine { at: [0.0; 3], ..from });
+                        place = Affine { at: p, m: if e.align { turned.m } else { from.m } };
+                    }
+                    if spread.is_some() {
+                        least = least.min(len(place.column(0))).min(len(place.column(1)));
+                    }
+                    let place = place.after(&Affine::scaled([size[0] / 2.0, size[1] / 2.0, 1.0]));
+                    let own = corners.through(&place);
+                    reach.join(&own);
+                    places.push(Place::of(&place));
+                    if let Some(m) = &m {
+                        places.push(Place::of(&m.after(&place)));
+                        reach.join(&own.through(m));
+                    }
+                    shares.iter_mut().for_each(|s| s.extend(std::iter::repeat_n(copy.tall, 1 + m.is_some() as usize)));
                 }
-                let dot = (size[0] / picture.rows[0].len() as f64).min(size[1] / picture.rows.len() as f64);
+                let tallest = shares.iter().flatten().copied().fold(0.0, f64::max);
+                let depth = &if shares.is_some() { depth * tallest } else { *depth };
+                shares.iter_mut().flatten().for_each(|s| *s /= tallest);
+                let dot = least * (size[0] / picture.rows[0].len() as f64).min(size[1] / picture.rows.len() as f64);
                 level = level.max(self.level(dot).unwrap_or(2).min(2));
                 around = Some(reach.ball());
                 places.iter().for_each(|p| number(&mut h, p));
                 base.bounds.grow(depth.max(0.0));
-                What::Stamp { places, picture: picture.clone(), depth: *depth, reach: far }
+                if shares.is_some() {
+                    // Without the places: a block that one of them isn't near is not made again when it moves.
+                    let mut g = Fnv::default();
+                    g.word(part as u32);
+                    [*depth, far, picture.soft].iter().chain(picture.rows.iter().flatten()).for_each(|v| g.number(*v));
+                    g.word(picture.rows.len() as u32);
+                    own_hash = Some(g.0);
+                }
+                What::Stamp { places, shares, picture: picture.clone(), depth: *depth, reach: far }
             }
             Said::Noise { at, noise, size, amount, seed, octaves } => {
                 let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut level, &mut h)?;

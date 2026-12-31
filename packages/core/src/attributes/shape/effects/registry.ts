@@ -12,7 +12,6 @@ import { chromaticAberrationEffect, chromaticAberrationSpec } from "./implementa
 import { invertEffect, invertSpec } from "./implementations/invert";
 import { scatterEffect, scatterSpec } from "./implementations/scatter";
 import { posterizeEffect, posterizeSpec } from "./implementations/posterize";
-import { motionBlurEffect, motionBlurSpec } from "./implementations/motion-blur";
 import { shaderEffect, shaderSpec } from "./implementations/shader";
 import { outlineEffect, outlineSpec } from "./implementations/outline";
 import { dropShadowEffect, dropShadowSpec } from "./implementations/drop-shadow";
@@ -61,7 +60,6 @@ const BUILT_INS: readonly (readonly [EffectSpec, EffectData<any>])[] = [
     [invertSpec, invertEffect],
     [scatterSpec, scatterEffect],
     [posterizeSpec, posterizeEffect],
-    [motionBlurSpec, motionBlurEffect],
     [shaderSpec, shaderEffect],
     [outlineSpec, outlineEffect],
     [dropShadowSpec, dropShadowEffect],

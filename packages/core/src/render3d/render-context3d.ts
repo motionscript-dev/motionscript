@@ -1,3 +1,4 @@
+import type { MotionBlurResolved } from "@/attributes/motion/motion-blur";
 import type { LightingData3D } from "./lighting";
 import type { Graphics3D } from "./graphics3d";
 import type { CameraData3D } from "./camera";
@@ -16,6 +17,8 @@ export interface Node3DRenderState {
     transform?: Transform3D;
     /** This node's seconds into its span, what its shaders read as `in.time`. @internal */
     time?: number;
+    /** The node's own motion blur. @internal */
+    motionBlur?: MotionBlurResolved;
 }
 
 /**

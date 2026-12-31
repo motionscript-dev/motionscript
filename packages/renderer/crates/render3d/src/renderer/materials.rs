@@ -43,26 +43,24 @@ impl Renderer3D {
         let mut feat = 0u32;
         let mut flips = 0u32;
         let mut wraps = 0u32;
-        let lit = m.kind == MaterialKind::Lit && !lines;
+        let lit = m.lit(lines);
         let shaded = lit || (m.kind == MaterialKind::Toon && !lines);
         let loaded = |o: &Option<MapDesc>| o.filter(|o| self.textures.contains_key(&o.texture));
         let mut bind = |slot: usize, o: MapDesc| {
             keys[slot] = (o.texture, sampler_key(&o));
             flips |= (o.flip_y as u32) << slot;
         };
-        if m.surface.is_none() {
-            if let Some(o) = loaded(&m.maps.color) {
-                flags |= F_MAP;
-                bind(S_COLOR, o);
-                if let Some(fill) = m.place.fill {
-                    flags |= if fill.object { F_FILL | F_FILL_OBJECT } else { F_FILL };
-                }
+        if let Some(o) = loaded(&m.maps.color) {
+            flags |= F_MAP;
+            bind(S_COLOR, o);
+            if let Some(fill) = m.place.fill {
+                flags |= if fill.object { F_FILL | F_FILL_OBJECT } else { F_FILL };
             }
-            if let Some(p) = self.packs.surface(m, shaded, &self.textures) {
-                flags |= p.has;
-                wraps |= p.wraps;
-                bind(S_ORM, p.map);
-            }
+        }
+        if let Some(p) = self.packs.surface(m, shaded, &self.textures) {
+            flags |= p.has;
+            wraps |= p.wraps;
+            bind(S_ORM, p.map);
         }
         if shaded {
             if let Some(o) = loaded(&m.maps.normal) {
@@ -102,11 +100,11 @@ impl Renderer3D {
             }
         }
 
-        let mesh = kind == DrawKind::Mesh && !lines && m.surface.is_none();
+        let mesh = kind == DrawKind::Mesh && !lines;
         let mut noise = [[0.0; 4]; 4];
         for (i, n) in m.noise.of.iter().enumerate() {
             let read = match i {
-                0 => m.surface.is_none(),
+                0 => true,
                 3 => mesh,
                 _ => shaded,
             };
@@ -137,10 +135,8 @@ impl Renderer3D {
         }
 
         let metalness = if m.maps.metalness.is_some() && flags & F_METALNESS == 0 { 0.0 } else { m.metalness };
-        // A surface shader may be coated or of glass too; only one with `fn surface` is lit to show it.
-        let clear = lit || (m.kind == MaterialKind::User && !lines);
-        let coat = if clear { m.coat } else { Coat::default() };
-        let glass = if clear { m.glass } else { Glass::default() };
+        let coat = if lit { m.coat } else { Coat::default() };
+        let glass = if lit { m.glass } else { Glass::default() };
         let dash = m.dash.unwrap_or([0.0; 3]);
         let fill = m.place.fill.map_or([0.0; 6], |f| f.rows);
         // Where only a layer has one, there is none of the mesh's own, but of a kind that can be worked out.

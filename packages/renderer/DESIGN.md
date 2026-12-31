@@ -1159,12 +1159,12 @@ script and count bytes made but never destroyed, by label.
   masked group), shadow `spread` on non-solid and inset shadows (rects and
   ellipses, via their spread outlines), backdrop effects with no clip of
   their own (bounded by the viewport).
-- *Motion blur*: resolved against the node's velocity
-  (`geometry/motion-blur.ts`, `resolveMotionBlur`) and drawn as the
-  directional blur its continuous smear is.
+- *Motion blur*: nodes that moved alike since the frame before are drawn as one
+  and smeared along it (`adapter/motion.ts`, `effects/motionSmear.wgsl`), blended
+  in linear light as the frame's samples are.
 
 Still not drawn: `rasterize()` (no caller left: `Tex.surface` records into a detached
-subtree), motion blur with an off-centre shutter or more than 32 samples.
+subtree).
 Known renderer issues: sibling path leaves sharing a paint are sometimes not
 drawn (half the grid in `math-vector-arrow`, `math-plane-transform`), and a
 leaf's opacity folds into what its effects read.

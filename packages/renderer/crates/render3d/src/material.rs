@@ -1,7 +1,8 @@
 //! What a drawable is made of: the one lit material, unlit and toon as ways of shading it, lines, points, sprites,
 //! shadows, two debug views and user shaders, decoded from the block `web/src/r3d/materials.ts` writes.
 
-use crate::scene::{Reader, SurfaceDesc, linear_rgb, or, read_shader};
+use crate::programs::{Programs3D, Uses};
+use crate::scene::{Reader, ShaderUse, SurfaceDesc, linear_rgb, or, read_shader};
 use glam::{Vec3, Vec4};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -254,6 +255,8 @@ pub struct MaterialDesc {
     /// Lines: dash, gap, scale.
     pub dash: Option<[f32; 3]>,
     pub surface: Option<SurfaceDesc>,
+    /// What an author has it do with light, in place of what it does by itself.
+    pub lighting: Option<ShaderUse>,
 
     pub roughness: f32,
     pub metalness: f32,
@@ -275,6 +278,8 @@ pub struct MaterialDesc {
     pub mirror: Reflect,
     /// Materials laid over this one, bottom first.
     pub layers: Vec<StackLayer>,
+    /// The scripts of where they lie, each with the values of all that have it (`gather_masks`).
+    pub masks: Vec<ShaderUse>,
     /// Toon: its light from dark to bright, in red.
     pub ramp: Option<MapDesc>,
 }
@@ -304,6 +309,7 @@ impl Default for MaterialDesc {
             turn: 0.0,
             dash: None,
             surface: None,
+            lighting: None,
             roughness: 1.0,
             metalness: 0.0,
             emission: Vec3::ZERO,
@@ -321,20 +327,26 @@ impl Default for MaterialDesc {
             film: Film::default(),
             mirror: Reflect::default(),
             layers: Vec::new(),
+            masks: Vec::new(),
             ramp: None,
         }
     }
 }
 
 impl MaterialDesc {
+    /// Whether it is lit as the real thing: by what it says itself or by an author's `fn surface`.
+    pub fn lit(&self, lines: bool) -> bool {
+        !lines && (self.kind == MaterialKind::Lit || self.surface.as_ref().is_some_and(|s| !s.volume))
+    }
+
     /// Whether its pictures lie by metres on the mesh's own uvs.
     pub fn in_metres(&self) -> bool {
-        self.surface.is_none() && self.place.metres && self.place.projection == Projection::Uv && self.maps.any()
+        self.place.metres && self.place.projection == Projection::Uv && self.maps.any()
     }
 
     /// Whether it asks how the mesh's uvs lie on it (`charts`).
     pub fn reads_lay(&self) -> bool {
-        self.in_metres() || (self.surface.is_none() && self.kind == MaterialKind::Lit && self.brushed.amount != 0.0) || self.layers.iter().any(|l| l.material.reads_lay())
+        self.in_metres() || (self.lit(false) && self.brushed.amount != 0.0) || self.layers.iter().any(|l| l.material.reads_lay())
     }
 
     fn shades(&self, lines: bool) -> bool {
@@ -349,24 +361,23 @@ impl MaterialDesc {
     /// Whether a picture is read beside its colour's.
     pub fn mapped(&self, lines: bool) -> bool {
         let m = &self.maps;
-        self.surface.is_none()
-            && (m.opacity.is_some() || (self.shades(lines) && [&m.normal, &m.emission, &m.occlusion, &m.roughness, &m.metalness].iter().any(|m| m.is_some())))
+        m.opacity.is_some() || (self.shades(lines) && [&m.normal, &m.emission, &m.occlusion, &m.roughness, &m.metalness].iter().any(|m| m.is_some()))
     }
 
     /// Whether a noise is read, of its heights too.
     pub fn noisy(&self, lines: bool) -> bool {
         let [color, roughness, normal, height] = self.noise.of.each_ref().map(|n| n.is_some());
-        self.surface.is_none() && (color || (self.shades(lines) && (roughness || normal)) || (height && self.moves(lines)))
+        color || (self.shades(lines) && (roughness || normal)) || (height && self.moves(lines))
     }
 
     /// Whether its pictures are projected from three sides.
     pub fn projected(&self) -> bool {
-        self.surface.is_none() && self.place.projection != Projection::Uv
+        self.place.projection != Projection::Uv
     }
 
     /// Whether a part of its light, beside its own sheen, is there, on it or on a material laid over it.
     pub fn has(&self, lines: bool, part: impl Fn(&MaterialDesc) -> bool) -> bool {
-        matches!(self.kind, MaterialKind::Lit | MaterialKind::User) && !lines && self.any(part)
+        self.lit(lines) && self.any(part)
     }
 
     fn layered(&self) -> bool {
@@ -400,27 +411,50 @@ impl MaterialDesc {
 
     /// Whether anything is painted over it.
     pub fn stacked(&self, lines: bool) -> bool {
-        self.kind == MaterialKind::Lit && !lines && !self.layers.is_empty()
+        self.lit(lines) && !self.layers.is_empty()
     }
 
     /// Whether something lies on its edges, in its creases or on top.
     pub fn worn(&self, lines: bool) -> bool {
-        self.stacked(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Top | LayerWhere::Edges | LayerWhere::Creases))
+        self.stacked(lines) && self.layers.iter().flat_map(StackLayer::masks).any(|k| k.place.steps())
+    }
+
+    /// Whether a layer lies under many masks, or an author's, or stands out where one that has no step of its own ends.
+    pub fn masked(&self, lines: bool) -> bool {
+        self.stacked(lines) && self.layers.iter().any(|l| !l.also.is_empty() || l.masks().any(|k| k.pattern == LayerPattern::Written || l.height != 0.0 && !k.place.steps()))
+    }
+
+    /// Finds which scripts say where its layers lie, and hands each the values of all that have it; `once`: those of one source are
+    /// one. A layer whose script isn't there lies nowhere.
+    pub(crate) fn gather_masks(&mut self, programs: &Programs3D, once: bool) {
+        let mut uses = Uses::default();
+        for k in self.layers.iter_mut().flat_map(|l| std::iter::once(&mut l.mask).chain(&mut l.also)) {
+            k.written = (0, 0);
+            let Some((shader, program)) = k.script.as_ref().and_then(|s| Some((s, programs.get(&s.program)?))) else { continue };
+            let (i, at) = if once {
+                uses.add(shader, program)
+            } else {
+                uses.0.push((shader.clone(), program.clone()));
+                (uses.0.len() - 1, 0)
+            };
+            k.written = (i + 1, at);
+        }
+        self.masks = uses.0.into_iter().map(|(shader, _)| shader).collect();
     }
 
     /// Whether that takes the mesh's own folds.
     pub fn folds(&self, lines: bool) -> bool {
-        self.stacked(lines) && self.layers.iter().any(|l| matches!(l.place, LayerWhere::Edges | LayerWhere::Creases))
+        self.stacked(lines) && self.layers.iter().flat_map(StackLayer::masks).any(|k| matches!(k.place, LayerWhere::Edges | LayerWhere::Creases))
     }
 
     /// Whether its pictures hide that they repeat.
     pub fn broken(&self) -> bool {
-        self.surface.is_none() && self.any(|m| m.place.breakup.is_some())
+        self.any(|m| m.place.breakup.is_some())
     }
 
     /// Whether light gets into it.
     pub fn scatters(&self, lines: bool) -> bool {
-        self.kind == MaterialKind::Lit && !lines && self.any(|m| m.subsurface.amount > 0.0 && m.subsurface.radius > 0.0)
+        self.lit(lines) && self.any(|m| m.subsurface.amount > 0.0 && m.subsurface.radius > 0.0)
     }
 
     /// Whether a picture, noise or layer makes it smoother in places than its own roughness says.
@@ -430,7 +464,7 @@ impl MaterialDesc {
 
     /// Whether its heights move a mesh's vertices.
     pub fn moves(&self, lines: bool) -> bool {
-        !lines && self.surface.is_none() && self.relief.height != 0.0 && (self.maps.height.is_some() || self.noise.of[3].is_some())
+        !lines && self.relief.height != 0.0 && (self.maps.height.is_some() || self.noise.of[3].is_some())
     }
 
     /// Whether what it has cut away is missing from its shadow too.
@@ -466,6 +500,13 @@ pub enum LayerWhere {
     Creases,
 }
 
+impl LayerWhere {
+    /// Whether a layer that ends there may stand out by itself, on what the mesh is before it moves.
+    fn steps(self) -> bool {
+        matches!(self, LayerWhere::Top | LayerWhere::Edges | LayerWhere::Creases)
+    }
+}
+
 /// How a stack layer breaks up inside its region.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LayerPattern {
@@ -474,14 +515,18 @@ pub enum LayerPattern {
     Noise,
     /// The picture's luminance times its alpha.
     Picture,
+    /// As an author's script says.
+    Written,
 }
 
-/// A material over another: at each point there is `strength` × region × pattern of it.
+/// Where a layer is: a region, and a pattern in it.
 #[derive(Clone, Debug, Default)]
-pub struct StackLayer {
+pub struct LayerMask {
     pub place: LayerWhere,
     pub pattern: LayerPattern,
-    pub strength: f32,
+    /// A written one's script, and which of the material's that is, from 1 on, with where its values are.
+    pub script: Option<ShaderUse>,
+    pub written: (usize, usize),
     /// 0–1: how far the region reaches.
     pub spread: f32,
     /// Noise: features per unit of the mesh's own space; picture: tiles across the UVs.
@@ -493,14 +538,30 @@ pub struct StackLayer {
     /// Edges and creases: how far from them it reaches, in metres, and how much of what suits the thing's size it does besides.
     pub width: f32,
     pub sized: f32,
-    /// How wide its border is, as a share of what it covers, and how far it stands above the surface, in metres.
+    /// How wide its border is, as a share of what it covers.
     pub softness: f32,
+}
+
+/// A material over another: at each point there is `strength` × all of its masks of it.
+#[derive(Clone, Debug, Default)]
+pub struct StackLayer {
+    pub strength: f32,
+    /// How far it stands above the surface, in metres.
     pub height: f32,
+    pub mask: LayerMask,
+    /// More of them.
+    pub also: Vec<LayerMask>,
     /// It has a colour, and with it all that `material` is; else what `states` says of it, and its bumps.
     pub whole: bool,
     /// `STATES_*`.
     pub states: u32,
     pub material: Box<MaterialDesc>,
+}
+
+impl StackLayer {
+    pub fn masks(&self) -> impl Iterator<Item = &LayerMask> {
+        std::iter::once(&self.mask).chain(&self.also)
+    }
 }
 
 pub const STATES_ROUGHNESS: u32 = 1;
@@ -533,7 +594,7 @@ fn read_rows(r: &mut Reader) -> Result<[f32; 6], String> {
     Ok([r.f()?, r.f()?, r.f()?, r.f()?, r.f()?, r.f()?])
 }
 
-fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
+fn read_mask(r: &mut Reader) -> Result<LayerMask, String> {
     let kinds = r.u()?;
     let place = match kinds & 15 {
         0 => LayerWhere::All,
@@ -549,11 +610,20 @@ fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
         0 => LayerPattern::Even,
         1 => LayerPattern::Noise,
         2 => LayerPattern::Picture,
+        3 => LayerPattern::Written,
         k => return Err(format!("material layer pattern {k}")),
     };
-    let (strength, spread, scale, seed) = (r.f()?, r.f()?, r.f()?, r.f()?);
+    let (spread, scale, seed) = (r.f()?, r.f()?, r.f()?);
     let picture = if r.u()? != 0 { Some((read_picture(r)?, read_rows(r)?)) } else { None };
-    let (width, sized, softness, height) = (r.f()?, r.f()?, r.f()?, r.f()?);
+    let (width, sized, softness) = (r.f()?, r.f()?, r.f()?);
+    let script = if pattern == LayerPattern::Written { Some(read_shader(r)?.timed()) } else { None };
+    Ok(LayerMask { place, pattern, script, written: (0, 0), spread, scale, seed, picture, width, sized, softness })
+}
+
+fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
+    let (strength, height) = (r.f()?, r.f()?);
+    let mask = read_mask(r)?;
+    let also = r.list(read_mask)?;
     let states = r.u()?;
     let mut material = MaterialDesc::default();
     if let Some(color) = r.color()? {
@@ -561,7 +631,7 @@ fn read_layer(r: &mut Reader) -> Result<StackLayer, String> {
         material.opacity = color.w;
     }
     read_lit(r, &mut material)?;
-    Ok(StackLayer { place, pattern, strength, spread, scale, seed, picture, width, sized, softness, height, whole: states & 1 != 0, states: states >> 1, material: Box::new(material) })
+    Ok(StackLayer { strength, height, mask, also, whole: states & 1 != 0, states: states >> 1, material: Box::new(material) })
 }
 
 /// What a lit material has beyond its first values, each behind its bit.
@@ -612,6 +682,9 @@ fn read_lit(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
     }
     if has(10) {
         m.subsurface = Subsurface { amount: r.f()?.clamp(0.0, 1.0), color: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE).clamp(Vec3::ZERO, Vec3::ONE), radius: r.f()? };
+    }
+    if has(11) {
+        m.lighting = Some(read_shader(r)?.timed());
     }
     Ok(())
 }
@@ -733,11 +806,8 @@ pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
         }
         MaterialKind::User => {
             m.surface = Some(SurfaceDesc { shader: read_shader(r)?, mirror: r.u()? != 0, reach: or(r.f()?, 0.0), steps: r.u()?, volume });
-            // A surface may be coated or of glass, as a lit material is.
             if !volume {
-                m.ior = r.f()?;
-                m.coat = Coat { amount: r.f()?, roughness: r.f()? };
-                m.glass = Glass { amount: r.f()?, thickness: r.f()?, tint: r.color()?.map(linear_rgb).unwrap_or(Vec3::ONE), depth: r.f()? };
+                read_lit(r, &mut m)?;
             }
         }
         _ => {}
@@ -755,7 +825,7 @@ pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
     m.transparent = blends || m.kind == MaterialKind::Shadow;
     m.depth_write_set = has(7);
     // Where something solid lies on it, what is behind that is hidden.
-    let covers = m.blend == Blend::Normal && m.kind == MaterialKind::Lit && m.any(|m| m.glass.amount == 0.0) && (m.strength < 1.0 || m.glassy()) && !m.layers.is_empty();
+    let covers = m.blend == Blend::Normal && m.lit(false) && m.any(|m| m.glass.amount == 0.0) && (m.strength < 1.0 || m.glassy()) && !m.layers.is_empty();
     m.depth_write = if has(7) { has(8) } else { !blends || covers };
     Ok(m)
 }

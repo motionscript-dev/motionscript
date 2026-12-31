@@ -110,7 +110,7 @@ impl Renderer3D {
                         pass.set_pipeline(&pipeline);
                         pass.set_bind_group(0, &f.standins, &[]);
                         pass.set_bind_group(1, &self.draw_group, &[0]);
-                        pass.set_bind_group(2, &self.user_map_groups[&NO_MAPS], &[]);
+                        pass.set_bind_group(2, &self.user_map_group(NO_MAPS, OWN_SLOTS), &[]);
                         pass.set_bind_group(3, &d.group, &[d.params, engine + k as u32 * UNIFORM_STRIDE as u32]);
                         pass.set_vertex_buffer(0, vbuf.slice(..));
                         pass.set_vertex_buffer(1, if mesh.is_some_and(|m| !m.colored) { self.shared.white_color.slice(..) } else { g.cbuf.slice(..) });
@@ -142,7 +142,7 @@ impl Renderer3D {
                 }
                 if let Some(cut) = cut {
                     let uniform = c.dressed.map_or(0, |d| (d.0 as u64 * DRAW_STRIDE) as u32);
-                    cut.draw_with(&mut pass, if c.user.is_some() || c.dressed.is_some() { std::slice::from_ref(&uniform) } else { &[] });
+                    cut.draw_with(&mut pass, &cut.group, if c.user.is_some() || c.dressed.is_some() { std::slice::from_ref(&uniform) } else { &[] });
                     continue;
                 }
                 let first = if c.shape.shared_instance || c.field.is_some() { 0 } else { c.first_instance };
@@ -290,15 +290,20 @@ impl Renderer3D {
         passes.into_iter().filter(|p| p.2).map(|(into, reflections, _)| (how(into), reflections)).collect()
     }
 
-    /// Whether all that draws `it` by clusters in `passes` is compiled, which the host is asked for where it isn't.
-    pub(super) fn clustered_ready(&self, f: &Frame, it: &Item, passes: &[(How, bool)]) -> bool {
-        self.made_or_wanted(passes.iter().map(|(how, reflections)| {
+    /// Whether all that draws `it` by clusters in `passes`, and for how it `moves`, is compiled, which the host is asked for where
+    /// it isn't.
+    pub(super) fn clustered_ready(&self, f: &Frame, it: &Item, passes: &[(How, bool)], moves: bool) -> bool {
+        let smeared = moves.then(|| match it.user.filter(|_| it.own).and_then(|u| f.users[u].as_ref()) {
+            Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Told(Told::Motion, Told::Motion.key(it.pipe.clustered(true), false))),
+            None => compiled::Program::Told(Told::Motion, Told::Motion.key(it.pipe.clustered(true), true)),
+        });
+        self.made_or_wanted(smeared.into_iter().chain(passes.iter().map(|(how, reflections)| {
             let key = f.key(it, *how, *reflections).clustered(true);
-            match it.user.and_then(|u| f.users[u].as_ref()) {
+            match it.shader(how.into).and_then(|u| f.users[u].as_ref()) {
                 Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Draw(key)),
                 None => compiled::Program::Draw(key),
             }
-        }))
+        })))
     }
 
     /// The same of its shadow.
@@ -347,14 +352,9 @@ impl Renderer3D {
         pass.set_bind_group(0, group, &[]);
         for (it, pipeline) in ready {
             pass.set_pipeline(&pipeline);
-            match it.user.and_then(|u| f.users[u].as_ref()) {
-                Some(d) if !d.program.uses(user_programs::HAS_VERTEX) => pass.set_bind_group(2, &self.map_groups[&NO_MAPS], &[]),
-                _ => self.bind_look(&mut pass, f, it),
-            }
-            match f.cuts.of(it.uniform, View::Picture) {
-                Some(cut) => cut.draw(&mut pass, it),
-                None => self.draw_mesh(&mut pass, f, it, View::Picture),
-            }
+            let user = it.user.filter(|u| f.users[*u].as_ref().is_some_and(|d| d.program.uses(user_programs::HAS_VERTEX)));
+            self.bind_look(&mut pass, f, it, user, it.pipe.first());
+            self.draw_cut(&mut pass, f, it, View::Picture, user);
         }
         true
     }
@@ -369,12 +369,12 @@ impl Renderer3D {
         self.shared.spare(Program::first(Some(&Of(program.clone())), first))
     }
 
-    /// Binds what `it` is made of.
-    fn bind_look(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item) {
-        match it.user.and_then(|u| f.users[u].as_ref()) {
+    /// Binds what `it` is made of, for the pipeline of `key` with an author's shader (`user`) or without.
+    fn bind_look(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, user: Option<usize>, key: PipeKey) {
+        match user.and_then(|u| f.users[u].as_ref()) {
             Some(d) => {
                 pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
-                pass.set_bind_group(2, &self.user_map_groups[&it.maps], &[]);
+                pass.set_bind_group(2, &self.user_map_group(it.maps, key.slots()), &[]);
             }
             None => pass.set_bind_group(2, &self.map_groups[&it.maps], &[]),
         }
@@ -409,25 +409,35 @@ impl Renderer3D {
         if f.draws.seen(it.field, it.placed, view).is_some_and(<[Run]>::is_empty) {
             return;
         }
-        let cut = f.cuts.of(it.uniform, view);
-        let key = f.key(it, how, reflections).clustered(cut.is_some());
-        let pipeline = match it.user {
+        let key = f.key(it, how, reflections).clustered(f.cuts.of(it.uniform, view).is_some());
+        let user = it.shader(how.into);
+        let pipeline = match user {
             Some(u) => f.users[u].as_ref().and_then(|d| self.user_pipe(&d.program, Stage::Draw(key))),
             None => self.pipe(Program::Draw(key)),
         };
         let Some(pipeline) = pipeline else { return };
         pass.set_pipeline(&pipeline);
-        self.bind_look(pass, f, it);
-        match cut {
-            Some(cut) => cut.draw(pass, it),
+        self.bind_look(pass, f, it, user, key);
+        self.draw_cut(pass, f, it, view, user);
+    }
+
+    /// Draws `it` with the pipeline that is set, one of the shader of `user` if of any, by its clusters where `view` has them.
+    fn draw_cut(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View, user: Option<usize>) {
+        match f.cuts.of(it.uniform, view) {
+            Some(cut) => cut.draw(pass, f, user, it.uniform),
             None => self.draw_mesh(pass, f, it, view),
         }
     }
 
     /// Draws `it` with the pipeline that is set, as `view` sees it.
     pub(super) fn draw_mesh(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View) {
+        self.draw_mesh_by(pass, f, it, view, it.uniform);
+    }
+
+    /// The same, with other uniforms than its own.
+    pub(super) fn draw_mesh_by(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View, uniform: u32) {
         let folds = it.folds.and_then(|k| self.felt[&k].group.as_ref());
-        pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
+        pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(uniform as u64 * DRAW_STRIDE) as u32]);
         if it.pipe.background {
             pass.draw(0..3, 0..1);
             return;

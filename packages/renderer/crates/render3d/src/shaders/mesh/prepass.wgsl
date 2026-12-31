@@ -68,7 +68,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
         g_geometry_n = n;
         // Chips and dirt are too small to tell in the light a surface sends on.
         made.emission = glow;
-        color = paint_stack(Painted(color, draw.pbr.x, draw.pbr.y, n), in, false).color;
+        color = paint_stack(Painted(color, draw.pbr.x, draw.pbr.y, n), in, false, front).color;
         if (RICH) {
             glow = made.emission;
         }

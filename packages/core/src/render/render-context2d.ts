@@ -8,6 +8,8 @@ import type { Clip } from "./clip";
 import type { Vector2 } from "@/attributes/layout/vector2";
 import type { MaskOptions } from "@/attributes/mask/mask";
 import type { BooleanOperation } from "@/attributes/mask/boolean";
+import type { MotionBlurResolved } from "@/attributes/motion/motion-blur";
+import type { MotionTrace } from "./motion-trace";
 import type { NodeEffect } from "@/attributes/shape/effects/union";
 import type { Size2D } from "@/attributes/layout/size";
 
@@ -80,6 +82,8 @@ export interface NodeRenderState {
     angularVelocity: number;
     /** Scale velocity in scale-units/sec. `0` when unknown. Reserved for zoom motion blur. */
     scaleVelocity: number;
+    /** The node's own, or unset for what is above it. */
+    motionBlur?: MotionBlurResolved;
 }
 
 /**
@@ -224,4 +228,7 @@ export interface RenderPass2D extends RenderContext2D {
     begin(state: NodeRenderState): void;
 
     end(): void;
+
+    /** See {@link CanvasRenderContext2D.setMotion}. */
+    setMotion(before: MotionTrace | null): void;
 }

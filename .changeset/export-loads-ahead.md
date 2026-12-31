@@ -1,5 +1,5 @@
 ---
-"@motionscript/core": major
+"@motionscript/core": minor
 "@motionscript/runtime": patch
 ---
 

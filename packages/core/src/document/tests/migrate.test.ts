@@ -27,8 +27,8 @@ const project = (clip: object, over: Record<string, unknown> = {}): ProjectDocum
 
 describe("a document's format version", () => {
     it("started again at 1, so nothing a 0.x engine wrote is read, and has a step for each format since", () => {
-        expect(DOCUMENT_FORMAT_VERSION).toBe(6);
-        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4, 5]);
+        expect(DOCUMENT_FORMAT_VERSION).toBe(7);
+        expect(DOCUMENT_MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4, 5, 6]);
     });
 
     it("is its formatVersion, or the current one when it has none", () => {
@@ -217,6 +217,43 @@ describe("format 3 to 4: the strengths of 3D lights", () => {
         for (const doc of [stage(lit), stage(lit, { formatVersion: DOCUMENT_FORMAT_VERSION }), stage({ lights: [] }, { formatVersion: 3 })]) expect(issues(doc)).toEqual([]);
         const { document } = migrateDocument(stage(lit, { formatVersion: 3 }) as never);
         expect(issues(JSON.parse(JSON.stringify(document)))).toEqual([]);
+    });
+});
+
+describe("format 6 to 7: motion blur is an attribute", () => {
+    const row = (id: string, props: object, type = "rect") => ({ id, type, parentId: null, layerOrder: 0, props });
+    const blur = (over: object = {}) => ({ type: "motionBlur", length: 50, alignment: "centered", samples: 16, strength: 1, axis: "both", ...over });
+    const migrated = (nodes: object[], commands: object[] = []) =>
+        migrateDocument({ ...still({ formatVersion: 6 }), kind: "composition", nodes, commands } as never) as unknown as { document: { nodes: { props: unknown }[]; commands: { args: unknown }[] }; changes: unknown[] };
+
+    it("takes the effect out of the list, in degrees", () => {
+        const { document, changes } = migrated([
+            row("a", { effects: [{ type: "invert" }, blur()] }),
+            row("b", { effects: [blur({ length: 100, strength: 2, axis: "x", alignment: "behind" })] }),
+            row("c", { effects: [{ type: "invert" }] }),
+        ]);
+        expect(document.nodes.map((n) => n.props)).toEqual([
+            { effects: [{ type: "invert" }], motionBlur: 180 },
+            { effects: [], motionBlur: { amount: 720, y: 0, alignment: "behind" } },
+            { effects: [{ type: "invert" }] },
+        ]);
+        expect(changes).toHaveLength(2);
+    });
+
+    it("animates it as the lists did, to none where a list had none", () => {
+        const { document } = migrated([row("a", { effects: [] })], [
+            { id: "c1", type: "to", targetId: "a", at: 0, args: { x: 3, effects: [blur({ length: 20 })] } },
+            { id: "c2", type: "to", targetId: "a", at: 1, args: { effects: [] } },
+            { id: "c3", type: "to", targetId: "a", at: 2, args: { x: 0 } },
+        ]);
+        expect(document.nodes[0].props).toEqual({ effects: [], motionBlur: 0 });
+        expect(document.commands.map((c) => c.args)).toEqual([{ x: 3, effects: [], motionBlur: 72 }, { effects: [], motionBlur: 0 }, { x: 0 }]);
+    });
+
+    it("says a 3D viewport's shutter the same way, and leaves another node's alone", () => {
+        const { document } = migrated([row("a", { shutter: 90 }, "canvas3d"), row("b", { shutter: 90 }, "camera")], [{ id: "c1", type: "to", targetId: "a", at: 0, args: { shutter: 0 } }]);
+        expect(document.nodes.map((n) => n.props)).toEqual([{ motionBlur: 90 }, { shutter: 90 }]);
+        expect(document.commands[0].args).toEqual({ motionBlur: 0 });
     });
 });
 

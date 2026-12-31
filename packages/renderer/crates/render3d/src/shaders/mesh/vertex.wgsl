@@ -198,7 +198,10 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.still_normal = vec4<f32>(select(raw.normal, unfolded(v.body.zw), moves), select(v.n0.w, raw.m2.w * 977.0, COPIES));
     if (WORN) {
         // As one that doesn't know, where nobody asked.
-        let f = select(vec4<u32>(0u, UNKNOWN, 0u, UNKNOWN), felt[vertex_here + 1u], felt[0].x > 0u);
+        var f = vec4<u32>(0u, UNKNOWN, 0u, UNKNOWN);
+        if (!CLUSTERED) {
+            f = select(f, felt[vertex_here + 1u], felt[0].x > 0u);
+        }
         out.felt = vec3<f32>(unpack2x16float(f.x), bitcast<f32>(f.y)).xzy;
         out.body.z = unpack2x16float(f.z).x;
         out.body.w = bitcast<f32>(f.w);

@@ -102,33 +102,43 @@ impl Renderer3D {
             return;
         }
         self.map_groups.retain(|k, _| k.iter().all(|m| !ids.contains(&m.0)));
-        self.user_map_groups.retain(|k, _| k.iter().all(|m| !ids.contains(&m.0)));
+        self.user_map_groups.get_mut().retain(|(_, k), _| k.iter().all(|m| !ids.contains(&m.0)));
     }
 
-    pub(super) fn map_group(&mut self, key: MapKey, user: bool) {
-        let groups = if user { &self.user_map_groups } else { &self.map_groups };
-        if groups.contains_key(&key) {
-            return;
+    pub(super) fn map_groups_of(&mut self, draws: &Draws) {
+        self.map_group(NO_MAPS);
+        for it in draws.items() {
+            self.map_group(it.maps);
         }
-        let used = if user { &key[..2] } else { &key[..] };
-        let views: Vec<&wgpu::TextureView> = used.iter().filter_map(|m| self.textures.get(&m.0)).collect();
-        if views.len() != used.len() {
-            return;
+    }
+
+    fn map_group(&mut self, key: MapKey) {
+        if !self.map_groups.contains_key(&key)
+            && let Some(group) = self.maps_group(&key, u16::MAX, &self.shared.maps_layout)
+        {
+            self.map_groups.insert(key, group);
         }
-        let samplers: Vec<wgpu::Sampler> = used.iter().map(|m| self.shared.sampler(m.1)).collect();
-        let entries: Vec<wgpu::BindGroupEntry> = views
+    }
+
+    /// The same for a pipeline of a user shader, which binds only those in `slots`.
+    pub(super) fn user_map_group(&self, key: MapKey, slots: u16) -> wgpu::BindGroup {
+        let mut groups = self.user_map_groups.borrow_mut();
+        let make = || self.maps_group(&key, slots, &self.shared.some_maps(slots)).expect("a draw's pictures are there");
+        groups.entry((slots, key)).or_insert_with(make).clone()
+    }
+
+    fn maps_group(&self, key: &MapKey, slots: u16, layout: &wgpu::BindGroupLayout) -> Option<wgpu::BindGroup> {
+        let used = key.iter().enumerate().filter(|(i, _)| slots & 1 << i != 0);
+        let bound: Vec<(u32, &wgpu::TextureView, wgpu::Sampler)> = used.map(|(i, m)| Some((i as u32 * 2, self.textures.get(&m.0)?, self.shared.sampler(m.1)))).collect::<Option<_>>()?;
+        let entries: Vec<wgpu::BindGroupEntry> = bound
             .iter()
-            .zip(&samplers)
-            .enumerate()
-            .flat_map(|(i, (view, sampler))| {
+            .flat_map(|(at, view, sampler)| {
                 [
-                    wgpu::BindGroupEntry { binding: i as u32 * 2, resource: wgpu::BindingResource::TextureView(view) },
-                    wgpu::BindGroupEntry { binding: i as u32 * 2 + 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                    wgpu::BindGroupEntry { binding: *at, resource: wgpu::BindingResource::TextureView(view) },
+                    wgpu::BindGroupEntry { binding: at + 1, resource: wgpu::BindingResource::Sampler(sampler) },
                 ]
             })
             .collect();
-        let layout = if user { &self.shared.map_layout } else { &self.shared.maps_layout };
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-map"), layout, entries: &entries });
-        if user { &mut self.user_map_groups } else { &mut self.map_groups }.insert(key, group);
+        Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-map"), layout, entries: &entries }))
     }
 }

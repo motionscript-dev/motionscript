@@ -32,7 +32,7 @@ const BLEND_MULTIPLY: u8 = 1;
 const BLEND_SCREEN: u8 = 2;
 const BLEND_PLUS: u8 = 16;
 /// Multiply over what is known to be opaque, where the blender can do it: `Frame::blend_here` says so.
-const BLEND_MULTIPLY_OPAQUE: u8 = 17;
+const BLEND_MULTIPLY_OPAQUE: u8 = 18;
 
 /// Blend modes the fixed-function blender can do on premultiplied colour.
 pub fn hardware_blend(mode: u8) -> Option<usize> {
@@ -436,6 +436,11 @@ fn node_frame(m: &[f32], eb: [f32; 4], dev: Rect, sc: f32) -> [f32; 8] {
     [1.0 / w, 0.0, -dev[0] / w, w / s, 0.0, 1.0 / h, -dev[1] / h, h / s]
 }
 
+/// Everywhere `e` shows what is in the device rect `r`, where it draws its input elsewhere; `unit` is device px per unit of the frame.
+fn carried(e: &EffectSpec, r: Rect, unit: f32) -> Rect {
+    e.way().fold(r, |all, m| union(all, outset(map_rect(&[m[0], m[3], m[1], m[4], m[2] * unit, m[5] * unit, m[6] / unit, m[7] / unit, m[8]], r), 1.0)))
+}
+
 /// Largest axis scale of a transform (device px per local unit), at the
 /// local origin when projective.
 fn max_scale(m: &[f32]) -> f32 {
@@ -537,6 +542,8 @@ pub struct FrameBuilder {
     /// local bounds (see `scale_range`).
     scales: Vec<[f32; 2]>,
     bounds: Vec<Rect>,
+    /// Device px per unit of the frame.
+    unit: f32,
     effect_boxes: Vec<Rect>,
     frame_no: u64,
     /// Borrowed from the renderer for the duration of `build`.
@@ -682,6 +689,7 @@ impl FrameBuilder {
         self.meas.resize(n, MeasRec::default());
         self.subs.resize_with(n, || None);
         let root_m = [scale, 0.0, 0.0, scale, 0.0, 0.0, 0.0, 0.0, 1.0];
+        self.unit = scale;
         self.measure(scene, root, &root_m);
         self.screen = [0.0, 0.0, vw as f32, vh as f32];
         let mut ctx = Ctx { cull: self.screen, alpha: 1.0 };
@@ -882,7 +890,7 @@ impl FrameBuilder {
             let boxed = if eb[2] > 0.0 && eb[3] > 0.0 { map_rect(&m, [eb[0], eb[1], eb[0] + eb[2], eb[1] + eb[3]]) } else { b };
             self.effect_boxes[i] = boxed;
             let reach: f32 = s.effects[i].iter().map(|e| e.reach.max(0.0)).sum();
-            if is_empty(&b) { b } else { outset(b, reach * max_scale(&m)) }
+            if is_empty(&b) { b } else { s.effects[i].iter().fold(outset(b, reach * max_scale(&m)), |b, e| carried(e, b, self.unit)) }
         };
         self.bounds[i] = b;
         b
@@ -896,6 +904,14 @@ impl FrameBuilder {
         outset(map_rect(m, local), 1.0)
     }
 
+    /// How far off, in device px, what node `i`'s effects show within `cull` can come from.
+    fn travel(&self, s: &Scene, i: usize, cull: Rect) -> f32 {
+        s.effects[i].iter().fold(0.0, |far, e| {
+            let r = carried(e, cull, self.unit);
+            far + (0..4).map(|k| (r[k] - cull[k]).abs()).fold(0.0, f32::max)
+        })
+    }
+
     /// Attaches node `i`'s effect chain to layer `l` (device units).
     /// The node's effects that `pick` selects, in order, as layer `l`'s chain.
     fn attach_effects(&self, s: &Scene, out: &mut Frame, l: u32, i: usize, m: &Xf, pick: impl Fn(usize, &EffectSpec) -> bool) {
@@ -907,7 +923,7 @@ impl FrameBuilder {
         let start = out.effects.len() as u32;
         for (_, e) in s.effects[i].iter().enumerate().filter(|(k, e)| pick(*k, e)) {
             out.effects.push(DevEffect {
-                scale: sc,
+                scale: if e.flags & 16 != 0 { self.unit } else { sc },
                 time: s.effect_time[i],
                 index: e.index,
                 flags: e.flags,
@@ -1024,7 +1040,7 @@ impl FrameBuilder {
                     // A blend mode applies to the shape as a unit (shadow, fill and
                     // stroke together), so it is isolated in a layer that the
                     // compositor blends against the backdrop.
-                    let reach: f32 = s.effects[i].iter().filter(|e| !is_backdrop(e)).map(|e| e.reach.max(0.0)).sum::<f32>() * max_scale(&m);
+                    let reach: f32 = s.effects[i].iter().filter(|e| !is_backdrop(e)).map(|e| e.reach.max(0.0)).sum::<f32>() * max_scale(&m) + self.travel(s, i, ctx.cull);
                     let r = intersect(b, outset(ctx.cull, bounded_reach(ctx.cull, reach)));
                     let (layer, saved) = out.begin_layer(Layer {
                         rect: [r[0].floor() as i32, r[1].floor() as i32, r[2].ceil() as i32, r[3].ceil() as i32],
@@ -1252,7 +1268,7 @@ impl FrameBuilder {
             };
             // Content just outside the visible area still bleeds in through a
             // blur, so the layer (and what is drawn into it) reaches past the cull.
-            let effect_reach: f32 = s.effects[i].iter().map(|e| e.reach.max(0.0)).sum::<f32>() * sc;
+            let effect_reach: f32 = s.effects[i].iter().map(|e| e.reach.max(0.0)).sum::<f32>() * sc + self.travel(s, i, ctx.cull);
             let content_cull = outset(ctx.cull, bounded_reach(ctx.cull, reach + effect_reach));
             let r = intersect(self.bounds[i], content_cull);
             if is_empty(&r) {

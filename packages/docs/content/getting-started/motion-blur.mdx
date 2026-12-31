@@ -2,74 +2,100 @@
 sidebar_position: 7
 ---
 
-# Motion Blur on Export
+# Motion Blur
 
-A real camera keeps its shutter open for part of each frame, so anything that moves while it is open smears along its path. An export can do the same: it draws each frame several times at moments spread across the open shutter (**subframes**) and averages them. A spin blurs into an arc, a scale into a radial smear, a letter cascade letter by letter, and a 3D object by its own motion against the camera's, hidden where something passes in front of it.
+A camera takes a moment to take each frame, so anything that moves in that moment smears along its way. `motionBlur` does the same: put it on the scene and everything that moves smears by how far it moves **on the screen**, the 3D camera's own movement included. What stands still stays sharp.
 
-The same subframes also nudge each draw by a fraction of a pixel, which smooths edges, and in 3D they move the eye across the lens (depth of field) and each shadow-casting light across its area (soft shadows).
+<video src="/effects/motion-blur.mp4" autoPlay loop muted playsInline style={{width: '100%', borderRadius: '12px', marginBottom: '1rem'}} />
 
-## Turning it on
+```ts
+export default {
+  kind: 'composition',
+  nodes: [
+    // The scene's own row
+    { id: '', type: 'canvas2d', parentId: null, layerOrder: 0, props: { motionBlur: 180 } },
+    { id: 'puck', type: 'ellipse', parentId: null, layerOrder: 0,
+      props: { width: 120, height: 120, fill: 'royalblue', x: -400 } },
+  ],
+  commands: [
+    { id: 'slide', type: 'to', targetId: 'puck', at: 0, duration: 0.4, args: { x: 400 } },
+  ],
+};
+```
 
-Motion blur is an export setting, `sampling`, because it costs a draw per subframe:
+It is a number of degrees, as on a film camera's shutter:
+
+| `motionBlur` | Smears across |
+|---|---|
+| `0` | Nothing: sharp |
+| `180` | Half of what the object moves in a frame, as film does |
+| `360` | All of it: one frame's smear ends where the next one's begins |
+| up to `720` | Two frames' movement, for streaks |
+
+## One object, or all but one
+
+A scene, a group, any 2D or 3D object and a `canvas3d` all take `motionBlur`. The nearest one counts: an object's own, else its group's, else the scene's.
+
+```ts
+{ id: '', type: 'canvas2d', parentId: null, layerOrder: 0, props: { motionBlur: 180 } },
+{ id: 'logo', type: 'image', parentId: null, layerOrder: 1, props: { src: 'logo.png', motionBlur: 0 } },   // always sharp
+{ id: 'comet', type: 'ellipse', parentId: null, layerOrder: 2, props: { width: 40, height: 40, motionBlur: 720 } },
+```
+
+It animates like any other property: `{ type: 'to', targetId: 'comet', args: { motionBlur: 0 }, … }`.
+
+## Directions and where the smear sits
+
+For a smear that is drawn rather than only a camera's:
+
+```ts
+motionBlur: { amount: 300, x: 1, y: 0, alignment: 'behind' }
+```
 
 | Field | Default | Meaning |
 |---|---|---|
-| `shutter` | `false` | Blur every node's motion, as a camera would |
-| `shutterAngle` | `180` | Degrees of each frame the shutter stays open, centred on the frame. `180` is a film camera's, `360` smears across the whole frame |
-| `samples` | `16` with `shutter`, else `1` | Subframes averaged into each frame. Each is one more draw of the frame |
+| `amount` | – | The degrees above |
+| `x`, `y` | `1` | How much of the movement across the screen, and up and down it, counts, 0 to 1 |
+| `alignment` | `'centered'` | `'behind'` trails the object, `'ahead'` leads it |
+
+## Fast or exact
+
+The scene's `samples` says how the blur is made, the same in a preview, a still and a video.
+
+| `samples` | |
+|---|---|
+| `1`, the default: **Fast** | Smears the finished frame along each object's movement. A few milliseconds a frame at most |
+| `16`: **Exact** | Draws the frame 16 times through its moment and averages them. Takes about 16 times as long; up to `256` |
 
 ```ts
-// Node.js
-const video = await engine.renderVideo({ document, sampling: { shutter: true } });
-
-// A session, in the browser or on a server
-await session.export({ sampling: { shutter: true, shutterAngle: 270, samples: 24 } });
-
-// One frame of it, blurred the same way
-await session.image({ frame: { kind: 'frame', frame: 42 }, sampling: { shutter: true } });
+{ id: '', type: 'canvas2d', parentId: null, layerOrder: 0, props: { motionBlur: 180, samples: 16 } }
 ```
 
-From the command line:
+Fast looks the same for nearly everything that slides, falls, flies past or grows. Choose Exact when what you see is:
 
-```bash
-npx @motionscript/cli render --shutter 180              # 16 subframes per frame
-npx @motionscript/cli render --shutter 180 --samples 32 # smoother, for very fast moves
-npx @motionscript/cli still --at 1.5s --shutter 180
-```
+- something that **turns far within one frame** (a wheel, a propeller, more than about 45° in a smear): Fast smears in straight lines;
+- **letters moving inside a text**, or a **shape that changes**: Fast knows how an object moves, not how it changes;
+- the smear of a moving **shadow or reflection**;
+- in 3D, copies of an instanced mesh, bones, or the moving parts of a model, which Fast moves with their object only.
 
-`samples` without `shutter` averages the subframes at the frame's own time: no motion blur, only the smoother edges, soft 3D shadows and lens depth of field.
+A blur with uneven `x` and `y`, and a `canvas3d` with an object in it that has a `motionBlur` of its own, are drawn the Fast way at any `samples`.
 
-## Cost
-
-An export with `samples: N` draws each frame N times, so it takes roughly N times as long to draw. From four samples the export stops drawing at twice the size and scaling down (`supersample` defaults to `1`), because the subframes already smooth the edges, which pays back most of what the first four cost. A move faster than about `samples` pixels per frame shows its subframes as separate copies rather than one smear; raise `samples` for it.
-
-A still with a `softBox` that casts a shadow averages that shadow by itself, without being asked, and changes nothing else in the picture. `samples: 1` draws it once, faster and a little less exact. A video draws it once, which is smooth and holds still as things move.
-
-The preview never samples: it shows each frame once, with the [Motion Blur effect](../effects/implementations/motion-blur)'s velocity smear standing in.
-
-## Blur on some nodes only
-
-Leave `shutter` off and give the nodes that should blur a shutter of their own:
-
-- **2D**: the [Motion Blur effect](../effects/implementations/motion-blur). Its `length` is the shutter (`100` is 360°) and `alignment` its phase. In a sampled export its subtree is drawn at its own subframe times; in the preview it draws a smear from its velocity.
-- **3D**: a viewport's `shutter` prop, in degrees.
-
-```ts
-{ id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0,
-  props: { width: 960, height: 540, shutter: 180, shadows: true } }
-```
-
-Either needs an export with `samples` above 1 to blur:
+Samples do more than blur: they smooth edges, and in 3D they look through each part of the lens (depth of field) and light each shadow from all over its lamp (soft shadows). An export can ask for more than the scene does, for those alone:
 
 ```ts
 await session.export({ sampling: { samples: 16 } });
 ```
 
-A node with a shutter of its own keeps it when `shutter` is on too, so a slow, heavy-shuttered title can sit in a scene shot at 180°.
+```bash
+npx @motionscript/cli render --samples 16
+```
+
+From four samples an export stops drawing at twice the size and scaling down (`supersample` defaults to `1`), because the samples already smooth the edges.
 
 ## Things to know
 
-- **The same frame always comes out the same.** The subframes follow one fixed sequence, never a random one.
-- **Nothing else changes.** Audio, a node's entrance frame, simulations and expressions reading `velocity` behave as in an unsampled export.
-- **A renderer that cannot average subframes** draws each frame once and reports a `missing` render issue for `export:samples`.
-- **3D**: with samples, the camera's `fStop` blurs through the lens itself: as wide as in the preview, without its limit of 6% of the height, and right at edges and in reflections. A wide aperture needs more samples to read as a blur rather than copies.
+- **The same frame always comes out the same.** Nothing is random.
+- **A scene's first frame is sharp**, having none before it.
+- **Many 2D objects** that each move their own way cost about a tenth of a millisecond each in Fast. Those that move together, as in a group, cost as one.
+- **A still with a `softBox`** that casts a shadow averages that shadow by itself. `samples: 1` in the still's own `sampling` draws it once.
+- **A renderer that cannot average** draws each frame once and reports a `missing` render issue for `export:samples`.

@@ -111,9 +111,13 @@ The picture picks twice where a pass before the wide view draws it too.
 
 - A part with a material of its own has clusters of its own, by its range of corners. Its open edges stay as they are (`Mesh.part`), as the next part goes on
   there, and its names of vertices are turned into the mesh's own when they arrive, so both parts read the same vertices.
-- How uvs lie, and how curved and thick a mesh is, come from two more storage buffers. The vertex stage has eight then, as many as every device has. An
-  author's material reads neither and may bring two buffers of its own; with more it is drawn whole.
-- Folds are looked up by each pixel, never by vertex, as a cluster's triangles may be large.
+- How uvs lie, and how curved and thick a mesh is, come from two more storage buffers. The vertex stage has eight then, with the one
+  a script may ask for the order of its particles, as many as every device has. So a surface, a lighting, a light or a mask of an author's that brings a buffer of its own is
+  drawn whole. A material that says all of its colour (`fn shade`) reads neither and may bring two (`ProgramSource::has_maps`, `Passes.bare_layout`).
+- Folds are looked up by each pixel, never by vertex (`CLUSTERED`), as a cluster's triangles may be large and the stage has no buffer left for them.
+- Light as an author writes it is asked for each pixel, so clusters stay what they were. One item may then be drawn by the script in one pass and by the renderer's own program
+  in another, both with the same clusters.
+- Motion blur draws what moved again, by the clusters the picture has (`draw_told_by`): it is told from what is in front of it by the picture's depth.
 - Heights, and `fn vertex` where the material says its `reach`, move a vertex by at most so much. That is added to every error and to every sphere, and what faces
   away is not left out. So such a mesh is thinned only where its heights are under the error themselves.
 
@@ -190,7 +194,7 @@ the next, root mean square of 255:
 The bound is broken by up to 1.8 times, as errors are asked at points and not everywhere.
 
 Tests: `crates/clusters/tests` (no cracks, the same bytes on any number of threads, levels, cones, all that is drawn is looked at and has room),
-`crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, scattered copies, a crowd picked
+`crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, light as it is written, motion blur, scattered copies, a crowd picked
 on the card against one picked by the processor, the same frame twice, who waits), and
 `packages/browser/test/clusters-3d.test.ts`, which has a page's own workers make them.
 

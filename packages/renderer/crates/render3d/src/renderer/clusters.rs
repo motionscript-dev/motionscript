@@ -192,19 +192,22 @@ impl GpuClusters {
 /// What draws one item or caster by its clusters.
 #[derive(Clone)]
 pub(super) struct Cut {
-    group: wgpu::BindGroup,
+    pub(super) group: wgpu::BindGroup,
+    /// For a program without maps, whose item has passes of the renderer's own beside.
+    bare: Option<wgpu::BindGroup>,
     indices: wgpu::Buffer,
     args: wgpu::Buffer,
 }
 
 impl Cut {
-    /// With the pipeline that is set, one of a [`PipeKey::clustered`].
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass, it: &Item) {
-        self.draw_with(pass, &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
+    /// With the pipeline that is set, one of a [`PipeKey::clustered`] and of the shader of `user`, if of any.
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass, f: &Frame, user: Option<usize>, uniform: u32) {
+        let bare = user.and_then(|u| f.users[u].as_ref()).is_some_and(|d| !d.program.source.has_maps());
+        self.draw_with(pass, self.bare.as_ref().filter(|_| bare).unwrap_or(&self.group), &[(uniform as u64 * DRAW_STRIDE) as u32]);
     }
 
-    pub(super) fn draw_with(&self, pass: &mut wgpu::RenderPass, offsets: &[u32]) {
-        pass.set_bind_group(1, &self.group, offsets);
+    pub(super) fn draw_with(&self, pass: &mut wgpu::RenderPass, group: &wgpu::BindGroup, offsets: &[u32]) {
+        pass.set_bind_group(1, group, offsets);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed_indirect(&self.args, 0);
     }
@@ -337,8 +340,9 @@ impl Cuts {
 
 pub(super) struct Passes {
     draw_layout: wgpu::BindGroupLayout,
-    /// Without what only the renderer's own materials read, as an author's bring buffers too.
-    user_layout: wgpu::BindGroupLayout,
+    /// Without what a program that says all of its colour doesn't read ([`ProgramSource::has_maps`](crate::programs::ProgramSource)),
+    /// as an author's may bring buffers too.
+    bare_layout: wgpu::BindGroupLayout,
     /// Only where vertices are, which is all a plain shadow asks.
     shadow_layout: wgpu::BindGroupLayout,
     pipe_layout: wgpu::PipelineLayout,
@@ -362,10 +366,10 @@ impl Shared3D {
         self.clusters.get_or_init(|| {
             use wgpu::ShaderStages as S;
             let device = &self.device;
-            let draw = [uniform(0, S::VERTEX_FRAGMENT, true), storage(1, S::FRAGMENT, true), storage(2, S::FRAGMENT, true), storage(3, S::VERTEX, true)];
+            let draw = [uniform(0, S::VERTEX_FRAGMENT, true), storage(1, S::FRAGMENT, true), storage(2, S::FRAGMENT, true)];
             let layout_of = |entries: Vec<_>| device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-clustered"), entries: &entries });
             let vertices = |all: std::ops::Range<u32>| all.map(|i| storage(i, S::VERTEX, true));
-            let user_layout = layout_of(draw[..3].iter().copied().chain(vertices(4..9)).collect());
+            let bare_layout = layout_of(draw.into_iter().chain(vertices(4..9)).collect());
             let draw_layout = layout_of(draw.into_iter().chain(vertices(4..11)).collect());
             let shadow_layout = layout_of(vertices(0..4).collect());
             let piped = |groups: &[Option<&wgpu::BindGroupLayout>]| device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-clustered"), bind_group_layouts: groups, immediate_size: 0 });
@@ -381,7 +385,7 @@ impl Shared3D {
             let steps = ["mark", "add", "total", "write"].map(|entry| {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("r3d-clusters"), layout: Some(&own), module: &module, entry_point: Some(entry), compilation_options: Default::default(), cache: None })
             });
-            Passes { draw_layout, user_layout, shadow_layout, pipe_layout, shadow_pipe_layout, dressed_shadow_layout, layout, steps }
+            Passes { draw_layout, bare_layout, shadow_layout, pipe_layout, shadow_pipe_layout, dressed_shadow_layout, layout, steps }
         })
     }
 
@@ -391,12 +395,12 @@ impl Shared3D {
         (&passes.shadow_pipe_layout, &passes.dressed_shadow_layout)
     }
 
-    pub(super) fn clustered_layout(&self, program: Option<&user_programs::Program3D>) -> wgpu::PipelineLayout {
+    pub(super) fn clustered_layout(&self, program: Option<&user_programs::Program3D>, slots: u16) -> wgpu::PipelineLayout {
         let passes = self.cluster_passes();
         program.map_or_else(|| passes.pipe_layout.clone(), |p| {
             self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("user-clustered"),
-                bind_group_layouts: &[Some(&self.frame_layout), Some(&passes.user_layout), Some(&self.map_layout), Some(&p.layout)],
+                bind_group_layouts: &[Some(&self.frame_layout), Some(if p.source.has_maps() { &passes.draw_layout } else { &passes.bare_layout }), Some(&self.some_maps(slots)), Some(&p.layout)],
                 immediate_size: 0,
             })
         })
@@ -423,8 +427,11 @@ impl Renderer3D {
 
     /// Whether vertices of this kind come by clusters, in any order; `user`: whose shader reads them.
     fn takes_clusters(&self, shape: VertexShape, reach: f32, user: Option<usize>, users: &[Option<UserDraw>]) -> bool {
-        // The vertex stage has five for the clusters and one for an author's order of particles.
-        let buffers = |d: &UserDraw| 6 + d.program.source.bindings.iter().filter(|b| matches!(b.kind, user_programs::BindingKind::Buffer)).count() as u32;
+        // The vertex stage has those of the clusters and one for an author's order of particles.
+        let buffers = |UserDraw { program: p, .. }: &UserDraw| {
+            let theirs = p.source.bindings.iter().chain(p.parts.iter().flat_map(|part| &part.bindings));
+            8 - 2 * u32::from(!p.source.has_maps()) + theirs.filter(|b| matches!(b.kind, user_programs::BindingKind::Buffer)).count() as u32
+        };
         VertexShape { laid: false, within: false, copies: false, ..shape } == MESH_SHAPE && reach.is_finite() && user.is_none_or(|u| users[u].as_ref().is_some_and(|d| buffers(d) <= self.device.limits().max_storage_buffers_per_shader_stage))
     }
 
@@ -491,7 +498,7 @@ impl Renderer3D {
             for (at, it) in &items {
                 let (Some(placed), Some(m)) = (it.placed.map(|p| &placed[p]), self.clusters.meshes.get(&drawn_of(it))) else { continue };
                 let passes = self.passes_of(plan, it, *view);
-                if passes.is_empty() || !(self.clustered_ready(f, it, &passes) || shared.exact.get()) {
+                if passes.is_empty() || !(self.clustered_ready(f, it, &passes, *view == View::Picture && plan.motion.is_some_and(|m| m.draws(*at))) || shared.exact.get()) {
                     continue;
                 }
                 let through = Through::frame(frame, *lines, pixels);
@@ -766,30 +773,33 @@ impl Renderer3D {
             }
         }
         drop(pass);
-        let (own, laid, inner, folds) = match reads {
-            Reads::Item(it) => (it.user.is_none(), &it.laid, &it.inner, it.folds),
-            Reads::Caster(c) => (c.user.is_none(), &c.laid, &c.inner, None),
+        let (user, laid, inner, folds) = match reads {
+            Reads::Item(it) => (it.user, &it.laid, &it.inner, it.folds),
+            Reads::Caster(c) => (c.user.map(|u| u.0), &c.laid, &c.inner, None),
         };
+        let bare = user.and_then(|u| f.users[u].as_ref()).is_some_and(|d| !d.program.source.has_maps());
         let g = &self.geoms[&geom];
         let bind = |layout, entries: &[(u32, wgpu::BindingResource)]| {
             let entries: Vec<_> = entries.iter().map(|(binding, b)| wgpu::BindGroupEntry { binding: *binding, resource: b.clone() }).collect();
             self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-clustered"), layout, entries: &entries })
         };
-        let group = if matches!(reads, Reads::Caster(c) if c.user.is_none() && c.dressed.is_none()) {
-            bind(&passes.shadow_layout, &[(0, slots.as_entire_binding()), (1, m.corners.as_entire_binding()), (2, g.vbuf.as_entire_binding()), (3, copies.as_entire_binding())])
+        let (group, bare) = if matches!(reads, Reads::Caster(c) if c.user.is_none() && c.dressed.is_none()) {
+            (bind(&passes.shadow_layout, &[(0, slots.as_entire_binding()), (1, m.corners.as_entire_binding()), (2, g.vbuf.as_entire_binding()), (3, copies.as_entire_binding())]), None)
         } else {
             let draw = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.draw_buf, offset: 0, size: wgpu::BufferSize::new(std::mem::size_of::<DrawU>() as u64) });
             let folds = folds.map_or(&self.shared.no_folds, |(k, _)| &self.folded[&k].buf);
             let mut read = vec![(0, draw)];
             read.extend([(1, &self.stacks.buf), (2, folds), (4, slots), (5, &m.corners), (6, &g.vbuf), (7, &g.cbuf), (8, copies)].map(|(i, b)| (i, b.as_entire_binding())));
-            if own {
-                // What its vertices have of the folds is for small triangles, and these may be large: each pixel looks for itself.
-                let (laid, inner) = (laid.as_ref().unwrap_or(&self.shared.no_lay), inner.as_ref().unwrap_or(&self.shared.solid));
-                read.extend([(3, &self.shared.no_folds), (9, laid), (10, inner)].map(|(i, b)| (i, b.as_entire_binding())));
+            let bare = bare.then(|| bind(&passes.bare_layout, &read));
+            // What its vertices have of the folds is for small triangles, and these may be large: each pixel looks for itself.
+            let (laid, inner) = (laid.as_ref().unwrap_or(&self.shared.no_lay), inner.as_ref().unwrap_or(&self.shared.solid));
+            read.extend([(9, laid), (10, inner)].map(|(i, b)| (i, b.as_entire_binding())));
+            match (reads, bare) {
+                (Reads::Caster(_), Some(bare)) => (bare, None),
+                (_, bare) => (bind(&passes.draw_layout, &read), bare),
             }
-            bind(if own { &passes.draw_layout } else { &passes.user_layout }, &read)
         };
-        Cut { group, indices: indices.clone(), args: args.clone() }
+        Cut { group, bare, indices: indices.clone(), args: args.clone() }
     }
 }
 
