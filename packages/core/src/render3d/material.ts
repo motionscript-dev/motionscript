@@ -118,10 +118,16 @@ export interface Relief3D {
     normal?: number;
     /** How strongly {@link MaterialMaps3D.occlusion} darkens the crevices, 0–1. Default 1. */
     occlusion?: number;
-    /** How much higher {@link MaterialMaps3D.height}'s white stands than its black, in the mesh's units. It moves vertices, not pixels, so the mesh needs many. Default 0, where it moves nothing. */
+    /** How much higher {@link MaterialMaps3D.height}'s white stands than its black, in the mesh's units. Default 0, where it does nothing. */
     height?: number;
     /** The brightness of the height picture that stays where the mesh is, 0–1. Default 0.5. */
     level?: number;
+    /**
+     * What stands out by `height`. `"vertices"`, the default, moves the mesh's own, so it needs many, and its outline and its shadow
+     * show it. `"pixels"` leaves the mesh flat and finds what each pixel would see of the heights: one face is enough, and only its
+     * outline stays straight. For bricks, cobbles and bark.
+     */
+    by?: "vertices" | "pixels";
 }
 
 /**

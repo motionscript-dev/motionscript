@@ -274,7 +274,7 @@ export interface ResolvedLitMaterial3D {
     readonly fillPlace: FillPlacement3D | null;
     /** What a picture that {@link placement} lays does past its edge, unless it says: a `fill` shows once, a material's pictures repeat. */
     readonly wrap: "clamp" | "repeat";
-    readonly relief: { readonly normal: number; readonly occlusion: number; readonly height: number; readonly level: number };
+    readonly relief: { readonly normal: number; readonly occlusion: number; readonly height: number; readonly level: number; readonly by: "vertices" | "pixels" };
     readonly coat: { readonly amount: number; readonly roughness: number };
     readonly sheen: { readonly amount: number; readonly color: Color; readonly roughness: number };
     readonly subsurface: { readonly amount: number; readonly color: Color; readonly radius: number };
@@ -374,8 +374,10 @@ function resolve(material: LitMaterial3D): ResolvedLitMaterial3D {
     const height = map("height");
 
     const reliefs = group("relief");
-    const relief = { normal: 1, occlusion: 1, height: 0, level: 0.5 };
-    if (reliefs) for (const key of Object.keys(relief) as (keyof typeof relief)[]) relief[key] = number("relief", reliefs, key);
+    const by = read("relief.by", MATERIAL_GROUPS.relief.by, reliefs?.by) as "vertices" | "pixels";
+    const relief = { normal: 1, occlusion: 1, height: 0, level: 0.5, by };
+    if (reliefs) for (const key of ["normal", "occlusion", "height", "level"] as const) relief[key] = number("relief", reliefs, key);
+    if (reliefs?.by !== undefined && relief.height === 0) issue("relief.by", "`relief.by` is what stands out by `relief.height`, and there is none: add `relief: { height: … }` in the mesh's units, or leave it out.");
     if (relief.height !== 0 && !height) issue("relief.height", "`relief.height` moves the surface by a picture of heights, and there is none: give `maps: { height: … }`, a picture or a noise.");
 
     const coats = group("coat"), sheens = group("sheen"), depths = group("subsurface"), glasses = group("glass"), brushes = group("brushed"), films = group("film"), mirrors = group("mirror");

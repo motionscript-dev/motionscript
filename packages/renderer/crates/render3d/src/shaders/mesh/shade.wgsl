@@ -7,12 +7,12 @@ const GROUND_FADE: f32 = 0.1;
 
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    return shade_fragment(in, front).color;
+    return shade_fragment(met(in, front), front).color;
 }
 
 @fragment
 fn fs_marked(in: VsOut, @builtin(front_facing) front: bool) -> Shaded {
-    return shade_fragment(in, front);
+    return shade_fragment(met(in, front), front);
 }
 
 fn shade_fragment(in: VsOut, front: bool) -> Shaded {
@@ -62,7 +62,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     } else if (NOISY && feat(G_NOISE << 2u)) {
         // A bump: the noise's gradient, carried to the screen by the mesh's own position's derivatives.
         let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP * rise(in));
-        n = bumped(n, in.world_pos, dot(g, dpdx(in.local_pos)), dot(g, dpdy(in.local_pos)));
+        n = bumped(n, in.world_pos, dot(g, local_dx(in)), dot(g, local_dy(in)));
     }
     if (MAPPED) {
         if (has(F_OCCLUSION | F_ROUGHNESS | F_METALNESS)) {
@@ -203,10 +203,14 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 if (shows && !RESPONDS) {
                     shares = shares_of(light, in.world_pos, n, lobe.space);
                 }
-                if (SHADOWS && shadows_on && light.info.y >= 0.0 && RESPONDS) {
-                    seen = seen_by[i32(light.info.y)];
+                if (SHADOWS && shadows_on && slot_of(light) >= 0 && RESPONDS) {
+                    seen = seen_by[slot_of(light)];
                 } else if (SHADOWS && shadows_on && light.info.y >= 0.0) {
                     var place = in.world_pos;
+                    // @maps
+                    let to_middle = direction_of(light.position.xyz - place);
+                    place = on_flat(place, to_middle);
+                    // @end
                     var faces = n;
                     var flux = dot(shares.flux, n);
                     var asks = shows;
@@ -224,11 +228,19 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     // @end
                     seen = panel_shadow(light, place, faces, in.clip.xy, flux, asks);
                     // @maps
+                    if (SUNK && asks) {
+                        seen = seen * own_shade(to_middle);
+                    }
                     if (SCATTER) {
                         seen_by = at_slot(seen_by, i32(light.info.y), select(0.0, seen, asks));
                     }
                     // @end
                 }
+                // @maps
+                if (SUNK && SHADOWS && shadows_on && light.info.y < -1.0 && shows && !RESPONDS) {
+                    seen = own_shade(direction_of(light.position.xyz - in.world_pos));
+                }
+                // @end
                 var color = light.color.rgb * seen;
                 if (SHADES && SHADOWS && shadows_on && light.info.y >= 0.0) {
                     if (!RESPONDS) {
@@ -275,7 +287,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             if (AREA && LIT && lk == 5u && !RESPONDS) {
                 continue;
             }
-            let slot = i32(light.info.y);
+            let slot = slot_of(light);
             var incident = incident_light(light, in.world_pos);
             // The environment has a panel's mirror image already.
             if (RESPONDS && lk == 6u) {
@@ -540,7 +552,7 @@ fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, shadows_on
     }
     let key = frame.lights[u32(frame.tone.w)];
     var band = panel_band(n, key);
-    let slot = i32(key.info.y);
+    let slot = slot_of(key);
     if (SHADOWS && shadows_on && slot >= 0) {
         band = band * seen_by[slot];
     }
@@ -564,12 +576,13 @@ fn find_shadows(in: VsOut, n: vec3<f32>, ground: bool) {
     // @end
     for (var i = 0u; i < min(count + u32(max(frame.places.w, 0.0)), MAX_LIGHTS); i = i + 1u) {
         let light = frame.lights[i];
-        let slot = i32(light.info.y);
+        let slot = slot_of(light);
         // A soft box lights by its parts, in a loop of its own.
         if (slot < 0 || (AREA && LIT && !RESPONDS && light.info.x == 5.0)) {
             continue;
         }
         var place = in.world_pos;
+        var way = light.position.xyz;
         var faces = n;
         var bands = TOON || RESPONDS;
         var wanted = true;
@@ -586,6 +599,7 @@ fn find_shadows(in: VsOut, n: vec3<f32>, ground: bool) {
             bands = light.info.x == 5.0;
         } else {
             let incident = incident_light(light, place);
+            way = incident.direction;
             if (ground) {
                 wanted = luminance(incident.color) * saturate(dot(n, incident.direction)) * RECIPROCAL_PI > 0.0;
             } else {
@@ -608,7 +622,18 @@ fn find_shadows(in: VsOut, n: vec3<f32>, ground: bool) {
             lit_pixel = kept_pixel;
         }
         // @end
-        var seen = light_shadow(light, place, faces, in.clip.xy, bands, wanted);
+        // @maps
+        place = on_flat(place, way);
+        // @end
+        var seen = 1.0;
+        if (!SUNK || light.info.y >= 0.0) {
+            seen = light_shadow(light, place, faces, in.clip.xy, bands, wanted);
+        }
+        // @maps
+        if (SUNK && wanted) {
+            seen = seen * own_shade(way);
+        }
+        // @end
         if (SHADES) {
             seen = shaded(light, in.world_pos, in.clip.xy, seen);
         }

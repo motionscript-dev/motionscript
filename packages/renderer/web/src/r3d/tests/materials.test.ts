@@ -66,15 +66,20 @@ describe("a lit material", () => {
             16, 0.5, 0, 0.1, -0, 2, 0.2, 4,
             1 | 2 | (1 << 4) | (1 << 5) | (1 << 6), 1, REPEAT, 2, REPEAT, ...orm, ...orm, ...orm,
             0,
-            1, 1, 0, 0.5,
+            1, 1, 0, 0.5, 0,
         ]);
         expect(textures.pending.map((r) => [(r.texture as { src: string }).src, r.kind])).toEqual([["c.jpg", TEXELS.color], ["n.jpg", TEXELS.normal], ["orm.jpg", TEXELS.data]]);
+    });
+
+    it("says whether its height moves vertices or is found by each pixel", () => {
+        const relief = (by?: "vertices" | "pixels") => written({ maps: { height: "h.png" }, relief: { height: 0.02, by } }).out.slice(-3);
+        expect([relief(), relief("vertices"), relief("pixels")]).toEqual([[0.02, 0.5, 0], [0.02, 0.5, 0], [0.02, 0.5, 1]]);
     });
 
     it("projects its pictures, and writes noise in a picture's place", () => {
         const noise = { noise: "ridged", scale: 2, octaves: 3, seed: 7, colors: ["#000", "#fff"] } as const;
         const { out, report } = written({ maps: { color: noise, normal: "n.png", projection: "world", size: 1, sharpness: 8 } });
-        expect(out.slice(GROUPS + 1)).toEqual([2, 1, 0, 0, -0, 1, 0, 8, 2, 1, REPEAT, 1, 2, 3, 7, 1, "#000", "#fff", 1, 1, 0, 0.5]);
+        expect(out.slice(GROUPS + 1)).toEqual([2, 1, 0, 0, -0, 1, 0, 8, 2, 1, REPEAT, 1, 2, 3, 7, 1, "#000", "#fff", 1, 1, 0, 0.5, 0]);
         expect([...report.unsupported]).toEqual([]);
         const misplaced = written({ maps: { emission: noise } });
         expect(misplaced.report.issues).toMatchObject([{ kind: "missing", feature: "material:maps.emission", message: expect.stringContaining("can't be a noise") }]);

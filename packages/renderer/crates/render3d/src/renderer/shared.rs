@@ -113,8 +113,12 @@ fn maps_layout(device: &wgpu::Device, slots: u16) -> wgpu::BindGroupLayout {
     let entries: Vec<_> = (0..MAP_SLOTS)
         .filter(|i| slots & 1 << i != 0)
         .flat_map(|i| {
-            // Heights move vertices.
-            let stage = if i == S_HEIGHT { wgpu::ShaderStages::VERTEX } else { wgpu::ShaderStages::FRAGMENT };
+            // Heights move vertices, or pixels look for them.
+            let stage = match i {
+                S_HEIGHT if slots & HEIGHTS_BY_PIXELS != 0 => wgpu::ShaderStages::VERTEX_FRAGMENT,
+                S_HEIGHT => wgpu::ShaderStages::VERTEX,
+                _ => wgpu::ShaderStages::FRAGMENT,
+            };
             let dim = if i >= S_COVER_COLOR { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 };
             let at = i as u32 * 2;
             [texture_entry(at, stage, wgpu::TextureSampleType::Float { filterable: true }, dim), sampler_entry(at + 1, stage, wgpu::SamplerBindingType::Filtering)]

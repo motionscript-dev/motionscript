@@ -56,9 +56,18 @@ var<private> shade_r: vec4<f32>;
 var<private> shade_g: vec4<f32>;
 var<private> shade_b: vec4<f32>;
 
+// A light's slot in it, or below 0. One whose maps would have nothing on them still has relief by pixels in its way.
+fn slot_of(light: LightU) -> i32 {
+    let slot = i32(light.info.y);
+    if (SUNK) {
+        return select(slot, -2 - slot, slot < -1);
+    }
+    return slot;
+}
+
 // `seen` of a light, by who says what its shadow looks like.
 fn shaded(light: LightU, p: vec3<f32>, frag: vec2<f32>, seen: f32) -> f32 {
-    let slot = i32(light.info.y);
+    let slot = slot_of(light);
     var left = vec3<f32>(seen);
     if (light.info.w > 0.0) {
         left = max(author_shadow(light, p, frag, seen), vec3<f32>(0.0));
@@ -90,7 +99,7 @@ fn studio_shade(n: vec3<f32>, on: bool) -> vec3<f32> {
     let first = u32(frame.tone.w);
     for (var i = first; i < first + u32(frame.places.w); i = i + 1u) {
         let light = frame.lights[i];
-        let slot = i32(light.info.y);
+        let slot = slot_of(light);
         if (RESPONDS) {
             gone = gone + light.color.rgb * saturate(dot(n, light.position.xyz));
         } else if (SHADOWS && on && slot >= 0) {

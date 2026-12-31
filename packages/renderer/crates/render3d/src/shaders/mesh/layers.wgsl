@@ -110,10 +110,10 @@ fn setup_brushed(in: VsOut, seen: vec3<f32>, roughness: f32, front: bool) {
         // Where a layer that isn't brushed lies over it, it ends as one that never was.
         n = normalize(mix(seen, n, smoothstep(0.0, 0.2, length(made.brushed))));
     }
-    let q0 = dpdx(in.world_pos);
-    let q1 = -dpdy(in.world_pos);
-    let st0 = dpdx(in.uv);
-    let st1 = -dpdy(in.uv);
+    let q0 = world_dx(in.world_pos);
+    let q1 = -world_dy(in.world_pos);
+    let st0 = uv_dx(in);
+    let st1 = -uv_dy(in);
     let q1perp = cross(q1, n);
     let q0perp = cross(n, q0);
     let along = select(q1perp * st0.x + q0perp * st1.x, in.tangent.xyz, dot(in.tangent.xyz, in.tangent.xyz) > 0.0);

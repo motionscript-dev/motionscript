@@ -176,7 +176,7 @@ function shapeOf(source: Material3D): Partial<LitMaterial3D> {
     if (!isLitMaterial3D(source)) return pick(source as MaterialCommon3D, ["faces", "visible", "alphaTest"]);
     const maps = pick(source.maps ?? {}, ["opacity", "height", "size", "repeat", "offset", "rotation", "projection", "sharpness"]);
     const out: LitMaterial3D = pick(source, ["faces", "flat", "visible", "alphaTest"]);
-    if (maps.height !== undefined && source.relief) out.relief = pick(source.relief, ["height", "level"]);
+    if (maps.height !== undefined && source.relief) out.relief = pick(source.relief, ["height", "level", "by"]);
     // A cut-out is in its picture's alpha, so its colours come along and tint the look.
     if (source.alphaTest !== undefined) maps.color = resolveLitMaterial3D(source).maps.color;
     return Object.keys(maps).length > 0 ? { ...out, maps } : out;

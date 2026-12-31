@@ -215,7 +215,7 @@ function bareLit(material: LitMaterial3D, scene: LightingData3D | null): LitMate
         ...(m.strength < 1 && { strength: 0.5 }),
         ...(tint && { fill: bareTexture(tint) }),
         ...(Object.keys(maps).length > 0 && { maps: maps as MaterialMaps3D }),
-        ...(m.relief.height !== 0 && m.maps.height !== undefined && { relief: { height: 1 } }),
+        ...(m.relief.height !== 0 && m.maps.height !== undefined && { relief: { height: 1, by: m.relief.by } }),
         ...(m.coat.amount > 0 && { coat: {} }),
         ...(m.sheen.amount > 0 && !isBlack(m.sheen.color) && { sheen: {} }),
         ...(m.subsurface.amount > 0 && m.subsurface.radius > 0 && { subsurface: {} }),

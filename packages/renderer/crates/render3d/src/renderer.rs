@@ -84,7 +84,7 @@ use motion::{Motion, Moved};
 pub use mirror::flat_plane;
 use covers::Covers;
 use packs::Packs;
-use pipelines::{Into, OWN_SLOTS, PipeKey, Switches, Told};
+use pipelines::{HEIGHTS_BY_PIXELS, Into, OWN_SLOTS, PipeKey, Switches, Told};
 use plan::{Plan, SceneGroups};
 use scene_passes::Frame;
 pub use shared::Shared3D;

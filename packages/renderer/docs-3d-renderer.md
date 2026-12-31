@@ -237,6 +237,13 @@ Every scene then goes through the same passes, in linear light until the last.
   (pcg3d hash, quintic, analytic gradient) or Worley F1 in the mesh's own space; as a normal it is a bump
   (Mikkelsen's surface gradient), as a height it also bends the vertex normal. Heights run in `vs_main` after
   `deform.wgsl`'s skin and morph, so along the posed normal; such a caster's shadow pass is `vs_displaced_shadow`.
+- **Relief by pixels** (`mesh/sunk.wgsl`, `SUNK`; `relief.by`): `met` follows a fragment's line of sight into the heights before anything is
+  shaded, in 6 to 48 steps by how many pixels of them it crosses, then moves the fragment's place, `uv` and `spot` there. What is read after
+  that has the flat mesh's derivatives (`flat_mesh`), or a step down between two bricks would pick a tiny mip. Light looks its way out of
+  the relief in 16 steps (`own_shade`), and shadow maps are asked where that light crosses the flat mesh (`on_flat`), as that is what is in
+  them. A light whose maps would be empty has a slot all the same, told as `-2 - slot` in `LightU.info.y` (`slot_of`), so relief alone in a
+  scene shades itself. No depth is written: a wall something hides would cost its whole light, 2.8 ms for 0.8 at 4K on an RTX 5070 Ti.
+  So what stands in relief meets the flat mesh.
 - **Subsurface** (`mesh/subsurface.wgsl`, bit 10, behind the `SCATTER` override and so free for all other pipelines): after
   the lights' own loops, `inside` adds what a body sends back beyond a matt surface. The part that turns back is a matt
   face's cosine blurred to either side, which adds up to the same around a ball whatever the blur; the part that goes through comes out of
@@ -271,7 +278,7 @@ Every scene then goes through the same passes, in linear light until the last.
   With a `discard` anywhere in a shader, a tile-based GPU shades every surface behind another before it can drop it:
   without, `real-product` takes 0.7 ms less at 1080p on an M4.
 - **Switches** compile out what no material of a pipeline has, one for each thing a material may have: the kind of light it takes
-  (`LIT`, `TOON`, `GROUND`), heights that move it (`MOVED`), pictures and noise (`MAPPED`, `NOISY`, `PROJECTED`, `BROKEN`), each part of
+  (`LIT`, `TOON`, `GROUND`), heights that move it (`MOVED`) or that its pixels find (`SUNK`), pictures and noise (`MAPPED`, `NOISY`, `PROJECTED`, `BROKEN`), each part of
   its light (`COATED`, `GLASSY`, `SHEENED`, `BRUSHED`, `FILMED`, `SCATTER`) and layers (`STACKED`, `RICH`, `WORN`).
   [docs-3d-programs.md](docs-3d-programs.md) has what each saves, and why a program is split so. `Look::new` (`renderer/looks.rs`) sets them by
   what a material has, never by how much, so those that differ in values share a pipeline. A switch has no
@@ -470,7 +477,7 @@ Every scene then goes through the same passes, in linear light until the last.
 
 Nine slots, one sampler each, in bind group 2: 0 colour, 1 the toon ramp or a layer stack's atlas, 2 normal, 3 occlusion,
 roughness and metalness in red, green and blue with opacity in alpha (`orm_tex`), 4 emission, 5 the finish (brushed
-direction and strength in rgb, film in alpha), 6 height, which only the vertex stage reads, 7 and 8 the pictures of a stack's layers. With the frame's five a
+direction and strength in rgb, film in alpha), 6 height, which only the vertex stage reads but for `SUNK`, 7 and 8 the pictures of a stack's layers. With the frame's five a
 fragment reads thirteen textures of the sixteen a stage may: **three are free**. (The vertex stage reads six.)
 
 - **Packing** (`renderer/packs.rs`). A picture that already holds what the shader reads, as glTF's `orm` does, is bound
@@ -596,7 +603,7 @@ material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 
             0-2 lit | 5 f size, u has, [maps] | 6 [bit 11: f dash, f gap, f scale] | 7 f turn (deg), u has, [maps] |
             9, 10 shader, u mirror, f reach, u steps
 lit         f roughness, f metalness, colour emission, f its strength, f environment, f ior, u groups, then each there is:
-            0 maps | 1 f normal, f occlusion, f height, f level | 2 coat f amount, f roughness |
+            0 maps | 1 f normal, f occlusion, f height, f level, u by its pixels (v34) | 2 coat f amount, f roughness |
             3 sheen colour, f amount, f roughness | 4 glass f amount, f thickness, colour tint, f tintDepth |
             5 brushed f amount, f angle (deg), f 1 where its map's green points the way v runs, else -1 | 6 film f amount, f ior, f thickness*2 | 7 mirror f amount, f fade |
             8 layers | 9 ramp picture | 10 subsurface f amount, colour, f radius (v20)

@@ -149,6 +149,7 @@ impl Lighting {
         let mut slots = [None; MAX_LIGHTS];
         let mut taken = 0;
         let mut without = 0;
+        let mut bare = Vec::new();
         for i in casting {
             let l = lit[i];
             if taken == MAX_SHADOWS && l.shadow != Casts::Asked {
@@ -183,6 +184,7 @@ impl Lighting {
             };
             // One with nothing to show takes no place from another.
             if maps.is_empty() {
+                bare.push(i);
                 continue;
             }
             if taken == MAX_SHADOWS {
@@ -231,7 +233,9 @@ impl Lighting {
                 }
                 LightKind::Ambient => {}
             }
-            u.info[1] = slots[i].map_or(-1.0, |s| s as f32);
+            // Without a map it may still have a slot, for relief by pixels: `slot_of` in `mesh/light.wgsl`.
+            let own = || bare.iter().position(|b| *b == i).map(|k| taken + k).filter(|s| *s < MAX_SHADOWS);
+            u.info[1] = slots[i].map_or_else(|| own().map_or(-1.0, |s| -2.0 - s as f32), |s| s as f32);
             if let Some([(light, at), (shade, shade_at)]) = written.of.get(i).filter(|_| i < count) {
                 (u.info[2], u.color[3], u.info[3], u.ground[3]) = (*light as f32, *at as f32, *shade as f32, *shade_at as f32);
                 if !matches!(l.kind, LightKind::Area | LightKind::Hemisphere) {

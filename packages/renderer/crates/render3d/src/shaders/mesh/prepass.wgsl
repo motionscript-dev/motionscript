@@ -23,7 +23,7 @@ fn unlit(in: VsOut, front: bool) -> Unlit {
 @fragment
 fn fs_prepass(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     // For what it cuts away.
-    let seen = unlit(in, front);
+    let seen = unlit(met(in, front), front);
     return vec4<f32>(in.depth_and_off.x, seen.diffuse.a * 0.0, 0.0, 1.0);
 }
 
@@ -122,7 +122,7 @@ const WIDE_BRIGHTEST: f32 = 16.0;
 // the pipeline. `frame.reflections.x` is the distance in focus.
 @fragment
 fn fs_through(in: VsOut, @builtin(front_facing) front: bool) {
-    let c = unlit(in, front).diffuse;
+    let c = unlit(met(in, front), front).diffuse;
     var covers = select(c.a, 1.0, has(F_OPAQUE));
     if (has(F_LIGHT)) {
         covers = covers * max(c.r, max(c.g, c.b));

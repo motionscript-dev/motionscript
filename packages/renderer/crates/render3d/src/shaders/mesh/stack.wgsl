@@ -301,8 +301,8 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool, front: bool) -> Painted
     var seen: Seen;
     seen.facing = saturate(dot(n, v));
     seen.uv = in.uv;
-    seen.uv_dx = dpdx(in.uv);
-    seen.uv_dy = dpdy(in.uv);
+    seen.uv_dx = uv_dx(in);
+    seen.uv_dy = uv_dy(in);
     // What lies on top lies over the finest dents.
     seen.near = vec3<f32>(-2.0, -2.0, 0.5 * (n.y + g_geometry_n.y));
     if (WORN) {
@@ -338,10 +338,14 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool, front: bool) -> Painted
         if (WORN) {
             still = in.still_pos;
         }
-        seen.world_dx = dpdx(in.world_pos);
-        seen.world_dy = dpdy(in.world_pos);
+        seen.world_dx = world_dx(in.world_pos);
+        seen.world_dy = world_dy(in.world_pos);
         seen.local_dx = dpdx(still);
         seen.local_dy = dpdy(still);
+        if (SUNK) {
+            seen.local_dx = select(flat_mesh.local_dx, flat_mesh.still_dx, WORN);
+            seen.local_dy = select(flat_mesh.local_dy, flat_mesh.still_dy, WORN);
+        }
         seen.across = sqrt(max(dot(seen.local_dx, seen.local_dx), dot(seen.local_dy, seen.local_dy)));
     }
     if (MASKED) {
@@ -353,7 +357,7 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool, front: bool) -> Painted
     }
     var s: Step;
     if (RICH) {
-        s = Step(in.uv, seen.uv_dx, seen.uv_dy, dpdx(in.world_pos), dpdy(in.world_pos), dpdx(in.local_pos), dpdy(in.local_pos));
+        s = Step(in.uv, seen.uv_dx, seen.uv_dy, world_dx(in.world_pos), world_dy(in.world_pos), local_dx(in), local_dy(in));
         made.solid = stack[first + 1u].z;
     }
     // Most of a thing is far from its edges and creases, and nothing else may be painted.

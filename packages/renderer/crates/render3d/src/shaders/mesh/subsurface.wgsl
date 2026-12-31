@@ -32,7 +32,7 @@ const SPOTS: f32 = 6.0;
 // The way the triangle faces, to the eye: a copy's far off as before it was made wider, which turns it to the eye.
 fn own_face(in: VsOut) -> vec3<f32> {
     let p = in.world_pos - normalize(transpose(frame.proj * frame.view)[0].xyz) * in.place.z;
-    return -normalize(cross(dpdx(p), dpdy(p)));
+    return -normalize(cross(world_dx(p), world_dy(p)));
 }
 
 // `face`: the way the triangle faces, to the eye. `color`: what a matt surface of it sends back.
@@ -296,11 +296,11 @@ fn soft_normal(n: vec3<f32>, in: VsOut) -> vec3<f32> {
             let ux = flipped(S_NORMAL, spot.x);
             let uy = flipped(S_NORMAL, spot.y);
             let uz = flipped(S_NORMAL, spot.z);
-            return normalize(tilted(n, p, ux, blurred_tilt(ux, 0u, p, reach) * strength) * spot.w.x + tilted(n, p, uy, blurred_tilt(uy, 1u, p, reach) * strength) * spot.w.y
-                + tilted(n, p, uz, blurred_tilt(uz, 2u, p, reach) * strength) * spot.w.z);
+            return normalize(tilted(n, p, ux, 0u, blurred_tilt(ux, 0u, p, reach) * strength) * spot.w.x + tilted(n, p, uy, 1u, blurred_tilt(uy, 1u, p, reach) * strength) * spot.w.y
+                + tilted(n, p, uz, 2u, blurred_tilt(uz, 2u, p, reach) * strength) * spot.w.z);
         }
         let uv = flipped(S_NORMAL, spot.uv);
-        return tilted(n, p, uv, blurred_tilt(uv, 0u, p, reach) * strength);
+        return tilted(n, p, uv, 0u, blurred_tilt(uv, 0u, p, reach) * strength);
     }
     if (!NOISY) {
         return n;
@@ -308,16 +308,16 @@ fn soft_normal(n: vec3<f32>, in: VsOut) -> vec3<f32> {
     let high = rise(in);
     let bump = draw.noise[2].x * reach * 3.0 / high;
     let g = pattern(2u, in.local_pos).yzw * (draw.map0.w * NOISE_BUMP * high / (1.0 + bump * bump));
-    return bumped(n, in.world_pos, dot(g, dpdx(in.local_pos)), dot(g, dpdy(in.local_pos)));
+    return bumped(n, in.world_pos, dot(g, local_dx(in)), dot(g, local_dy(in)));
 }
 
 // The normal map at `uv` where a texel is as wide as `reach`, or as the pixel.
 fn blurred_tilt(uv: vec2<f32>, side: u32, p: vec3<f32>, reach: f32) -> vec3<f32> {
     let size = vec2<f32>(textureDimensions(normal_tex));
-    let a = dpdx(uv) * size;
-    let b = dpdy(uv) * size;
+    let a = laid_dx(uv, S_NORMAL, side) * size;
+    let b = laid_dy(uv, S_NORMAL, side) * size;
     let texels = max(abs(a.x * b.y - a.y * b.x), 1e-12);
-    let area = max(length(cross(dpdx(p), dpdy(p))), 1e-20);
+    let area = max(length(cross(world_dx(p), world_dy(p))), 1e-20);
     let level = 0.5 * log2(max(texels, max(texels / area * reach * reach, 1.0)));
     if (BROKEN) {
         let moves = moved(S_NORMAL, side);

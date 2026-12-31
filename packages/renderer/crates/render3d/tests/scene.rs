@@ -232,7 +232,7 @@ fn decodes_every_group_of_a_lit_material() {
     w.u(1 | 1 << 2 | 1 << 3).f(3.0).f(4.0).f(0.0).f(1.0).f(1.0).f(1.0).f(0.0).f(0.0).f(2.0).f(1.0).f(0.5).f(3.0);
     w.color(None).color(Some([1.0, 0.0, 0.0, 1.0]));
     // relief, coat, sheen, glass, brushed, film, mirror
-    w.f(0.5).f(0.8).f(0.2).f(0.25);
+    w.f(0.5).f(0.8).f(0.2).f(0.25).u(0);
     w.f(1.0).f(0.1);
     w.color(Some([1.0; 4])).f(0.5).f(0.3);
     w.f(0.9).f(2.0).color(Some([0.0, 1.0, 0.0, 1.0])).f(3.0);
@@ -255,7 +255,7 @@ fn decodes_every_group_of_a_lit_material() {
     assert_eq!((m.maps.color, m.maps.opacity), (None, None));
     assert_eq!(m.noise.of, [Some([3.0, 4.0, 0.0, 1.0]), None, Some([1.0, 1.0, 0.0, 0.0]), Some([2.0, 1.0, 0.5, 3.0])]);
     assert_eq!(m.noise.colors, [Vec4::new(0.0, 0.0, 0.0, 1.0), Vec4::new(1.0, 0.0, 0.0, 1.0)]);
-    assert_eq!(m.relief, scene::Relief { normal: 0.5, occlusion: 0.8, height: 0.2, level: 0.25 });
+    assert_eq!(m.relief, scene::Relief { normal: 0.5, occlusion: 0.8, height: 0.2, level: 0.25, by_pixels: false });
     assert!((m.reach() - 0.15).abs() < 1e-6);
     assert_eq!(m.coat, scene::Coat { amount: 1.0, roughness: 0.1 });
     assert_eq!(m.sheen, scene::Sheen { color: Vec3::splat(0.5), roughness: 0.3 });

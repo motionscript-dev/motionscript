@@ -18,6 +18,7 @@ pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/mesh/tone.wgsl"),
     include_str!("shaders/mesh/layers.wgsl"),
     include_str!("shaders/mesh/pattern.wgsl"),
+    include_str!("shaders/mesh/sunk.wgsl"),
     include_str!("shaders/mesh/folds.wgsl"),
     include_str!("shaders/mesh/covers.wgsl"),
     include_str!("shaders/mesh/stack.wgsl"),

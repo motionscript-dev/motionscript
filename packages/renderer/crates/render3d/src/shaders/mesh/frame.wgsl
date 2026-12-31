@@ -193,6 +193,8 @@ const G_HEIGHT: u32 = 32u;
 const G_GLASS: u32 = 64u;
 // Noise, shifted by what it is of (colour 0, roughness 1, normal 2, height 3).
 const G_NOISE: u32 = 256u;
+// Each pixel looks for the heights (`sunk.wgsl`).
+const G_SUNK: u32 = 128u;
 // No shadow map has it in it.
 const G_CASTS_NONE: u32 = 4096u;
 // Its lights' places, shifted: lamps in it or as good as in it, whose maps leave it out.
@@ -215,6 +217,8 @@ override TOON: bool;
 override GROUND: bool;
 // Heights move its vertices.
 override MOVED: bool;
+// Or each pixel looks for them (`sunk.wgsl`).
+override SUNK: bool;
 // Pictures beyond the colour's own.
 override MAPPED: bool;
 // Noise, of anything.

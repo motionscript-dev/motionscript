@@ -294,7 +294,7 @@ const LIGHTS_HERE: [(&str, &str); 2] = [("light_count", "fn light_count() -> u32
         return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     }
     let incident = ms_incident_light(light, ms_own_in.world);
-    let slot = i32(light.info.y);
+    let slot = ms_slot_of(light);
     var seen = 1.0;
     if (ms_SHADOWS && ms_frame.tone.z > 0.5 && ms_has(ms_F_RECEIVE_SHADOW) && slot >= 0) {
         seen = ms_seen_by[slot];

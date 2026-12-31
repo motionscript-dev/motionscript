@@ -74,7 +74,7 @@ describe("checkMaterialLayers3D", () => {
         expect(said({ material: { ...matt, mirror: {} } })[0]).toContain("the mesh's own");
         const { layers: [l], issues } = checkMaterialLayers3D([{ material: { fill: "red", maps: { normal: "n.png", height: "h.png" }, relief: { normal: 2, height: 0.1 } } }]);
         expect(issues).toHaveLength(2);
-        expect([l.material.maps.height, l.material.relief]).toEqual([undefined, { normal: 2, occlusion: 1, height: 0, level: 0.5 }]);
+        expect([l.material.maps.height, l.material.relief]).toEqual([undefined, { normal: 2, occlusion: 1, height: 0, level: 0.5, by: "vertices" }]);
     });
 
     it("knows every word of a worn layer, and the nearest right one of a wrong one", () => {

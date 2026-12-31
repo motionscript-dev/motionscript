@@ -53,8 +53,8 @@ var<private> lit_pixel: f32;
 
 fn face_light(p: vec3<f32>, n: vec3<f32>, bulge: f32) {
     lit_bulge = bulge;
-    let dx = dpdx(p);
-    let dy = dpdy(p);
+    let dx = world_dx(p);
+    let dy = world_dy(p);
     let face = cross(dx, dy);
     let area = length(face);
     lit_normal = n;
