@@ -13,7 +13,7 @@ fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = vec3f(
 const document = project([track("t", comp([
     node("view", "canvas3d", { width: "fill", height: "fill", distance: 5, fov: 45, shadows: true, lights: [{ type: "sun", shadow: true }] }),
     node("ball", "sphere3d", { radius: 0.6, x: -0.7, coat: { amount: 1 } }, "view"),
-    node("sea", "plane3d", { width: 2, height: 2, material: { shader: { source: WAVES, uniforms: { height: 0.1 } } } }, "view", 1),
+    node("sea", "plane3d", { width: 2, height: 2, material: { type: "surface", source: WAVES, uniforms: { height: 0.1 } } }, "view", 1),
     node("paper", "rect", { width: 20, height: 20, fill: { type: "shader", source: "fn fill(in: FillIn) -> vec4f { return vec4f(in.uv, 0.5, 1.0); }" } }),
 ] as never, [], 1))]);
 
@@ -41,6 +41,7 @@ async function drawn<T>(engine: Engine, after: (session: ReturnType<Engine["open
     try {
         await session.seekFrame(0);
         await vi.waitFor(() => expect(session.surface.shown).toBe(true), { timeout: 60_000, interval: 20 });
+        expect(session.controller.buildErrors).toEqual([]);
         return after(session, session.surface.screenshot?.() ?? "");
     } finally {
         session.dispose();
@@ -61,8 +62,10 @@ describe("what a session was drawn with", { timeout: 120_000 }, () => {
         try {
             const asked = watch();
             await engine.prepareShaders(list, { idle: true });
-            const ahead = asked.filter((what) => what.startsWith("r3d"));
+            const ahead = asked.filter((what) => /^(r3d|user)/.test(what));
             expect(ahead.length).toBeGreaterThan(3);
+            // The sea's own: what `fn vertex` moves has a shadow of its own.
+            expect(ahead.filter((what) => what.startsWith("user-shadow"))).toHaveLength(1);
             asked.length = 0;
             const again = await drawn(engine, (_, picture) => ({ picture, asked: asked.filter((what) => ahead.includes(what)) }));
             expect(again).toEqual({ picture, asked: [] });
