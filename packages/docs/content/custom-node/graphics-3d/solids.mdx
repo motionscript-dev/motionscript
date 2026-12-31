@@ -293,7 +293,7 @@ Every form takes `blend`, the radius of the ball that would roll along the seam 
 | `flatten` `smooth` | Shaves it off along a plane; evens out lumps, creases and seams smaller than `amount` |
 | `crease` `groove` | A furrow of a `depth` along `points`, with a sharp or a round bottom |
 | `noise` | Skin, bark, stone: `size` of a lump and `amount`, over all of it or in one place. Along `points` a `size` of `[across, along]` follows the line: `[0.05, 0.6]` is hair, `[0.6, 0.05]` the rings of a trunk |
-| `stamp` | Presses a height picture on |
+| `stamp` | Presses a height picture on. With `places`, a list of `position`, `rotation` and `scale`, it does so at each of them, and where copies overlap the highest counts: scales, roof tiles, feathers. Stamps of their own add up |
 | `paint` | Only gives a place another `part` |
 
 It works in a ball (`position` and `radius`) or along a line (`points` and `radius`, `closed` if it goes around), strongest in the middle; `soft` is how much of the radius it fades over. A line that gets narrower does less there, so a fold with a last radius near 0 runs out by itself.

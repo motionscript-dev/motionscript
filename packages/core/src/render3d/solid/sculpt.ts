@@ -51,6 +51,16 @@ export type SculptPlace =
     | { radius: number | Triple; points?: undefined; closed?: undefined }
     | (SculptLine & { position?: undefined });
 
+/** Where one copy of a stamp goes, before the edit's own place. */
+export interface SculptStampPlace {
+    position?: Vector3Input;
+    /** Degrees about each axis. The last turns it on the surface. */
+    rotation?: Vector3Input;
+    /** Of its height too. */
+    scale?: Vector3Input;
+    mirror?: SolidAxis;
+}
+
 interface Soft {
     /** How much of the radius it fades over, from 0 to 1. Default 1. */
     soft?: number;
@@ -102,7 +112,7 @@ export type SculptWork =
     /** Without a place it is the whole surface. */
     | (SculptEditOptions & Soft & Masked & { op: "noise"; noise?: "value" | "ridged" | "cellular"; /** Of one lump. Along `points` also `[across, along]` them, for hair or bark; elsewhere `[x, y, z]`, turned by `rotation`. */ size: number | Pair | Triple; amount: number; seed?: number; octaves?: number } & (SculptPlace | Anywhere))
     /** Presses a height picture on. */
-    | (SculptEditOptions & Soft & { op: "stamp"; /** Rows from the top down, each a text of digits or a list of numbers from 0 to 1. */ picture: readonly (string | readonly number[])[]; width: number; height: number; /** How far 1 stands out. */ depth: number })
+    | (SculptEditOptions & Soft & { op: "stamp"; /** Rows from the top down, each a text of digits or a list of numbers from 0 to 1. */ picture: readonly (string | readonly number[])[]; width: number; height: number; /** How far 1 stands out. */ depth: number; /** Presses it on at each of these instead of once, for scales, tiles and feathers. Where copies overlap the highest counts, where stamps of their own add up. */ places?: readonly SculptStampPlace[] | null })
     /** Changes only the part. It needs a place or a `mask`. */
     | (SculptEditOptions & Soft & Masked & { op: "paint"; part: string } & (SculptPlace | (Anywhere & { mask: Mask3D | readonly Mask3D[] })));
 
@@ -142,7 +152,9 @@ function edit(given: unknown): unknown {
     const bag = given as Fields, out: Record<string, unknown> = {};
     for (const key in bag) {
         const v = bag[key];
-        if (key === "mask") {
+        if (key === "places") {
+            if (v !== undefined && v !== null) out[key] = Array.isArray(v) ? v.map(edit) : v;
+        } else if (key === "mask") {
             if (v !== undefined && v !== null) out[key] = Array.isArray(v) ? v.map(mask) : mask(v);
         } else if (v !== undefined) out[key] = field(bag.op, key, v);
     }

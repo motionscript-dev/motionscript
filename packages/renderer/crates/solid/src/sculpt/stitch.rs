@@ -276,7 +276,8 @@ pub fn weight(acts: &[Act], list: &List, mut deep: u32, times: u64, tell: &mut d
             (What::Inflate { at, .. } | What::Smooth { at, .. } | What::Paint { at }, _) => pieces + MASKED * at.masks.len() as u64,
             (What::Form { shape, .. }, _) => pieces + shape.form.corners() as u64 / 6,
             // Its height, and two more each way for the slope.
-            (What::Stamp { places, .. }, _) => 16 * places.len() as u64,
+            (What::Stamp { places, shares: None, .. }, _) => 16 * places.len() as u64,
+            (What::Stamp { places, .. }, _) => 16 + 3 * l.picked.as_ref().map_or(places.len(), |p| p.len()) as u64,
             (What::Warp { warp: Warp::Pull { steps, .. }, .. }, _) => pieces * (1 + 4 * *steps as u64),
             _ => pieces,
         };
@@ -404,13 +405,20 @@ fn key(acts: &[Act], list: &List, h: &mut Fnv) {
     h.word(list.solid.map_or(0, |p| p as u32 + 1));
     h.word(list.live.len() as u32);
     h.number(list.steep);
-    for Live { act, range, inner, .. } in &list.live {
+    for Live { act, range, inner, picked, .. } in &list.live {
         let act = &acts[*act as usize];
         let range = (range.0 as u32 | (range.1 as u32) << 16) as u128;
         match (&act.what, inner) {
             (What::Group { acts, .. }, Some(inner)) => {
                 h.0 = on(on(h.0, act.own), range);
                 key(acts, inner, h);
+            }
+            (What::Stamp { places, shares: Some(shares), .. }, _) if picked.is_some() => {
+                h.0 = on(h.0, act.own);
+                for i in picked.iter().flatten().map(|i| *i as usize) {
+                    places[i].to.m.iter().flatten().chain(&places[i].to.at).chain([&shares[i]]).for_each(|v| h.number(*v));
+                }
+                h.word(u32::MAX);
             }
             _ => h.0 = on(on(h.0, act.hash), range),
         }
