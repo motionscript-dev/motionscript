@@ -1,6 +1,6 @@
 import type { PolymerKind } from "./chemistry"
 
-/** Bumped when a file's shape changes; it is also the first part of every key. */
+/** Bumped when a file's shape changes; it is in every address. */
 export const BIO_DATA_FORMAT = 1
 export const BIO_DATA_VERSION = `v${BIO_DATA_FORMAT}`
 
@@ -89,13 +89,6 @@ export interface CompoundFile {
     /** `[element, name, x, y, z]` in nanometres. */
     readonly atoms: readonly (readonly [number, string, number, number, number])[]
     readonly bonds: readonly (readonly [number, number, number])[]
-}
-
-/** What `v1/index` lists, for a picker. */
-export interface BioIndex {
-    readonly format: number
-    readonly structures: readonly { readonly id: string; readonly name: string; readonly title: string; readonly radius: number; readonly copies: number }[]
-    readonly compounds: readonly { readonly id: string; readonly name: string; readonly formula: string; readonly radius: number }[]
 }
 
 function toBase64(array: Int16Array | Uint8Array | Uint16Array | Int32Array | Uint32Array): string {

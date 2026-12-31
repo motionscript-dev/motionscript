@@ -13,9 +13,7 @@ const STABLE = [
     "GeoRegion",
     "GeoGlobe",
     "NODES",
-    "geoLoaderSource",
-    "geoRegistry",
-    "geoUrlSource",
+    "Regions",
 ];
 
 const values = (module: object) => module as Record<string, unknown>;

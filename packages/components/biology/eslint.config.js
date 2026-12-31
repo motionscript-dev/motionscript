@@ -16,6 +16,8 @@ const CORE = { regex: "^@motionscript/core(/.*)?$", message: BUILD_ON_THE_SDK };
 // purpose. Nothing else, and no subpath.
 const HOST_HARNESS = [
   "AssetDeclaration",
+  "EngineData",
+  "StorageAdapter",
   "CanvasRenderContext2D",
   "ManifestAssetCatalog",
   "NullRenderContext",

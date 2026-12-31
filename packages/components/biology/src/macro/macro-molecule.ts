@@ -1,5 +1,5 @@
 import {
-    component3d, Graphics3D, Types, type FillResolved, type Loader, type NodeOf, type Values,
+    component3d, Graphics3D, Types, type FillResolved, type NodeOf, type Values,
     // Named so the emitted type reaches these through the sdk, not core.
     type Fill as _Fill,
     type Finish as _Finish,
@@ -12,17 +12,15 @@ import {
 import { snapValue } from "@motionscript/sdk/component"
 
 import type { Structure } from "../data/format"
-import { bioLoader, loadedStructure } from "../data/loader"
-import { structureKey } from "../data/registry"
-import { structureId } from "../data/catalogue"
-import { FRACTION, SPAN, lerpSubject, readSubject, subjectSources, type Subject } from "../draw/entries"
+import { Structures, structureItem } from "../data/collections"
+import { FRACTION, SPAN, lerpSubject, readSubject, subjectHeld, subjectSources, type Subject } from "../draw/entries"
 import { ACCENT, CHAIN_FILLS, FLAT, flatColor, inkEntries, inkPasses, inkUniforms, outlineWeight, type Rgba } from "../draw/ink"
 import { canMorph, CHAIN_SLOTS, modelOf, readPicks, turnedLike, type Model } from "./model"
 import { ballsWgsl, ribbonWgsl } from "./shader"
 
 const state = {
-    /** A Protein Data Bank code (`2DN2`), one of the catalogue's names (`hemoglobin`), or a name given to `bioRegistry.define`. */
-    structure: Types.custom<string | Subject, Subject>("2DN2", { resolve: readSubject, lerp: lerpSubject, kind: "bioStructure" }),
+    /** A Protein Data Bank code (`2DN2`), one of the catalogue's names (`hemoglobin`), or a name the app answers for. */
+    structure: Types.custom<string | Subject, Subject>("2DN2", { resolve: readSubject, lerp: lerpSubject, from: Structures, kind: "bioStructure" }),
     /** A colour for each different chain in turn; copies of one chain share it. */
     chainFills: Types.palette(CHAIN_FILLS),
     /** What the chains carry: a heme, a drug, sugars. */
@@ -56,7 +54,7 @@ export const MacroMolecule = component3d({
     state,
     // It hangs in the air, so a shadow on the ground under it says nothing.
     defaults: { shadow: false },
-    load: (loader, s) => loadStructures(loader, s.structure),
+    data: (s) => ({ held: subjectSources(s.structure).map(structureItem) }),
     commands: {
         /** Change into another structure: alike ones bend across, atom by atom, others shrink and grow. */
         morphTo: { args: ["structure"] },
@@ -68,26 +66,23 @@ export const MacroMolecule = component3d({
         materialTo: { args: ["roughness", "metalness", "glass"] },
         progressTo: { args: ["start", "end"] },
     },
-    render: (ctx, s) => ctx.draw(ctx.declaring ? new Graphics3D().sphere({ radius: 1 }) : drawMolecule(s)),
+    render: (ctx, s) => ctx.draw(ctx.declaring ? new Graphics3D().sphere({ radius: 1 }) : drawMolecule(s, ctx.data.held)),
 })
 
 export type MacroMolecule = NodeOf<typeof MacroMolecule>
 
 type MoleculeValues = Values<typeof state>
 
-function loadStructures(loader: Loader, subject: Subject): void {
-    for (const id of subjectSources(subject)) loader.task(`bio:${structureId(id)}`, bioLoader(structureKey(id)))
-}
-
-function drawMolecule(s: MoleculeValues): Graphics3D {
+function drawMolecule(s: MoleculeValues, loaded: readonly Structure[]): Graphics3D {
+    const held = subjectHeld(s.structure, loaded)
     const g3 = new Graphics3D()
     const { source, like, blend } = s.structure
-    const to = turned(source, like)
+    const to = turned(held, source, like)
     if (!blend) {
         if (to) drawModel(g3, s, modelOf(to, null, s.highlight), 0, 1)
         return g3
     }
-    const from = turned(blend.from, like)
+    const from = turned(held, blend.from, like)
     if (from && to && canMorph(from, to)) {
         drawModel(g3, s, modelOf(from, to, s.highlight), blend.t, 1)
         return g3
@@ -100,14 +95,14 @@ function drawMolecule(s: MoleculeValues): Graphics3D {
 const turns = new WeakMap<Structure, WeakMap<Structure, Structure>>()
 
 /** The structure as it stands after a change from `like`, so nothing turns when the change is done. */
-function turned(id: string, like: string | undefined): Structure | null {
-    const own = loadedStructure(id)
-    const other = like === undefined ? null : loadedStructure(like)
+function turned(held: ReadonlyMap<string, Structure>, id: string, like: string | undefined): Structure | null {
+    const own = held.get(id) ?? null
+    const other = like === undefined ? null : held.get(like)
     if (!own || !other || own === other) return own
-    let held = turns.get(other)
-    if (!held) turns.set(other, (held = new WeakMap()))
-    let out = held.get(own)
-    if (!out) held.set(own, (out = turnedLike(own, other)))
+    let done = turns.get(other)
+    if (!done) turns.set(other, (done = new WeakMap()))
+    let out = done.get(own)
+    if (!out) done.set(own, (out = turnedLike(own, other)))
     return out
 }
 

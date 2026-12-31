@@ -1,5 +1,5 @@
 import { geoArea } from "d3-geo"
-import { beforeAll, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import {
     clearGeoGeometry,
@@ -9,17 +9,10 @@ import {
     type GeoContour,
     type GeoProjectionValue,
 } from "../geometry"
-import { countryFileKey, geoFileEntry, loadGeoFile, statesFileKey } from "../loader"
-import { geoRegistry } from "../registry"
-import { selectGeoFeatures, type GeoFrame, type GeoLevel } from "../selection"
-import { fixtureSource } from "./fixture-source"
-
-beforeAll(async () => {
-    geoRegistry.use(fixtureSource)
-    for (const key of [countryFileKey("FR"), countryFileKey("DE"), countryFileKey("CH"), statesFileKey("US")]) {
-        await loadGeoFile(key)
-    }
-})
+import { readRegions, type GeoShape } from "../data"
+import type { GeoFeature } from "../format"
+import type { GeoFrame, GeoLevel } from "../selection"
+import { fixture, selected } from "./fixtures"
 
 interface Options {
     detail?: number
@@ -29,11 +22,16 @@ interface Options {
     projection?: GeoProjectionValue
 }
 
-function draw(codes: string[], { detail = 1, borders = "all", frame = "all", level = "country", projection = "conic" }: Options = {}) {
+function draw(codes: string[], options: Options = {}) {
+    return drawFeatures(selected(codes, options.level, options.frame).features, options, codes.join())
+}
+
+const shaped = (coordinates: number[][][]): GeoFeature[] => [...readRegions({ type: "Polygon", coordinates } as GeoShape, "countries/XX").features.values()]
+
+function drawFeatures(features: GeoFeature[], { detail = 1, borders = "all", frame = "all", projection = "conic" }: Options = {}, selectionKey = "own") {
     clearGeoGeometry()
-    const selection = selectGeoFeatures(codes, level, frame)
-    const geometry = geoGeometry({ selectionKey: codes.join(), features: selection.features, frame, projection, borders, detail })
-    if (!geometry) throw new Error(`no geometry for ${codes}`)
+    const geometry = geoGeometry({ selectionKey, features, frame, projection, borders, detail })
+    if (!geometry) throw new Error(`no geometry for ${selectionKey}`)
     return geometry
 }
 
@@ -48,12 +46,10 @@ const points = (contours: { points: Float32Array }[]) => contours.reduce((n, c) 
 
 describe("GeoRegion geometry", () => {
     it("gives a border two files share the same arc id in both", () => {
-        const fr = geoFileEntry(countryFileKey("FR"))
-        const de = geoFileEntry(countryFileKey("DE"))
-        if (fr?.status !== "ready" || de?.status !== "ready") throw new Error("fixture not loaded")
-        const keys = (entry: typeof fr) =>
+        const [fr, de] = [fixture("countries/FR"), fixture("countries/DE")]
+        const keys = (file: typeof fr) =>
             new Set(
-                [...entry.file.features.values()].flatMap((f) => f.polygons.flatMap((p) => p.rings.flat().map((r) => r.arc.key)))
+                [...file.features.values()].flatMap((f) => f.polygons.flatMap((p) => p.rings.flat().map((r) => r.arc.key)))
             )
         const deKeys = keys(de)
         expect([...keys(fr)].filter((key) => deKeys.has(key)).length).toBeGreaterThan(0)
@@ -94,11 +90,7 @@ describe("GeoRegion geometry", () => {
     })
 
     it("keeps a shape across the antimeridian in one piece", () => {
-        const dispose = geoRegistry.define({
-            "XX-DATELINE": { type: "Polygon", coordinates: [[[170, -10], [170, 10], [-170, 10], [-170, -10], [170, -10]]] },
-        })
-        const geometry = draw(["XX-DATELINE"], { projection: "equirectangular" })
-        dispose()
+        const geometry = drawFeatures(shaped([[[170, -10], [170, 10], [-170, 10], [-170, -10], [170, -10]]]), { projection: "equirectangular" })
         expect(geometry.width).toBeCloseTo(1, 1)
         expect(geometry.height).toBeCloseTo(1, 1)
     })
@@ -107,13 +99,8 @@ describe("GeoRegion geometry", () => {
         // The same box as the dateline test, wound both ways: d3 reads a clockwise exterior as the
         // inside, so a counter-clockwise one used to fill the rest of the sphere.
         const clockwise = [[170, -10], [170, 10], [-170, 10], [-170, -10], [170, -10]]
-        const dispose = geoRegistry.define({
-            "XX-CW": { type: "Polygon", coordinates: [clockwise] },
-            "XX-CCW": { type: "Polygon", coordinates: [[...clockwise].reverse()] },
-        })
-        const cw = draw(["XX-CW"], { projection: "equirectangular" })
-        const ccw = draw(["XX-CCW"], { projection: "equirectangular" })
-        dispose()
+        const cw = drawFeatures(shaped([clockwise]), { projection: "equirectangular" })
+        const ccw = drawFeatures(shaped([[...clockwise].reverse()]), { projection: "equirectangular" })
         expect(ccw.width).toBeCloseTo(cw.width, 6)
         expect(ccw.height).toBeCloseTo(cw.height, 6)
         expect(points(ccw.fills)).toBe(points(cw.fills))
@@ -122,13 +109,8 @@ describe("GeoRegion geometry", () => {
     it("keeps a hole a hole whichever way it is wound", () => {
         const outer = [[-20, -20], [-20, 20], [20, 20], [20, -20], [-20, -20]]
         const hole = [[-5, -5], [5, -5], [5, 5], [-5, 5], [-5, -5]]
-        const dispose = geoRegistry.define({
-            "XX-RING": { type: "Polygon", coordinates: [[...outer].reverse(), hole] },
-            "XX-RING2": { type: "Polygon", coordinates: [outer, [...hole].reverse()] },
-        })
-        const a = geoRegistry.defined("XX-RING")!.polygons[0]
-        const b = geoRegistry.defined("XX-RING2")!.polygons[0]
-        dispose()
+        const a = shaped([[...outer].reverse(), hole])[0]!.polygons[0]!
+        const b = shaped([outer, [...hole].reverse()])[0]!.polygons[0]!
         // Every ring is stored so that d3 reads the exterior as the small region and the hole as its complement.
         for (const polygon of [a, b]) {
             const [exterior, inner] = polygon.rings.map((rings) => areaOf(rings[0].arc.points))
@@ -139,7 +121,7 @@ describe("GeoRegion geometry", () => {
 
     it("draws the lines between neighbouring states only when borders is all", () => {
         const codes = ["US-CA", "US-NV", "US-OR"]
-        expect(selectGeoFeatures(codes, "state", "mainland").features.map((f) => f.code)).toEqual(codes)
+        expect(selected(codes, "state", "mainland").features.map((f) => f.code)).toEqual(codes)
         expect(draw(codes).lineLength).toBeGreaterThan(draw(codes, { borders: "outline" }).lineLength)
     })
 })

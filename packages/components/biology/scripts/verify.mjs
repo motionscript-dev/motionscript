@@ -16,11 +16,10 @@ const { BIO_DATA_FORMAT, COMPOUNDS, STRUCTURES, modelOf, readMolecule, compoundM
 const dir = join(packageDir, "data", `v${BIO_DATA_FORMAT}`)
 
 const failures = []
-const index = JSON.parse(readFileSync(join(dir, "index.json"), "utf8"))
-if (index.format !== BIO_DATA_FORMAT) failures.push(`index.json is format ${index.format}, expected ${BIO_DATA_FORMAT}`)
+const index = Object.fromEntries(["structures", "compounds"].map((kind) => [kind, JSON.parse(readFileSync(join(dir, kind, "index.json"), "utf8"))]))
 
 for (const [kind, catalogue] of [["structures", STRUCTURES], ["compounds", COMPOUNDS]]) {
-  const files = readdirSync(join(dir, kind)).map((file) => file.replace(/\.json$/, "")).sort()
+  const files = readdirSync(join(dir, kind)).map((file) => file.replace(/\.json$/, "")).filter((id) => id !== "index").sort()
   const listed = index[kind].map(({ id }) => id).sort()
   const named = catalogue.map(({ id }) => id).sort()
   if (files.join() !== listed.join()) failures.push(`index.json lists other ${kind} than there are files`)

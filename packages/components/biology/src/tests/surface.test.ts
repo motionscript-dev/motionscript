@@ -10,13 +10,11 @@ import * as shared1 from "../small";
  * arriving widens what the package keeps. `./kit` (`unstable.ts`) is everything, and any release may change it.
  */
 const STABLE = [
+    "Compounds",
+    "Structures",
     "MacroMolecule",
     "NODES",
     "SmallMolecule",
-    "bioLoaderSource",
-    "bioRegistry",
-    "bioUrlSource",
-    "rcsbSource",
 ];
 
 const values = (module: object) => module as Record<string, unknown>;

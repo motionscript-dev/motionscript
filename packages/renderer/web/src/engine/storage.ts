@@ -255,6 +255,10 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.images.set(key, { bitmap, bytes: new Uint8Array(0), width: bitmap.width, height: bitmap.height });
     }
 
+    override async loadFile(src: string): Promise<ArrayBuffer> {
+        return (await this.loadBytes(this.fileUrl(src))).arrayBuffer();
+    }
+
     override async loadResource3D(kind: Canvas3DResourceKind, src: string): Promise<Disposer | void> {
         const key = assetKey(src);
         if (kind === "gltf") {

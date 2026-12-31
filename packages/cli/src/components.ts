@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { bundleNodeFiles, componentKeyOf, NODE_ASSET_EXTENSIONS, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, type MotionScriptServerEngine, type NodeBundler } from '@motionscript/server';
+import { bundleNodeFiles, componentKeyOf, NODE_ASSET_EXTENSIONS, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, SHARED_DIR, type MotionScriptServerEngine, type NodeBundler, type SharedCode } from '@motionscript/server';
 import type { CheckIssue } from './commands/check.js';
 import { readKitRecord } from './library-kits.js';
 import { declareMedia, type ScannedAssets } from './manifest.js';
 import { cliVersion } from './paths.js';
 
 // A project's own node types: `components/<slug>/node.tsx` and the files beside it, the same folder a host's library
-// keeps (`library/nodes/<slug>/`), compiled here with native esbuild and registered on the engine as source. Nothing
+// keeps (`library/nodes/<slug>/`), or a kit's parts together, `components/<kit>/<part>/node.tsx` with the code they
+// share in `components/<kit>/shared/`. They are compiled here with native esbuild and registered on the engine as source. Nothing
 // is installed in the project: a component imports `@motionscript/sdk/v1` and the kits' `/v1`, which link to the
 // very modules this package loaded.
 
@@ -18,6 +19,7 @@ export const NODE_CONFIG_FILE = 'node.json';
 const NOT_SOURCE = new Set([NODE_CONFIG_FILE, 'playground.json', 'demo.json']);
 
 export interface ScannedComponent {
+    /** Its folder under `components/`: `gauge`, or `plots/gauge` for a kit's part. */
     slug: string;
     /** `components/<slug>`, `/`-separated. */
     origin: string;
@@ -30,6 +32,8 @@ export interface ScannedComponent {
     key: string | null;
     /** `node.json`, parsed, when there is one. */
     config?: unknown;
+    /** `shared/` beside it, for a kit's part. */
+    shared?: SharedCode;
 }
 
 export interface ComponentBundle {
@@ -37,34 +41,49 @@ export interface ComponentBundle {
     script: string;
 }
 
-/** Every folder under `components/` holding a `node.tsx`, by slug. */
+/** Every folder under `components/` holding a `node.tsx`, and every one a level down in a kit's folder, by slug. */
 export function scanComponents(root: string): ScannedComponent[] {
     const base = path.join(root, COMPONENTS_DIR);
-    if (!fs.existsSync(base)) return [];
-    const out: ScannedComponent[] = [];
-    for (const entry of fs.readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-        const dir = path.join(base, entry.name);
-        if (!fs.existsSync(path.join(dir, NODE_ENTRY))) continue;
-        const files: Record<string, string> = {};
-        const assets: Record<string, string> = {};
-        for (const rel of componentFiles(dir)) {
-            const bytes = fs.readFileSync(path.join(dir, rel));
-            if (endsWithOneOf(rel, NODE_SOURCE_EXTENSIONS)) files[rel] = bytes.toString('utf8');
-            else assets[rel] = assetKey(bytes, rel);
-        }
-        let config: unknown;
-        const configFile = path.join(dir, NODE_CONFIG_FILE);
-        if (fs.existsSync(configFile)) {
-            try {
-                config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
-            } catch {
-                config = undefined;
-            }
-        }
-        out.push({ slug: entry.name, origin: `${COMPONENTS_DIR}/${entry.name}`, dir, files, assets, key: componentKeyOf(files[NODE_ENTRY]), ...(config !== undefined && { config }) });
+    return folders(base).flatMap((name) => {
+        const dir = path.join(base, name);
+        if (fs.existsSync(path.join(dir, NODE_ENTRY))) return [scanned(dir, name)];
+        const parts = folders(dir).filter((part) => part !== SHARED_DIR && fs.existsSync(path.join(dir, part, NODE_ENTRY)));
+        if (parts.length === 0) return [];
+        const shared = sharedCodeIn(dir, name);
+        return parts.map((part) => ({ ...scanned(path.join(dir, part), `${name}/${part}`), ...(shared && { shared }) }));
+    });
+}
+
+function folders(dir: string): string[] {
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !entry.name.startsWith('.')).map((entry) => entry.name).sort((a, b) => a.localeCompare(b));
+}
+
+function scanned(dir: string, slug: string): ScannedComponent {
+    const files: Record<string, string> = {};
+    const assets: Record<string, string> = {};
+    for (const rel of componentFiles(dir)) {
+        const bytes = fs.readFileSync(path.join(dir, rel));
+        if (endsWithOneOf(rel, NODE_SOURCE_EXTENSIONS)) files[rel] = bytes.toString('utf8');
+        else assets[rel] = assetKey(bytes, rel);
     }
-    return out;
+    let config: unknown;
+    const configFile = path.join(dir, NODE_CONFIG_FILE);
+    if (fs.existsSync(configFile)) {
+        try {
+            config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+        } catch {
+            config = undefined;
+        }
+    }
+    return { slug, origin: `${COMPONENTS_DIR}/${slug}`, dir, files, assets, key: componentKeyOf(files[NODE_ENTRY]), ...(config !== undefined && { config }) };
+}
+
+function sharedCodeIn(kitDir: string, kit: string): SharedCode | undefined {
+    const dir = path.join(kitDir, SHARED_DIR);
+    if (!fs.existsSync(dir)) return undefined;
+    const files = componentFiles(dir).filter((rel) => endsWithOneOf(rel, NODE_SOURCE_EXTENSIONS));
+    return { kit, files: Object.fromEntries(files.map((rel) => [rel, fs.readFileSync(path.join(dir, rel), 'utf8')])) };
 }
 
 function endsWithOneOf(file: string, extensions: readonly string[]): boolean {
@@ -123,14 +142,14 @@ export async function bundleComponents(components: readonly ScannedComponent[], 
         }
         esbuild ??= await import('esbuild') as unknown as NodeBundler & { version: string };
         const files = { ...component.files, ...component.assets };
-        const hash = createHash('sha256').update(JSON.stringify([cliVersion(), esbuild.version, Object.entries(files).sort(([a], [b]) => a.localeCompare(b))])).digest('hex').slice(0, 24);
+        const hash = createHash('sha256').update(JSON.stringify([cliVersion(), esbuild.version, ...[files, component.shared?.files ?? {}].map((each) => Object.entries(each).sort(([a], [b]) => a.localeCompare(b))), component.shared?.kit])).digest('hex').slice(0, 24);
         const cached = path.join(cacheDir, `${hash}.js`);
         if (fs.existsSync(cached)) {
             bundles.push({ component, script: fs.readFileSync(cached, 'utf8') });
             continue;
         }
         try {
-            const script = await bundleNodeFiles(esbuild, files);
+            const script = await bundleNodeFiles(esbuild, files, component.shared);
             fs.mkdirSync(cacheDir, { recursive: true });
             fs.writeFileSync(cached, script);
             bundles.push({ component, script });
@@ -141,13 +160,19 @@ export async function bundleComponents(components: readonly ScannedComponent[], 
                 continue;
             }
             for (const m of messages) {
-                const at = m.location && m.location.file !== 'entry' ? `${component.origin}/${m.location.file.replace(/^node:/, '')}:${m.location.line}:${m.location.column + 1}` : `${component.origin}/${NODE_ENTRY}`;
+                const at = m.location && m.location.file !== 'entry' ? `${fileOrigin(component, m.location.file)}:${m.location.line}:${m.location.column + 1}` : `${component.origin}/${NODE_ENTRY}`;
+                // Every part of a kit meets the same fault in its shared code.
+                if (issues.some((issue) => issue.path === at && issue.message === m.text)) continue;
                 issues.push({ severity: 'error', path: at, message: m.text, fix: /is not a file of this component/.test(m.text) ? 'A component imports its own files by relative path (`./gear`) and the engine by `@motionscript/sdk/v1`.' : undefined });
             }
         }
     }
     return { bundles, issues: issues.map(dropUndefinedFix) };
 }
+
+/** Where a file a bundle names (`node:gear.ts`, `shared:frame.ts`) is in the project. */
+const fileOrigin = (component: ScannedComponent, file: string) =>
+    file.startsWith(`${SHARED_DIR}:`) ? `${COMPONENTS_DIR}/${component.shared!.kit}/${file.replace(':', '/')}` : `${component.origin}/${file.replace(/^node:/, '')}`;
 
 function dropUndefinedFix(issue: CheckIssue): CheckIssue {
     if (issue.fix !== undefined) return issue;
@@ -207,7 +232,7 @@ const WEIGHT_PROP = /^(?:line|stroke|border|outline|edge)(?:width|weight)$|thick
 const MAX_PROPS = 8;
 
 /** `source` with comments blanked, strings kept (a URL's `//` is not a comment), offsets unchanged. */
-function blank(source: string): string {
+export function blankSource(source: string): string {
     let out = '';
     for (let i = 0; i < source.length;) {
         const two = source.slice(i, i + 2);
@@ -313,13 +338,19 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
     const issues: CheckIssue[] = [];
     // A shape's commands (moveTo, fillTo, strokeTo…) are what a spread of `Paint.commands` and the node bring along.
     const builtIn = new Set(Object.keys((await engine.nodeType('rect'))?.commands ?? {}));
+    const kits = new Set<string>();
     for (const component of registered.found) {
-        for (const [file, source] of Object.entries(component.files)) {
-            const text = blank(source);
+        const sources = Object.entries(component.files).map(([file, source]): [string, string] => [`${component.origin}/${file}`, source]);
+        if (component.shared && !kits.has(component.shared.kit)) {
+            kits.add(component.shared.kit);
+            sources.push(...Object.entries(component.shared.files).map(([file, source]): [string, string] => [`${COMPONENTS_DIR}/${component.shared!.kit}/${SHARED_DIR}/${file}`, source]));
+        }
+        for (const [file, source] of sources) {
+            const text = blankSource(source);
             for (const m of text.matchAll(IMPORT)) {
                 const specifier = m[2] ?? m[4] ?? m[6];
                 if (specifier.startsWith('.') || STABLE.test(specifier)) continue;
-                const at = `${component.origin}/${file}:${lineOf(text, m.index ?? 0)}`;
+                const at = `${file}:${lineOf(text, m.index ?? 0)}`;
                 if (LINKED.test(specifier)) {
                     const versioned = specifier.replace(/^(@motionscript\/(?:sdk|biology|charts|code|geography|math))(\/component)?$/, '$1/v1$2').replace(/^@motionscript\/core(?:\/sdk)?$/, '@motionscript/sdk/v1').replace(/^@motionscript\/core\/component$/, '@motionscript/sdk/v1/component');
                     issues.push({ severity: 'warning', path: at, message: `Imports "${specifier}", which moves with every release.`, ...(STABLE.test(versioned) && { fix: `Import "${versioned}".` }) });
@@ -329,7 +360,7 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
             }
         }
         const key = registered.keys.get(component.slug);
-        const main = blank(component.files[NODE_ENTRY] ?? '');
+        const main = blankSource(component.files[NODE_ENTRY] ?? '');
         const where = `${component.origin}/${NODE_ENTRY}`;
         // A Library kit's part was reviewed as it is: the design rules are for what is written here.
         const authored = readKitRecord(component.config) === null;

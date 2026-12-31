@@ -11,18 +11,16 @@ import {
     type StrokeResolved as _StrokeResolved,
 } from "@motionscript/sdk"
 
-import { compoundId } from "../data/catalogue"
+import { compoundItem, Compounds } from "../data/collections"
 import type { Compound } from "../data/format"
-import { bioLoader, loadedCompound } from "../data/loader"
-import { compoundKey } from "../data/registry"
-import { FRACTION, lerpSubject, readSubject, SPAN, subjectSources, type Subject } from "../draw/entries"
+import { FRACTION, lerpSubject, readSubject, SPAN, subjectHeld, subjectSources, type Subject } from "../draw/entries"
 import { ballFor, ROD } from "../draw/geometry"
 import { FLAT, flatColor, inkEntries, inkPasses, inkProgram, inkUniforms, outlineWeight, type Rgba } from "../draw/ink"
 import { compoundLike, compoundModel, ELEMENT_COLORS, METAL_COLOR, type CompoundModel } from "./model"
 
 const state = {
-    /** A Protein Data Bank compound code (`CFF`), one of the catalogue's names (`caffeine`), or a name given to `bioRegistry.define`. */
-    molecule: Types.custom<string | Subject, Subject>("CFF", { resolve: readSubject, lerp: lerpSubject, kind: "bioCompound" }),
+    /** A Protein Data Bank compound code (`CFF`), one of the catalogue's names (`caffeine`), or a name the app answers for. */
+    molecule: Types.custom<string | Subject, Subject>("CFF", { resolve: readSubject, lerp: lerpSubject, from: Compounds, kind: "bioCompound" }),
     /** The carbon atoms. The rest keep the colours chemists read them by: oxygen red, nitrogen blue, sulphur yellow. */
     fill: Types.fill("#33406b", FLAT),
     /** The hydrogen atoms; empty leaves them out. */
@@ -42,9 +40,7 @@ export const SmallMolecule = component3d({
     state,
     // It hangs in the air, so a shadow on the ground under it says nothing.
     defaults: { shadow: false },
-    load: (loader, s) => {
-        for (const id of subjectSources(s.molecule)) loader.task(`bio:${compoundId(id)}`, bioLoader(compoundKey(id)))
-    },
+    data: (s) => ({ held: subjectSources(s.molecule).map(compoundItem) }),
     commands: {
         fillTo: { args: ["fill"] },
         /** Change into another molecule: atoms both have slide across, the rest shrink and grow. */
@@ -54,7 +50,7 @@ export const SmallMolecule = component3d({
         materialTo: { args: ["roughness", "metalness", "glass"] },
         progressTo: { args: ["start", "end"] },
     },
-    render: (ctx, s) => ctx.draw(ctx.declaring ? new Graphics3D().sphere({ radius: 1 }) : drawCompound(s)),
+    render: (ctx, s) => ctx.draw(ctx.declaring ? new Graphics3D().sphere({ radius: 1 }) : drawCompound(s, ctx.data.held)),
 })
 
 export type SmallMolecule = NodeOf<typeof SmallMolecule>
@@ -117,19 +113,20 @@ fn painted(in: SurfaceIn) -> vec4f { return vec4f(to_linear(u.colors[u32(in.uv.x
 
 const FIXED: readonly Rgba[] = [...ELEMENT_COLORS.map(({ color }) => color), METAL_COLOR].map((color) => colorOps.resolve(color) as Rgba)
 
-function drawCompound(s: Values<typeof state>): Graphics3D {
+function drawCompound(s: Values<typeof state>, loaded: readonly Compound[]): Graphics3D {
+    const held = subjectHeld(s.molecule, loaded)
     const g3 = new Graphics3D()
     const { source, like, blend } = s.molecule
-    const to = turned(source, like)
-    const from = blend ? turned(blend.from, like) : null
+    const to = turned(held, source, like)
+    const from = blend ? turned(held, blend.from, like) : null
     if (blend && from && to) drawModel(g3, s, compoundModel(from, to), blend.t)
     else if (to ?? from) drawModel(g3, s, compoundModel((to ?? from) as Compound, null), 0)
     return g3
 }
 
-function turned(id: string, like: string | undefined): Compound | null {
-    const own = loadedCompound(id)
-    const other = like === undefined ? null : loadedCompound(like)
+function turned(held: ReadonlyMap<string, Compound>, id: string, like: string | undefined): Compound | null {
+    const own = held.get(id) ?? null
+    const other = like === undefined ? null : held.get(like)
     return own && other ? compoundLike(own, other) : own
 }
 

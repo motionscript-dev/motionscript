@@ -31,7 +31,7 @@ const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg'
 const VIDEO = new Set(['.mp4', '.mov', '.webm', '.mkv', '.m4v']);
 const AUDIO = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac', '.opus']);
 const FONT = new Set(['.ttf', '.otf', '.woff', '.woff2']);
-const FILE = new Set(['.glb', '.gltf', '.hdr', '.exr', '.bin', '.ktx2']);
+const FILE = new Set(['.glb', '.gltf', '.hdr', '.exr', '.bin', '.ktx2', '.csv', '.tsv', '.json', '.txt', '.cif', '.pdb', '.sdf']);
 
 /** Every extension a document may name as an asset. */
 export const MEDIA_EXTENSIONS: ReadonlySet<string> = new Set([...IMAGE, ...VIDEO, ...AUDIO, ...FONT, ...FILE]);

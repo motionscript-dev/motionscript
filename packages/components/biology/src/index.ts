@@ -1,7 +1,5 @@
 // The public surface, named one by one; everything else is `./kit` (`unstable.ts`).
 export { MacroMolecule } from "./macro/macro-molecule"
 export { SmallMolecule } from "./small/small-molecule"
-export { bioRegistry, bioUrlSource, bioLoaderSource, rcsbSource } from "./data/registry"
-export type { BioSource } from "./data/registry"
-export type { BioIndex } from "./data/format"
+export { Compounds, Structures } from "./data/collections"
 export { NODES } from "./nodes"

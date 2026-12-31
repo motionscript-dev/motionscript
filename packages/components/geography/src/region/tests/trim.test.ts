@@ -1,22 +1,14 @@
-import { beforeAll, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
-    ContextMap,
     type Graphics2D,
     type GraphicsOp,
     type RenderContext2D,
     type Size2D,
 } from "@motionscript/sdk"
-import { CanvasRenderContext2D, ManifestAssetCatalog } from "@motionscript/core"
+import { CanvasRenderContext2D } from "@motionscript/core"
 
 import { GeoRegion } from "../geo-region"
-import { countryFileKey, loadGeoFile } from "../loader"
-import { geoRegistry } from "../registry"
-import { fixtureSource } from "./fixture-source"
-
-beforeAll(async () => {
-    geoRegistry.use(fixtureSource)
-    await loadGeoFile(countryFileKey("FR"))
-})
+import { withData } from "./fixtures"
 
 class Recorder extends CanvasRenderContext2D {
     readonly draws: GraphicsOp[][] = []
@@ -45,13 +37,8 @@ class Recorder extends CanvasRenderContext2D {
 type Pass = "fill" | "overlay" | "stroke"
 
 /** The path ops one pass of a drawn node records. */
-function pathsOf(pass: Pass, props: Record<string, unknown>) {
-    const node = new GeoRegion({ iso: "FR", frame: "mainland", detail: 0.3, ...props } as never)
-    node.attach({
-        assets: new ManifestAssetCatalog({ image: {}, video: {}, audio: {}, font: {} }),
-        context: ContextMap.EMPTY,
-        time: 0,
-    })
+async function pathsOf(pass: Pass, props: Record<string, unknown>) {
+    const node = await withData(new GeoRegion({ iso: "FR", frame: "mainland", detail: 0.3, ...props } as never))
     const ctx = new Recorder()
     node.layout({ x: 0, y: 0, width: 200, height: 200 }, ctx)
     ctx.execute(() => node.render(ctx))
@@ -71,30 +58,25 @@ const PAINT = { fill: "#1d3557", overlay: "#ffffff40", stroke: { weight: 3, fill
 describe("GeoRegion start and end", () => {
     // `start` and `end` draw the borders on; the fill and the overlay stay whole,
     // so a filled region never shows partial polygons closed by a chord.
-    it("trims what the stroke pass draws", () => {
-        expect(pathsOf("stroke", PAINT).every((op) => (op.end ?? 1) === 1)).toBe(true)
-        const half = pathsOf("stroke", { ...PAINT, end: 0.5 })
+    it("trims what the stroke pass draws", async () => {
+        expect((await pathsOf("stroke", PAINT)).every((op) => (op.end ?? 1) === 1)).toBe(true)
+        const half = await pathsOf("stroke", { ...PAINT, end: 0.5 })
         expect(half.length).toBeGreaterThan(0)
         expect(half.some((op) => op.end !== undefined && op.end < 1)).toBe(true)
-        expect(pathsOf("stroke", { ...PAINT, start: 0.6, end: 0.4 })).toHaveLength(0)
+        expect(await pathsOf("stroke", { ...PAINT, start: 0.6, end: 0.4 })).toHaveLength(0)
     })
 
-    it.each(["fill", "overlay"] as const)("leaves what the %s pass draws whole", (pass) => {
-        const whole = pathsOf(pass, PAINT)
+    it.each(["fill", "overlay"] as const)("leaves what the %s pass draws whole", async (pass) => {
+        const whole = await pathsOf(pass, PAINT)
         expect(whole.length).toBeGreaterThan(1)
-        expect(pathsOf(pass, { ...PAINT, end: 0.5 })).toEqual(whole)
-        expect(pathsOf(pass, { ...PAINT, start: 0.6, end: 0.4 })).toEqual(whole)
+        expect(await pathsOf(pass, { ...PAINT, end: 0.5 })).toEqual(whole)
+        expect(await pathsOf(pass, { ...PAINT, start: 0.6, end: 0.4 })).toEqual(whole)
     })
 })
 
 describe("GeoRegion's fill", () => {
-    it("is one shape measured against the node's box, so a pattern runs on across parts", () => {
-        const node = new GeoRegion({ iso: "FR", frame: "all", detail: 0.3, fill: "#1d3557" } as never)
-        node.attach({
-            assets: new ManifestAssetCatalog({ image: {}, video: {}, audio: {}, font: {} }),
-            context: ContextMap.EMPTY,
-            time: 0,
-        })
+    it("is one shape measured against the node's box, so a pattern runs on across parts", async () => {
+        const node = await withData(new GeoRegion({ iso: "FR", frame: "all", detail: 0.3, fill: "#1d3557" } as never))
         const ctx = new Recorder()
         node.layout({ x: 0, y: 0, width: 200, height: 120 }, ctx)
         ctx.execute(() => node.render(ctx))

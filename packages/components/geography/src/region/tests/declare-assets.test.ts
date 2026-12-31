@@ -13,15 +13,15 @@ function loaders(props: ConstructorParameters<typeof GeoRegion>[0]) {
 
 describe("GeoRegion declares its data files", () => {
     it("one country file per country", () => {
-        expect(loaders({ iso: ["FR", "DE"] }).map((d) => d.key)).toEqual(["geo:v1/countries/FR", "geo:v1/countries/DE"])
+        expect(loaders({ iso: ["FR", "DE"] }).map((d) => d.key)).toEqual(["data:geography/regions/countries/FR", "data:geography/regions/countries/DE"])
     })
 
     it("one subdivision file for several states of a country", () => {
-        expect(loaders({ iso: "us-ca, US-NV" }).map((d) => d.key)).toEqual(["geo:v1/states/US"])
+        expect(loaders({ iso: "us-ca, US-NV" }).map((d) => d.key)).toEqual(["data:geography/regions/states/US|or countries/US"])
     })
 
     it("the subdivision file for a bare country at state level", () => {
-        expect(loaders({ iso: "US", level: "state" }).map((d) => d.key)).toEqual(["geo:v1/states/US"])
+        expect(loaders({ iso: "US", level: "state" }).map((d) => d.key)).toEqual(["data:geography/regions/states/US|or countries/US"])
     })
 
     it("gates the draw, not layout: the box never waits on data", () => {

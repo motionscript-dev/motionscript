@@ -92,6 +92,13 @@ export abstract class StorageAdapter {
         };
     }
 
+    /** A data file's bytes, from where the catalog says it is. */
+    async loadFile(src: string): Promise<ArrayBuffer> {
+        const response = await fetch(this.catalog.getFileMeta?.(src).src ?? src);
+        if (!response.ok) throw new Error(`"${src}": HTTP ${response.status}`);
+        return response.arrayBuffer();
+    }
+
     /** Loads a 3D scene's panorama or model, resolving what frees it; rejects with why not. A backend without 3D keeps the default, which loads nothing. */
     async loadResource3D(_kind: Canvas3DResourceKind, _src: string): Promise<Disposer | void> { }
 

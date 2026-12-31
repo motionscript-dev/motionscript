@@ -525,6 +525,38 @@ describe('motionscript', () => {
         expect(pixelOf(file, 636, 176)[0]).toBeLessThan(60);
     });
 
+    it('gives a kit\'s parts one copy of the code they share, so a curve finds its graph', async (context) => {
+        const dir = path.join(root, 'plots');
+        await run(['init', dir, '--name', 'Plots']);
+        const kit = path.join(dir, 'components', 'plots');
+        writeFiles(kit, {
+            'shared/frame.ts': 'import { createContext } from "@motionscript/sdk/v1";\nimport { SCALE } from "./scale";\nexport const Frame = createContext<{ scale: number } | null>(null);\nexport const frameOf = (scale: number) => ({ scale: scale * SCALE });\n',
+            'shared/scale.ts': 'export const SCALE = 2;\n',
+            'graph/node.tsx': 'import { component2d, provides } from "@motionscript/sdk/v1";\nimport { Frame, frameOf } from "../shared/frame";\n\nexport default component2d({ key: "plotGraph", state: { unit: 50 }, provide: (state) => [provides(Frame, frameOf(state.unit))] });\n',
+            'curve/node.tsx': 'import { component2d, Graphics2D, Types } from "@motionscript/sdk/v1";\nimport { side } from "./parts/side";\n\nexport default component2d({ key: "plotCurve", state: { side: Types.number(0, { private: true, inherit: side }) }, render: (ctx, { side }) => { ctx.draw(new Graphics2D().rect({ width: side, height: side }).fill("#ff0000")); } });\n',
+            'curve/parts/side.ts': 'import { Frame } from "../../shared/frame";\nexport const side = (use: (token: typeof Frame) => { scale: number } | null) => use(Frame)?.scale ?? 0;\n',
+        });
+        const doc = withNodes(dir, 'video.json', [
+            { id: 'graph', type: 'plotGraph', parentId: null, layerOrder: 5, props: { width: 400, height: 400 } },
+            { id: 'curve', type: 'plotCurve', parentId: 'graph', layerOrder: 0, props: { width: 200, height: 200 } },
+        ]);
+        expect(await run(['check', doc, '--cwd', dir])).toMatchObject({ code: 0, json: { ok: true } });
+        expect((await run(['nodes', 'plotCurve', '--cwd', dir])).json).toMatchObject({ origin: 'components/plots/curve' });
+        if (canRender) {
+            const stills = await run(['still', doc, '--at', 'last', '--scale', '0.5', '--cwd', dir, ...SOFTWARE]);
+            const file = (stills.json as { stills: Array<{ file: string }> }).stills[0].file;
+            // 100 a side, drawn at half: red in the middle, the background 30 out.
+            expect(pixelOf(file, 480, 270)[0]).toBeGreaterThan(200);
+            expect(pixelOf(file, 510, 270)[0]).toBeLessThan(100);
+        }
+
+        writeFiles(kit, { 'shared/scale.ts': 'export const SCALE = ;\n', 'curve/parts/side.ts': 'export { axis } from "../../shared/axis";\n' });
+        const issues = issuesOf(await run(['check', doc, '--cwd', dir]));
+        expect(issues.filter((issue) => issue.path.startsWith('components/plots/shared/scale.ts:1'))).toHaveLength(1);
+        expect(issues).toContainEqual(expect.objectContaining({ path: expect.stringMatching(/^components\/plots\/curve\/parts\/side\.ts:1:/), message: expect.stringMatching(/not in the kit's shared code/) }));
+        if (!canRender) context.skip();
+    });
+
     it('draws a picture a component keeps beside its source', async (context) => {
         const dir = path.join(root, 'parts');
         const assets = path.join(dir, 'components', 'badge', 'assets');

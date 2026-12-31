@@ -28,7 +28,7 @@ import {
     type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk"
 
-import { drawGlobe, globeCommands, globeFinish, globeState, hinted, loadGlobe, wrapDegrees, type GlobeValues } from "./scene"
+import { drawGlobe, globeCommands, globeFinish, globeState, globeData, hinted, wrapDegrees, type GlobeData, type GlobeValues } from "./scene"
 
 const { overlay: _overlay, ...paintState } = Paint.state
 const { overlayTo: _overlayTo, ...paintCommands } = Paint.commands
@@ -45,10 +45,10 @@ function sunAt(light: number): { orbit: number; elevation: number } {
 }
 
 /** The globe as a 3D scene seen square-on through a camera with no perspective, so the sphere is the box's inscribed circle. */
-function sceneOf(s: GlobeValues, diameter: number): Scene3D | null {
+function sceneOf(s: GlobeValues, data: GlobeData, diameter: number): Scene3D | null {
     const g3 = new Graphics3D()
     // A px of a stroke or a fill is a px on screen at the middle of the globe.
-    drawGlobe(g3, s, { radius: 1, unit: 2 / diameter, gap: GAP, stage: diameter })
+    drawGlobe(g3, s, data, { radius: 1, unit: 2 / diameter, gap: GAP, stage: diameter })
     if (g3.ops().length === 0) return null
     const scene = new Scene3D().orthographic({ frustumHeight: 2, position: [0, 0, CAMERA_DISTANCE], lookAt: [0, 0, 0] })
     const finish = globeFinish(s)
@@ -75,17 +75,15 @@ function sceneOf(s: GlobeValues, diameter: number): Scene3D | null {
  * degrees (over the sea only), and `highlightFill` the countries in
  * `highlight`. The land is painted once onto the sphere, so a pattern turns
  * with the countries; a fill's pixels and a line's weight are screen pixels at
- * the middle of the globe. It reads every country file of the data, so it
- * draws once they have all landed.
+ * the middle of the globe. It reads every country file, so it draws
+ * once they are all there.
  */
 export const GeoGlobe = component2d({
     key: "geoGlobe",
     state: { ...paintState, ...Flow.state, ...globeState },
     defaults: { fill: "#1f4e79" },
-    load: (loader, state) => {
-        View3D.load(loader, undefined, { indirect: false })
-        loadGlobe(loader, state)
-    },
+    data: globeData,
+    load: (loader) => View3D.load(loader, undefined, { indirect: false }),
     commands: {
         ...paintCommands,
         ...globeCommands,
@@ -116,7 +114,7 @@ export const GeoGlobe = component2d({
         Paint.draw(ctx, state, circle(), {
             fill: [],
             children: () => {
-                const scene = diameter > 0 ? sceneOf(state, diameter) : null
+                const scene = diameter > 0 ? sceneOf(state, ctx.data, diameter) : null
                 if (scene) ctx.inFront(() => ctx.draw(circle().fill(Fills.canvas3D(scene, { maxPixelRatio: 2 }))))
                 ctx.children()
             },

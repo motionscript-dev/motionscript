@@ -10,6 +10,7 @@ import {
     validateProjectDocument,
     type AssetManifest,
     type CommandArgDescriptor,
+    type DataAnswers,
     type DynamicNodeConfig,
     type FrameRange,
     type FrameSampling,
@@ -38,6 +39,8 @@ export interface ServerEngineOptions {
     project?: ProjectModule;
     /** How a node given as TypeScript source compiles and what it may import (see `registerNode`); native esbuild and the SDK by default. */
     dynamicNodes?: Partial<DynamicNodeConfig>;
+    /** Where a kit's hosted data comes from here, by collection (`{ "geography/regions": ... }`); over what the entry exports as `data`. */
+    data?: DataAnswers;
     /** Asked first for an asset's bytes, with its source as the manifest gives it; `null` falls through to `serve`, `assetsDir` and the network. For bytes only the host holds. */
     loadBytes?: (src: string) => Promise<Blob | null>;
     projectRoot?: string;
@@ -442,6 +445,11 @@ export class MotionScriptServerEngine {
         });
     }
 
+    /** Who the hosted data drawn so far is from (`Natural Earth`), for a film to say. */
+    async credits(): Promise<readonly string[]> {
+        return (await this.engine()).engine.data.credits;
+    }
+
     /** The encoder a video export of `codec` (default `'avc'`) would use with this ffmpeg on this GPU, probed once per process: for a host choosing between this engine and another route. */
     async videoEncoder(options: { codec?: 'avc' | 'hevc' | 'av1' | 'vp9'; hardwareAcceleration?: ServerVideoOptions['hardwareAcceleration'] } = {}): Promise<ServerVideoEncoder> {
         this.assertOpen();
@@ -577,6 +585,7 @@ export class MotionScriptServerEngine {
             manifest: this.options.manifest as never,
             ffmpegPath: this.options.ffmpegPath,
             dynamicNodes: this.options.dynamicNodes,
+            data: this.options.data,
             loadBytes: assetLoader({ assetsDir: this.options.assetsDir ?? path.join(projectRoot, 'public'), serve: this.options.serve, loadBytes: this.options.loadBytes }),
         });
         if (this.closed) {

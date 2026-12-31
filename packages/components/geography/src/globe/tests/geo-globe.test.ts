@@ -1,26 +1,18 @@
-import { beforeAll, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import { Canvas2D, ContextMap, Registry, type CommandSpec, type CompositionDocument, type NodeConstructor } from "@motionscript/sdk"
 import { ClipTimeline, ManifestAssetCatalog, NullRenderContext, sampleTree } from "@motionscript/core"
 
 import { clearGeoGeometry, geoOutlines, geoWorldMap, type GeoOutlines } from "../../region/geometry"
-import { countryFileKey, loadGeoFile } from "../../region/loader"
-import { geoRegistry } from "../../region/registry"
-import { selectGeoFeatures } from "../../region/selection"
-import { fixtureSource } from "../../region/tests/fixture-source"
+import { selected } from "../../region/tests/fixtures"
 import { NODES } from "../../nodes"
 import type { GeoGlobe } from "../geo-globe"
 import { globeLineSet, globeParts, globePoint, globeSegments, graticuleLineSet, landMask } from "../lines"
-import { drawGlobe, globeTurn } from "../scene"
+import { globeTurn } from "../scene"
 import { globeMap } from "../surface"
-
-beforeAll(async () => {
-    geoRegistry.use(fixtureSource)
-    for (const code of ["FR", "DE", "CH"]) await loadGeoFile(countryFileKey(code))
-})
 
 function outlines(codes: string[], detail = 0.6) {
     clearGeoGeometry()
-    const selection = selectGeoFeatures(codes, "country", "all")
+    const selection = selected(codes)
     return geoOutlines({ selectionKey: codes.join(), features: selection.features, frame: "all", borders: "outline", detail })
 }
 
@@ -126,50 +118,13 @@ describe("a globe's drawing", () => {
         expect(set.length).toBeCloseTo((2 * Math.PI) / 180, 3)
     })
 
-    it("draws nothing until every country file has landed", () => {
-        const ops: unknown[] = []
-        const g3 = {
-            mesh: (...args: unknown[]) => ops.push(args),
-            line: (...args: unknown[]) => ops.push(args),
-        }
-        const state = {
-            fill: [],
-            land: [],
-            coast: [],
-            borders: "outline",
-            graticule: [],
-            graticuleStep: 30,
-            longitude: 0,
-            latitude: 0,
-            detail: 0.45,
-            highlight: [],
-            highlightFill: [],
-            shading: "flat",
-            farSide: "hidden",
-            start: 0,
-            end: 1,
-        }
-        drawGlobe(g3 as never, state as never, { radius: 1, unit: 0.001, gap: 0.005 })
-        expect(ops).toEqual([])
-    })
-
     it("fills a polygon two regions both carry once", () => {
         clearGeoGeometry()
-        const france = selectGeoFeatures(["FR"], "country", "all").features
+        const france = selected(["FR"]).features
         const once = geoOutlines({ selectionKey: "once", features: france, frame: "all", borders: "outline", detail: 1 })
         const twice = geoOutlines({ selectionKey: "twice", features: [...france, ...france], frame: "all", borders: "outline", detail: 1 })
         expect(twice.polygons.length).toBe(once.polygons.length)
         expect(twice.lines.length).toBe(once.lines.length)
-    })
-})
-
-describe("a selection's key", () => {
-    it("names only the files the selection reads, so an unrelated one landing changes nothing", async () => {
-        const before = selectGeoFeatures(["FR"], "country", "all")
-        await loadGeoFile(countryFileKey("ZZ"))
-        const after = selectGeoFeatures(["FR"], "country", "all")
-        expect(after.files).toBe(before.files)
-        expect(selectGeoFeatures(["FR", "IT"], "country", "all").pending).toBe(true)
     })
 })
 

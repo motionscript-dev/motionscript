@@ -300,6 +300,7 @@ export async function openExportSurface(params: {
     viewport: Size2D;
     fps: number;
     manifest: AssetManifest;
+    data?: Registry["data"];
     transparent?: boolean;
 } & RendererWasmOption): Promise<ExportSurface> {
     const canvas = document.createElement('canvas');
@@ -308,7 +309,7 @@ export async function openExportSurface(params: {
     canvas.style.display = 'none';
     document.body.appendChild(canvas);
     try {
-        const assetCatalog = new ManifestAssetCatalog(params.manifest);
+        const assetCatalog = new ManifestAssetCatalog(params.manifest, params.data);
         const renderer = await loadRenderer(params);
         const storageAdapter = renderer.createStorageAdapter({ catalog: assetCatalog, viewport: params.viewport, fps: params.fps });
         const renderContext = renderer.createRenderContext(storageAdapter);
@@ -369,7 +370,7 @@ export async function exportVideo(params: ExportParams): Promise<Uint8Array | vo
     const { output, oversample, renderScale } = exportGeometry(viewport, scale, supersample);
     const surface = await openExportSurface({
         canvasSize: { width: output.width * oversample, height: output.height * oversample },
-        viewport, fps, manifest, transparent, ...wasmOf(params),
+        viewport, fps, manifest, data: registry.data, transparent, ...wasmOf(params),
     });
 
     let bytes: Uint8Array | undefined;

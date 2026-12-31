@@ -53,7 +53,7 @@ export class Session {
         this.viewport = this._project.viewport!;
         this.fps = this._project.fps!;
 
-        this._catalog = new ManifestAssetCatalog(engine.manifest);
+        this._catalog = new ManifestAssetCatalog(engine.manifest, engine.data);
         /**
          * The controller, its clip store and every node's `assets` hold this object, so a new one would reach only the
          * storage adapter.

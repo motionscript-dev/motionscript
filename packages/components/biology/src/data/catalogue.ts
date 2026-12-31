@@ -137,7 +137,7 @@ export const COMPOUNDS: readonly CatalogueCompound[] = [
 
 function byName(list: readonly { readonly id: string; readonly names: readonly string[] }[]): (name: string) => string {
     const ids = new Map(list.flatMap(({ id, names }) => names.map((name) => [name, id] as const)))
-    return (name) => ids.get(name.trim().toLowerCase()) ?? name.trim().toUpperCase()
+    return (name) => ids.get(name.trim().toLowerCase()) ?? name.trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, "-")
 }
 
 /** `hemoglobin` or `2dn2` as the code its file is named by. */

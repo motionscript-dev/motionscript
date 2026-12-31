@@ -5,8 +5,6 @@ import fs from 'node:fs';
 import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/server';
 import { componentIssues, type ScannedComponent } from '../components.js';
 import type { Context } from '../context.js';
-import { findBioFile } from '../bio-data.js';
-import { geoDataDirs } from '../geo-data.js';
 import { layoutIssues, sampleLayout, type LayoutSample } from '../layout-lint.js';
 import { motionIssues } from '../motion.js';
 import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
@@ -46,8 +44,6 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
         issues.push(...commandWarnings(clips));
         issues.push(...assetIssues(clips, opened.assets));
         issues.push(...await fontIssues(clips, opened.assets, engine));
-        issues.push(...geoIssues(clips, session.project.publicDir));
-        issues.push(...(await bioIssues(clips, session.project.publicDir)));
         issues.push(...pathIssues(clips));
         issues.push(...await alignmentIssues(clips, engine));
         // A theme with a noRawColors rule reports literals itself, naming the colour each one matches.
@@ -92,10 +88,11 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
 export async function check(ctx: Context): Promise<Outcome> {
     return withEngine(ctx, async (session) => {
         const result = await checkDocument(session, { layout: !ctx.inv.flags['no-layout'], motion: Boolean(ctx.inv.flags.motion) });
+        const credits = await session.engine.credits?.() ?? [];
         const name = session.project.documentPath ? path.relative(ctx.inv.cwd, session.project.documentPath) || session.project.documentPath : 'the project entry';
         return {
-            json: { document: session.project.documentPath, ...result },
-            text: formatCheck(name, result),
+            json: { document: session.project.documentPath, ...result, ...(credits.length > 0 && { credits }) },
+            text: [formatCheck(name, result), ...(credits.length > 0 ? [`Data from: ${credits.join(', ')}. Name them where the video is published.`] : [])].join('\n'),
             exitCode: result.ok ? 0 : 1,
         };
     });
@@ -436,34 +433,6 @@ function themeAssetIssues(theme: Theme, base: Theme | undefined, publicDir: stri
             fix: `Copy ${f.src} from beside the theme file to public/${where}.`,
         }];
     });
-}
-
-function geoIssues(clips: Clip[], publicDir: string): CheckIssue[] {
-    if (geoDataDirs(publicDir).length > 0) return [];
-    for (const clip of clips) {
-        const i = clip.nodes.findIndex((node) => typeof node.type === 'string' && /^geo[A-Z]/.test(node.type));
-        if (i < 0) continue;
-        return [{ severity: 'warning', path: prefixed(clip, `nodes[${i}]`), message: `No map data was found, so every ${clip.nodes[i].type} draws nothing.`, fix: 'Reinstall @motionscript/cli (its @motionscript/geography ships the outlines), or put the data files in public/geo/v1/.' }];
-    }
-    return [];
-}
-
-/** Each molecule a node asks for that neither the project nor the biology package has: it would draw nothing. */
-async function bioIssues(clips: Clip[], publicDir: string): Promise<CheckIssue[]> {
-    const { structureKey, compoundKey } = await import('@motionscript/biology/kit');
-    const issues: CheckIssue[] = [];
-    for (const clip of clips) for (const [i, node] of clip.nodes.entries()) {
-        const [prop, keyOf] = node.type === 'macroMolecule' ? ['structure', structureKey] as const : node.type === 'smallMolecule' ? ['molecule', compoundKey] as const : [null, null];
-        const name = prop === null ? undefined : node.props?.[prop];
-        if (keyOf === null || typeof name !== 'string' || (await findBioFile(publicDir, keyOf(name))) !== null) continue;
-        issues.push({
-            severity: 'warning',
-            path: prefixed(clip, `nodes[${i}].props.${prop}`),
-            message: `No molecule "${name}" was found, so this ${node.type} draws nothing.`,
-            fix: `Use one the biology kit ships, or put its file in public/bio/ (${name}.cif, .pdb or .sdf; the Protein Data Bank has them at rcsb.org).`,
-        });
-    }
-    return issues;
 }
 
 async function fontIssues(clips: Clip[], assets: ScannedAssets, engine: MotionScriptServerEngine): Promise<CheckIssue[]> {

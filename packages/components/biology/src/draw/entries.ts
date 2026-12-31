@@ -28,7 +28,12 @@ export function lerpSubject(from: Subject, to: Subject, t: number): Subject {
     return t >= 1 ? { source: to.source, like } : { source: to.source, like, blend: { from: from.source, t } }
 }
 
-/** Every molecule a subject needs loaded. */
+/** Every molecule a subject is drawn from. */
 export function subjectSources(subject: Subject): string[] {
     return [...new Set([subject.source, subject.blend?.from ?? "", subject.like ?? ""])].filter((id) => id.trim() !== "")
+}
+
+/** What each of `subjectSources` came as, by the name it goes by. */
+export function subjectHeld<T>(subject: Subject, loaded: readonly T[]): ReadonlyMap<string, T> {
+    return new Map(subjectSources(subject).map((id, i) => [id, loaded[i] as T]))
 }

@@ -1,4 +1,5 @@
 import { parseInvocation } from './args.js';
+import { add } from './commands/add.js';
 import { camera } from './commands/camera.js';
 import { check } from './commands/check.js';
 import { compare } from './commands/compare.js';
@@ -8,6 +9,7 @@ import { filmstrip } from './commands/filmstrip.js';
 import { fonts } from './commands/fonts.js';
 import { importCommand } from './commands/import.js';
 import { init } from './commands/init.js';
+import { kit } from './commands/kit.js';
 import { kits } from './commands/kits.js';
 import { mcp } from './commands/mcp.js';
 import { nodes } from './commands/nodes.js';
@@ -18,13 +20,14 @@ import { review } from './commands/review.js';
 import { still } from './commands/still.js';
 import { themes } from './commands/themes.js';
 import { form } from './commands/form.js';
+import { update } from './commands/update.js';
 import { wrap } from './commands/wrap.js';
 import type { Context } from './context.js';
 import { HELP, helpOf } from './help.js';
 import { errorJson, errorText, processIo, type Io, type Outcome } from './output.js';
 import { cliVersion } from './paths.js';
 
-const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, kits, check, still, filmstrip, render, review, camera, compare, form, wrap, themes, fonts, editors, open, pull, import: importCommand };
+const COMMANDS: Record<string, (ctx: Context) => Promise<Outcome>> = { init, doctor, nodes, kits, kit, add, update, check, still, filmstrip, render, review, camera, compare, form, wrap, themes, fonts, editors, open, pull, import: importCommand };
 
 
 export async function main(argv: readonly string[], io: Io = processIo, env: NodeJS.ProcessEnv = process.env): Promise<number> {

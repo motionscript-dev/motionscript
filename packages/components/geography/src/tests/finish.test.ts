@@ -1,11 +1,9 @@
-import { beforeAll, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import { ContextMap, type Graphics2D, type GraphicsOp, type RenderContext2D } from "@motionscript/sdk"
 import { CanvasRenderContext2D, ManifestAssetCatalog } from "@motionscript/core"
 
 import { GeoRegion } from "../region"
-import { countryFileKey, loadGeoFile } from "../region/loader"
-import { geoRegistry } from "../region/registry"
-import { fixtureSource } from "../region/tests/fixture-source"
+import { withData } from "../region/tests/fixtures"
 import { GeoGlobe } from "../globe"
 import { globeSurface } from "../globe/scene"
 
@@ -52,20 +50,15 @@ class Recorder extends CanvasRenderContext2D {
 }
 
 describe("a region's finish", () => {
-    beforeAll(async () => {
-        geoRegistry.use(fixtureSource)
-        await loadGeoFile(countryFileKey("FR"))
-    })
-
-    it("is what its fill is drawn in", () => {
-        const fills = (props: Record<string, unknown>) => {
-            const node = attach(new GeoRegion({ iso: "FR", detail: 0.3, fill: "#1d3557", ...props } as never))
+    it("is what its fill is drawn in", async () => {
+        const fills = async (props: Record<string, unknown>) => {
+            const node = await withData(new GeoRegion({ iso: "FR", detail: 0.3, fill: "#1d3557", ...props } as never))
             const ctx = new Recorder()
             node.layout({ x: 0, y: 0, width: 200, height: 200 }, ctx)
             ctx.execute(() => node.render(ctx))
             return JSON.stringify(ctx.draws.flat().filter((op) => op.kind === "fill"))
         }
-        expect(fills({ finish })).toContain("fn finish(")
-        expect(fills({})).not.toContain("fn finish(")
+        expect(await fills({ finish })).toContain("fn finish(")
+        expect(await fills({})).not.toContain("fn finish(")
     })
 })

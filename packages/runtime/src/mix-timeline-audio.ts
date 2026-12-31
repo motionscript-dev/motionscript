@@ -58,7 +58,7 @@ export async function mixTimelineAudio(
 
     // The renderer only for its text shaper; nothing is drawn.
     const { renderer } = params;
-    const catalog = new ManifestAssetCatalog(manifest);
+    const catalog = new ManifestAssetCatalog(manifest, registry.data);
     const storage = renderer.createStorageAdapter({ catalog, viewport, fps });
     const measurer = renderer.createMeasureContext(storage);
 

@@ -1,7 +1,9 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { NODE_ENTRY } from '@motionscript/server';
 import { KIT_KEYS, type KitKey } from './kit-keys.js';
+import type { Files, SourcePart } from './kit-source.js';
 import { CliError } from './output.js';
 import { cliVersion, motionscriptHome } from './paths.js';
 
@@ -11,6 +13,8 @@ import { cliVersion, motionscriptHome } from './paths.js';
 // the keys and the search are the Studio's `packages/kits`, repeated here since the two are released apart.
 
 const FORMAT = 1;
+/** Of an item that uses its kit's shared code, and of that code. */
+const ITEM_FORMAT = 2;
 const INDEX_PATH = 'v1/index.json';
 const HOSTED = 'https://files.motionscript.dev/kits';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -31,6 +35,8 @@ export interface KitPart {
     notFor: string[];
     look: string[];
     needs: string[];
+    /** It imports its kit's shared code, whose version is the kit's. */
+    shared?: true;
     commands?: string[];
     camera?: Record<string, unknown>;
     version: string;
@@ -43,8 +49,10 @@ export interface KitPart {
 
 export interface KitIndex {
     format: number;
-    kits: Array<{ id: string; name: string; line: string; notes: string; items: string[] }>;
+    kits: Array<{ id: string; name: string; line: string; notes: string; items: string[]; shared?: { version: string; sha256: string } }>;
     items: KitPart[];
+    /** Kits of other people that were found to do harm: an address, or the start of one, and why. */
+    blocked?: Array<{ from: string; why: string }>;
 }
 
 export interface KitComponent {
@@ -52,6 +60,8 @@ export interface KitComponent {
     source: string;
     files: Record<string, string>;
     config: Record<string, unknown> | null;
+    /** Its own media by path in its folder, each stored as an asset's bytes are. */
+    assets?: Record<string, { path: string; sha256: string }>;
 }
 
 export interface KitFile {
@@ -65,7 +75,10 @@ export interface KitFile {
 
 export interface KitLibrary {
     index: KitIndex;
-    component(part: KitPart): Promise<KitComponent>;
+    /** A part as its author keeps it, whatever its kind. */
+    source(part: KitPart): Promise<SourcePart>;
+    /** The code a kit's parts share, or `null` for a kit that has none. */
+    shared(kit: string): Promise<Files | null>;
     file(part: KitPart): Promise<KitFile & { bytes: Buffer }>;
     /** Its picture, as a file on this machine, or `null` when it cannot be had. */
     picture(part: KitPart): Promise<string | null>;
@@ -177,19 +190,41 @@ export async function openKitLibrary(env: NodeJS.ProcessEnv, warn: (text: string
     };
 
     const index = await loadIndex();
+    const tooNew = (what: string) => new CliError(`${what} needs a newer motionscript command.`, 'Update @motionscript/cli.', 'KITS_NEED_UPDATE');
     const payload = async <T>(part: KitPart): Promise<T> => {
         const bytes = await held(`v1/items/${part.id}/${part.version}.json`, part.sha256);
         const item = JSON.parse(bytes.toString('utf8')) as { format: number; id: string; kind: string; payload: T };
-        if (item.format > FORMAT) throw new CliError(`${part.id} needs a newer motionscript command.`, 'Update @motionscript/cli.', 'KITS_NEED_UPDATE');
+        if (item.format > ITEM_FORMAT) throw tooNew(part.id);
         if (item.id !== part.id || item.kind !== part.kind) throw untrusted(`${part.id} holds another item.`);
         return item.payload;
     };
+    const file = async (part: KitPart) => {
+        const found = await payload<KitFile>(part);
+        return { ...found, bytes: await held(found.path, found.sha256) };
+    };
     return {
         index,
-        component: (part) => payload<KitComponent>(part),
-        file: async (part) => {
-            const file = await payload<KitFile>(part);
-            return { ...file, bytes: await held(file.path, file.sha256) };
+        file,
+        source: async (part) => {
+            const { id, key, name, line, version, needs, camera, sha256: _, ...rest } = part;
+            const common = { id, key, name, line, version, needs, kind: part.kind as SourcePart['kind'], shared: rest.shared === true, ...(camera && { camera }) };
+            if (part.kind === 'asset') {
+                const { fileName, credit, bytes } = await file(part);
+                return { ...common, files: { [fileName]: bytes }, credit };
+            }
+            if (part.kind !== 'component') return { ...common, files: {}, payload: await payload<Record<string, unknown>>(part) };
+            const { source, files, config, assets = {} } = await payload<KitComponent>(part);
+            const media = await Promise.all(Object.entries(assets).map(async ([at, { path: from, sha256: hash }]) => [at, await held(from, hash)] as const));
+            const code = Object.entries({ ...files, [NODE_ENTRY]: source }).map(([at, text]) => [at, Buffer.from(text)] as const);
+            return { ...common, files: Object.fromEntries([...code, ...media]), ...(config && { config }) };
+        },
+        shared: async (kit) => {
+            const shared = index.kits.find((each) => each.id === kit)?.shared;
+            if (!shared) return null;
+            const found = JSON.parse((await held(`v1/shared/${kit}/${shared.version}.json`, shared.sha256)).toString('utf8')) as { format: number; kit: string; files: Record<string, string> };
+            if (found.format > ITEM_FORMAT) throw tooNew(kit);
+            if (found.kit !== kit) throw untrusted(`${kit} holds another kit's code.`);
+            return Object.fromEntries(Object.entries(found.files).map(([at, text]) => [at, Buffer.from(text)]));
         },
         picture: async (part) => {
             if (!part.still) return null;
@@ -203,9 +238,6 @@ export async function openKitLibrary(env: NodeJS.ProcessEnv, warn: (text: string
         workDir: (part) => path.join(root, 'work', part.id, part.version),
     };
 }
-
-/** The kinds a folder has a place for; the others live on the app's shelves. */
-export const FOLDER_KINDS: ReadonlySet<string> = new Set(['component', 'asset']);
 
 /** Whether this engine ("2.1.0", a prerelease counting as its release) draws what needs `needed`. */
 export function engineDraws(needed: string, engine = cliVersion()): boolean {

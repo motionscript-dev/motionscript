@@ -28,6 +28,7 @@ import {
 } from "@motionscript/sdk"
 import { snapValue } from "@motionscript/sdk/component"
 
+import type { DecodedGeoFile } from "./format"
 import { geoChoice as choice, geoChunkPath as pathOp, geoChunks as chunk, type GeoChunk } from "./drawing"
 import {
     geoGeometry,
@@ -37,8 +38,6 @@ import {
     type GeoProjectionKind,
     type GeoProjectionValue,
 } from "./geometry"
-import { geoLoader } from "./loader"
-import { geoRegistry } from "./registry"
 import { geoFilesFor, normalizeIso, selectGeoFeatures, type GeoFrame, type GeoLevel } from "./selection"
 
 interface Drawn {
@@ -87,22 +86,20 @@ function land(shape: Drawn, size: Size2D): Graphics2D {
 }
 
 /** The selection's outlines cut into paths at `size`, or `null` while there is nothing to draw. */
-function drawnOf(state: Selected, size: Size2D): Drawn | null {
+function drawnOf(state: Selected, files: readonly DecodedGeoFile[], size: Size2D): Drawn | null {
     const own = keptBy(state)
     const codes = state.iso
     const { level, frame } = state
-    const selection = selectGeoFeatures(codes, level, frame)
+    const selection = selectGeoFeatures(files, codes, level, frame)
     for (const code of selection.unknown) {
         if (own.warned.has(code)) continue
         own.warned.add(code)
         console.warn(`[GeoRegion] no region with code ${code}`)
     }
-    // Drawn once every file it needs has landed, and keyed on those files alone:
-    // the world's 252 landing one by one would otherwise refit it 252 times.
-    if (selection.pending || selection.features.length === 0) return null
+    if (selection.features.length === 0) return null
 
     const geometry = geoGeometry({
-        selectionKey: `${geoRegistry.generation}:${selection.files}:${level}:${frame}:${codes.join(",")}`,
+        selectionKey: `${selection.files}:${level}:${frame}:${codes.join(",")}`,
         features: selection.features,
         frame,
         projection: state.projection,
@@ -131,9 +128,8 @@ function drawnOf(state: Selected, size: Size2D): Drawn | null {
  *
  *   <GeoRegion iso={["FR", "DE"]} detail={0.4} stroke={{ weight: 2, fill: "white" }} />
  *
- * Geometry comes from whatever `geoRegistry` has been given — a URL, a loader,
- * or shapes defined by hand — and loads as a declared asset, so a frame never
- * draws half a country. Fill and stroke are separate geometry: the fill is each
+ * The outlines are the `geography/regions` collection, there before the frame
+ * is drawn, so a frame never holds half a country. Fill and stroke are separate geometry: the fill is each
  * region's polygons, the stroke is every border once, which is why a border two
  * selected regions share is not drawn twice and why `stroke.align` does not
  * apply. The fill is one shape measured against the node's box, so a grid or a
@@ -160,10 +156,7 @@ export const GeoRegion = component2d({
         ...Paint.commands,
         projectTo: { args: ["projection"] },
     },
-    // The data gates the draw, not layout: the box never waits on it.
-    load: (loader, state) => {
-        for (const file of geoFilesFor(state.iso, state.level)) loader.task(`geo:${file}`, geoLoader(file))
-    },
+    data: (state) => ({ files: geoFilesFor(state.iso, state.level) }),
     measure: (measurer, state, children) => Flow.measure(measurer, state, children, Paint.inset(state)),
     layout: (box, state, children) => Flow.layout(box, state, children, Paint.inset(state)),
     render: (ctx, state) => {
@@ -171,7 +164,7 @@ export const GeoRegion = component2d({
         const { start, end } = state
         const fill = state.fill as FillResolved[]
         const shadow = state.shadow as ShadowResolved[]
-        const drawn = () => drawnOf(state, size)
+        const drawn = () => drawnOf(state, ctx.data.files, size)
 
         ctx.inFront(() => {
             const shape = drawn()

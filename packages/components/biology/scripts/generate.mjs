@@ -5,7 +5,7 @@
  *   node scripts/generate.mjs --only 1ABC,2XYZ --compounds VIT --out ../upload
  *
  * The first writes the package's own data, everything `src/data/catalogue.ts` lists. The second converts any entries
- * into a folder to put behind `bioUrlSource`. Reading and writing the files is the package's own code, so build it first.
+ * into a folder to put on a server of your own. Reading and writing the files is the package's own code, so build it first.
  *
  * The Protein Data Bank corrects its files in place, so a download can stop matching `sources.lock.json`. That is
  * refused, and `--update-lock` takes the new one.
@@ -63,7 +63,8 @@ const compoundFile = (id) => [`${id}.ligand.cif`, `https://files.rcsb.org/ligand
 await sources.fetch([...structures.map(({ id }) => structureFile(id)), ...compounds.map(({ id }) => compoundFile(id))])
 
 const made = new Map()
-const index = { format: BIO_DATA_FORMAT, structures: [], compounds: [] }
+const index = { structures: [], compounds: [] }
+const aliases = (entry) => (entry.names.length > 1 ? { aliases: entry.names.slice(1) } : {})
 
 for (const entry of structures) {
   const text = gunzipSync(sources.read(...structureFile(entry.id))).toString("utf8")
@@ -75,7 +76,7 @@ for (const entry of structures) {
   else if (copies < ROUND) structure = placed(structure, layFlat(placedPositions(structure)))
   made.set(entry.id, structure)
   write(`structures/${entry.id}`, encodeStructure(structure))
-  index.structures.push({ id: entry.id, name: entry.names[0] ?? entry.id, title: structure.title, radius: reach(placedPositions(structure)), copies: structure.copies.length / 12 })
+  index.structures.push({ id: entry.id, name: entry.names[0] ?? entry.id, ...aliases(entry), title: structure.title, radius: reach(placedPositions(structure)), copies: structure.copies.length / 12 })
   console.log(`${entry.id}  ${structure.detail.padEnd(5)}  ${String(structure.elements.length).padStart(6)} atoms × ${structure.copies.length / 12}  ${structure.chains.length} chains  ${structure.title.slice(0, 70)}`)
 }
 
@@ -88,10 +89,10 @@ for (const entry of compounds) {
   for (let i = 0; i < positions.length; i += 3) placePoint(flat, 0, compound.positions, i, positions, i)
   compound = { ...compound, positions }
   write(`compounds/${entry.id}`, encodeCompound(compound))
-  index.compounds.push({ id: entry.id, name: entry.names[0] ?? compound.name.toLowerCase(), formula: compound.formula, radius: reach(positions) })
+  index.compounds.push({ id: entry.id, name: entry.names[0] ?? compound.name.toLowerCase(), ...aliases(entry), formula: compound.formula, radius: reach(positions) })
   console.log(`${entry.id.padEnd(4)}  ${compound.formula.padEnd(18)} ${(entry.names[0] ?? "").padEnd(24)} ${compound.name.slice(0, 70)}`)
 }
 
-write("index", index)
+for (const kind of ["structures", "compounds"]) write(`${kind}/index`, index[kind])
 sources.save()
 console.log(`${index.structures.length} structures and ${index.compounds.length} compounds in ${outDir}`)

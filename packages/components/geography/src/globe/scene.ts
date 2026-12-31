@@ -13,7 +13,7 @@ import {
     type Graphics3D,
     type FillResolved,
     type FinishResolved,
-    type Loader,
+    type DataValues,
     type Material3D,
     type Quaternion,
     type StrokeResolved,
@@ -28,8 +28,8 @@ import { snapValue } from "@motionscript/sdk/component"
 
 import { geoChoice } from "../region/drawing"
 import { geoOutlines, geoWorldMap, type GeoBorders, type GeoOutlines } from "../region/geometry"
-import { geoLoader } from "../region/loader"
-import { geoRegistry } from "../region/registry"
+import { Regions } from "../region/data"
+import type { DecodedGeoFile } from "../region/format"
 import { geoFilesFor, normalizeIso, selectGeoFeatures } from "../region/selection"
 import { globeInk, globeLineSet, globeParts, globeSegments, graticuleLineSet, landMask, type GlobeLineSet } from "./lines"
 import { globeMap } from "./surface"
@@ -80,10 +80,10 @@ export type GlobeValues = Values<typeof globeState> & {
     readonly end: number
 }
 
-/** Every country file the globe reads, and those `highlight` adds: the data gates the draw, never the box. */
-export function loadGlobe(loader: Loader, s: { readonly highlight: readonly string[] }): void {
-    for (const file of geoFilesFor([...GEO_WORLD, ...s.highlight], "country")) loader.task(`geo:${file}`, geoLoader(file))
-}
+const whole = GEO_WORLD.map((code) => Regions.item(`countries/${code}`, { optional: true }))
+/** Every country, and what `highlight` picks out of them or adds. */
+export const globeData = (s: { readonly highlight: readonly string[] }) => ({ world: whole, highlight: geoFilesFor(s.highlight, "country") })
+export type GlobeData = DataValues<ReturnType<typeof globeData>>
 
 /** How one globe sits in its scene. */
 export interface GlobeView {
@@ -111,17 +111,17 @@ function keptBy(state: object): Kept {
     return entry
 }
 
-/** A selection simplified, once every file it needs has landed. */
-function outlinesOf(codes: readonly string[], borders: GeoBorders, detail: number, own: Kept): GeoOutlines | null {
-    const selection = selectGeoFeatures(codes, "country", "all")
+/** A selection simplified. */
+function outlinesOf(files: readonly (DecodedGeoFile | null)[], codes: readonly string[], borders: GeoBorders, detail: number, own: Kept): GeoOutlines | null {
+    const selection = selectGeoFeatures(files, codes, "country", "all")
     for (const code of selection.unknown) {
         if (own.warned.has(code)) continue
         own.warned.add(code)
         console.warn(`[GeoGlobe] no region with code ${code}`)
     }
-    if (selection.pending || selection.features.length === 0) return null
+    if (selection.features.length === 0) return null
     return geoOutlines({
-        selectionKey: `${geoRegistry.generation}:${selection.files}:${codes.join(",")}`,
+        selectionKey: `${selection.files}:${codes.join(",")}`,
         features: selection.features,
         frame: "all",
         borders,
@@ -247,11 +247,11 @@ export function globeSurface(s: GlobeValues, view: GlobeView, map: SurfaceTextur
 }
 
 /** The globe drawn into `g3` in its own space, or nothing while its data loads. */
-export function drawGlobe(g3: Graphics3D, s: GlobeValues, view: GlobeView): void {
+export function drawGlobe(g3: Graphics3D, s: GlobeValues, data: GlobeData, view: GlobeView): void {
     const own = keptBy(s)
-    const land = outlinesOf(GEO_WORLD, s.borders, s.detail, own)
+    const land = outlinesOf(data.world, GEO_WORLD, s.borders, s.detail, own)
     if (!land) return
-    const highlight = s.highlight.length > 0 ? outlinesOf(s.highlight, "outline", s.detail, own) : null
+    const highlight = s.highlight.length > 0 ? outlinesOf(data.highlight, s.highlight, "outline", s.detail, own) : null
     const turn = globeTurn(s.longitude, s.latitude)
     const glass = s.farSide === "shown"
     const solid = covers(s.fill)
