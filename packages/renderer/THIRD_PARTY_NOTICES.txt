@@ -1581,3 +1581,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+Basis Universal transcoder, as npm: three 0.187.0 carries it (Apache-2.0)
+==============================================================================
+
+https://github.com/BinomialLLC/basis_universal
+
+Licensed under the Apache License, Version 2.0, reproduced above.
+Copyright Binomial LLC.

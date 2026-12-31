@@ -49,7 +49,7 @@ License reproduced at the end of this file, but for the last, under the BSD
 Rust crates under MIT, Apache-2.0, Zlib and Unicode-3.0 terms (wgpu, naga,
 harfrust, read-fonts, kurbo, wasm-bindgen and others); their notices are in
 packages/renderer/THIRD_PARTY_NOTICES.txt, with those of the npm packages its
-JavaScript bundles (meshoptimizer, MIT; draco3d, Apache-2.0).
+JavaScript bundles (meshoptimizer, MIT; draco3d and the Basis Universal transcoder, Apache-2.0).
 
 MP3 export loads @mediabunny/mp3-encoder (MPL-2.0), a WebAssembly build of
 the LAME MP3 encoder (LGPL, https://lame.sourceforge.io), on first use.

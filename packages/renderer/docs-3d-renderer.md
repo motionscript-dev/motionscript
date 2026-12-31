@@ -714,6 +714,7 @@ that doesn't load is logged, and reported as missing where it would be drawn.
 | glTF 2.0 into descriptors (`.glb`, `.gltf`; sparse, quantized, strips, copies) | `web/src/r3d/gltf.ts` |
 | Posing it: clips by explicit time, blending, joints, morph weights | `web/src/r3d/model.ts` |
 | meshoptimizer and Draco, each a chunk loaded the first time a file needs it | `web/src/r3d/decoders.ts`, `draco.ts` |
+| KTX2 pictures (Basis Universal), any image and not only a model's: told by their first bytes, unpacked to RGBA. Its loader is made a module by `web/basis.ts` | `web/src/r3d/ktx2.ts`, `decodeRaster` in `web/src/engine/images.ts` |
 | The sun in a panorama, and the panorama without it | `web/src/r3d/sun.ts` |
 | Every environment's map and its nine colours | `crates/render3d/src/renderer/environment.rs`, `environment.wgsl` |
 | Skins and morphs: a compute pass into the draw's own vertices | `crates/render3d/src/renderer/deform.rs`, `deform.wgsl` |

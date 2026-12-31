@@ -64,6 +64,7 @@
     "draco3d": "1.5.9",
     "eslint": "catalog:",
     "meshoptimizer": "1.3.0",
+    "three": "0.187.0",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
     "vite": "catalog:",
