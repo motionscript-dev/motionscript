@@ -8,6 +8,7 @@ import { grayOf } from "./r3d/mask-picture";
 import { texelBytes, TextureTable } from "./r3d/textures";
 import { encodeLook3D, Pipelines3D, type ReadLook3D } from "./r3d/looks";
 import { type ProgramHost, ProgramTable, shaderLacks } from "./r3d/programs";
+import { SharedFaces } from "./r3d/shared-faces";
 import { stepIssue } from "./r3d/solid-store";
 import init, { Renderer } from "../pkg/ms_renderer.js";
 import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
@@ -773,6 +774,7 @@ export class WgpuBackend {
     /** Per 3D scene asset, the GPU programs its renderer keeps, and what its shaders got wrong. */
     private programs3d = new Map<number, ProgramTable>();
     readonly issues3d = new Map<number, readonly RenderIssue[]>();
+    private faces3d = new Map<number, SharedFaces>();
     /** Per 3D scene asset, the geometry its renderer keeps. */
     private geometries3d = new Map<number, GeometryTable>();
 
@@ -833,6 +835,7 @@ export class WgpuBackend {
         this.geometries3d.delete(id);
         this.programs3d.delete(id);
         this.issues3d.delete(id);
+        this.faces3d.delete(id);
         this.panoramas3d.delete(id);
         this.scene3dSigs.delete(id);
     }
@@ -970,7 +973,7 @@ export class WgpuBackend {
         // Ids restart with every frame's doc: what an earlier frame's scene got wrong is not this one's.
         for (const id of this.issues3d.keys()) {
             const img = doc.images[id];
-            if (!img?.scene3d || img.dropped) this.issues3d.delete(id);
+            if (!img?.scene3d || img.dropped) { this.issues3d.delete(id); this.faces3d.delete(id); }
         }
         // Images first: a GPU copy per new asset or video frame version.
         for (const img of doc.images) {
@@ -1003,6 +1006,9 @@ export class WgpuBackend {
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
                 const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: pw / img.width, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }));
+                let faces = this.faces3d.get(img.id);
+                if (!faces) this.faces3d.set(img.id, (faces = new SharedFaces()));
+                report.issues.push(...faces.find(img.scene3d!, (s) => solids?.mesh(s, "", []) ?? null, solids?.playing()));
                 this.issues3d.set(img.id, report.issues);
                 this.drawn3d.set(img.id, report.drawn);
                 // A scene handed over again unchanged (every frame, when the
@@ -1081,7 +1087,15 @@ export class WgpuBackend {
      */
     prepare(): Promise<void> | null {
         this.clusters3d.begin(this.exact);
-        const whole = this.r.prepare();
+        let whole = this.r.prepare();
+        if (!whole) {
+            const wanted = this.r.wanted_images();
+            for (const id of wanted) {
+                const img = this.doc!.images[id];
+                if (img && !img.dropped) this.r.upload_image(img.id, this.colorCorrect(img), img.mipmaps);
+            }
+            if (wanted.length > 0) whole = this.r.prepare();
+        }
         const clusters = this.clusters3d.end();
         this.pipelines3d.compile();
         const compiling = [...this.drawnWith].filter((p) => p.state === "compiling");

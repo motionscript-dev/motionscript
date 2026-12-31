@@ -177,8 +177,8 @@ describe("readGltf", () => {
 
     it("refuses what it can't draw rather than drawing it wrong", async () => {
         const g = new Glb();
-        g.json.extensionsRequired = ["KHR_texture_basisu"];
-        await expect(read(g)).rejects.toThrow("KHR_texture_basisu");
+        g.json.extensionsRequired = ["KHR_materials_specular"];
+        await expect(read(g)).rejects.toThrow("KHR_materials_specular");
         const old = new Glb();
         old.json.asset.version = "1.0";
         await expect(read(old)).rejects.toThrow("version 1.0");

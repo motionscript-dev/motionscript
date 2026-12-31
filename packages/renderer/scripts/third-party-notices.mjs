@@ -59,6 +59,10 @@ const npm = ["draco3d", "meshoptimizer"].map((name) => {
     return `${"=".repeat(78)}\nnpm: ${name} ${version} (${license})\n${"=".repeat(78)}\n\n${repository.url.replace(/^git\+/, "")}\n\n${words}\n`;
 });
 
+/** One file of three.js's package, which is not under its licence. */
+const three = JSON.parse(readFileSync(join(root, "node_modules/three/package.json"), "utf8")).version;
+npm.push(`${"=".repeat(78)}\nBasis Universal transcoder, as npm: three ${three} carries it (Apache-2.0)\n${"=".repeat(78)}\n\nhttps://github.com/BinomialLLC/basis_universal\n\nLicensed under the Apache License, Version 2.0, reproduced above.\nCopyright Binomial LLC.\n`);
+
 const text = (header + body + npm.join("\n"))
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+$/gm, "")

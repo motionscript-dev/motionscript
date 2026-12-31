@@ -10,6 +10,8 @@ mod coverage_test;
 mod layout_parity_test;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod accum;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod bc7;
 #[cfg_attr(not(any(target_arch = "wasm32", feature = "native")), allow(dead_code))]
 mod checked;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
@@ -383,6 +385,12 @@ mod api {
         /// prepared again once `lacking3d` is 0.
         pub fn prepare(&mut self) -> bool {
             self.core.prepare(true)
+        }
+
+        /// The images `prepare` lacked: let go of once 3D had its maps of them, and now read by something else. `upload_image` them
+        /// and prepare again.
+        pub fn wanted_images(&mut self) -> Vec<u32> {
+            self.core.gpu.wanted_images()
         }
 
         /// Shows the scene last prepared on the canvas.

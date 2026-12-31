@@ -1,3 +1,4 @@
+import type { Mask3D } from "../masks";
 import type { Vector3Input } from "../vector3";
 import { pathField } from "./outline";
 import { flatPoint, vectorField } from "./shapes";
@@ -55,6 +56,12 @@ interface Soft {
     soft?: number;
 }
 
+interface Masked {
+    /** Where on the surface as the forms before it leave it, with the masks a material's layers have: `Mask.edges({ width: 0.03 })`, `Mask.creases()`, `Mask.top()`, `Mask.bottom()`, `Mask.noise({ scale: 5 })`. With a list or a place too, all of them have to say so. `rotation` turns which way is up for `top`. */
+    mask?: Mask3D | readonly Mask3D[] | null;
+}
+interface Anywhere { radius?: undefined; points?: undefined }
+
 /** A form that flows into what is there. */
 export type SculptForm = SculptFormOptions & (
     | { op: "sphere"; /** A number, or three for an egg. */ radius: number | Triple }
@@ -81,7 +88,7 @@ export interface SculptTube extends Omit<SculptFormOptions, "blend">, SculptLine
 /** Work on the surface that is there. */
 export type SculptWork =
     /** Outwards, or inwards below 0. Without a place it is the whole surface. */
-    | (SculptEditOptions & Soft & { op: "inflate"; amount: number } & (SculptPlace | { radius?: undefined; points?: undefined }))
+    | (SculptEditOptions & Soft & Masked & { op: "inflate"; amount: number } & (SculptPlace | Anywhere))
     /** Moves what is there, for ways not much longer than its radius. */
     | (SculptEditOptions & Soft & SculptPlace & { op: "pull"; by: Vector3Input })
     /** Draws it together, up to 0.9; below 0 spreads it. */
@@ -91,19 +98,19 @@ export type SculptWork =
     /** A furrow with a round bottom, or with `crease` a sharp one; a ridge below 0. */
     | (SculptEditOptions & SculptLine & { op: "groove" | "crease"; depth: number })
     /** Evens out lumps, creases, seams and edges smaller than `amount`. Without a place it is the whole surface. */
-    | (SculptEditOptions & Soft & { op: "smooth"; amount: number } & (SculptPlace | { radius?: undefined; points?: undefined }))
+    | (SculptEditOptions & Soft & Masked & { op: "smooth"; amount: number } & (SculptPlace | Anywhere))
     /** Without a place it is the whole surface. */
-    | (SculptEditOptions & Soft & { op: "noise"; noise?: "value" | "ridged" | "cellular"; /** Of one lump. Along `points` also `[across, along]` them, for hair or bark; elsewhere `[x, y, z]`, turned by `rotation`. */ size: number | Pair | Triple; amount: number; seed?: number; octaves?: number } & (SculptPlace | { radius?: undefined; points?: undefined }))
+    | (SculptEditOptions & Soft & Masked & { op: "noise"; noise?: "value" | "ridged" | "cellular"; /** Of one lump. Along `points` also `[across, along]` them, for hair or bark; elsewhere `[x, y, z]`, turned by `rotation`. */ size: number | Pair | Triple; amount: number; seed?: number; octaves?: number } & (SculptPlace | Anywhere))
     /** Presses a height picture on. */
     | (SculptEditOptions & Soft & { op: "stamp"; /** Rows from the top down, each a text of digits or a list of numbers from 0 to 1. */ picture: readonly (string | readonly number[])[]; width: number; height: number; /** How far 1 stands out. */ depth: number })
-    /** Changes only the part. */
-    | (SculptEditOptions & Soft & SculptPlace & { op: "paint"; part: string });
+    /** Changes only the part. It needs a place or a `mask`. */
+    | (SculptEditOptions & Soft & Masked & { op: "paint"; part: string } & (SculptPlace | (Anywhere & { mask: Mask3D | readonly Mask3D[] })));
 
 export type SculptEdit = SculptForm | SculptTube | SculptWork;
 /** An edit, or none: `bearded && beard` may stand among others. */
 export type SculptArg = SculptEdit | null | undefined | false;
 
-/** What grows or wears: animals, people, bones, rocks. One closed solid out of an ordered list of edits, each done to what the ones before it made. */
+/** What grows or wears: animals, people, bones, rocks, chipped stone. One closed solid out of an ordered list of edits, each done to what the ones before it made. */
 export interface SculptShape3D extends SolidStepOptions {
     edits: readonly SculptArg[];
     /** Makes every edit on the other side of this axis too, but for noise over everything. */
@@ -135,7 +142,23 @@ function edit(given: unknown): unknown {
     const bag = given as Fields, out: Record<string, unknown> = {};
     for (const key in bag) {
         const v = bag[key];
-        if (v !== undefined) out[key] = field(bag.op, key, v);
+        if (key === "mask") {
+            if (v !== undefined && v !== null) out[key] = Array.isArray(v) ? v.map(mask) : mask(v);
+        } else if (v !== undefined) out[key] = field(bag.op, key, v);
+    }
+    return out;
+}
+
+/** One that is wrong stays as it is, for the modeler to say so. */
+function mask(given: unknown): unknown {
+    if (typeof given !== "object" || given === null || Array.isArray(given)) return given;
+    const { sized: _, ...own } = given as Fields & { sized?: number };
+    const out: Record<string, unknown> = {};
+    for (const key in own) {
+        const v = own[key];
+        if (v === undefined) continue;
+        out[key] = key === "noise" ? mask(v) : key === "seed" && typeof v === "number" ? field(undefined, key, v)
+            : (key === "spread" || key === "softness") && typeof v === "number" ? Math.min(1, Math.max(0, v)) : v;
     }
     return out;
 }

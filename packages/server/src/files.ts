@@ -15,6 +15,7 @@ const CONTENT_TYPES: Record<string, string> = {
     '.jpeg': 'image/jpeg',
     '.webp': 'image/webp',
     '.gif': 'image/gif',
+    '.ktx2': 'image/ktx2',
     '.svg': 'image/svg+xml',
     '.mp4': 'video/mp4',
     '.webm': 'video/webm',

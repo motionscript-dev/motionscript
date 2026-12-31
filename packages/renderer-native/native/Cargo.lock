@@ -654,6 +654,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ms-clusters"
+version = "0.0.1"
+
+[[package]]
 name = "ms-model"
 version = "0.0.1"
 dependencies = [
@@ -667,6 +671,7 @@ version = "0.0.1"
 dependencies = [
  "bytemuck",
  "glam",
+ "ms-clusters",
  "ms-model",
  "wgpu",
 ]

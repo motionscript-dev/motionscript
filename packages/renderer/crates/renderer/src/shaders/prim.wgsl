@@ -323,14 +323,19 @@ fn noise_fill(pt: Paint, p: vec2f) -> vec4f {
 // geom = origin, size; P0 = frequency, offset; P1 = lacunarity, gain, seed,
 // contrast; P2 = cos, sin, basis (0 value, 1 simplex, 2 ridged, 3 worley),
 // octaves; then the colour ramp (stops from slot 3).
+// Each step as rounded to 32 bits, for every card to agree (`ms_lib_exact` in lib.wgsl).
+fn fn_exact(v: vec3f) -> vec3f { return bitcast<vec3f>(min(bitcast<vec3u>(v), vec3u(0xff7fffffu))); }
+
 fn fn_hash2(p: vec2f) -> vec2f {
-    var p3 = fract(vec3f(p.x, p.y, p.x) * vec3f(0.1031, 0.1030, 0.0973));
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.xx + p3.yz) * p3.zy);
+    let q = fract(fn_exact(fn_exact(p.xyx) * vec3f(0.1031, 0.1030, 0.0973)));
+    let m = fn_exact(q * fn_exact(q.yzx + 33.33));
+    let r = fn_exact(q + fn_exact(vec3f(fn_exact(vec3f(m.x + m.y)).x + m.z)));
+    return fract(fn_exact(vec3f(fn_exact((r.xxx + r.yzz)).xy * r.zy, 0.0))).xy;
 }
 
 fn fn_hash1(p: vec2f) -> f32 {
-    return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453);
+    let q = bitcast<vec2u>(vec2i(p));
+    return noise_hash(q.x, q.y, 0u);
 }
 
 fn value_noise(p: vec2f) -> f32 {

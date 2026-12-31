@@ -357,12 +357,13 @@ impl CoreRenderer {
     pub fn prepare(&mut self, hosted: bool) -> bool {
         self.build();
         let t0 = now();
+        self.gpu.hold_images(&self.frame);
         self.gpu.refresh_maps3d();
         let t1 = now();
         let whole = self.gpu.draw_scenes3d(hosted);
         self.scene3d_maps_ms = t1 - t0;
         self.scene3d_draw_ms = now() - t1;
-        whole
+        whole && !self.gpu.wants_images()
     }
 
     /// Records and submits the prepared frame into `view`. `rgba8` when `view`

@@ -301,6 +301,9 @@ struct Maker<'a> {
     /// How long triangles of sculptures are at least, and by step how large it is in the model.
     #[cfg(feature = "boolean")]
     sculptures: Option<(f64, Vec<f64>)>,
+    /// How much longer than usual those of sculptures that start from a solid are, as there are many.
+    #[cfg(feature = "boolean")]
+    starts: f64,
     #[cfg(feature = "boolean")]
     limits: crate::boolean::Limits,
     /// Triangles that finished pieces may still have.
@@ -345,6 +348,8 @@ pub fn make_with<'a>(recipe: &'a Recipe, #[cfg(feature = "boolean")] cache: Opti
         worked: FastMap::default(),
         #[cfg(feature = "boolean")]
         sculptures: None,
+        #[cfg(feature = "boolean")]
+        starts: 0.0,
         #[cfg(feature = "boolean")]
         limits: Default::default(),
         #[cfg(feature = "boolean")]
@@ -871,7 +876,9 @@ mod cutting {
     use crate::detail::{Detail, Job, Scope, apply};
     use crate::fast::sort_numbers;
     use crate::fields::{list, nearest};
+    use crate::sculpt::Start;
     use crate::solid::{round, snap};
+    use ms_solid::sculpt::tris::Tris;
 
     impl Space {
         fn leaf_of(&self, surface: u32) -> usize {
@@ -1140,7 +1147,7 @@ mod cutting {
                 // How often each step is there, and how much its area counts for in all.
                 let mut times = vec![[0.0f64; 2]; recipe.steps.len()];
                 *times.last_mut().unwrap() = [1.0, 1.0];
-                let (mut area, mut largest) = (0.0, vec![0.0; recipe.steps.len()]);
+                let (mut area, mut largest, mut starts) = (0.0, vec![0.0; recipe.steps.len()], 0.0);
                 for (i, s) in recipe.steps.iter().enumerate().rev() {
                     let size = (0..3).map(|k| len(s.place.column(k))).sum::<f64>() / 3.0;
                     let [n, a] = [times[i][0], times[i][1] * size * size];
@@ -1148,16 +1155,23 @@ mod cutting {
                     s.op.uses().iter().for_each(|u| times[*u] = [times[*u][0] + n * copies, times[*u][1] + a * copies]);
                     if let Op::Sculpt(s) = &s.op {
                         area += a * s.open_area().unwrap_or(0.0);
+                        starts += if s.is_open() { n } else { 0.0 };
                         largest[i] = (a / n.max(1.0)).sqrt();
                     }
                 }
+                self.starts = crate::sculpt::shared_by(starts);
                 (crate::sculpt::shared(area), largest)
             });
             all.0 / all.1[step].max(1e-9)
         }
 
         pub(super) fn sculpted(&mut self, step: usize, s: &crate::sculpt::Sculpt) -> Result<usize, Issue> {
-            let least = s.open_area().map_or(0.0, |_| self.least(step));
+            let least = if s.is_open() {
+                self.least(step);
+                self.starts
+            } else {
+                s.open_area().map_or(0.0, |_| self.least(step))
+            };
             let key = (self.recipe.steps[step].hash, 0, usize::MAX, least.to_bits());
             if let Some(Made::Worked(shaped, parts, _)) = self.kept(key) {
                 let now: Vec<Option<u32>> = parts.iter().map(|p| p.as_ref().map(|p| self.part(p))).collect();
@@ -1165,10 +1179,11 @@ mod cutting {
                 return Ok(self.shapes.len() - 1);
             }
             self.making.push(Costs::default());
+            let start = s.of.map_or(Ok(Default::default()), |of| self.start(step, of))?;
             let before = self.taken();
             let mut own = crate::sculpt::Kept::default();
             let kept = self.cache.as_mut().map_or(&mut own, |c| &mut c.sculpts);
-            let made = crate::sculpt::sculpt_among(s, least, kept, &mut self.limits).map_err(|e| self.issue(step, e))?;
+            let made = crate::sculpt::sculpt_among(s, &start, least, kept, &mut self.limits).map_err(|e| self.issue(step, e))?;
             let styles = made.parts.iter().map(|p| Style { part: p.as_ref().map(|p| self.part(p)), ..Style::default() }).collect();
             let bounds = Bounds::of(&made.source.positions);
             let shaped = Rc::new(Shaped { source: made.source, bounds, open: None, whole: true, styles, body: OnceCell::new(), drawn: OnceCell::new() });
@@ -1177,6 +1192,73 @@ mod cutting {
             // One that had to do with less than it wanted may come out better another time.
             self.keep(key, before, notes, (!made.short).then(|| Made::Worked(shaped, Rc::new(made.parts), Affine::HOME)));
             Ok(self.shapes.len() - 1)
+        }
+
+        /// The finished pieces of a step, for a sculpture to start from.
+        fn start(&mut self, step: usize, of: usize) -> Result<Rc<Start>, Issue> {
+            let space = self.space(of)?;
+            let s = &self.spaces[space];
+            let far = s.pieces.iter().map(|p| self.reach_inside(s, p, &mut FastMap::default()).max(p.bounds.size())).fold(0.0, f64::max);
+            let before = std::mem::replace(&mut self.unit, grid_step(far));
+            let made = self.started(step, of, space);
+            self.unit = before;
+            made
+        }
+
+        fn started(&mut self, step: usize, of: usize, space: usize) -> Result<Rc<Start>, Issue> {
+            let key = (self.recipe.steps[of].hash, 1, usize::MAX, self.unit.to_bits());
+            if let Some(Made::Start(s)) = self.kept(key) {
+                return Ok(s);
+            }
+            self.making.push(Costs::default());
+            let mut out = Start { pieces: Vec::new(), parts: vec![None] };
+            let count = self.spaces[space].pieces.len();
+            let grown = if count > 1 { 8.0 * self.unit.max(self.spaces[space].pieces.iter().map(|p| p.bounds.size()).fold(0.0, f64::max) * 1e-6) } else { 0.0 };
+            let mut own = Vec::new();
+            for piece in 0..count {
+                let (points, tris, surface) = if let What::Leaf(l) = self.spaces[space].pieces[piece].what {
+                    let l = &self.spaces[space].leaves[l];
+                    let shape = &self.shapes[l.shape];
+                    let body = shape.body();
+                    let open = shape.open.or_else(|| (!body.is_closed()).then_some("its surface has a gap; make its thinnest details larger"));
+                    if let Some(why) = open {
+                        return Err(self.issue(step, format!("it needs a solid, and `{}` is none: {why}", self.recipe.steps[l.step].name)));
+                    }
+                    let turned = l.place.det() < 0.0;
+                    let tris: Vec<[u32; 3]> = body.tris.iter().map(|&[a, b, c]| if turned { [a, c, b] } else { [a, b, c] }).collect();
+                    (body.points.iter().map(|p| l.place.point(*p)).collect::<Vec<D3>>(), tris, body.facets.iter().map(|f| f + l.base).collect::<Vec<u32>>())
+                } else {
+                    let s = self.shell(space, piece)?;
+                    (s.solid.verts.iter().map(|v| s.place.point(v.map(|v| v as f64 * self.unit))).collect(), s.solid.tris.clone(), s.solid.surface.clone())
+                };
+                if tris.is_empty() {
+                    continue;
+                }
+                let looks = Looks { leaves: &self.spaces[space].leaves, shapes: &self.shapes, faces: &self.faces };
+                let parts: Vec<u16> = surface
+                    .iter()
+                    .map(|s| {
+                        let (l, f) = looks.leaf_of(s & !crate::solid::FLIPPED);
+                        let leaf = &looks.leaves[l];
+                        let part = looks.part(leaf, self.shapes[leaf.shape].body().faces[f as usize]);
+                        part.map_or(0, |p| {
+                            let i = own.iter().position(|o| *o == p).unwrap_or_else(|| {
+                                own.push(p);
+                                own.len() - 1
+                            });
+                            i as u16 + 1
+                        })
+                    })
+                    .collect();
+                let mut h = Fnv::default();
+                [key.0, piece as u128].iter().for_each(|v| h.bytes(&v.to_le_bytes()));
+                h.number(self.unit);
+                out.pieces.push((std::sync::Arc::new(Tris::new(points, &tris, &parts, grown)), h.0));
+            }
+            out.parts.extend(own.iter().map(|p| Some(self.parts[*p as usize].clone())));
+            let out = Rc::new(out);
+            self.keep(key, self.taken(), Vec::new(), Some(Made::Start(out.clone())));
+            Ok(out)
         }
 
         fn push_with(&mut self, shaped: Rc<Shaped>, parts: &[Option<u32>]) {

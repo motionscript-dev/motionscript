@@ -96,7 +96,8 @@ pub enum Op {
 impl Op {
     pub fn uses(&self) -> &[usize] {
         match self {
-            Op::Shape(_) | Op::Sculpt(_) => &[],
+            Op::Shape(_) => &[],
+            Op::Sculpt(s) => s.of.as_slice(),
             Op::Union(c) | Op::Subtract(c) | Op::Intersect(c) | Op::Group(c) => c,
             Op::Copies { of, .. } | Op::Detail { of, .. } => std::slice::from_ref(of),
         }
@@ -311,7 +312,8 @@ fn arrange(steps: Vec<Step>, root: usize) -> Result<Recipe, Vec<Issue>> {
     for i in order {
         let mut s = taken[i].take().unwrap();
         match &mut s.op {
-            Op::Shape(_) | Op::Sculpt(_) => {}
+            Op::Shape(_) => {}
+            Op::Sculpt(s) => s.of = s.of.map(|of| place[of]),
             Op::Union(c) | Op::Subtract(c) | Op::Intersect(c) | Op::Group(c) => c.iter_mut().for_each(|c| *c = place[*c]),
             Op::Copies { of, .. } | Op::Detail { of, .. } => *of = place[*of],
         }
@@ -526,7 +528,10 @@ impl Steps<'_> {
 
 fn combine(op: &str, f: &mut Fields, steps: &Steps) -> Op {
     match op {
-        "sculpt" => Op::Sculpt(Box::new(sculpt::read(f))),
+        "sculpt" => {
+            let of = f.newer("of").map(|of| steps.find(f, "of", of));
+            Op::Sculpt(Box::new(sculpt::read(f, of)))
+        }
         "union" => Op::Union(steps.many(f, "of", 1)),
         "intersect" => Op::Intersect(steps.many(f, "of", 2)),
         "group" => Op::Group(steps.many(f, "of", 1)),

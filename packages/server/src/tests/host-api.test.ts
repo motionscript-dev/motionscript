@@ -121,6 +121,8 @@ describe('the host API', () => {
 describe('a project passed as a module, with bytes only the host holds', () => {
     let engine: MotionScriptServerEngine;
     const held = solidPng(4, 4, MAGENTA);
+    /** 8 × 8 px in four blocks: red, green, blue at half, white. Made by `ktx2Of` in the renderer's tests. */
+    const packed = Buffer.from('q0tUWCAyMLsNChoKAAAAAAEAAAAIAAAACAAAAAAAAAAAAAAAAQAAAAEAAAAAAAAAaAAAACwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAsAAAAAAAAAAIAKACmAQIAAwMAABAAAAAAAAAAAAB/AwAAAAAAAAAA/////wAAAAAAAAAAAAAAAPcfAOAfAAAAAAAAAAAAAAAX4B/gHwAAAAAAAAAAAAAAFwDgHxAAAAAAAAAAAAAAAPf///8fAAAAAAAAAAAAAAA=', 'base64');
     const asked: string[] = [];
 
     beforeAll(async () => {
@@ -129,9 +131,10 @@ describe('a project passed as a module, with bytes only the host holds', () => {
             softwareRender: SOFTWARE,
             loadBytes: async (src) => {
                 asked.push(src);
+                if (src === '/four.ktx2') return new Blob([new Uint8Array(packed)]);
                 return src === '/held.png' ? new Blob([new Uint8Array(held)]) : null;
             },
-            manifest: { image: { 'held.png': { src: '/held.png', width: 4, height: 4, sizeBytes: held.length } }, video: {}, audio: {}, font: {} },
+            manifest: { image: { 'held.png': { src: '/held.png', width: 4, height: 4, sizeBytes: held.length }, 'four.ktx2': { src: '/four.ktx2', width: 8, height: 8, sizeBytes: packed.length } }, video: {}, audio: {}, font: {} },
         });
         await engine.start();
     }, BOOT_TIMEOUT_MS);
@@ -151,6 +154,19 @@ describe('a project passed as a module, with bytes only the host holds', () => {
 
         expect(asked).toContain('/held.png');
         expect(decodePng(still.bytes).pixel(16, 12)).toEqual(MAGENTA);
+    });
+
+    it('draws a KTX2 picture, its first row at the top', async () => {
+        const still = await engine.renderImage({
+            document: stillOf('#000000', [{
+                id: 'frame', type: 'rect', parentId: null, layerOrder: 0,
+                props: { width: 'fill', height: 'fill', fill: [{ type: 'image', src: 'four.ktx2', fit: 'fill' }] },
+            }]),
+            format: 'png',
+        });
+
+        const { pixel } = decodePng(still.bytes);
+        expect([pixel(480, 270), pixel(1440, 270), pixel(480, 810), pixel(1440, 810)]).toEqual([[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 128, 255], [255, 255, 255, 255]]);
     });
 });
 

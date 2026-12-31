@@ -149,6 +149,8 @@ Nothing real has perfectly sharp edges. A small `bevel` on everything that is se
 
 What grows or wears has no edges to cut: animals, people, statues, bones, fruit, cushions, rocks. `sculpt` makes one closed solid out of an ordered list of `edits`. Each acts on what the ones before it made: first forms that flow into each other, then work on their surface. Every other step takes the result.
 
+With `of`, the name of a step, it starts from that finished solid instead of from nothing: worn stone, chipped wood, a weld, letters and cracks. Its edges stay sharp and its parts stay where no edit changes them; UVs are lost, as with any sculpture. The solid has to be closed.
+
 ```json
 { "v": 1, "root": "cat", "nodes": { "cat": { "op": "sculpt", "symmetry": "x", "blend": 0.05, "edits": [
     { "op": "sphere", "name": "body", "radius": [0.2, 0.25, 0.4], "position": [0, 0.4, 0] },
@@ -159,7 +161,7 @@ What grows or wears has no edges to cut: animals, people, statues, bones, fruit,
 ] } } }
 ```
 
-On the step: `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet (only `noise` over everything isn't mirrored, as stone and skin aren't); `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms, tight seams and narrow or steep work on the surface get finer ones by themselves; a note says where even the finest, an eighth as long, are too large. Where that would take much more than a second, all of them get larger, and a note says how large and which edits took most of the work. Where a model has several sculptures or copies of one, they share some 600,000 triangles, so small ones among them get larger triangles than alone. Leave `detail` out while you work; for the last picture of a figure that fills the frame, say about two thirds of what it took by itself. On a single edit, such as an eyelid, it makes the triangles finer only there.
+On the step: `of`; `edits`; `symmetry` (`"x"`, `"y"` or `"z"`), which makes every edit on the other side too, blended where the two meet (only `noise` over everything isn't mirrored, as stone and skin aren't); `blend`, how softly forms join where an edit doesn't say; `detail`, how long the side of a triangle is. Without `detail` it goes by the figure's size, for some 50,000 to 200,000 triangles, and small forms, tight seams and narrow or steep work on the surface get finer ones by themselves; a note says where even the finest, an eighth as long (a thirty-second on a solid from `of`), are too large. Where that would take much more than a second, all of them get larger, and a note says how large and which edits took most of the work. Where a model has several sculptures or copies of one, they share some 600,000 triangles, so small ones among them get larger triangles than alone. Leave `detail` out while you work; for the last picture of a figure that fills the frame, say about two thirds of what it took by itself. On a single edit, such as an eyelid, it makes the triangles finer only there.
 
 ### On every edit
 
@@ -196,6 +198,17 @@ Each takes:
 ### Work on the surface
 
 Its place is a ball or an egg, `position` and `radius` (a number or three), or it runs along `points` with a `radius` for all or one per point, `closed` if it goes around. Where a line gets narrower, its `amount` or `depth` gets less with it, so a fold, a tendon or a crack that ends in a `radius` near 0 runs out by itself. It is strongest in the middle and ends at the radius; `soft` (1) is how much of the radius it fades over, so 0.2 is a flat top with a short slope.
+
+`inflate`, `noise`, `smooth` and `paint` can also find their place by how the surface runs, with a `mask` in the words a material's layers have. With a list of them, or a place too, all have to say so. They go by the forms so far, not by the work on them, so several edits with one `mask` meet in the same places.
+
+| `mask` | Where |
+| --- | --- |
+| `{ "type": "edges" }`, `"creases"` | what sticks out, or goes in. `width`: how far from the edge (a fiftieth of the middle side of what is there); `spread` (0.4, in creases 0.6): how much of that, and how blunt an edge still counts; `softness` (1; for `paint` it makes no difference); `noise` `{ "scale", "seed" }`, which breaks it up, or null |
+| `{ "type": "top" }` | what looks up, by at most `spread` (0.5) of a right angle; `softness` (0.6), `noise`. `rotation` on the edit turns which way is up: `[180, 0, 0]` is what looks down |
+| `{ "type": "bottom" }` | the lower part, up to `spread` (0.5) of the height |
+| `{ "type": "noise" }` | patches: `scale` to a metre (4), `seed` |
+
+An edge pushed in far keeps a line where its two sides meet; a `smooth` with the same `mask` before it takes that away.
 
 | `op` | What it does |
 | --- | --- |

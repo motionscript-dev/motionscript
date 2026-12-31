@@ -19,7 +19,12 @@ pub const DIRECT: u32 = u32::MAX - 1;
 /// How near a corner of the mesh comes to the sides of its cell.
 const SIDE: f64 = 0.001;
 
-/// Where the grid is. Its smallest step is an eighth of a cell, as blocks go down to that.
+/// How often a block is halved at most, for what is small.
+pub const FINEST: u8 = 5;
+/// Steps of the grid to a cell of the coarsest blocks.
+const STEPS: i32 = 1 << FINEST;
+
+/// Where the grid is. Its smallest step is a cell of the finest blocks.
 #[derive(Clone, Copy, Debug)]
 pub struct Grid {
     pub cell: f64,
@@ -30,13 +35,17 @@ pub type I3 = [i32; 3];
 impl Grid {
     /// Half a cell off, so that both sides of a figure get the same cells.
     pub fn at(&self, i: I3) -> D3 {
-        i.map(|v| (v + 4) as f64 * (self.cell / 8.0))
+        i.map(|v| (v + STEPS / 2) as f64 * self.step())
+    }
+
+    pub fn step(&self) -> f64 {
+        self.cell / STEPS as f64
     }
 }
 
 /// Steps of the grid along a cell of that level.
 pub fn step(level: u8) -> i32 {
-    8 >> level
+    STEPS >> level
 }
 
 /// A corner of the mesh. Where a sharp edge runs through it, it has a normal for each side.
@@ -278,7 +287,7 @@ struct Work<'a> {
     acts: Acts<'a>,
     /// For each half of the block in every direction.
     lists: Vec<List>,
-    stages: Stages,
+    stages: &'a mut Stages,
     val: Vec<Val>,
     known: Vec<bool>,
     lo: D3,
@@ -380,7 +389,7 @@ impl Work<'_> {
         let i = corner(c);
         if !self.known[i] {
             self.known[i] = true;
-            self.val[i] = self.acts.at(list, self.point(c), &mut self.stages);
+            self.val[i] = self.acts.at(list, self.point(c), self.stages);
         }
     }
 
@@ -392,7 +401,7 @@ impl Work<'_> {
     /// With how steep it is.
     fn raw(&mut self, p: D3) -> Val {
         let i = (0..3).map(|k| (p[k] - self.lo[k] > self.size * (CELLS / 2) as f64) as usize * [1, 2, 4][k]).sum::<usize>();
-        self.acts.at(&self.lists[i], p, &mut self.stages)
+        self.acts.at(&self.lists[i], p, self.stages)
     }
 
     /// Between two corners, one of which is inside.
@@ -540,19 +549,19 @@ impl Work<'_> {
 /// `lo` is the block's first corner. A `quick` one may have a side wrong where a blend is steeper than it says, and then
 /// it doesn't agree with the blocks around it.
 #[allow(clippy::too_many_arguments)]
-pub fn block(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: Finer, pieces: &Pieces, quick: bool) -> Block {
-    let made = |again: bool| tried(acts, list, grid, lo, level, finer, pieces, quick, again);
+pub fn block(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: Finer, pieces: &Pieces, quick: bool, stages: &mut Stages) -> Block {
+    let mut made = |again: bool| tried(acts, list, grid, lo, level, finer, pieces, quick, again, stages);
     made(false).or_else(|| made(true)).unwrap()
 }
 
 /// None if a guess was wrong.
 #[allow(clippy::too_many_arguments)]
-fn tried(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: Finer, pieces: &Pieces, quick: bool, again: bool) -> Option<Block> {
-    let size = grid.cell / 8.0 * step(level) as f64;
+fn tried(acts: &[Act], list: &List, grid: &Grid, lo: I3, level: u8, finer: Finer, pieces: &Pieces, quick: bool, again: bool, stages: &mut Stages) -> Option<Block> {
+    let size = grid.step() * step(level) as f64;
     let mut w = Work {
         acts: Acts(acts),
         lists: vec![list.clone(); 8],
-        stages: Stages::default(),
+        stages,
         val: vec![Val { d: 0.0, g: [0.0; 3], way: [0.0; 3], part: 0 }; CORNERS],
         known: vec![false; CORNERS],
         lo: grid.at(lo),

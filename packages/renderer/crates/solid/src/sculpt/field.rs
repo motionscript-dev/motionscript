@@ -5,8 +5,9 @@
 //! depends on a short list of edits, which is also the key it is kept under.
 
 use super::form::{Far, Form, Line, Near};
+use super::mask::{Grids, Mask, all};
 use crate::noise::{Noise, noise_and_slope};
-use std::rc::Rc;
+use std::sync::Arc;
 use crate::math::{Affine, Bounds, D2, D3, unit};
 use super::quick::{add, back, dot, len, lerp, mul, point, sub};
 
@@ -126,6 +127,8 @@ impl Shape {
 pub struct Region {
     pub shape: Option<Shape>,
     pub soft: f64,
+    /// Where in there, by how the surface runs.
+    pub masks: Vec<Mask>,
     /// How wide a line says it is where it is widest. It does less where it is narrower, by its `thickness`: its radius
     /// may be more, for triangles to show it.
     most: f64,
@@ -138,7 +141,7 @@ pub enum Grain {
     /// Along these axes, each as long as that share. A figure with two sides has them mirrored across an axis.
     Turned([D3; 3], Option<usize>),
     /// Across and along the line it is on.
-    Along(D2, Rc<Vec<(D3, f64, f64)>>),
+    Along(D2, Arc<Vec<(D3, f64, f64)>>),
 }
 
 impl Grain {
@@ -176,7 +179,7 @@ pub enum Warp {
 pub enum What {
     /// `blend` from a line's start to its end, or the same.
     Form { shape: Shape, mode: Mode, blend: D2 },
-    Group { acts: Rc<Vec<Act>>, places: Vec<Place>, mode: Mode, blend: f64 },
+    Group { acts: Arc<Vec<Act>>, places: Vec<Place>, mode: Mode, blend: f64 },
     Inflate { at: Region, amount: f64 },
     /// How deep, and whether the bottom is sharp.
     Groove { at: Region, depth: f64, sharp: bool },
@@ -240,6 +243,38 @@ pub struct Live {
     pub shows: bool,
     /// Whether one after it flows into it here, which asks which way it faces.
     asked: bool,
+    /// Of work with masks, between which distances it is worth looking for its place.
+    worth: Span,
+}
+
+/// For what is always worth it.
+const ALL: Span = (-FAR, FAR);
+
+impl List {
+    /// How far from the surface of the forms before one that is still worth a look, whatever others do to it by then.
+    pub fn worth(&self, acts: &[Act], n: usize) -> f64 {
+        let moved = |l: &Live| match &acts[l.act as usize].what {
+            What::Inflate { amount, .. } | What::Noise { amount, .. } => amount.abs(),
+            What::Groove { depth, .. } => depth.abs(),
+            What::Stamp { depth, .. } => 2.0 * depth.abs(),
+            What::Smooth { .. } | What::Warp { .. } => FAR,
+            _ => 0.0,
+        };
+        let l = &self.live[n];
+        self.live[..n].iter().map(moved).sum::<f64>() + l.worth.1.max(-l.worth.0)
+    }
+}
+
+impl Live {
+    /// Whether the surface can't be here whatever it does. The distance is then as if it did the most: what is said to be
+    /// empty is.
+    fn passes(&self, v: &mut Val, down: f64, up: f64) -> bool {
+        let past = v.d > self.worth.1 || v.d < self.worth.0;
+        if past {
+            v.d += if v.d > 0.0 { -down } else { up };
+        }
+        past
+    }
 }
 
 /// Those that matter, over nothing or, where something hides all that came before, over solid.
@@ -255,6 +290,8 @@ pub struct List {
     pub steep: f64,
     /// The smallest radius that two surfaces flow into each other with around here.
     pub seam: f64,
+    /// How far around a point some of them are looked at.
+    pub beyond: f64,
 }
 
 impl List {
@@ -262,16 +299,16 @@ impl List {
     pub fn everything(acts: &[Act]) -> List {
         let live = |(i, a): (usize, &Act)| {
             let inner = if let What::Group { acts, .. } = &a.what { Some(Box::new(List::everything(acts))) } else { None };
-            Live { act: i as u32, range: a.what.shape().map_or((0, 1), |s| s.all()), inner, shows: true, asked: true }
+            Live { act: i as u32, range: a.what.shape().map_or((0, 1), |s| s.all()), inner, shows: true, asked: true, worth: ALL }
         };
-        List { solid: None, live: acts.iter().enumerate().map(live).collect(), staged: true, steep: 1.0, seam: FAR }
+        List { solid: None, live: acts.iter().enumerate().map(live).collect(), staged: true, steep: 1.0, seam: FAR, beyond: 0.0 }
     }
 
     /// Those that can matter within `reach` of a line along an axis, for `near` to choose from.
     pub fn along(acts: &[Act], at: D3, axis: usize, reach: f64) -> List {
         let near = |a: &Act| a.around.is_none_or(|(c, r)| len(std::array::from_fn(|k| if k == axis { 0.0 } else { c[k] - at[k] })) <= r + reach);
-        let live = acts.iter().enumerate().filter(|a| near(a.1)).map(|(i, _)| Live { act: i as u32, range: (0, 1), inner: None, shows: true, asked: true });
-        List { solid: None, live: live.collect(), staged: true, steep: 1.0, seam: FAR }
+        let live = acts.iter().enumerate().filter(|a| near(a.1)).map(|(i, _)| Live { act: i as u32, range: (0, 1), inner: None, shows: true, asked: true, worth: ALL });
+        List { solid: None, live: live.collect(), staged: true, steep: 1.0, seam: FAR, beyond: 0.0 }
     }
 }
 
@@ -287,6 +324,14 @@ impl What {
 }
 
 impl Act {
+    /// The one part it gives, but for what a group holds.
+    fn own_part(&self) -> Option<u16> {
+        match &self.what {
+            What::Form { shape: Shape { form: Form::Mesh(m), .. }, .. } if self.part == 0 => m.only,
+            _ => Some(self.part),
+        }
+    }
+
     /// How far outside of the ball around it others can feel that it is there.
     pub fn beyond(&self) -> f64 {
         match &self.what {
@@ -345,7 +390,7 @@ fn way(g: D3) -> D3 {
     if l > 1e-12 { mul(g, 1.0 / l) } else { [0.0; 3] }
 }
 
-fn ease(v: f64) -> (f64, f64) {
+pub(super) fn ease(v: f64) -> (f64, f64) {
     let v = v.clamp(0.0, 1.0);
     (v * v * (3.0 - 2.0 * v), 6.0 * v * (1.0 - v))
 }
@@ -371,7 +416,7 @@ struct Spot {
 impl Region {
     pub fn of(shape: Option<Shape>, soft: f64) -> Region {
         let most = if let Some(Shape { form: Form::Line(l), .. }) = &shape { l.most_full() } else { 1.0 };
-        Region { shape, soft, most }
+        Region { shape, soft, masks: Vec::new(), most }
     }
 
     fn spot_in(&self, i: usize, p: D3, range: (u16, u16)) -> Spot {
@@ -397,6 +442,19 @@ impl Region {
                 Spot { out, slope, away: sub(p, place.middle), along: None, full: (1.0, [0.0; 3]) }
             }
         }
+    }
+
+    pub fn with(self, masks: Vec<Mask>) -> Region {
+        Region { masks, ..self }
+    }
+
+    /// `w` where the masks have it too.
+    fn masked(&self, p: D3, (w, dw): (f64, D3), stages: &mut Stages) -> (f64, D3) {
+        if self.masks.is_empty() || w == 0.0 {
+            return (w, dw);
+        }
+        let (s, ds) = all(&self.masks, p, &mut stages.1);
+        (w * s, add(mul(dw, s), mul(ds, w)))
     }
 
     /// The share of the change a point gets, and the slope of that. Both sides together, if there are two.
@@ -431,13 +489,13 @@ impl Region {
 
     /// How wide its soft edge is, where it is narrowest.
     fn edge(&self) -> f64 {
-        self.shape.as_ref().map_or(FAR, |s| self.soft * s.narrow())
+        self.masks.iter().map(Mask::edge).fold(self.shape.as_ref().map_or(FAR, |s| self.soft * s.narrow()), f64::min)
     }
 
     /// The same for a change that is less where a line is narrower.
     fn wide_edge(&self) -> f64 {
         match &self.shape {
-            Some(Shape { form: Form::Line(l), .. }) => self.soft * l.most_radius().max(1e-9),
+            Some(Shape { form: Form::Line(l), .. }) if self.masks.is_empty() => self.soft * l.most_radius().max(1e-9),
             _ => self.edge(),
         }
     }
@@ -504,6 +562,7 @@ impl Shape {
         let faces = |d: f64, k: f64| twice && k.max(sides) > 0.0 || d < far && (seam > 0.0 && d < other || (d - other).abs() < seam.max(WIDE * k));
         let one = |i: usize| {
             let mut faced = None;
+            let mut part = 0;
             let ((d, g), k) = match &self.form {
                 Form::Line(l) => match line_range(l, i, self.places.len(), range) {
                     None => ((FAR, [0.0; 3]), blend[0].min(blend[1])),
@@ -521,6 +580,7 @@ impl Shape {
                     let (q, soft) = (point(&place.to, p), more / place.scale[0]);
                     let (at, outline) = form.ringed(q, soft);
                     let far = place.back(at);
+                    part = if matches!(form, Form::Mesh(_)) { outline.0 as u16 } else { 0 };
                     faced = (self.turn > 0.0 && faces(far.0, blend[0] + more)).then(|| {
                         let n = form.faces(q, soft, self.turn, at.1, outline);
                         mul(way(back(&place.to, n)), len(n).min(1.0))
@@ -530,7 +590,7 @@ impl Shape {
             };
             // Only one that is stretched has a slope that isn't one long.
             let own = || if of_line || self.places[i].is_even() { g } else { way(g) };
-            (Val { d, g, way: faced.unwrap_or_else(own), part: 0 }, k + more)
+            (Val { d, g, way: faced.unwrap_or_else(own), part }, k + more)
         };
         let (first, last) = if of_line { (0, self.places.len()) } else { (range.0 as usize, range.1 as usize) };
         let a = one(first);
@@ -595,9 +655,9 @@ pub fn looks(deep: u32) -> u64 {
     [1 + AROUND.len() as u64, 1 + BESIDE.len() as u64, 1][deep.min(2) as usize]
 }
 
-/// Scratch for `at`, so that nothing is allocated for a point.
+/// Scratch for `at`, so that nothing is allocated for a point, and what masks have measured.
 #[derive(Default)]
-pub struct Stages(Vec<Stage>);
+pub struct Stages(Vec<Stage>, pub Grids);
 
 impl Warp {
     /// Where what is at `p` came from, and how that turns.
@@ -732,7 +792,7 @@ impl Acts<'_> {
             && let What::Smooth { at, amount } = &self.0[list.live[n - 1].act as usize].what
         {
             n -= 1;
-            let (w, dw) = at.share(p, list.live[n].range);
+            let (w, dw) = at.masked(p, at.share(p, list.live[n].range), stages);
             let k = EVENED * amount;
             sum += k * w * k * w;
             slope = add(slope, mul(dw, k * k * w));
@@ -806,7 +866,7 @@ impl Acts<'_> {
                     // What is too far out to change anything isn't worth its exact distance.
                     let far = if *mode == Mode::Add { (v.d + (WIDE * (blend[0].max(blend[1]) + more)).max(seam)).max(0.0) } else { FAR };
                     let Some((mut b, k)) = shape.far(p, l.range, *blend, [more, seam, sides(blend[0].max(blend[1]) + more)], far, if *mode == Mode::Carve { -v.d } else { v.d }) else { continue };
-                    b.part = act.part;
+                    b.part = if act.part == 0 { b.part } else { act.part };
                     v = combined(v, b, *mode, k, seam);
                 }
                 What::Group { acts, places, mode, blend } => {
@@ -824,8 +884,11 @@ impl Acts<'_> {
                     v = combined(v, b, *mode, blend + more, seam);
                 }
                 What::Inflate { at, amount } => {
+                    if !at.masks.is_empty() && l.passes(&mut v, amount.max(0.0), (-amount).max(0.0)) {
+                        continue;
+                    }
                     let (out, slope, (full, more)) = at.tapered(p, l.range);
-                    let (w, dw) = at.fall(out, slope);
+                    let (w, dw) = at.masked(p, at.fall(out, slope), stages);
                     raise(&mut v, amount * w * full, add(mul(dw, amount * full), mul(more, amount * w)));
                 }
                 What::Groove { at, depth, sharp } => {
@@ -854,8 +917,11 @@ impl Acts<'_> {
                     }
                 }
                 What::Noise { at, noise, grain, size, amount, seed, octaves, edge } => {
+                    if !at.masks.is_empty() && l.passes(&mut v, amount.abs(), amount.abs()) {
+                        continue;
+                    }
                     // Far from the surface it is work for nothing.
-                    let (w, dw) = if v.d.abs() < amount.abs() + 2.0 * edge { at.share(p, l.range) } else { (0.0, [0.0; 3]) };
+                    let (w, dw) = if v.d.abs() < amount.abs() + 2.0 * edge { at.masked(p, at.share(p, l.range), stages) } else { (0.0, [0.0; 3]) };
                     // What a smoothing has no room for is left out, as it can't tell so little from the few places it looks at.
                     let calm = if more > 0.0 { ease(size / more - 0.5).0 } else { 1.0 };
                     let amount = amount * calm;
@@ -889,7 +955,8 @@ impl Acts<'_> {
                     let (out, _) = at.out(p, l.range);
                     // Where the soft edge is halfway.
                     let edge = out - (1.0 - at.soft / 2.0);
-                    v.part = if edge < 0.0 { act.part } else { v.part };
+                    let here = edge < 0.0 && (at.masks.is_empty() || !l.passes(&mut v, 0.0, 0.0) && at.masked(p, (1.0, [0.0; 3]), stages).0 > 0.5);
+                    v.part = if here { act.part } else { v.part };
                 }
                 What::Warp { .. } => {
                     let Stage { p: before, turn: t } = stages.0.pop().unwrap();
@@ -915,7 +982,8 @@ impl Acts<'_> {
 
     /// With blends that much wider.
     fn smoothed(&self, among: Option<&List>, c: D3, r: f64, need: D2, (more, asked): (f64, bool), cost: &mut u64) -> (List, Span) {
-        let mut out = List { solid: among.and_then(|l| l.solid), live: Vec::new(), staged: false, steep: 1.0, seam: FAR };
+        let mut out = List { solid: among.and_then(|l| l.solid), live: Vec::new(), staged: false, steep: 1.0, seam: FAR, beyond: 0.0 };
+        let (middle, first) = (c, r);
         let ([mut low, mut high], mut c, mut r, mut more, mut asked) = (need, c, r * (1.0 + 1e-9) + 1e-12, more, asked);
         // The steepest form, what is raised on it, and how the space is stretched.
         let mut steep = [1.0f64, 0.0, 1.0];
@@ -951,7 +1019,7 @@ impl Acts<'_> {
             // Lines are gone through piece by piece.
             *cost += 20 + 3 * act.what.shape().map_or(0, |s| s.all().1 as u64);
             let ball = r;
-            let mut keep = |range, inner: Option<Box<List>>, act: (Does, Span)| {
+            let mut keep = |range, inner: Option<Box<List>>, act: (Does, Span), worth: Span| {
                 let own = match &self.0[i].what {
                     What::Form { shape, .. } => (shape.places[0].scale[1] / shape.places[0].scale[0]) * if matches!(&shape.form, Form::Line(l) if l.facing.is_some()) { 1.5 } else { 1.0 },
                     What::Group { places, .. } => (places[0].scale[1] / places[0].scale[0]) * inner.as_ref().map_or(1.0, |i: &Box<List>| i.steep),
@@ -968,7 +1036,7 @@ impl Acts<'_> {
                 let warped = if let What::Warp { at, warp } = &self.0[i].what { warp.most(at)[1] } else { 1.0 };
                 steep = [steep[0].max(own + if between > 0.0 { 0.2 } else { 0.0 }), steep[1] + raised, steep[2] * warped];
                 let shows = matches!(act.0, Does::Move) || act.1.0.max(-act.1.1) <= ball;
-                out.live.push(Live { act: i as u32, range, inner, shows, asked });
+                out.live.push(Live { act: i as u32, range, inner, shows, asked, worth });
                 does.push(act);
             };
             match &act.what {
@@ -1007,10 +1075,10 @@ impl Acts<'_> {
                         Mode::Add if hi <= -low => {
                             out.solid = match (&act.what, &inner) {
                                 (What::Group { acts, .. }, Some(inner)) => only_part(acts, inner).map(|p| if p == 0 { act.part } else { p }),
-                                _ => Some(act.part),
+                                _ => act.own_part(),
                             };
                             if out.solid.is_none() {
-                                keep(range, inner, (Does::Add(0.0), (lo, hi)));
+                                keep(range, inner, (Does::Add(0.0), (lo, hi)), ALL);
                             }
                             break;
                         }
@@ -1027,15 +1095,15 @@ impl Acts<'_> {
                         // What came before matters up to where this one hides it.
                         Mode::Add => {
                             high = high.min(hi.max(0.0)) + wide;
-                            keep(range, inner, (Does::Add(k), (lo, hi)));
+                            keep(range, inner, (Does::Add(k), (lo, hi)), ALL);
                         }
                         Mode::Carve => {
                             low = low.min(hi.max(0.0)) + wide;
-                            keep(range, inner, (Does::Cut(k), (-hi, -lo)));
+                            keep(range, inner, (Does::Cut(k), (-hi, -lo)), ALL);
                         }
                         Mode::Keep => {
                             low = low.min((-lo).max(0.0)) + wide;
-                            keep(range, inner, (Does::Cut(k), (lo, hi)));
+                            keep(range, inner, (Does::Cut(k), (lo, hi)), ALL);
                         }
                     }
                     asked |= k > 0.0;
@@ -1049,7 +1117,7 @@ impl Acts<'_> {
                         _ => unreachable!(),
                     };
                     (low, high) = (low + up, high + down);
-                    keep(range, None, (Does::Move, (-down, up)));
+                    keep(range, None, (Does::Move, (-down, up)), (-low, high));
                 }
                 What::Stamp { depth, places, reach, .. } => {
                     let touches = |s: &Place| {
@@ -1062,7 +1130,7 @@ impl Acts<'_> {
                     }
                     let (down, up) = (2.0 * depth.max(0.0), 2.0 * (-depth).max(0.0));
                     (low, high) = (low + up, high + down);
-                    keep((0, 1), None, (Does::Move, (-down, up)));
+                    keep((0, 1), None, (Does::Move, (-down, up)), ALL);
                 }
                 What::Flatten { at, blend, planes } => {
                     let Some(range) = at.near(c, r) else { continue };
@@ -1070,12 +1138,12 @@ impl Acts<'_> {
                         continue;
                     }
                     low += WIDE * planes.len() as f64 * blend;
-                    keep(range, None, (Does::Cut(0.0), (-FAR, FAR)));
+                    keep(range, None, (Does::Cut(0.0), (-FAR, FAR)), ALL);
                     asked = true;
                 }
                 What::Paint { at } => {
                     let Some(range) = at.near(c, r) else { continue };
-                    keep(range, None, (Does::Move, (0.0, 0.0)));
+                    keep(range, None, (Does::Move, (0.0, 0.0)), (-low, high));
                 }
                 What::Smooth { at, amount } => {
                     let Some(range) = at.near(c, r) else { continue };
@@ -1085,7 +1153,7 @@ impl Acts<'_> {
                     more += EVENED * amount;
                     r += EVENED * amount * (1.0 + 1e-9);
                     out.staged = true;
-                    keep(range, None, (Does::Move, (0.0, 0.0)));
+                    keep(range, None, (Does::Move, (0.0, 0.0)), ALL);
                     asked = true;
                 }
                 What::Warp { at, warp } => {
@@ -1095,11 +1163,12 @@ impl Acts<'_> {
                     let to = warp.before(at, c, range).0;
                     (c, r) = (to, (r * longer).min(r + 2.0 * far));
                     out.staged = true;
-                    keep(range, None, (Does::Move, (0.0, 0.0)));
+                    keep(range, None, (Does::Move, (0.0, 0.0)), ALL);
                 }
             }
         }
         out.live.reverse();
+        out.beyond = if out.staged { len(sub(c, middle)) + r - first } else { 0.0 };
         out.steep = (steep[0] + steep[1]) * steep[2];
         let mut span = if out.solid.is_some() { (-FAR, -low) } else { (high, FAR) };
         for (does, by) in does.iter().rev() {
@@ -1125,7 +1194,7 @@ fn only_part(acts: &[Act], list: &List) -> Option<u16> {
         let act = &acts[l.act as usize];
         match (&act.what, &l.inner) {
             (What::Group { acts, .. }, Some(inner)) => only_part(acts, inner).map(|p| if p == 0 { act.part } else { p }),
-            _ => Some(act.part),
+            _ => act.own_part(),
         }
     });
     let first = match list.solid {
