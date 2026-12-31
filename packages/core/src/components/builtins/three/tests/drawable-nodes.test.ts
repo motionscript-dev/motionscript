@@ -115,6 +115,12 @@ describe('Line3D', () => {
         expect(op.kind === 'line' && op.material).toBe(material);
     });
 
+    it('takes the dashes of its material where its stroke has none', () => {
+        const dash = (stroke?: object) => (drawn(new Line3D({ points: [[0, 0, 0], [1, 0, 0]], material: Mat.lineDashed({ dashSize: 0.14, gapSize: 0.08 }), ...(stroke && { stroke }) } as never))[0] as unknown as { shape: { dash: number[] } }).shape.dash;
+        expect(dash()).toEqual([0.14, 0.08]);
+        expect(dash({ fill: 'red', weight: 20, dash: [100, 50] })).toEqual([0.1, 0.05]);
+    });
+
     it('draws nothing with neither points nor geometry', () => {
         expect(drawn(new Line3D())).toEqual([]);
         expect(drawn(new Line3D({ points: [] }))).toEqual([]);

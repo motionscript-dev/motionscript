@@ -151,7 +151,7 @@ export function dashes(length: number, pattern: readonly number[], offset = 0): 
 /** One layer of a 2D stroke as a line in space takes it, `unit` metres to a unit of its weight and dashes. Its paint is not in it. */
 export function lineStroke({ weight, dash, dashOffset, cap, startCap, endCap, join, miterLimit, brush, profile }: StrokeResolved, unit = STROKE_UNIT): LineStroke3D {
     return {
-        weight: weight * unit, weightUnit: "m", dash: dash?.map((d) => d * unit) ?? [], dashOffset: dashOffset * unit,
+        weight: weight * unit, weightUnit: "m", ...(dash?.length && { dash: dash.map((d) => d * unit) }), dashOffset: dashOffset * unit,
         // A marker, a brush and a profile are told of by the line, which has none.
         cap, startCap: startCap as StrokeCap | undefined, endCap: endCap as StrokeCap | undefined, join, miterLimit, ...(brush && { brush }), ...(profile && { profile }),
     };
