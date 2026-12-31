@@ -2,7 +2,8 @@ struct VsIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
-    // and how far the flat triangles here lie under the round shape their normals say they stand for
+    // and how far the flat triangles here lie under the round shape their normals say they stand for; below 0, the mesh has
+    // second uvs, in y and z (`colors` in renderer/meshes.rs)
     @location(3) color: vec4<f32>,
     @location(4) m0: vec4<f32>,
     @location(5) m1: vec4<f32>,
@@ -29,8 +30,9 @@ struct VsOut {
     @location(1) world_normal: vec3<f32>,
     @location(2) @interpolate(perspective, centroid) color: vec3<f32>,
     @location(3) uv: vec2<f32>,
-    // -mvPosition.z; of a line, scale * lineDistance (dashes), of a mesh, how far its flat triangles lie under the round shape they stand for
-    @location(4) depth_and_off: vec2<f32>,
+    // -mvPosition.z; of a line, scale * lineDistance (dashes), of a mesh, how far its flat triangles lie under the round shape they stand for;
+    // then, where `SECOND`, its second uv, or its only one
+    @location(4) depth_and_off: vec4<f32>,
     // the vertex in the mesh's own metres, and its normal (projections and noise)
     @location(12) local_pos: vec3<f32>,
     @location(13) local_normal: vec3<f32>,
@@ -114,7 +116,8 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.world_normal = n;
     var c = vec3<f32>(1.0);
     if (has(F_VERTEX_COLORS)) {
-        c = v.color.rgb;
+        let root = vec3<f32>(floor(v.color.x / 65536.0), floor(v.color.x / 256.0) % 256.0, v.color.x % 256.0) / 255.0;
+        c = select(v.color.rgb, root * root, v.color.w < 0.0);
     }
     if (has(F_INSTANCE_COLOR)) {
         c = c * v.icolor.rgb;
@@ -147,7 +150,11 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     }
     // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
-    out.depth_and_off = vec2<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(scale.x, max(scale.y, scale.z)));
+    let bulge = max(v.color.w, -1.0 - v.color.w);
+    out.depth_and_off = vec4<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * bulge * max(scale.x, max(scale.y, scale.z)), vec2<f32>(0.0));
+    if (SECOND) {
+        out.depth_and_off = vec4<f32>(out.depth_and_off.xy, select(v.uv, v.color.yz, v.color.w < 0.0));
+    }
     return out;
 }
 
@@ -162,7 +169,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     out.world_normal = vec3<f32>(0.0, 0.0, 1.0);
     out.color = vec3<f32>(1.0);
     out.uv = vec2<f32>(0.0);
-    out.depth_and_off = vec2<f32>(0.0);
+    out.depth_and_off = vec4<f32>(0.0);
     out.local_pos = vec3<f32>(0.0);
     out.local_normal = vec3<f32>(0.0, 0.0, 1.0);
     // @maps

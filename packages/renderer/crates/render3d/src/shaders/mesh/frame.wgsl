@@ -198,7 +198,8 @@ const G_CASTS_NONE: u32 = 4096u;
 // Its lights' places, shifted: lamps in it or as good as in it, whose maps leave it out.
 const G_LETS_OUT: u32 = 65536u;
 
-// A picture's slot: its bindings are twice this and the next, in group 2, and its bit in `draw.flags.z` says it is flipped.
+// A picture's slot: its bindings are twice this and the next, in group 2, and its bit in `draw.flags.z` says it is flipped, the one 16 above
+// that it lies by the mesh's second uvs; the last says so of the occlusion.
 const S_COLOR: u32 = 0u;
 const S_RAMP: u32 = 1u;
 const S_NORMAL: u32 = 2u;
@@ -237,6 +238,8 @@ override WORN: bool;
 override MASKED: bool;
 // Its pictures' repeat is hidden (`pattern.wgsl`).
 override BROKEN: bool;
+// One lies by the mesh's second uvs.
+override SECOND: bool;
 // Light inside it (`subsurface.wgsl`).
 override SCATTER: bool;
 // A cutout, dashes, or a mirror's clip plane. A shader that may discard keeps a GPU from telling what is in front before it shades.

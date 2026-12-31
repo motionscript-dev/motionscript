@@ -8,7 +8,12 @@ export interface ModelGeometry extends BufferGeometry3D {
     /** Four joints a vertex, and their weights. */
     skin?: { joints: Uint16Array; weights: Float32Array };
     morphs?: { position?: Float32Array; normal?: Float32Array }[];
+    /** Where its {@link ModelTexture.second} pictures lie, two a vertex. */
+    second?: Float32Array;
 }
+
+/** `second`: it lies by the mesh's second uvs, whatever place the material's other pictures have. */
+export type ModelTexture = Exclude<Texture3D, string> & { second?: boolean };
 
 export interface ModelPrimitive {
     geometry: ModelGeometry;
@@ -59,7 +64,7 @@ export interface ModelFile {
     meshes: ModelMesh[];
     skins: { joints: number[]; inverse: Float32Array }[];
     clips: ModelClip[];
-    materials: { name?: string; material: LitMaterial3D }[];
+    materials: { name?: string; material: LitMaterial3D; places: Place[] }[];
     /** What the file asks for that isn't read. */
     unread: string[];
 }
@@ -199,8 +204,6 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
         if (image === undefined) return undefined;
         const sampler = (json.samplers?.[t.sampler] ?? {}) as Json;
         const wrap = (w: number | undefined) => (w === 33071 ? "clamp" : w === 33648 ? "mirror" : "repeat") as "clamp" | "mirror" | "repeat";
-        const transform = info.extensions?.KHR_texture_transform as Json | undefined;
-        if ((transform?.texCoord ?? info.texCoord ?? 0) !== 0 && !unread.includes("a second set of texture coordinates")) unread.push("a second set of texture coordinates");
         return {
             src: await imageSrc(image),
             flipY: false,
@@ -212,9 +215,9 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
         } as Texture3D;
     };
 
-    const materials = await Promise.all(((json.materials ?? []) as Json[]).map(async (m) => ({ name: m.name as string | undefined, material: await readMaterial(m, texture, unread) })));
+    const materials = await Promise.all(((json.materials ?? []) as Json[]).map(async (m) => ({ name: m.name as string | undefined, ...await readMaterial(m, texture, unread) })));
     const plain = materials.length;
-    materials.push({ name: undefined, material: { roughness: 1, metalness: 1 } });
+    materials.push({ name: undefined, material: { roughness: 1, metalness: 1 }, places: [] });
 
     // A primitive without normals draws its material in facets.
     const variants = new Map<number, number>();
@@ -225,8 +228,7 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
         if (at === undefined) {
             at = materials.length;
             variants.set(base, at);
-            const { name, material } = materials[base];
-            materials.push({ name, material: { ...material, flat: true } });
+            materials.push({ ...materials[base], material: { ...materials[base].material, flat: true } });
         }
         return at;
     };
@@ -246,7 +248,9 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
             const unpacked = draco ? await source.decoders!.draco!(views[draco.bufferView], draco.attributes) : undefined;
             const attribute = (name: string): Float32Array | undefined => unpacked?.attributes[name] ?? (at[name] === undefined ? undefined : floats(at[name]));
             const position = attribute("POSITION")!;
-            const normal = attribute("NORMAL"), uv = attribute("TEXCOORD_0"), color = attribute("COLOR_0");
+            const [place, other] = materials[p.material ?? plain].places;
+            const normal = attribute("NORMAL"), color = attribute("COLOR_0");
+            const uv = attribute(`TEXCOORD_${place?.set ?? 0}`) ?? attribute("TEXCOORD_0"), second = other && (attribute(`TEXCOORD_${other.set}`) ?? uv);
             const colorWidth = color ? color.length / (position.length / 3) : 3;
             let index = unpacked?.index ?? (p.indices === undefined ? undefined : Uint32Array.from(raw(p.indices).data));
             const mode: number = p.mode ?? 4;
@@ -256,6 +260,7 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
             const geometry: ModelGeometry = { type: "buffer", position };
             if (normal) geometry.normal = normal;
             if (uv) geometry.uv = uv;
+            if (second) geometry.second = placed(second, other!);
             if (color) geometry.color = colorWidth === 4 ? color.filter((_, i) => i % 4 !== 3) : color;
             if (index) geometry.index = index;
             let jointBounds: Float32Array | undefined;
@@ -312,21 +317,49 @@ function srgb(v: number): number {
 
 type Picture = (info: Json | undefined, space: "srgb" | "linear") => Promise<Texture3D | undefined>;
 
-async function readMaterial(m: Json, texture: Picture, unread: string[]): Promise<LitMaterial3D> {
+/** Where a picture lies: which set of coordinates, and what is done to them. */
+export interface Place { set: number; offset: [number, number]; scale: [number, number]; rotation: number }
+
+function placeOf(info: Json): Place {
+    const { texCoord, offset, scale, rotation } = (info.extensions?.KHR_texture_transform ?? {}) as Json;
+    return { set: texCoord ?? info.texCoord ?? 0, offset: offset ?? [0, 0], scale: scale ?? [1, 1], rotation: rotation ?? 0 };
+}
+
+/** `uv` as KHR_texture_transform has it. */
+function placed(uv: Float32Array, { offset, scale, rotation }: Place): Float32Array {
+    const cos = Math.cos(rotation), sin = Math.sin(rotation), out = new Float32Array(uv.length);
+    for (let i = 0; i < uv.length; i += 2) {
+        const u = uv[i] * scale[0], v = uv[i + 1] * scale[1];
+        out[i] = cos * u + sin * v + offset[0];
+        out[i + 1] = cos * v - sin * u + offset[1];
+    }
+    return out;
+}
+
+/** A material, and the one or two places its pictures lie in: the mesh's uvs, and its second ones. */
+async function readMaterial(m: Json, texture: Picture, unread: string[]): Promise<{ material: LitMaterial3D; places: Place[] }> {
     const pbr = (m.pbrMetallicRoughness ?? {}) as Json, ext = (m.extensions ?? {}) as Json;
     const maps: Json = {};
-    let placed: string | undefined;
-    const picture = async (info: Json | undefined, space: "srgb" | "linear"): Promise<Texture3D | undefined> => {
+    // What says a direction goes by the mesh's own uvs, which say which way it runs.
+    const bound = [m.normalTexture, ext.KHR_materials_anisotropy?.anisotropyTexture, pbr.baseColorTexture, pbr.metallicRoughnessTexture, m.emissiveTexture, m.occlusionTexture].find((info) => info);
+    const places: Place[] = bound ? [placeOf(bound)] : [];
+    if (bound) {
+        const { offset, scale, rotation } = places[0];
+        if (offset.some((v) => v !== 0)) maps.offset = offset;
+        if (scale.some((v) => v !== 1)) maps.repeat = scale;
+        if (rotation) maps.rotation = (rotation * 180) / Math.PI;
+    }
+    const picture = async (info: Json | undefined, space: "srgb" | "linear", own = false): Promise<Texture3D | undefined> => {
         const out = await texture(info, space);
         if (!out) return undefined;
-        const { offset, scale, rotation } = (info!.extensions?.KHR_texture_transform ?? {}) as Json;
-        const place = JSON.stringify([offset, scale, rotation]);
-        if (placed === undefined) {
-            placed = place;
-            if (offset) maps.offset = offset;
-            if (scale) maps.repeat = scale;
-            if (rotation) maps.rotation = (rotation * 180) / Math.PI;
-        } else if (place !== placed && !unread.includes(APART)) unread.push(APART);
+        const place = placeOf(info!), key = JSON.stringify(place);
+        let at = places.findIndex((p) => JSON.stringify(p) === key);
+        if (at < 0 && places.length < (own ? 1 : 2)) at = places.push(place) - 1;
+        if (at < 0 || (own && at > 0)) {
+            if (!unread.includes(APART)) unread.push(APART);
+            return out;
+        }
+        if (at > 0) (out as ModelTexture).second = true;
         return out;
     };
     const map = async (key: keyof MaterialMaps3D, info: Json | undefined, space: "srgb" | "linear" = "linear") => {
@@ -341,7 +374,7 @@ async function readMaterial(m: Json, texture: Picture, unread: string[]): Promis
     else if (m.alphaMode === "MASK") Object.assign(out, { alphaTest: m.alphaCutoff ?? 0.5 });
     if (m.doubleSided) out.faces = "both";
     await map("color", pbr.baseColorTexture, "srgb");
-    if (ext.KHR_materials_unlit) return { lighting: { type: "unlit" }, ...out };
+    if (ext.KHR_materials_unlit) return { material: { lighting: { type: "unlit" }, ...out }, places };
 
     out.roughness = pbr.roughnessFactor ?? 1;
     out.metalness = pbr.metallicFactor ?? 1;
@@ -369,20 +402,20 @@ async function readMaterial(m: Json, texture: Picture, unread: string[]): Promis
     if ((sheen?.sheenColorFactor as number[] | undefined)?.some((v) => v > 0)) out.sheen = { color: linear(sheen.sheenColorFactor), roughness: sheen.sheenRoughnessFactor ?? 0 };
     if (brushed?.anisotropyStrength) {
         // Counted towards the top of a picture, which is where a file's v is 0.
-        out.brushed = { amount: brushed.anisotropyStrength, angle: 0 - ((brushed.anisotropyRotation ?? 0) * 180) / Math.PI, map: await picture(brushed.anisotropyTexture, "linear") };
+        out.brushed = { amount: brushed.anisotropyStrength, angle: 0 - ((brushed.anisotropyRotation ?? 0) * 180) / Math.PI, map: await picture(brushed.anisotropyTexture, "linear", true) };
     }
     if (film?.iridescenceFactor) {
         out.film = {
             amount: film.iridescenceFactor,
             ior: film.iridescenceIor ?? 1.3,
             thickness: [film.iridescenceThicknessMinimum ?? 100, film.iridescenceThicknessMaximum ?? 400],
-            map: await picture(film.iridescenceThicknessTexture, "linear"),
+            map: await picture(film.iridescenceThicknessTexture, "linear", true),
         };
     }
-    return out;
+    return { material: out as LitMaterial3D, places };
 }
 
-const APART = "texture transforms that differ between the pictures of a material";
+const APART = "a material whose pictures lie in more than two places";
 
 /** Linear light as the gamma-encoded colour materials take. */
 const linear = (rgb: number[]) => [...rgb.map(srgb), 1];

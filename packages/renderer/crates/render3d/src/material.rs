@@ -57,6 +57,8 @@ pub struct MapDesc {
     pub min_nearest: bool,
     /// Anisotropic filtering: 0 off, then 4x, 8x, 16x.
     pub anisotropy: u8,
+    /// It lies where the mesh's second uvs say, whatever place the material's other pictures have.
+    pub second: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -452,6 +454,12 @@ impl MaterialDesc {
         self.any(|m| m.place.breakup.is_some())
     }
 
+    /// Whether a picture of its own lies by the mesh's second uvs.
+    pub fn second(&self) -> bool {
+        let m = &self.maps;
+        [m.color, m.normal, m.occlusion, m.roughness, m.metalness, m.opacity, m.emission].iter().flatten().any(|o| o.second)
+    }
+
     /// Whether light gets into it.
     pub fn scatters(&self, lines: bool) -> bool {
         self.lit(lines) && self.any(|m| m.subsurface.amount > 0.0 && m.subsurface.radius > 0.0)
@@ -587,6 +595,7 @@ pub(crate) fn read_picture(r: &mut Reader) -> Result<MapDesc, String> {
         mag_nearest: bits & 32 != 0,
         min_nearest: bits & 64 != 0,
         anisotropy: ((bits >> 7) & 3) as u8,
+        second: bits & 512 != 0,
     })
 }
 

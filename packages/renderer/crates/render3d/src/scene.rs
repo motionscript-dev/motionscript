@@ -13,7 +13,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 35;
+pub const VERSION: u32 = 36;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -63,6 +63,8 @@ pub struct BufferDesc {
     pub positions: Vec<f32>,
     pub normals: Option<Vec<f32>>,
     pub uvs: Option<Vec<f32>>,
+    /// Where the pictures that say so lie instead ([`crate::material::MapDesc::second`]).
+    pub seconds: Option<Vec<f32>>,
     pub colors: Option<Vec<f32>>,
     pub indices: Option<Vec<u32>>,
     /// Which indices are which named part.
@@ -1130,6 +1132,9 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
             }
             if flags & 4 != 0 {
                 b.colors = Some(r.floats(n * 3)?);
+            }
+            if flags & 256 != 0 {
+                b.seconds = Some(r.floats(n * 2)?);
             }
             if flags & 8 != 0 {
                 b.indices = Some(r.words(ni)?);

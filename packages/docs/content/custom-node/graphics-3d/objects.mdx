@@ -387,7 +387,7 @@ What is read:
 * **Motion**: node animation, skins of four joints a vertex, and morph targets.
 * **Compression**: meshopt and Draco, and pictures in KTX2 (Basis Universal). The decoder is fetched the first time a file needs it.
 
-A second set of texture coordinates is not read, and neither are the specular extension, sheen's colour and roughness textures or iridescence's strength texture. A file that *requires* an extension that isn't read fails by name rather than drawing wrong; one that merely uses it draws without, and the frame reports it. Cameras and lights in a file are not used: the stage has its own.
+A picture is laid by the set of texture coordinates it names, moved as the file says, with up to two such places in a material; pictures in a third are laid as the first ones are, and the frame reports it. The specular extension, sheen's colour and roughness textures and iridescence's strength texture are not read. A file that *requires* an extension that isn't read fails by name rather than drawing wrong; one that merely uses it draws without, and the frame reports it. Cameras and lights in a file are not used: the stage has its own.
 
 | Prop | Type | Description |
 |---|---|---|

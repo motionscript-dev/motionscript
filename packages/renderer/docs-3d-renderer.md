@@ -506,6 +506,15 @@ fragment reads thirteen textures of the sixteen a stage may: **three are free**.
   scale is in the measure, the scene's isn't. Skinned meshes are measured at rest and their tangents turned with the
   pose (`deform.wgsl`); uvs a program writes are taken to be metres. A mesh with bad triangles (an index past its end,
   a corner that isn't finite) draws without them, and one without uvs a flat colour; `scene3d_issues` says so.
+- **Two places a material** (`readMaterial` in `gltf.ts`). A glTF file says of each picture which set of coordinates it goes
+  by and how they are moved. Those of the normal map, which say which way the surface runs, or else of the first picture
+  there is, are the mesh's uvs, moved by the material's own placement as any are; the pictures of one other place go by
+  its second uvs, which have their move worked in and are read as they are. A material whose pictures share one place has none,
+  whichever set that is. A mesh with second uvs has them in its colours' buffer (`colors` in `renderer/meshes.rs`),
+  so no vertex is larger for it, and its colours are eight bits a channel there. Bits 16 on of `draw.flags.z` say which slots
+  read them; the occlusion has one of its own, since it shares a picture with the roughness and is the one most often apart. A pipeline
+  whose materials have none leaves it all out (`SECOND`).
+  A third place is reported, and drawn as the first.
 - **Compiled ahead** (`core render3d/looks.ts`, `renderer/looks.rs`). Core declares each drawable's *look*, its
   material without its values, as a resource of the clip, so it is loaded ahead as a picture is. `encodeLook3D` writes
   it as a list of materials, and `prepare3d` works out its pipelines with the code a frame uses (`Look`). Native
@@ -591,8 +600,8 @@ geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces name
               13 tube u closed even capped along around, f r, u n + f (x y z)*n |
               18 extrude f depth, u hasBevel, [f size thickness offset, u segments], u n + outline*n
             or, without flags:
-            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 normals to work out: none given, and it takes light 32 skin 64 morphs 128 parts), u nVerts, u nIndex,
-              f position*3n, [normal*3n], [uv*2n], [color*3n], [u index*nIndex],
+            9 buffer u flags (1 normal 2 uv 4 color 8 index 16 normals to work out: none given, and it takes light 32 skin 64 morphs 128 parts 256 second uvs (v36)), u nVerts, u nIndex,
+              f position*3n, [normal*3n], [uv*2n], [color*3n], [second uv*2n], [u index*nIndex],
               [u joints*2n (two a word), f weights*4n], [u targets, then u has (1 position 2 normal), [f 3n], [f 3n]],
               [u n + (u start, u count, text)*n] |
             14 edges f threshold, geometry | 15 wireframe geometry | 16 ref u def id |
@@ -623,7 +632,7 @@ layers      u n (at most 8), per layer bottom first: u where (0 all 1 rim 2 faci
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
             u n + texture*n (u kind: 0 none | 1 picture | 2 u program slot, u resource, u sampler),
             u n + buffer*n (u program slot, u resource; 0xffffffff none)
-picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag nearest, 64 min nearest, anisotropy 7-8)
+picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag nearest, 64 min nearest, anisotropy 7-8, 512 by the mesh's second uvs (v36))
 ```
 
 then, after the ops (and, v5, after the settings' environments: u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
@@ -645,7 +654,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 a mesh's second uvs, and which pictures lie by them. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -728,8 +737,8 @@ background); MSAA 4x; three's transparency sorting; instancing.
 **Deferred** (the encoder reports each in `report.unsupported`, the page shows
 them):
 - light and env maps;
-- of a glTF file: extensions beyond those `web/src/r3d/gltf.ts` lists (KTX2 textures among them), a second set of
-  texture coordinates, more than four joints a vertex; its cameras and lights are not used;
+- of a glTF file: extensions beyond those `web/src/r3d/gltf.ts` lists (KTX2 textures among them), pictures
+  of a material that lie in more than two places, more than four joints a vertex; its cameras and lights are not used;
 - dispersion, sheen colour/roughness and iridescence strength textures, specular
   colour/intensity, clearcoat and transmission maps; the
   back-face render of a double-sided glass mesh into the capture;

@@ -68,7 +68,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         if (has(F_OCCLUSION | F_ROUGHNESS | F_METALNESS)) {
             let orm = look(orm_tex, orm_sampler, S_ORM);
             if (has(F_OCCLUSION)) {
-                occlusion = (orm.r - 1.0) * draw.map1.w + 1.0;
+                occlusion = (occluded(orm) - 1.0) * draw.map1.w + 1.0;
             }
             if (has(F_ROUGHNESS)) {
                 base_roughness = base_roughness * orm.g;

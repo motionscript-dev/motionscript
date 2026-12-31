@@ -50,8 +50,8 @@ export const loaded = (size: number, [r, g, b]: Rgb): Loaded => ({
 
 export const most = (a: Uint8Array, b: Uint8Array) => a.reduce((worst, v, i) => Math.max(worst, Math.abs(v - b[i]!)), 0);
 
-/** A model file with its data in it. */
-export const model = (file: object): Promise<unknown> => readGltf(new TextEncoder().encode(JSON.stringify(file)), {});
+/** A model file with its data in it. Its pictures are those of the lab under what they say their type is. */
+export const model = (file: object): Promise<unknown> => readGltf(new TextEncoder().encode(JSON.stringify(file)), { file: async () => new Uint8Array(0), image: async (_: number, __: Uint8Array, type: string) => type });
 
 /** A model file of flat boards 2 x 2 m, side by side: each `stored` that many times as big, under a node that shrinks it back. `morph`: with a target half in, or one all in that moves it so far along z. */
 export function boards(...all: { name: string; stored?: number; uv?: boolean; morph?: boolean | number }[]): Promise<unknown> {

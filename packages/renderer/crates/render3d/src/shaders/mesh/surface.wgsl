@@ -12,6 +12,9 @@ fn base_color(in: VsOut) -> vec4<f32> {
         faces = select(in.local_normal, in.world_normal, world);
     }
     spot = spot_at(in.place.xy, p, faces);
+    if (SECOND) {
+        second = in.depth_and_off.zw;
+    }
     // A shadow's cutout has every switch on, so the material says too.
     if (BROKEN && draw.flags.w != 0u) {
         spot = broken_up(spot);

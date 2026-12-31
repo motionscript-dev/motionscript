@@ -17,6 +17,8 @@ struct Spot {
 
 // This fragment's, set by `base_color`.
 var<private> spot: Spot;
+// And where the pictures lie that go by the mesh's second uvs.
+var<private> second: vec2<f32>;
 
 fn tiled(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(dot(draw.map0.xyz, vec3<f32>(p, 1.0)), dot(draw.map1.xyz, vec3<f32>(p, 1.0)));
@@ -129,6 +131,11 @@ fn read_apart(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec
     return out;
 }
 
+// Whether the picture in a slot lies where the mesh's second uvs say.
+fn by_second(slot: u32) -> bool {
+    return SECOND && (draw.flags.z & (65536u << slot)) != 0u;
+}
+
 fn read_at(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec4<f32> {
     if (wraps != 0u) {
         return read_apart(t, sm, uv, wraps);
@@ -139,7 +146,7 @@ fn read_at(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec4<f
 // The picture in a slot as one side of the surface shows it.
 fn read_side(t: texture_2d<f32>, sm: sampler, slot: u32, at: vec2<f32>, side: u32, wraps: u32) -> vec4<f32> {
     let uv = flipped(slot, at);
-    if (!BROKEN || draw.flags.w == 0u || wraps != 0u) {
+    if (!BROKEN || draw.flags.w == 0u || wraps != 0u || by_second(slot)) {
         return read_at(t, sm, uv, wraps);
     }
     let moves = moved(slot, side);
@@ -156,11 +163,20 @@ fn look(t: texture_2d<f32>, sm: sampler, slot: u32) -> vec4<f32> {
     } else if (slot == S_FINISH) {
         wraps = draw.feat.y >> 16u;
     }
-    if (PROJECTED && has(F_PROJECTED)) {
+    let apart = by_second(slot);
+    if (PROJECTED && has(F_PROJECTED) && !apart) {
         return read_side(t, sm, slot, spot.x, 0u, wraps) * spot.w.x + read_side(t, sm, slot, spot.y, 1u, wraps) * spot.w.y
             + read_side(t, sm, slot, spot.z, 2u, wraps) * spot.w.z;
     }
-    return read_side(t, sm, slot, spot.uv, 0u, wraps);
+    return read_side(t, sm, slot, select(spot.uv, second, apart), 0u, wraps);
+}
+
+// The occlusion in `orm`, or where it lies by the second uvs and the rest doesn't.
+fn occluded(orm: vec4<f32>) -> f32 {
+    if (!SECOND || (draw.flags.z & 0x80000000u) == 0u) {
+        return orm.r;
+    }
+    return read_at(orm_tex, orm_sampler, flipped(S_ORM, second), draw.feat.y & 0xffffu).r;
 }
 
 // `n` tilted as a picture says at `uv`, whose rows run down: a tangent frame from the coordinates' own derivatives.

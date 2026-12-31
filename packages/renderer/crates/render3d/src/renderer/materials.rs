@@ -43,12 +43,13 @@ impl Renderer3D {
         let mut feat = 0u32;
         let mut flips = 0u32;
         let mut wraps = 0u32;
+        let mut occlusion = 0;
         let lit = m.lit(lines);
         let shaded = lit || (m.kind == MaterialKind::Toon && !lines);
         let loaded = |o: &Option<MapDesc>| o.filter(|o| self.textures.contains_key(&o.texture));
         let mut bind = |slot: usize, o: MapDesc| {
             keys[slot] = (o.texture, sampler_key(&o));
-            flips |= (o.flip_y as u32) << slot;
+            flips |= (o.flip_y as u32) << slot | (o.second as u32) << (16 + slot);
         };
         if let Some(o) = loaded(&m.maps.color) {
             flags |= F_MAP;
@@ -60,7 +61,10 @@ impl Renderer3D {
         if let Some(p) = self.packs.surface(m, shaded, &self.textures) {
             flags |= p.has;
             wraps |= p.wraps;
-            bind(S_ORM, p.map);
+            // How dark a corner is is often measured over the whole mesh, beside pictures that repeat.
+            let second = |o: &Option<MapDesc>| loaded(o).is_some_and(|o| o.second);
+            bind(S_ORM, MapDesc { second: second(&m.maps.roughness) || second(&m.maps.metalness), ..p.map });
+            occlusion = (second(&m.maps.occlusion) as u32) << 31;
         }
         if shaded {
             if let Some(o) = loaded(&m.maps.normal) {
@@ -149,7 +153,7 @@ impl Renderer3D {
                 color: v4(m.color, opacity),
                 emissive: v4(m.emission, m.environment),
                 pbr: [m.roughness, metalness, m.alpha_test, if m.kind == MaterialKind::Sprite { m.turn } else { m.size }],
-                flags: [shader_kind(m.kind), flags, flips, m.place.breakup.map_or(0, |[x, y]| x | y << 16)],
+                flags: [shader_kind(m.kind), flags, flips | occlusion, m.place.breakup.map_or(0, |[x, y]| x | y << 16)],
                 map0: [t[0], t[1], t[2], m.relief.normal],
                 map1: [t[3], t[4], t[5], m.relief.occlusion],
                 layer0: [coat.amount, coat.roughness, glass.amount, glass.thickness],

@@ -293,7 +293,8 @@ function bareParts(parts: MaterialParts3D): MaterialParts3D {
     return out;
 }
 
-const bareTexture = (map: Texture3D): Texture3D => (isNoiseTexture3D(map) ? { noise: "fbm" } : PICTURE);
+/** A model file's picture may be marked `second` by the renderer that read it (`ModelTexture`), which it compiles apart. */
+const bareTexture = (map: Texture3D): Texture3D => (isNoiseTexture3D(map) ? { noise: "fbm" } : (map as { second?: boolean }).second ? { src: PICTURE, second: true } as Texture3D : PICTURE);
 const below1 = (v: unknown) => typeof v === "number" && v < 1;
 
 function seesThrough(color: Color | undefined): boolean {

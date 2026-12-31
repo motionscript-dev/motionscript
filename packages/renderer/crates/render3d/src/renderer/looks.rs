@@ -101,6 +101,7 @@ impl Look {
                 worn: m.worn(lines),
                 masked: m.masked(lines),
                 broken: m.broken(),
+                second: m.second(),
                 scatter: m.scatters(lines),
                 cuts: m.cuts(),
             },
@@ -150,6 +151,7 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     worn: false,
     masked: false,
     broken: false,
+    second: false,
     scatter: false,
     cuts: false,
 };
