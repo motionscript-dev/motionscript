@@ -284,6 +284,8 @@ pub struct MaterialDesc {
     pub masks: Vec<ShaderUse>,
     /// Toon: its light from dark to bright, in red.
     pub ramp: Option<MapDesc>,
+    /// The same for all that were told the same.
+    pub told: u64,
 }
 
 impl Default for MaterialDesc {
@@ -331,6 +333,7 @@ impl Default for MaterialDesc {
             layers: Vec::new(),
             masks: Vec::new(),
             ramp: None,
+            told: 0,
         }
     }
 }
@@ -750,6 +753,13 @@ fn read_maps(r: &mut Reader, m: &mut MaterialDesc) -> Result<(), String> {
 }
 
 pub(crate) fn read_material(r: &mut Reader) -> Result<MaterialDesc, String> {
+    let from = r.at();
+    let m = material(r)?;
+    let told = r.since(from).iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, w| (h ^ *w as u64).wrapping_mul(0x100_0000_01b3));
+    Ok(MaterialDesc { told, ..m })
+}
+
+fn material(r: &mut Reader) -> Result<MaterialDesc, String> {
     let ty = r.u()?;
     let flags = r.u()?;
     let has = |bit: u32| flags & 1 << bit != 0;

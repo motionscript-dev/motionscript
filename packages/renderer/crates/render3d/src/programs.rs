@@ -29,6 +29,9 @@ pub const SHADES: u32 = 2048;
 pub const READS_LIGHTS: u32 = 4096;
 /// Where a layer of a material lies.
 pub const MASKS: u32 = 8192;
+/// Of each pixel: which way it faces, whose it is and which of its materials shows; and how far it moved.
+pub const USES_TOLD: u32 = 16384;
+pub const USES_MOTION: u32 = 32768;
 
 pub const KIND_SURFACE: u32 = 2;
 pub const KIND_SKY: u32 = 3;

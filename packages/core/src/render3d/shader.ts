@@ -161,6 +161,27 @@ export function shaderSource3D(where: string, source: string, inputs: ShaderOpti
     };
 }
 
+/** Whether a post pass anywhere asks how far things moved: until one does, no frame is looked through for it. */
+let motionAsked = false;
+export const motionAsked3D = () => motionAsked;
+
+const asking = new Map<string, boolean>();
+
+/** Whether one of `passes` reads `in.motion` or `scene_motion(uv)`, as the renderer finds it. */
+export function readsMotion3D(passes: readonly { readonly type: string; readonly source?: string }[]): boolean {
+    return passes.some(({ type, source }) => {
+        if (type !== "shader" || typeof source !== "string") return false;
+        let asks = asking.get(source);
+        if (asks === undefined) {
+            const code = source.replace(/\/\/.*|\/\*[^]*?\*\//g, " ");
+            asks = /\bscene_motion\b/.test(code) || [...code.matchAll(/(\w*)\s*\.\s*motion\b/g)].some(([, of]) => of !== "u");
+            asking.set(source, asks);
+            motionAsked ||= asks;
+        }
+        return asks;
+    });
+}
+
 export function assertSource(where: string, source: unknown): asserts source is string {
     if (typeof source === "string" && source.trim() !== "") return;
     throw new TypeError(`${where} needs its WGSL source, a string.`);

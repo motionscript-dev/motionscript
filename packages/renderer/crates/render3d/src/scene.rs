@@ -725,6 +725,15 @@ pub(crate) struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    pub(crate) fn at(&self) -> usize {
+        self.i
+    }
+
+    /// What was read from there on.
+    pub(crate) fn since(&self, at: usize) -> &[u32] {
+        &self.w[at..self.i]
+    }
+
     pub(crate) fn u(&mut self) -> Result<u32, String> {
         let v = *self.w.get(self.i).ok_or("scene stream truncated")?;
         self.i += 1;

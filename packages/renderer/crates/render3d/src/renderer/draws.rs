@@ -420,6 +420,8 @@ impl Renderer3D {
 
         scene.draws.iter().filter_map(|d| d.list).for_each(|id| self.upload_list(id));
         let mut models: HashMap<u32, u32> = HashMap::new();
+        // Each material's number, its layers' after it.
+        let mut numbers: (u32, HashMap<u64, u32>) = (1, HashMap::new());
         for (at, r) in placed.iter().enumerate() {
             let d = &scene.draws[r.draw];
             let g = &self.geoms[&r.geom];
@@ -617,6 +619,8 @@ impl Renderer3D {
                 if let Some(f) = field {
                     dressed.uniform.copies = fields[f].uniform();
                 }
+                let (next, of) = &mut numbers;
+                dressed.uniform.disp[3] = *of.entry(m.told).or_insert_with(|| std::mem::replace(next, *next + 1 + m.layers.len() as u32)) as f32;
                 dressed.uniform.unit = v4(d.unit, if m.flat { 0.0 } else { 1.0 });
                 // The whole mesh's box, so that its parts share one picture.
                 if let (true, Some((lo, hi))) = (m.place.fill.is_some_and(|f| f.object), g.bounds) {

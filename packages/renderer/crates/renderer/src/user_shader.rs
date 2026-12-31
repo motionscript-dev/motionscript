@@ -552,6 +552,12 @@ pub(crate) fn mentions(source: &str, name: &str) -> bool {
     tokens(source).iter().any(|t| t.1 == name)
 }
 
+/// Whether `source` reads the field `name` of anything but its own uniforms.
+pub(crate) fn reads(source: &str, name: &str) -> bool {
+    let toks = tokens(source);
+    toks.windows(2).any(|t| t[1].1 == name && t[0].1 != "u" && source[t[0].0 + t[0].1.len()..t[1].0].trim() == ".")
+}
+
 /// The names `source` declares at module scope.
 pub(crate) fn declared_names(source: &str) -> Vec<String> {
     let toks = tokens(source);

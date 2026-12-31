@@ -53,6 +53,23 @@ describe('motionBlur', () => {
         });
     }
 
+    it('tells a post pass how far each pixel moved, with nothing blurred', async () => {
+        const [rows, moves] = passing;
+        const told = (source: string, blur?: object) => light(blur ?? {}, [['v', 'canvas3d', { ...view, post: [{ type: 'shader', source: `fn post(in: PostIn) -> vec4f { ${source} }` }] }], ...rows.slice(1)], moves);
+        // A metre in a frame, of the 12.3 the picture is wide where the box's front is.
+        const across = 'vec4f(vec3f(abs(in.motion.x - 0.0813) * 100.0 + abs(in.motion.y) * 100.0), 1.0)';
+        const [there, there2, blurred] = [await told(`return ${across};`), await told('return vec4f(vec3f(length(scene_motion(in.uv)) * 10.0), 1.0);'), await told(`return ${across};`, { motionBlur: 360 })];
+        // The box that moves stands at the middle by now; the other, and nothing at all, went nowhere.
+        expect(there.row(33)[80]).toBeLessThan(0.1);
+        expect(there2.row(33)[80]).toBeGreaterThan(0.6);
+        expect([there2.row(60)[93], there2.row(5)[5]]).toEqual([0, 0]);
+        expect(blurred.row(33)[80]).toBeLessThan(0.1);
+        // A camera that moves takes all along.
+        const [, panning] = panned;
+        const all = await light({}, [['v', 'canvas3d', { ...view, target: [-5, 0, 0], post: [{ type: 'shader', source: 'fn post(in: PostIn) -> vec4f { return vec4f(vec3f(-in.motion.x * 10.0), 1.0); }' }] }], box('b', { y: -1 })], panning);
+        expect(all.row(60)[80]).toBeGreaterThan(0.6);
+    });
+
     it('leaves what stands still as it is', async () => {
         const [rows, moves] = passing;
         const [sharp, fast] = [await light({}, rows, moves), await light({ motionBlur: 360 }, rows, moves)];

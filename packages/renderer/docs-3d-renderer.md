@@ -67,6 +67,7 @@ Every scene then goes through the same passes, in linear light until the last.
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
 | Capture | glass, `ssr`, `scene_color` | layer `capture`, the resolve of the pass before, and its mips |
 | What reads the capture, glass, transparent | always; the same pass as the opaque scene when nothing reads the capture | the same targets |
+| What a post pass asks about each pixel | `in.normal`, `in.object`, `in.material`, `in.shadow`, `in.motion` | `asked`, one or two layers; one sample |
 | Resolve, air, lens blur, motion blur, effects in order | asked for | `Rgba16Float`, one sample |
 | Present | always | the target: tone mapped, sRGB, premultiplied |
 | Outlines | asked for | over the target |
@@ -960,6 +961,16 @@ prefiltered levels, the particle sort, and shadows (a user vertex function throu
 `scene_depth`, `reflection` and the rest are read off the source and become passes in the `Plan`, so a scene pays for
 what it names. A `surface` and a `shade` draw into the same passes as built-in materials, the depth and normal pass
 included (`fs_prepass`'s hook takes the normal and the holes from the author's function).
+
+**What a post pass asks about each pixel** is one `Rgba16Float` array, `asked`, bound where the wide view's is for others
+(`POST_API`, `Renderer3D::draw_asked`), with a layer for what is there and one for how far it moved, each only where a source
+reads it (`USES_TOLD`, `USES_MOTION`; `reads` looks for the field, but not among the script's own uniforms). `fs_seen` draws every
+solid thing again with a depth of its own and writes the direction folded into two numbers, whose it is and which material:
+the two numbers go as half floats that hold them bit for bit, up to 30720 of each. A material's is by what it was told
+(`MaterialDesc::told`), so two objects of the same material have the same, and its layers' come after it. How far it moved is
+what motion blur draws (`draw_moves`), with nothing left out for being too short and nothing cut for being too long; the page
+keeps the frame before for a scene whose post pass reads it (`readsMotion3D`), blurred or not. `scene_shadow` asks the shadow
+maps itself, at the place its distance says.
 
 **A kernel runs over its resource, no further.** A dispatch is whole workgroups, and WGSL puts an index past an array's
 end on its last element, where the extra invocations would race: 60 000 agents over workgroups of 64 is 60 032, and the

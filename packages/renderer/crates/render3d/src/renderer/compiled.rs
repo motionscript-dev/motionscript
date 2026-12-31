@@ -48,7 +48,7 @@ impl Program {
             Program::User(_, Stage::Sky | Stage::Post) => 3,
             Program::Over(_) | Program::User(_, Stage::End(_)) => 2,
             Program::Shadow(_) | Program::DressedShadow(..) | Program::User(_, Stage::Shadow(_)) => 1,
-            // No picture waits for these.
+            // Few pictures wait for these.
             Program::Told(..) | Program::User(_, Stage::Told(..)) => 0,
         }
     }

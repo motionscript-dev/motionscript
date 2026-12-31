@@ -178,7 +178,8 @@ pub struct Renderer3D {
     seen: Option<Seen>,
     pictures: Option<Pictures>,
     moved: Option<Moved>,
-    motion_frame_buf: wgpu::Buffer,
+    /// What effects ask about each pixel.
+    asked: Option<traced::Asked>,
     scratch: Scratch,
     /// User shaders: what the scene's GPU programs keep, their uniforms, and the images they read.
     gpu: GpuPrograms,
@@ -238,7 +239,7 @@ pub struct Renderer3D {
 // its JS object, which a WASM heap rarely prompts: what a scene owns goes with it.
 impl Drop for Renderer3D {
     fn drop(&mut self) {
-        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.traced_frame_buf, &self.motion_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
+        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.traced_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
             b.destroy();
         }
         self.scratch.destroy();
@@ -260,6 +261,7 @@ impl Drop for Renderer3D {
         self.seen.iter().for_each(Seen::destroy);
         self.pictures.iter().for_each(Pictures::destroy);
         self.moved.iter().for_each(Moved::destroy);
+        self.asked.iter().for_each(traced::Asked::destroy);
         self.marked.iter().for_each(traced::MarkTarget::destroy);
         self.outlined.iter().for_each(traced::OutlineTarget::destroy);
         self.outline_frames.iter().for_each(wgpu::Buffer::destroy);
@@ -307,7 +309,6 @@ impl Renderer3D {
         let wide_frame_buf = buffer(device, "r3d-frame-wide", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let post_frame_buf = buffer(device, "r3d-frame-post", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let traced_frame_buf = buffer(device, "r3d-frame-traced", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let motion_frame_buf = buffer(device, "r3d-frame-motion", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let user_cap = 4 * UNIFORM_STRIDE;
         let user_buf = buffer(device, "r3d-user", user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let no_order = buffer(device, "r3d-no-order", 16, wgpu::BufferUsages::STORAGE);
@@ -358,7 +359,7 @@ impl Renderer3D {
             seen: None,
             pictures: None,
             moved: None,
-            motion_frame_buf,
+            asked: None,
             scratch: Scratch::new(device, &shared.queue),
             gpu: GpuPrograms::default(),
             user_buf,
@@ -521,13 +522,12 @@ impl Renderer3D {
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = far(span);
-        let motion = scene.motion.as_ref().and_then(|m| {
-            let before = m.camera.as_ref().or(scene.camera.as_ref());
-            Motion::of(&scene, &mut draws, &placed, &eye, &Eye::sampled(before, &self.sample, span, width, height), (width, height))
-        });
+        let before = scene.motion.as_ref().map(|m| Eye::sampled(m.camera.as_ref().or(scene.camera.as_ref()), &self.sample, span, width, height));
+        let motion = before.as_ref().and_then(|before| Motion::of(&scene, &mut draws, &placed, &eye, before, (width, height), false));
         let plan = Plan::new(settings, &draws, motion.as_ref(), mirror, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
+        let moves = before.as_ref().filter(|_| plan.moves).and_then(|before| Motion::of(&scene, &mut draws, &placed, &eye, before, (width, height), true));
 
         self.ensure_scene_target(width, height, plan.marks);
         self.ensure_layers(width, height, plan.layers);
@@ -547,6 +547,9 @@ impl Renderer3D {
         }
         if let Some(motion) = plan.motion {
             self.ensure_moved(motion);
+        }
+        if plan.told || plan.moves {
+            self.ensure_asked((width, height), plan.told, plan.moves);
         }
         if settings.post.iter().any(|p| matches!(p, PostDesc::Bloom { .. })) {
             self.ensure_bloom(width, height);
@@ -614,7 +617,7 @@ impl Renderer3D {
         if let Some(ghosts) = ghosts.filter(|_| plan.motion.is_none()) {
             drop(encoder.over("r3d-no-ghosts", ghosts, false));
         }
-        self.finish(encoder, target, ghosts, &scene, &f, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs, &written.uses);
+        self.finish(encoder, target, ghosts, &scene, &f, &plan, moves.as_ref(), &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs, &written.uses);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);

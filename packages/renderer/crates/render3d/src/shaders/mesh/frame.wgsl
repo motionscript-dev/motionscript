@@ -119,7 +119,7 @@ struct DrawU {
     brushed: vec4<f32>,
     // film: its amount, ior, thickness where its picture is black and white (nm)
     film: vec4<f32>,
-    // height: scale, bias; how sharply a projection's sides hand over
+    // height: scale, bias; how sharply a projection's sides hand over; which of the scene's materials it is, from 1
     disp: vec4<f32>,
     // per source (colour, roughness, normal, height): noise scale, octaves, seed, kind
     noise: array<vec4<f32>, 4>,

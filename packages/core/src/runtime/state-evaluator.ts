@@ -5,6 +5,7 @@ import type { Canvas2D } from "@/components/trees/root/canvas2d-node";
 import type { Node } from "@/components/trees/node/node";
 import { motionBlurGiven, type MotionBlurResolved } from "@/attributes/motion/motion-blur";
 import { MotionTrace } from "@/render/motion-trace";
+import { motionAsked3D } from "@/render3d/shader";
 import type { MeasureContext2D } from "@/render/measure-context";
 import type { RenderPass2D } from "@/render/render-context2d";
 import type { ClipInstance, RuntimeScope } from "./clip-instance";
@@ -296,7 +297,7 @@ export class StateEvaluator {
         instance.evaluateAt(previous, undefined, offset === undefined ? previous : at);
         instance.layout();
         instance.primeMotion(previous);
-        slot.before = previous < time && motionBlurGiven() && hasMotionBlur(instance.canvas) ? new MotionTrace(this._scope.measurer) : null;
+        slot.before = previous < time && (motionAsked3D() || motionBlurGiven() && hasMotionBlur(instance.canvas)) ? new MotionTrace(this._scope.measurer) : null;
         if (slot.before) instance.render(slot.before);
 
         instance.evaluateAt(time, undefined, at);

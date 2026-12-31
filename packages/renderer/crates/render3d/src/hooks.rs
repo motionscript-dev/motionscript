@@ -163,6 +163,9 @@ fn hooked_in(mesh: &str, fragment: Fragment) -> String {
         }
     }
     s.push_str("\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    return vec4<f32>(f32(select(draw.flags.z >> 8u, in.user_instance + engine.first_instance + 1u, draw.flags.z < 256u)), 0.0, 0.0, 1.0);\n}\n");
+    s.push_str(&lf(include_str!("shaders/seen.part.txt")));
+    s.push_str("\n@fragment\nfn fs_seen(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {\n    \
+                return seen(geometry_normal(in, front), select(draw.flags.z >> 8u, in.user_instance + engine.first_instance + 1u, draw.flags.z < 256u), 0u);\n}\n");
     // The shadow pass draws through the same vertex stage, so a displaced surface casts its own shadow.
     s.push_str(
         "\n@vertex\nfn vs_shadow(raw: VsIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {\n    \
@@ -177,6 +180,18 @@ pub fn identified() -> String {
 }
 
 fn identified_in(mesh: &str) -> String {
+    let mut s = numbered(mesh);
+    s.push_str(
+        "\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    if (base_color(in).a < draw.pbr.z) {\n        discard;\n    }\n    \
+         return vec4<f32>(f32(in.object), 0.0, 0.0, 1.0);\n}\n",
+    );
+    s.push_str(&lf(include_str!("shaders/shown.part.txt")));
+    s.push_str("\n@fragment\nfn fs_shown(in: VsOut) -> @location(0) vec4<f32> {\n    let here = shown(in.world_pos);\n    if (base_color(in).a < draw.pbr.z) {\n        discard;\n    }\n    return here;\n}\n");
+    s
+}
+
+/// `mesh` with each fragment told which object it is of.
+fn numbered(mesh: &str) -> String {
     let mut s = lf(mesh);
     let mut edit = |from: &str, to: &str| {
         assert_eq!(s.matches(from).count(), 1, "the mesh shaders changed under a hook: {from}");
@@ -188,12 +203,6 @@ fn identified_in(mesh: &str) -> String {
         "    return seen_vertex(v);",
         "    var out = seen_vertex(v);\n    out.object = select(draw.flags.z >> 8u, ii + 1u, draw.flags.z < 256u);\n    return out;",
     );
-    s.push_str(
-        "\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    if (base_color(in).a < draw.pbr.z) {\n        discard;\n    }\n    \
-         return vec4<f32>(f32(in.object), 0.0, 0.0, 1.0);\n}\n",
-    );
-    s.push_str(&lf(include_str!("shaders/shown.part.txt")));
-    s.push_str("\n@fragment\nfn fs_shown(in: VsOut) -> @location(0) vec4<f32> {\n    let here = shown(in.world_pos);\n    if (base_color(in).a < draw.pbr.z) {\n        discard;\n    }\n    return here;\n}\n");
     s
 }
 
@@ -212,10 +221,10 @@ pub fn traced() -> String {
 }
 
 fn traced_in(mesh: &str) -> String {
-    let mesh = lf(mesh);
+    let mesh = numbered(mesh);
     let from = "        let metal = mix(out.metalness, to.y, mask * amounts.y);\n";
     assert_eq!(mesh.matches(from).count(), 1, "the mesh shaders changed under a hook: {from}");
-    mesh.replace(from, &format!("        laid(f32(i + 1u), mask);\n{from}")) + &lf(concat!(include_str!("shaders/moved.part.txt"), include_str!("shaders/traced.part.txt")))
+    mesh.replace(from, &format!("        laid(f32(i + 1u), mask);\n{from}")) + &lf(concat!(include_str!("shaders/moved.part.txt"), include_str!("shaders/seen.part.txt"), include_str!("shaders/traced.part.txt")))
 }
 
 #[cfg(test)]

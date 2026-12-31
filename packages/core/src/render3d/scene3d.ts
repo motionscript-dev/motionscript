@@ -13,6 +13,7 @@ import { recordedSims3D, type Sim3D, type SimPast3D } from "./sims";
 import { toneIssue3D } from "./tone";
 import { environmentData3D, type Environment3D } from "./environment";
 import type { Shadow3D, Transform3D } from "./transform";
+import { readsMotion3D } from "./shader";
 import { AssetNotLoadedError } from "@/assets/errors";
 import type { RenderIssue } from "@/render/render-issue";
 import type { Color } from "@/attributes/shape/fill/color/parser";
@@ -177,6 +178,7 @@ export class Scene3D extends RenderContext3D {
 
     override post(effects: PostEffect3D | readonly PostEffect3D[]): this {
         this._post.push(...(Array.isArray(effects) ? (effects as PostEffect3D[]) : [effects as PostEffect3D]));
+        readsMotion3D(this._post);
         return this;
     }
 

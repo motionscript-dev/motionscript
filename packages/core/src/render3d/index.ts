@@ -158,6 +158,7 @@ export type {
 export type { Look3D } from "./looks";
 /** @internal */ export { bareMaterial3D, depthNudge3D, looksOf3D } from "./looks";
 
+/** @internal */ export { readsMotion3D } from "./shader";
 /** @internal */ export { forEachProgram3D, forEachTexture3D, isTextureLike } from "./walk";
 
 export { canvas3DResourceKey, canvas3DResourceOf } from "./resources";

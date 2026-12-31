@@ -1,0 +1,12 @@
+
+// ─── What a pass over the picture may ask about each pixel ──────────────────
+
+// Which way it faces in the world, whose it is, and which of the scene's materials shows, `entry` as in `Mark3D`.
+fn seen(n: vec3<f32>, object: u32, entry: u32) -> vec4<f32> {
+    return vec4<f32>(octahedral(n), numbered(object), numbered(u32(draw.disp.w) + entry));
+}
+
+// A number from 1 as one a half float has, as `packed_kinds` counts them.
+fn numbered(i: u32) -> f32 {
+    return bitcast<f32>((KINDS_FROM + (i - 1u) % 30720u) << 13u);
+}

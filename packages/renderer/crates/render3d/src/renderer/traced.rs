@@ -96,6 +96,24 @@ impl MarkTarget {
     }
 }
 
+/// What effects ask about each pixel, by layer: what is there (`seen.part.txt`), and last how far it moved (`motion.wgsl`).
+pub(super) struct Asked {
+    size: (u32, u32),
+    layers: Vec<wgpu::TextureView>,
+    pub(super) view: wgpu::TextureView,
+    depth: Option<wgpu::TextureView>,
+}
+
+impl Asked {
+    pub(super) fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> {
+        [&self.view].into_iter().chain(&self.depth).map(|v| v.texture())
+    }
+
+    pub(super) fn destroy(&self) {
+        self.textures().for_each(wgpu::Texture::destroy);
+    }
+}
+
 fn target(device: &wgpu::Device, (w, h): (u32, u32), samples: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
@@ -126,6 +144,47 @@ impl Renderer3D {
         let ops: std::collections::HashSet<u32> = self.mark.iter().map(|m| &m.made).chain(self.outlines.iter().map(|o| &o.made)).flatten().map(|m| m.0).collect();
         if !ops.is_empty() {
             gather::part(&mut scene.draws, Some(&ops));
+        }
+    }
+
+    pub(super) fn ensure_asked(&mut self, size: (u32, u32), told: bool, moves: bool) {
+        let count = told as u32 + moves as u32;
+        if self.asked.as_ref().is_some_and(|a| a.size == size && a.layers.len() == count as usize && a.depth.is_some() == told) {
+            return;
+        }
+        self.asked.take().iter().for_each(Asked::destroy);
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("r3d-asked"),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: count },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: Told::Seen.format(),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = |dimension, first, count| texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(dimension), base_array_layer: first, array_layer_count: Some(count), ..Default::default() });
+        self.asked = Some(Asked {
+            size,
+            layers: (0..count).map(|i| view(wgpu::TextureViewDimension::D2, i, 1)).collect(),
+            view: view(wgpu::TextureViewDimension::D2Array, 0, count),
+            depth: told.then(|| target(&self.device, size, 1, DEPTH_FORMAT, wgpu::TextureUsages::empty())),
+        });
+    }
+
+    pub(super) fn draw_asked(&self, enc: &mut Recorder, f: &Frame, asked: &Asked, plan: &Plan, moves: Option<&Motion>, distance: &wgpu::TextureView) {
+        if let Some(deep) = &asked.depth {
+            let mut pass = enc.render("r3d-asked", &[cleared(&asked.layers[0], None)], depth(deep));
+            pass.set_bind_group(0, &f.standins, &[]);
+            for it in f.draws.items().filter(|it| it.solid) {
+                self.draw_told(&mut pass, f, it, Told::Seen);
+            }
+        }
+        if let Some(to) = asked.layers.last().filter(|_| plan.moves) {
+            match moves {
+                Some(moves) => self.draw_moves(enc, f, moves, distance, to),
+                None => drop(enc.over("r3d-unmoved", to, false)),
+            }
         }
     }
 

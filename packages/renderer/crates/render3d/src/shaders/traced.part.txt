@@ -37,6 +37,12 @@ fn fs_picked(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec2
 }
 
 @fragment
+fn fs_seen(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    trace(in, front);
+    return seen(geometry_normal(in, front), in.object, u32(shares.z));
+}
+
+@fragment
 fn fs_share(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     trace(in, front);
     return vec4<f32>(shares.x);

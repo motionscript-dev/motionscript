@@ -171,6 +171,8 @@ pub(super) enum Told {
     Shown,
     /// How far it moved on the picture (`motion.rs`), without a depth of its own to go by.
     Motion,
+    /// All a pass over the picture may ask about it (`seen.part.txt`).
+    Seen,
 }
 
 impl Told {
@@ -199,7 +201,7 @@ impl Told {
             Told::Material => wgpu::TextureFormat::Rg32Uint,
             Told::Share => wgpu::TextureFormat::R8Unorm,
             Told::Shown => wgpu::TextureFormat::Rg8Unorm,
-            Told::Motion => HDR_FORMAT,
+            Told::Motion | Told::Seen => HDR_FORMAT,
         }
     }
 }
@@ -367,13 +369,14 @@ impl Shared3D {
         let layouts = user::vertex_layouts(key.shape);
         let prefix = if program.is_some() { "ms_" } else { "" };
         // Nothing of the material changes what is written.
-        let bare = asked != Told::Object && (program.is_some() || !key.cuts && !key.stacked);
+        let bare = !matches!(asked, Told::Object | Told::Seen) && (program.is_some() || !key.cuts && !key.stacked);
         let fs = match asked {
             Told::Object => "fs_id",
             Told::Material => "fs_picked",
             Told::Share => "fs_share",
             Told::Shown => "fs_shown",
             Told::Motion => "fs_motion",
+            Told::Seen => "fs_seen",
         };
         let colour = if program.is_some() { Switches::place(key.shape) } else { Switches::colour(key.shape) };
         let told = if asked.plain() { colour } else { Switches { stacked: key.stacked, rich: key.rich, worn: key.worn, masked: key.masked, ..colour } }.told(prefix);

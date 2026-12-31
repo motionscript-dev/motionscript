@@ -155,7 +155,35 @@ fn post(in: PostIn) -> vec4f {
 Canvas3D({ post: [Post.bloom({ threshold: 1, strength: 0.6 }), Post.shader(LENS, { uniforms: { amount: 1.2 } })] });
 ```
 
-`PostIn` holds `uv`, `pixel`, `size`, `time` and `color`, the pass before. `scene_color` and `scene_depth` work here too.
+`PostIn` holds `uv`, `pixel`, `size`, `time` and `color`, the pass before. It also tells what is at the pixel, and a function tells the same of any other:
+
+| In `PostIn` | Of another pixel | |
+| --- | --- | --- |
+| `normal: vec3f` | `scene_normal(uv)` | Which way it faces, in the world. Its normal and height pictures are left out. |
+| `object: u32` | `scene_object(uv)` | A number for each object, from 1. |
+| `material: u32` | `scene_material(uv)` | A number for each material, from 1. A layer has one of its own, told where it shows most. |
+| `shadow: f32` | `scene_shadow(uv)` | How much of the main light gets there, 0 to 1. What faces away from it is at 0. |
+| `motion: vec2f` | `scene_motion(uv)` | How far it moved since the frame before, in `uv`. It needs no motion blur. |
+| | `scene_depth(uv)` | How far it is from the camera, in scene units. |
+| | `scene_color(uv)` | The pass before, in linear light. |
+
+Where there is nothing, the numbers are 0, the direction is zero and the light is 1. Something see-through tells of itself, all but its distance and its light, which are of what is behind it. What a shader doesn't read is never worked out.
+
+A line wherever one object, or one material, ends:
+
+```wgsl
+struct Params { width: f32 }
+
+fn post(in: PostIn) -> vec4f {
+  let step = vec2f(u.width) / in.size;
+  var line = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let there = in.uv + step * vec2f(f32(i % 2) - 0.5, f32(i / 2) - 0.5);
+    line += select(0.0, 0.25, scene_material(there) != in.material || scene_object(there) != in.object);
+  }
+  return vec4f(mix(in.color.rgb, vec3f(0.01), line), in.color.a);
+}
+```
 
 ## Textures and buffers
 
