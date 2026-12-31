@@ -151,7 +151,7 @@ export type {
 
 export { resolveIndirect3D, resolveShadows3D } from "./scene-settings";
 export type {
-    FogData3D, EnvironmentData3D, Indirect3D, IndirectSettings3D, ShadowSettings3D, Shadows3D,
+    Clock3D, FogData3D, EnvironmentData3D, Indirect3D, IndirectSettings3D, ShadowSettings3D, Shadows3D,
     ToneSettings3D, DistanceFog3D, ThickFog3D, VolumeFog3D, PostEffect3D,
 } from "./scene-settings";
 

@@ -1,6 +1,7 @@
 import type { Node } from "@/components/trees/node/node";
+import type { NodeEditorStates } from "@/components/trees/node/node-editor-state";
 import { Node3D } from "@/components/trees/three/node3d";
-import { LAYOUT_SLOT, observeSlots, PRESENCE_PREFIX, STRUCTURE_SLOT } from "@/props/observer";
+import { LAYOUT_SLOT, observeSlots, PRESENCE_PREFIX, STRUCTURE_SLOT, unobserved } from "@/props/observer";
 import type { PropSlot } from "@/props/slot";
 import { programKey3D } from "@/render3d/gpu";
 import type { ShaderUniforms3D } from "@/render3d/shader";
@@ -29,6 +30,8 @@ interface Track {
  * Between two frames a step takes the blend of theirs, so a step's uniforms depend on the document and the frame
  * rate, never on which frame asked first.
  *
+ * A 3D scene on a clock of its own is read as it was at its last step from an instance that stands there.
+ *
  * What its 3D scenes are like at rest is read the same way, from an instance of the clip without its commands, and where a
  * node that is gone last was from the same one.
  */
@@ -40,6 +43,39 @@ export class SimPast implements SimPast3D {
         private readonly _stillClip: () => ClipDocument,
         private readonly _build: (clip: ClipDocument) => ClipInstance,
     ) { }
+
+    /** When the frame being drawn is, while the tree may stand at a part of it or at the one before. */
+    shownAt: number | null = null;
+    /** When the tree stands. */
+    evaluatedAt = 0;
+    /** What the tree was last attached with. */
+    editor: NodeEditorStates | undefined;
+    /** Whether scenes on a clock of their own are shown as they are now: in a tree read for its own time, and while one is changed by hand. */
+    everyFrame = false;
+
+    held(viewport: Node, fps: number): Scene3D | null {
+        const key = this.everyFrame ? undefined : this._live.ownerKeyOf(viewport);
+        const start = viewport._startsAt();
+        if (key === undefined || start === undefined) return null;
+        const here = this.evaluatedAt;
+        const at = start + simSteps3D((this.shownAt ?? here) - start, 1 / fps) / fps;
+        // The tree stands at the step itself.
+        if (Math.abs(at - here) <= 1e-9) return null;
+        return unobserved(() => {
+            const clip = this._heldAt(key, at);
+            const host = viewportOf(clip, key);
+            const scene = clip.run(() => host?._scene3D());
+            const past = host?._simPast();
+            if (!host || !scene || !past) return null;
+            const ids = builtIds(clip, this._live), theirs = new Map([...ids].map(([own, live]) => [live, own]));
+            return scene._standsIn(viewport, host, {
+                valuesOf: (_, sim) => past.valuesOf(host, { ...sim, node: theirs.get(sim.node) ?? sim.node }),
+                atRest: () => this.atRest(viewport),
+                held: () => null,
+                lastWith: (_, id) => this.lastWith(viewport, id),
+            }, ids);
+        });
+    }
 
     atRest(viewport: Node): Scene3D | null {
         const key = isViewport3D(viewport) ? this._live.ownerKeyOf(viewport) : undefined;
@@ -108,18 +144,41 @@ export class SimPast implements SimPast3D {
         this._replicaTime = -1;
         this._rests.clear();
         this._lasts.clear();
+        for (const held of this._helds.values()) held.at = NaN;
     }
 
     dispose(): void {
         this.reset();
         this._still?.dispose();
         this._still = null;
+        for (const { clip } of this._helds.values()) clip.dispose();
+        this._helds.clear();
     }
 
     private readonly _rests = new Map<string, Scene3D | null>();
     private readonly _lasts = new Map<string, Scene3D | null>();
     /** Kept over a change to the clip, which most often leaves it as it is or is a small one to it. */
     private _still: ClipInstance | null = null;
+
+    /** An instance for each viewport with a clock, since what its textures draw is read as the frame is drawn; `at` is when it stands, `NaN` for a clip that has changed. */
+    private readonly _helds = new Map<string, { clip: ClipInstance; at: number; editor: NodeEditorStates | undefined }>();
+
+    private _heldAt(key: string, at: number): ClipInstance {
+        let held = this._helds.get(key);
+        if (held && Number.isNaN(held.at) && !held.clip.update(this._live.clip, this._live.duration)) {
+            held.clip.dispose();
+            held = undefined;
+        }
+        if (!held) this._helds.set(key, held = { clip: this._replicate(), at: NaN, editor: undefined });
+        if (held.at !== at || held.editor !== this.editor) {
+            Object.assign(held, { at, editor: this.editor });
+            held.clip.attach(at, this.editor);
+            held.clip.evaluateAt(at);
+        }
+        // What it measures may have come in since.
+        held.clip.layout();
+        return held.clip;
+    }
 
     private _readAtRest(viewportKey: string): Scene3D | null {
         const clip = this._stillClip();
@@ -208,6 +267,18 @@ export class SimPast implements SimPast3D {
         }
         return out;
     }
+}
+
+/** What the nodes a composite made in `clip` are called in `live`, whose own have ids of their own. */
+function builtIds(clip: ClipInstance, live: ClipInstance): Map<string, string> {
+    const own = new Map<string, string>(), ids = new Map<string, string>();
+    clip.forEachOwner((node, key) => { if (key.includes("/")) own.set(key, node.id); });
+    if (own.size === 0) return ids;
+    live.forEachOwner((node, key) => {
+        const id = own.get(key);
+        if (id !== undefined && id !== node.id) ids.set(id, node.id);
+    });
+    return ids;
 }
 
 /** A sim by what stays put between two builds of one clip: its node's owner key, where an id a composite made does not. */

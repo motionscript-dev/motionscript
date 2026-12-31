@@ -5,7 +5,7 @@ import { BOOT_TIMEOUT_MS, decodePng } from './server.fixtures.js';
 const WIDTH = 160, HEIGHT = 90;
 type Row = [id: string, type: string, props: object, parentId?: string];
 
-/** Frame 5 of a second in which `moves` happen. */
+/** A second in which `moves` happen, drawn at its frame 5. */
 const project = (scene: object, rows: Row[], moves: Record<string, object>) => ({
     kind: 'project' as const, name: 'p', fps: 10, viewport: { width: WIDTH, height: HEIGHT },
     tracks: [{ id: 't', duration: 1, clip: {
@@ -28,8 +28,8 @@ describe('motionBlur', () => {
     afterAll(() => engine?.close());
 
     /** The light of each pixel, 0 to 1. */
-    const light = async (scene: object, rows: Row[], moves: Record<string, object>) => {
-        const { bytes } = await engine.renderImage({ document: project(scene, rows, moves), frame: 5 } as never);
+    const light = async (scene: object, rows: Row[], moves: Record<string, object>, frame = 5) => {
+        const { bytes } = await engine.renderImage({ document: project(scene, rows, moves), frame } as never);
         const { pixel } = decodePng(bytes);
         const at = (x: number, y: number) => { const v = pixel(x, y)[0]! / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
         return {
@@ -68,6 +68,24 @@ describe('motionBlur', () => {
         const [, panning] = panned;
         const all = await light({}, [['v', 'canvas3d', { ...view, target: [-5, 0, 0], post: [{ type: 'shader', source: 'fn post(in: PostIn) -> vec4f { return vec4f(vec3f(-in.motion.x * 10.0), 1.0); }' }] }], box('b', { y: -1 })], panning);
         expect(all.row(60)[80]).toBeGreaterThan(0.6);
+    });
+
+    it('leaves a scene on a clock as sharp as it stands, and smears what a free camera passes', async () => {
+        const stepped = ([[[id, type, props], ...rest], moves]: [Row[], Record<string, object>], clock: object | null): [Row[], Record<string, object>] => [[[id, type, { ...props, clock }], ...rest], moves];
+        const clock = { fps: 5 };
+        const [held, blurred, sampled, at] = [
+            await light({}, ...stepped(passing, clock)), await light({ motionBlur: 360 }, ...stepped(passing, clock)),
+            await light({ motionBlur: 360, samples: 4 }, ...stepped(passing, clock)), await light({}, ...stepped(passing, null), 4),
+        ];
+        for (const [name, picture] of Object.entries({ held, blurred, sampled })) expect(apart(picture.all, at.all), name).toBeLessThan(0.002);
+        // On the step itself, too, where it has just moved.
+        const [step, stepBlurred] = [await light({}, ...stepped(passing, clock), 6), await light({ motionBlur: 360 }, ...stepped(passing, clock), 6)];
+        expect(apart(step.all, stepBlurred.all)).toBeLessThan(0.002);
+        expect(apart(step.all, held.all)).toBeGreaterThan(0.01);
+
+        const [free, along] = [await light({ motionBlur: 360 }, ...stepped(panned, clock)), await light({ motionBlur: 360 }, ...stepped(panned, { ...clock, camera: true }))];
+        expect(partly(free.row(60))).toBeGreaterThan(12);
+        expect(partly(along.row(60))).toBeLessThanOrEqual(3);
     });
 
     it('leaves what stands still as it is', async () => {

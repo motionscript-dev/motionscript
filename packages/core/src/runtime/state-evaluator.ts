@@ -291,6 +291,7 @@ export class StateEvaluator {
          */
         const at = frameTime(localFrame, fps, slot.track.duration);
         const time = offset === undefined ? at : Math.max(0, frameTime(localFrame + offset, fps, slot.track.duration));
+        instance.showing(at);
         instance.attach(time, this._editorStates.get(slot.track.id));
 
         const previous = Math.max(0, time - dt);

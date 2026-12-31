@@ -496,6 +496,7 @@ export type {
     StudioPanel3D,
     Shadows3D,
     ShadowSettings3D,
+    Clock3D,
     Indirect3D,
     IndirectSettings3D,
     ToneSettings3D,

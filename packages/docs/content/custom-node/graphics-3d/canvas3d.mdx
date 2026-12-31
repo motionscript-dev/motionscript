@@ -33,12 +33,24 @@ These are settings of the thing doing the rendering rather than objects in the s
 | `shadows` | `boolean \| { quality }` | `true` | Shadows, at `'low'`, `'medium'` (unless you say so) or `'high'` quality |
 | `indirect` | `boolean \| { strength, reach, bounce }` | on | Corners and creases darken, and things lend their colour to what is near them. `false` for none, as with `tone: null`. See [Indirect light](./scene#indirect-light) |
 | `tone` | `Tone3D \| null` | `{ type: 'neutral' }` | How HDR colour is compressed to what the screen shows. `null` for [exact colours](./scene#exact-colours) |
+| `clock` | `{ fps, camera } \| null` | `null` | The steps the scene moves in. See [Stop motion](#stop-motion) |
 | `exposure` | `number` | `0` | Brighter or darker before tone mapping, in stops: `1` is twice as bright |
 | `post` | `PostEffect3D \| PostEffect3D[]` | none | Passes over the 3D frame: `Post.bloom`, `Post.outline`, `Post.ssr` and `Post.shader`. See [Post effects](./scene#post-effects) |
 
 `maxPixelRatio` is the knob for an expensive scene. Lower it and the 3D renders into a smaller buffer that is scaled up when composited, trading sharpness for fill rate.
 
 `shadows` is only half of casting a shadow; see [Shadows](./scene#shadows) for what lights and objects must opt into.
+
+### Stop motion
+
+`clock: { fps: 12 }` moves the scene twelve times a second, whatever the video's own rate, and holds it still in between. Everything in it waits for the next step: what your commands move, what comes and goes, the lights, a simulation, a shader's `in.time`. The camera and whatever is drawn in 2D over the scene go on smoothly; `clock: { fps: 12, camera: true }` steps the camera too.
+
+```tsx
+{ id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
+  props: { clock: { fps: 12 } } }
+```
+
+The first step is when the viewport comes in. A held scene has no motion blur of its own, as a photographed puppet has none, though a camera that moves past it still blurs it.
 
 ## The stage
 
