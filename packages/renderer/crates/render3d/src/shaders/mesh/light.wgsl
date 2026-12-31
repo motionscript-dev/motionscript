@@ -141,20 +141,19 @@ fn matt_light(p: vec3<f32>, n: vec3<f32>, shadows_on: bool) -> MattLight {
                 break;
             }
         }
-        let light = light_by(i, p);
-        if (for_others(light.position.w)) {
+        if (for_others(i)) {
             continue;
         }
-        // Past the lights, a studio's panels, which are in the environment.
-        let panel = i >= count && !(MANY && i >= MAX_LIGHTS);
-        if (light.info.x == 1.0) {
+        let light = light_by(i, p);
+        if (i < count && light.info.x == 1.0) {
             let own = mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5) * RECIPROCAL_PI;
             around = around + own;
             open = open + luminance(own);
             continue;
         }
+        // Past the lights, a studio's panels, which are in the environment.
         var incident = Incident(light.position.xyz, light.color.rgb * PI);
-        if (!panel) {
+        if (i < count || (MANY && i >= MAX_LIGHTS)) {
             incident = incident_light(light, p);
         }
         let own = incident.color * (saturate(dot(n, incident.direction)) * RECIPROCAL_PI);
@@ -163,7 +162,7 @@ fn matt_light(p: vec3<f32>, n: vec3<f32>, shadows_on: bool) -> MattLight {
         if (SHADOWS && shadows_on && slot >= 0 && any(own > vec3<f32>(0.0))) {
             lit = rough_shadow(slot, p, n);
         }
-        if (!panel) {
+        if (i < count || (MANY && i >= MAX_LIGHTS)) {
             direct = direct + own * lit;
             open = open + luminance(own);
         } else {
@@ -180,7 +179,7 @@ fn ground_light(p: vec3<f32>, n: vec3<f32>, indirect: Indirect) -> f32 {
     here = max(here, all * 0.1);
     for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
         let light = frame.lights[i];
-        if (light.info.x == 1.0 && !for_others(light.position.w)) {
+        if (light.info.x == 1.0 && !for_others(i)) {
             let own = luminance(mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5)) * RECIPROCAL_PI;
             all = all + own;
             here = here + own;
@@ -201,7 +200,7 @@ fn ground_light(p: vec3<f32>, n: vec3<f32>, indirect: Indirect) -> f32 {
         }
         let light = light_by(i, p);
         let kind = u32(light.info.x);
-        if (kind == 1u || for_others(light.position.w)) {
+        if (kind == 1u || for_others(i)) {
             continue;
         }
         let incident = incident_light(light, p);

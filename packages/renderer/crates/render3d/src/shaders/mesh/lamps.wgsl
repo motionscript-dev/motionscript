@@ -57,6 +57,24 @@ fn nth_lamp(near: u32, n: u32) -> u32 {
     return i;
 }
 
+// The `position.w` of light `i`.
+fn list_of(i: u32) -> f32 {
+    if (MANY && i >= MAX_LIGHTS) {
+        return stack[u32(frame.env_turn[1].w) + 1u + 4u * (i - MAX_LIGHTS)].w;
+    }
+    return frame.lights[i].position.w;
+}
+
+// Whether light `light` is for other objects than this one.
+fn for_others(light: u32) -> bool {
+    var bit = 8u + light;
+    if (MANY) {
+        // The eighth bit, for a light that is for all, is never set.
+        bit = 7u + u32(list_of(light));
+    }
+    return ((draw.feat.w >> bit) & 1u) != 0u;
+}
+
 // Light `i` as it is at `p`: one without a `distance` fades out where it is next to nothing.
 fn light_by(i: u32, p: vec3<f32>) -> LightU {
     if (MANY && i >= MAX_LIGHTS) {

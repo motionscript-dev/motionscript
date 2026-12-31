@@ -302,15 +302,10 @@ override CLUSTERED: bool;
 
 // @end
 
-// How many layers the material has, 64 at most; from the eighth bit on, by the lists of objects some lights are for, whether it is
-// missing in one.
+// How many layers the material has, 64 at most; from the ninth bit on, by a light's place, whether that is for others only;
+// where there are many lights, by the lists of objects some are for.
 fn layer_count() -> u32 {
-    return draw.feat.w & 127u;
-}
-
-// Whether a light with this `position.w` is for others only: the seventh bit, for one that is for all, is never set.
-fn for_others(list: f32) -> bool {
-    return ((draw.feat.w >> (7u + u32(list))) & 1u) != 0u;
+    return draw.feat.w & 255u;
 }
 
 fn has(bit: u32) -> bool {

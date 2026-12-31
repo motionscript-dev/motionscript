@@ -17,8 +17,8 @@ pub(super) struct Lighting {
     /// The light a shader means by the main one: the strongest sun, else the strongest lamp, spot or soft box. One for some objects
     /// only comes after those for all.
     pub(super) main: Option<usize>,
-    /// The lists of objects some of the lights are for, each once.
-    only: Vec<Arc<Vec<u32>>>,
+    /// What some of the lights are for, each by its bit in a draw: the light's place, or where there are many of them that of the list.
+    only: Vec<(u32, Arc<Vec<u32>>)>,
     /// What a light asked for and didn't get.
     pub(super) issues: Vec<String>,
 }
@@ -99,7 +99,7 @@ pub(super) fn keep_written(lights: &mut Vec<Light>, programs: &Programs3D) {
     lights.iter_mut().for_each(|l| l.shade = l.shade.take().filter(there));
 }
 
-/// How many different lists of objects a scene's lights may be for: the bits a draw has left for them.
+/// How many different lists of objects a scene's many lights may be for: the bits a draw has left for them.
 const MOST_LISTS: usize = 24;
 
 fn lists<'a>(lights: impl Iterator<Item = &'a Light>) -> Vec<Arc<Vec<u32>>> {
@@ -174,14 +174,14 @@ impl Lighting {
         at as f32
     }
 
-    /// A bit for each list that doesn't have the op at `op`, where `for_others` in `mesh/frame.wgsl` looks for them.
+    /// A bit for each of `only` that doesn't have the op at `op`, where `for_others` in `mesh/frame.wgsl` looks for them.
     pub(super) fn for_others(&self, op: u32) -> u32 {
-        self.only.iter().enumerate().filter(|(_, only)| only.binary_search(&op).is_err()).fold(0, |all, (i, _)| all | 1 << (8 + i))
+        self.only.iter().filter(|(_, only)| only.binary_search(&op).is_err()).fold(0, |all, (i, _)| all | 1 << (8 + i))
     }
 
     /// Which list a light is for, from 1 on; 0 where that is everything.
-    fn list(only: &[Arc<Vec<u32>>], light: &Light) -> u32 {
-        light.only.as_ref().and_then(|l| only.iter().position(|o| o == l)).map_or(0, |i| i as u32 + 1)
+    fn list(only: &[(u32, Arc<Vec<u32>>)], light: &Light) -> u32 {
+        light.only.as_ref().and_then(|l| only.iter().position(|(_, o)| o == l)).map_or(0, |i| i as u32 + 1)
     }
 
     /// `lamps`: those taken out of the scene's lights ([`lamps::split`]).
@@ -265,7 +265,11 @@ impl Lighting {
             issues.push(format!("{MAX_SHADOWS} lights of a scene can cast shadows, and {} ask to: the {without} weakest cast none: turn `shadow` off on the ones that matter least", MAX_SHADOWS + without));
         }
 
-        let only = lists(lit.iter().copied().chain(lamps));
+        let only = if lamps.is_empty() {
+            lit.iter().enumerate().filter_map(|(i, l)| Some((i as u32, l.only.clone()?))).collect::<Vec<_>>()
+        } else {
+            (0..).zip(lists(lit.iter().copied().chain(lamps))).collect()
+        };
         for (i, l) in lit.iter().enumerate() {
             let to_light = (l.position - l.target).normalize_or_zero();
             let mut u = LightU { color: v4(l.color, 0.0), ..Default::default() };

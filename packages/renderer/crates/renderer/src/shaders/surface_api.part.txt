@@ -148,9 +148,8 @@ fn main_light(in: SurfaceIn) -> Light {
     if (i < 0) {
         return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     }
-    let light = ms_frame.lights[u32(i)];
-    var l = ms_light(light, in.world, in.normal, in.pixel, false);
-    if (ms_passes_by(light.position.w)) {
+    var l = ms_light(ms_frame.lights[u32(i)], in.world, in.normal, in.pixel, false);
+    if (ms_passes_by(u32(i))) {
         l.color = vec3f(0.0);
     }
     return l;
@@ -175,10 +174,10 @@ fn light_at(world: vec3f) -> vec3f {
                 break;
             }
         }
-        let light = ms_light_by(i, world);
-        if (ms_passes_by(light.position.w)) {
+        if (ms_passes_by(i)) {
             continue;
         }
+        let light = ms_light_by(i, world);
         if (u32(light.info.x) == 1u) {
             sum += mix(light.ground.rgb, light.color.rgb, 0.5) * 0.31830988;
             continue;
