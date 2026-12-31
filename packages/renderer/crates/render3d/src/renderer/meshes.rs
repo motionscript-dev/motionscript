@@ -47,6 +47,8 @@ pub(super) struct GpuGeom {
     pub(super) flaw: Option<String>,
     pub(super) deform: Option<DeformSource>,
     pub(super) band: Option<BandSource>,
+    /// The middle of a line in metres at each vertex.
+    pub(super) middles: Option<wgpu::Buffer>,
 }
 
 /// How a geometry's uvs lie on it (`charts::Lay` per vertex), beside it: only what a material asks for is measured.
@@ -405,6 +407,8 @@ impl Renderer3D {
             used: self.frame_no,
             flaw,
             band,
+            middles: (m.middles.len() == m.positions.len() && !m.middles.is_empty())
+                .then(|| init_buffer(&self.device, &self.queue, "r3d-line-middles", bytemuck::cast_slice(&m.middles), wgpu::BufferUsages::STORAGE)),
             // Points are copied into quads, so their vertices are no longer the geometry's.
             deform: match desc {
                 GeometryDesc::Buffer(b) if mode != Mode::Points => DeformSource::new(&self.device, &self.queue, b),

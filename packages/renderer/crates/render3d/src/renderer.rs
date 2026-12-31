@@ -280,7 +280,7 @@ impl Drop for Renderer3D {
             g.ibuf.destroy();
             g.inner.iter().for_each(wgpu::Buffer::destroy);
             g.deform.iter().for_each(DeformSource::destroy);
-            g.band.iter().for_each(BandSource::destroy);
+            g.band.iter().for_each(BandSource::destroy); g.middles.iter().for_each(wgpu::Buffer::destroy);
         }
         if let Some(m) = &self.shadow_maps {
             m.texture.destroy();
@@ -685,7 +685,7 @@ impl Renderer3D {
             g.ibuf.destroy();
             g.inner.iter().for_each(wgpu::Buffer::destroy);
             g.deform.iter().for_each(DeformSource::destroy);
-            g.band.iter().for_each(BandSource::destroy);
+            g.band.iter().for_each(BandSource::destroy); g.middles.iter().for_each(wgpu::Buffer::destroy);
         }
         let frame_no = self.frame_no;
         let swept: Vec<u64> = self.geoms.iter().filter(|(_, g)| g.used != frame_no).map(|(k, _)| *k).collect();

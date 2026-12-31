@@ -12,7 +12,7 @@ export interface LineStroke3D {
     fill?: Fill3D;
     /** How thick it is, in {@link weightUnit}. Default 1. */
     weight?: number;
-    /** Default `'px'`: as thick near and far, facing whoever looks. In `'m'` it is a round bar in the scene, which gets smaller with distance and casts shadows. */
+    /** Default `'px'`: as thick near and far, facing whoever looks. In `'m'` it is a round bar in the scene, which gets smaller with distance, down to a pixel, and casts shadows. */
     weightUnit?: WeightUnit3D;
     /** Dash and gap lengths, in metres whatever the unit of the weight. A single number `n` becomes `[n, n]`. */
     dash?: number | readonly (number | undefined)[];

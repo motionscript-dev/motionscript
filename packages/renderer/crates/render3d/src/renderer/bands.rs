@@ -1,4 +1,5 @@
 //! Lines whose width is in pixels: a compute pass makes each a band that faces the eye, which is then drawn as any mesh.
+//! And those whose width is a length, which one widens where they are thinner than a pixel.
 
 use super::*;
 use crate::lines::{Band, LineDesc};
@@ -23,6 +24,16 @@ struct LinesU {
     near: f32,
     vertices: u32,
     pad: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct BarsU {
+    to_view: [[f32; 4]; 4],
+    pixel: f32,
+    radius: f32,
+    ortho: f32,
+    vertices: u32,
 }
 
 impl BandSource {
@@ -71,16 +82,7 @@ impl Renderer3D {
     /// `geom` as the band `line` is over a `size` picture seen by `eye`, for draw `order`.
     pub(super) fn band(&mut self, enc: &mut Recorder, geom: u64, line: &LineDesc, world: Mat4, eye: &Eye, size: Vec2, order: u32) -> Option<wgpu::Buffer> {
         let source = self.geoms[&geom].band.as_ref()?;
-        let bytes = source.count as u64 * 32;
-        let frame_no = self.frame_no;
-        if !matches!(self.bands.get(&order), Some((b, _)) if b.size() == bytes) {
-            let new = buffer(&self.device, "r3d-band", bytes, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX);
-            if let Some((old, _)) = self.bands.insert(order, (new, frame_no)) {
-                old.destroy();
-            }
-        }
-        let out = self.bands.get_mut(&order).unwrap();
-        out.1 = frame_no;
+        let out = made_for(&mut self.bands, &self.device, order, source.count as u64 * 32, self.frame_no);
         let to_view = eye.view * world;
         let (a, b) = (eye.proj.z_axis.z, eye.proj.w_axis.z);
         let u = LinesU {
@@ -105,7 +107,7 @@ impl Renderer3D {
                 wgpu::BindGroupEntry { binding: 1, resource: source.points.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: source.pieces.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: source.vertices.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 4, resource: out.0.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: out.as_entire_binding() },
             ],
         });
         let most = self.device.limits().max_compute_workgroups_per_dimension;
@@ -114,7 +116,43 @@ impl Renderer3D {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups(groups.min(most), groups.div_ceil(most), 1);
-        Some(out.0.clone())
+        Some(out)
+    }
+
+    /// The vertices of `geom`, a tube around `line`, a pixel wide wherever they would be less; `None` where they nowhere are.
+    pub(super) fn no_thinner(&mut self, enc: &mut Recorder, geom: u64, line: &LineDesc, world: Mat4, eye: &Eye, size: Vec2, order: u32) -> Option<wgpu::Buffer> {
+        let g = &self.geoms[&geom];
+        let (middles, (lo, hi)) = (g.middles.as_ref()?, g.bounds?);
+        let to_view = eye.view * world;
+        let pixel = (1.0 / (size * Vec2::new(eye.proj.x_axis.x, eye.proj.y_axis.y)).abs()).max_element();
+        let thin = to_view.to_cols_array_2d()[..3].iter().map(|c| Vec4::from(*c).length()).fold(f32::INFINITY, f32::min) * line.width * 0.5;
+        let far = if eye.ortho { 1.0 } else { shadows::corners(lo, hi).map(|c| -to_view.transform_point3(c).z).into_iter().fold(0.0, f32::max) };
+        let bytes = g.vbuf.size();
+        if thin >= pixel * far || !(thin * far).is_finite() || bytes > self.device.limits().max_storage_buffer_binding_size {
+            return None;
+        }
+        let vertices = (bytes / 32) as u32;
+        let out = made_for(&mut self.bands, &self.device, order, bytes, self.frame_no);
+        let u = BarsU { to_view: to_view.to_cols_array_2d(), pixel, radius: line.width * 0.5, ortho: eye.ortho as u32 as f32, vertices };
+        let u = self.scratch.push(bytemuck::bytes_of(&u));
+        let (layout, pipeline) = self.shared.bars();
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("r3d-bars"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: u.binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: middles.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: g.vbuf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: out.as_entire_binding() },
+            ],
+        });
+        let most = self.device.limits().max_compute_workgroups_per_dimension;
+        let groups = vertices.div_ceil(64);
+        let mut pass = enc.compute("r3d-bars");
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(groups.min(most), groups.div_ceil(most), 1);
+        Some(out)
     }
 
     /// Drops the bands no draw of this frame had.
@@ -129,32 +167,50 @@ impl Renderer3D {
     }
 }
 
+/// What the line of draw `order` is written into, `bytes` large.
+fn made_for(bands: &mut HashMap<u32, (wgpu::Buffer, u64)>, device: &wgpu::Device, order: u32, bytes: u64, frame_no: u64) -> wgpu::Buffer {
+    if !matches!(bands.get(&order), Some((b, _)) if b.size() == bytes) {
+        let new = buffer(device, "r3d-band", bytes, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX);
+        if let Some((old, _)) = bands.insert(order, (new, frame_no)) {
+            old.destroy();
+        }
+    }
+    let out = bands.get_mut(&order).unwrap();
+    out.1 = frame_no;
+    out.0.clone()
+}
+
 impl Shared3D {
+    pub(super) fn bars(&self) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+        self.bars.get_or_init(|| self.line_pass("r3d-bars", include_str!("../shaders/bars.wgsl"), 2))
+    }
+
     pub(super) fn bands(&self) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
-        self.bands.get_or_init(|| {
-            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-bands"), source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/lines.wgsl").into()) });
-            let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-                binding,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
-                count: None,
-            };
-            let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };
-            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("r3d-bands"),
-                entries: &[entry(0, wgpu::BufferBindingType::Uniform), entry(1, storage(true)), entry(2, storage(true)), entry(3, storage(true)), entry(4, storage(false))],
-            });
-            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-bands"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-            let pipeline = self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("r3d-bands"),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: None,
-            });
-            (layout, pipeline)
-        })
+        self.bands.get_or_init(|| self.line_pass("r3d-bands", include_str!("../shaders/lines.wgsl"), 3))
+    }
+
+    /// A compute pass that reads a uniform block and `read` buffers, and writes one.
+    fn line_pass(&self, label: &'static str, code: &'static str, read: u32) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+        let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(code.into()) });
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
+        let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };
+        let entries: Vec<_> = (0..read + 2).map(|k| entry(k, if k == 0 { wgpu::BufferBindingType::Uniform } else { storage(k <= read) })).collect();
+        let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &entries });
+        let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let pipeline = self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(label),
+            layout: Some(&pl),
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        (layout, pipeline)
     }
 }
 

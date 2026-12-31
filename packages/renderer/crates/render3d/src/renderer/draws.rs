@@ -436,6 +436,15 @@ impl Renderer3D {
                 mesh = Some(meshes.len());
                 meshes.push(GpuMesh { vertices, indices: Some(g.ibuf.clone()), indirect: None, colored: true });
             }
+            // Its shadow is as thin as it is: one is kept while the camera moves.
+            let mut seen = None;
+            if let GeometryDesc::Line { line, .. } = &d.geometry
+                && band.is_none()
+                && let Some(vertices) = self.no_thinner(encoder, r.geom, line, r.instances[0], eye, Vec2::new(width as f32, height as f32), d.order)
+            {
+                seen = Some(meshes.len());
+                meshes.push(GpuMesh { vertices, indices: Some(self.geoms[&r.geom].ibuf.clone()), indirect: None, colored: true });
+            }
             let mut laid = r.laid.map(|l| self.laid[&l].buf.clone());
             if let Some(pose) = &d.deform
                 && let Some((vertices, moved)) = self.deform(encoder, r.geom, laid.as_ref(), d.order, pose)
@@ -648,7 +657,7 @@ impl Renderer3D {
                         user,
                         field,
                         list,
-                        mesh,
+                        mesh: seen.or(mesh),
                         indirect: indirect.clone(),
                         uses: item_uses,
                         mirror,

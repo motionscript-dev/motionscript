@@ -29,6 +29,8 @@ pub struct MeshData {
     pub flaw: Option<String>,
     /// It is a line whose width is in pixels: these say where its vertices go.
     pub band: Option<Box<crate::lines::Band>>,
+    /// It is a line whose width is a length: the middle of it at each vertex.
+    pub middles: Vec<[f32; 4]>,
 }
 
 /// A pushed mesh has no edge longer than this share of its size, while it stays within so many triangles.
@@ -62,7 +64,7 @@ impl MeshData {
             groups.push(Group { start: from * 3, count: (to - from) * 3, part: part.into() });
         }
         let uvs = s.uvs.iter().map(|u| u.map(|v| v as f32)).collect();
-        Ok(MeshData { positions, normals, uvs, colors: None, indices: Some(indices), groups, flaw: None, band: None })
+        Ok(MeshData { positions, normals, uvs, colors: None, indices: Some(indices), groups, ..Default::default() })
     }
 
     pub fn vertex_count(&self) -> u32 {

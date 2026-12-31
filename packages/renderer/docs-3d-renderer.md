@@ -824,7 +824,9 @@ ends meet is closed) and cuts them into dashes, in the line's own units. Over 65
 issue. Then, by the unit of its width:
 
 - **In metres** it is a mesh: a tube of 16 sides (8 where the line has over 4096 points) with the stroke's caps and corners, built once for
-  its points and shape. Everything a mesh has works: light, shadows, mirrors, picking, outlines.
+  its points and shape. Everything a mesh has works: light, shadows, mirrors, picking, outlines. Where any of it would be
+  thinner than a pixel, `bars.wgsl` widens it to one for the frame's camera, about the line's middle; left as it is, it
+  falls between the samples and breaks up. It isn't faded by how thin it was. Its shadow is as thin as it is.
 - **In pixels** it is a band that faces the eye, `DrawKind::Line`. Its points and which corner of which piece each vertex
   is are uploaded once; `lines.wgsl` works the vertices out for the frame's camera (`renderer/bands.rs`), so moving the
   camera uploads nothing. A line whose points move uploads its points. Neither compiles anything. The band is

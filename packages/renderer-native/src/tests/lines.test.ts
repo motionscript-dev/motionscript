@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Env, Graphics3D, Mat, Scene3D, type LineStroke3D, type Vector3Input } from "@motionscript/core";
-import { adapter, lab, SIZE } from "./lab.js";
+import { adapter, lab, linear, SIZE } from "./lab.js";
 
 /** A 3D line's width, corners, ends and dashes, measured on the picture. */
 
@@ -66,6 +66,33 @@ describe.skipIf(!adapter)("a 3D line", { timeout: 60_000 }, () => {
             const px = await seen(line({ ...weight, dash: [0.25, 0.125] }));
             const row = Array.from({ length: 48 }, (_, i) => on(px, i - 24, 0));
             expect(row).toEqual(Array.from({ length: 48 }, (_, i) => i % 18 < 12));
+        }
+    });
+
+    it("has dashes as long whichever way it runs", async () => {
+        for (const weight of [{ weight: 1 }, { weight: 5 }, { weight: 0.004, weightUnit: "m" }] as LineStroke3D[]) for (const degrees of [0, 17, 45, 62, 90]) {
+            const [x, y] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+            const px = await seen(line({ ...weight, dash: [0.25, 0.125] }, [[-0.75 * x, -0.75 * y, 0], [0.75 * x, 0.75 * y, 0]]));
+            // Of each 18 pixels along it 12 are drawn, all but their ends.
+            for (let i = 2; i < 72; i++) {
+                const [u, v] = [(i - 36 + 0.5) * x, (i - 36 + 0.5) * y], at = i % 18;
+                const most = Math.max(...[-0.5, 0, 0.5].flatMap((a) => [-0.5, 0, 0.5].map((b) => px[((MID - 1 - Math.floor(v + b)) * SIZE + MID + Math.floor(u + a)) * 4]!)));
+                if (at > 1 && at < 10) expect(most, `${JSON.stringify(weight)} at ${degrees}, ${i} along`).toBeGreaterThan(90);
+                if (at > 13 && at < 16) expect(most, `${JSON.stringify(weight)} at ${degrees}, ${i} along`).toBe(0);
+            }
+        }
+    });
+
+    it("is never thinner than a pixel, so it doesn't break up", async () => {
+        const at = (degrees: number): Vector3Input[] => [[-0.8 * Math.cos(degrees), -0.8 * Math.sin(degrees), 0], [0.8 * Math.cos(degrees), 0.8 * Math.sin(degrees), 0]];
+        const light = (px: Uint8Array) => px.reduce((all, v, i) => all + (i % 4 === 0 ? linear(v) : 0), 0);
+        for (const angle of [0, 0.3, 0.8, 1.2, Math.PI / 2]) {
+            const one = light(await seen(line({ weight: 1 }, at(angle))));
+            for (const [weight, scale] of [[0.001, 1], [0.012, 1], [0.0004, 2]] as const) {
+                const bar = light(await seen(line({ weight, weightUnit: "m" }, at(angle).map((p) => (p as number[]).map((v) => v / scale) as unknown as Vector3Input), { scale })));
+                expect(bar / one, `${weight} m at ${angle}`).toBeGreaterThan(0.85);
+                expect(bar / one, `${weight} m at ${angle}`).toBeLessThan(1.15);
+            }
         }
     });
 

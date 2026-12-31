@@ -47,10 +47,10 @@ impl Default for LineDesc {
 }
 
 impl LineDesc {
-    /// How many pixels a corner or a cap reaches past its point.
+    /// How many pixels a corner or a cap reaches past its point, or past where a tube is.
     pub fn reach(&self) -> f32 {
         let corner = if self.join == Join::Miter { self.miter_limit.max(1.5) } else { 1.5 };
-        if self.solid { 0.0 } else { self.width.max(1.0) * 0.5 * corner }
+        0.5 * corner * if self.solid { 1.0 } else { self.width.max(1.0) }
     }
 }
 
@@ -275,6 +275,7 @@ impl Tube {
         self.out.positions.push(p.to_array());
         self.out.normals.push(n.to_array());
         self.out.uvs.push([stop.along, v]);
+        self.out.middles.push(stop.at.extend(0.0).to_array());
         self.out.colors.as_mut().unwrap().push(stop.color.to_array());
     }
 
@@ -327,6 +328,7 @@ impl LineDesc {
         t.out.normals.reserve(vertices);
         t.out.uvs.reserve(vertices);
         t.out.colors.as_mut().unwrap().reserve(vertices);
+        t.out.middles.reserve(vertices);
         t.index.reserve(vertices * 6);
         for run in runs {
             self.lay(&mut t, run);
@@ -525,6 +527,7 @@ impl LineDesc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec4;
 
     fn along(points: &[[f32; 3]]) -> MeshData {
         MeshData { positions: points.to_vec(), ..Default::default() }
@@ -560,6 +563,17 @@ mod tests {
             close(hi.x - lo.x, 3.0 + more, 0.004);
             assert!(holds(&m) / 6.0 > PI * 0.01 * 3.05);
         }
+    }
+
+    #[test]
+    fn a_tube_knows_its_middle() {
+        let line = LineDesc { solid: true, width: 0.2, start_cap: Cap::Round, join: Join::Round, dash: vec![1.0, 0.5], ..Default::default() };
+        let m = line.mesh(&along(&CORNER));
+        assert_eq!(m.middles.len(), m.positions.len());
+        for (p, c) in m.positions.iter().zip(&m.middles) {
+            assert!(Vec3::from(*p).distance(Vec4::from(*c).truncate()) < 0.15);
+        }
+        assert!(LineDesc { solid: false, ..line }.mesh(&along(&CORNER)).middles.is_empty());
     }
 
     #[test]
