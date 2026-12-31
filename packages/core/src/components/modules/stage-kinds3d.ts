@@ -39,7 +39,7 @@ export const STAGE_FOG_FIELDS: Readonly<Record<(typeof STAGE_FOG_TYPES)[number],
 export const STAGE_POST_FIELDS: Readonly<Record<(typeof STAGE_POST_TYPES)[number], readonly string[]>> = {
     bloom: ["strength", "radius", "threshold"],
     outline: ["color", "thickness"],
-    ssr: ["strength", "reach", "thickness"],
+    ssr: ["strength", "reach", "thickness", "rays"],
     shader: SHADER_FIELDS,
 };
 
@@ -53,7 +53,7 @@ export const STAGE_FIELD_FITS: Fits3D = {
     near: LENGTH, far: LENGTH,
     reach: numberFit({ above: 0 }, "metres"),
     steps: numberFit({ least: 1 }),
-    background: FLAG, sun: FLAG,
+    background: FLAG, sun: FLAG, rays: FLAG,
     color: COLOR, floor: COLOR, backdrop: COLOR,
     faces: { takes: (v) => Array.isArray(v) && v.length === 6 && v.every(TEXT.takes), says: "the six pictures of a cube: +X, −X, +Y, −Y, +Z, −Z" },
     layout: namedFit(STUDIO_LAYOUT_NAMES),

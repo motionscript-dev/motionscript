@@ -15,6 +15,25 @@ fn fs_marked(in: VsOut, @builtin(front_facing) front: bool) -> Shaded {
     return shade_fragment(in, front);
 }
 
+// The normal a ray off the surface is sent by: never into the triangle itself, which is flat where its normals are not.
+fn mirroring(n: vec3<f32>, v: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    let across = cross(dpdx(p), dpdy(p));
+    let long = length(across);
+    if (long == 0.0) {
+        return n;
+    }
+    let face = across * (select(-1.0, 1.0, dot(across, v) >= 0.0) / long);
+    let r = reflect(-v, n);
+    let under = 0.02 - dot(r, face);
+    return select(n, normalize(v + normalize(r + face * under)), under > 0.0);
+}
+
+// Its distance, its roughness and the normal a ray off it is sent by, for `reflected.wgsl`.
+@fragment
+fn fs_facing(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return shade_fragment(in, front).color;
+}
+
 fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let kind = draw.flags.x;
     if (CUTS && kind != 4u && dot(frame.clip_plane.xyz, in.world_pos) < frame.clip_plane.w) {
@@ -42,7 +61,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
-    if (LIT || TOON || GROUND) {
+    if (!FACING && (LIT || TOON || GROUND)) {
         find_wide(in.clip.xy, in.depth_and_off.x, view_n);
     }
     if (CUTS && diffuse.a < draw.pbr.z) {
@@ -146,6 +165,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         m.diffuse_contribution = contribution;
         m.metalness = metal;
         m.roughness = min(max(base_roughness, 0.0525) + geometry_roughness, 1.0);
+        if (FACING) {
+            return Shaded(vec4<f32>(in.depth_and_off.x, min(m.roughness, max(base_roughness, RAYS_FADE)), octahedral(mirroring(n, v, in.world_pos))), vec4<f32>(0.0));
+        }
         let ior = made.ior;
         m.specular_color = vec3<f32>(0.04);
         if (ior != 1.5) {
@@ -400,16 +422,22 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             reflection = reflected(in.world_pos, in.clip.xy, n, v, tilt, base_roughness, m.roughness);
         }
         var specular_seen = 1.0;
+        var rough_seen = 1.0;
         if (visibility < 1.0) {
             specular_seen = specular_visibility(saturate(dot(n, v)), visibility, m.roughness);
             if (REFLECTIONS) {
                 // A mirror of its own shows what is there, and where it shows nothing, nothing is.
                 specular_seen = mix(specular_seen, 1.0, saturate(draw.layer1.z));
+                // A ray says it of the mirror's way alone, not of what comes from all around.
+                rough_seen = mix(specular_seen, visibility, reflection_told);
+                specular_seen = mix(specular_seen, 1.0, reflection_told);
+            } else {
+                rough_seen = specular_seen;
             }
         }
         // What hides the rest is lit as what lights the surface from there is.
         let nearby = bounce / max(1.0 - visibility, 0.02);
-        var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen, nearby) * single + multi * mix(nearby, cos_w, specular_seen);
+        var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen, nearby) * single + multi * mix(nearby, cos_w, rough_seen);
         var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * matt_around;
         // What a sheen leaves of the light for the layers under it.
         var under_sheen = 1.0;

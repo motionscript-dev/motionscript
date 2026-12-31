@@ -870,7 +870,7 @@ export function encodeScene3D(
         if (p.type === "shader") { w.u(0); shaders.shader("post", p, root); }
         else if (p.type === "bloom") { w.u(1); w.f(p.threshold); w.f(p.strength); w.f(p.radius); }
         else if (p.type === "outline") { w.u(4); w.color(p.color); w.f((p.thickness ?? 2) * (host?.pixelRatio ?? 1)); }
-        else if (p.type === "ssr") { w.u(5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
+        else if (p.type === "ssr") { w.u(p.rays ? 6 : 5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
     }
 
     const keys: string[] = [];

@@ -111,7 +111,7 @@ impl ShadowCaster {
 impl Item {
     /// The user shader it is drawn with in a pass.
     pub(super) fn shader(&self, into: Into) -> Option<usize> {
-        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked | Into::Hit) || self.told && matches!(into, Into::WideLit | Into::HitMatt))
+        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked | Into::Hit | Into::Facing) || self.told && matches!(into, Into::WideLit | Into::HitMatt))
     }
 
     /// Depth alone keeps it in front of what it was drawn over, and what covers it in front of it.
@@ -609,6 +609,9 @@ impl Renderer3D {
                 }
                 if look.blend == 2 {
                     flags |= F_LIGHT;
+                }
+                if look.prepass && look.glossy {
+                    flags |= F_FACING;
                 }
                 if reads_lay && m.in_metres() {
                     flags |= F_METRES;

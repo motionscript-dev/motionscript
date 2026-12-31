@@ -166,7 +166,11 @@ export type PostEffect3D =
      * picture's edges. `strength` 0–1 (default 1); `reach` how far a reflection is looked for, in metres (default
      * the scene's size); `thickness` how deep a surface on screen is taken to be (default 2% of `reach`). Glossy
      * surfaces are drawn once more, with a march for each of their pixels. A surface's own `mirror` wins over it.
+     *
+     * `rays` sends them through the whole scene instead: what is behind the camera, around a corner or out of the picture
+     * is reflected too, lit as it is and by its own scripts, wherever a surface is smoother than about 0.4. `reach` is then as far as they go
+     * (default without end), and `thickness` says nothing. It takes a GPU of its own to be quick; a slow one draws the same picture.
      */
-    | { type: "ssr"; strength?: number; reach?: number; thickness?: number }
+    | { type: "ssr"; strength?: number; reach?: number; thickness?: number; rays?: boolean }
     /** A pass over the whole frame in linear HDR, before tone mapping, written in WGSL as `fn post(in: PostIn) -> vec4f`. */
     | ({ type: "shader" } & ShaderSource3D);

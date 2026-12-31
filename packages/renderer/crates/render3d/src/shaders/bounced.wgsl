@@ -45,6 +45,10 @@ struct BouncedU {
 @group(1) @binding(5) var into_bounce: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(6) var into_sky: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(7) var<storage, read_write> hits: array<vec4<u32>>;
+// What the rays of reflections met (`reflected.wgsl`), and what lights that.
+@group(1) @binding(8) var<storage, read> far_hits: array<vec4<u32>>;
+@group(1) @binding(9) var far_bounce: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(10) var far_sky: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(0) var<storage, read_write> args: array<u32>;
 
 const PI: f32 = 3.141592653589793;
@@ -156,9 +160,8 @@ fn back(copy: u32, q: vec3<f32>) -> vec3<f32> {
 }
 
 // How large a spot at `p` is, as a power of two.
-fn level_at(p: vec3<f32>) -> f32 {
-    let far = select(distance(p, u.eye.xyz), 1.0, u.eye.w > 0.5);
-    return log2(max(far * u.forward.w, 1e-20));
+fn level_at(far: f32) -> f32 {
+    return log2(max(select(far, 1.0, u.eye.w > 0.5) * u.forward.w, 1e-20));
 }
 
 fn axis_faced(n: vec3<f32>) -> u32 {
@@ -468,8 +471,9 @@ struct Levels {
     more: f32,
 };
 
-fn levels_at(p: vec3<f32>) -> Levels {
-    let l = level_at(p);
+// `far`: how far off it is seen.
+fn levels_at(far: f32) -> Levels {
+    let l = level_at(far);
     return Levels(i32(floor(l)), smoothstep(0.7, 1.0, fract(l)));
 }
 
@@ -510,10 +514,15 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     texels[at] = vec4<u32>(copy, packed_way(face), packed_way(round), bitcast<u32>(t));
     let p = ray.start + ray.way * t;
+    put_around(copy, p, face, distance(p, u.eye.xyz), at);
+}
+
+// Spots for the four cells around a place, of each size it is read at. `at`: the texel that shows it.
+fn put_around(copy: u32, p: vec3<f32>, face: vec3<f32>, far: f32, at: u32) {
     let q = onto(copy, p);
     let n = normal_onto(copy, face);
     let axis = axis_faced(n);
-    let l = levels_at(p);
+    let l = levels_at(far);
     for (var k = 0; k < 8; k = k + 1) {
         if (k >= 4 && l.more <= 0.0) {
             break;
@@ -529,6 +538,47 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
             // No ray finds the surface again: one of the texels that show it says where it is.
             atomicMax(&table[2u * PLACES + place - 1u], at + 1u);
         }
+    }
+}
+
+struct Far {
+    ok: bool,
+    copy: u32,
+    p: vec3<f32>,
+    // how far light went from there to the eye
+    away: f32,
+    s: Surface,
+};
+
+fn far_at(pixel: vec2<u32>) -> Far {
+    let i = (pixel.y * textureDimensions(far_bounce).x + pixel.x) * 2u;
+    let met = far_hits[i];
+    var out: Far;
+    out.ok = met.w != RAY_NOTHING;
+    if (!out.ok) {
+        return out;
+    }
+    let ray = far_hits[i + 1u];
+    let start = bitcast<vec3<f32>>(ray.xyz);
+    let way = unpacked_way(ray.w);
+    let t = bitcast<f32>(met.x);
+    out.copy = met.z;
+    out.p = start + way * t;
+    out.away = distance(start, u.eye.xyz) + t;
+    out.s = surface_at(met.z, met.y, out.p, way);
+    return out;
+}
+
+// The spots of what reflections show, looked for as finely as `look` does.
+@compute @workgroup_size(8, 8)
+fn look_far(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (any(id.xy >= u.area.zw)) {
+        return;
+    }
+    let size = vec2<f32>(textureDimensions(far_bounce));
+    let there = far_at(vec2<u32>((vec2<f32>(id.xy) + 0.5) / vec2<f32>(u.area.zw) * size));
+    if (there.ok) {
+        put_around(there.copy, there.p, there.s.face, there.away, 0u);
     }
 }
 
@@ -813,7 +863,7 @@ fn ended(s: Spot, turn: mat3x3<f32>, across: mat2x3<f32>, ray: u32, rays: u32, l
         return DARK;
     }
     // Between two sizes, some of the rays look at either.
-    let level = i32(floor(level_at(p) + fract(f32(ray) * 0.7548776662)));
+    let level = i32(floor(level_at(distance(p, u.eye.xyz)) + fract(f32(ray) * 0.7548776662)));
     let q = onto(met.copy, p);
     let c = cell_at(COLOURED, met.copy, q, normal_onto(met.copy, there.face), level);
     let place = put(c);
@@ -1110,8 +1160,7 @@ fn show(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let texel = id.xy + u.area.xy;
-    var met = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    var sky = vec3<f32>(0.0);
+    var out = Lit(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec3<f32>(0.0), false);
     let own = seen_at(texel);
     // Where there was no room for its spots, the next that has some.
     for (var k = 0u; k < 24u && own.x != EMPTY; k = k + 1u) {
@@ -1123,28 +1172,65 @@ fn show(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let ray = seen_through(at);
         let p = ray.start + ray.way * bitcast<f32>(seen.w);
-        let l = levels_at(p);
-        // Between two sizes, some of both.
-        var weight = 0.0;
-        for (var j = 0; j < 2; j = j + 1) {
-            let k2 = select(1.0 - l.more, l.more, j == 1);
-            if (k2 <= 0.0 && weight > 0.0) {
-                break;
-            }
-            let read = read_at(seen.x, p, unpacked_way(seen.y), unpacked_way(own.z), l.first + j);
-            if (read.weight > 0.0) {
-                let part = max(k2, 1e-3) / read.weight;
-                met = select(met, vec4<f32>(0.0), weight == 0.0) + read.met * part;
-                sky = sky + read.sky * part;
-                weight = weight + max(k2, 1e-3);
-            }
-        }
-        if (weight > 0.0) {
-            met = met / weight;
-            sky = sky / weight;
+        out = lit_at(seen.x, p, unpacked_way(seen.y), unpacked_way(own.z), distance(p, u.eye.xyz));
+        if (out.ok) {
             break;
         }
     }
-    textureStore(into_bounce, texel, vec4<f32>(met.rgb * u.asked.x, pow(saturate(met.a), u.asked.y)));
-    textureStore(into_sky, texel, vec4<f32>(sky, 1.0));
+    textureStore(into_bounce, texel, vec4<f32>(out.met.rgb * u.asked.x, pow(saturate(out.met.a), u.asked.y)));
+    textureStore(into_sky, texel, vec4<f32>(out.sky, 1.0));
+}
+
+struct Lit {
+    met: vec4<f32>,
+    sky: vec3<f32>,
+    ok: bool,
+};
+
+// What the spots around a place say, between two sizes some of both.
+fn lit_at(copy: u32, p: vec3<f32>, face: vec3<f32>, round: vec3<f32>, far: f32) -> Lit {
+    let l = levels_at(far);
+    var met = vec4<f32>(0.0);
+    var sky = vec3<f32>(0.0);
+    var weight = 0.0;
+    for (var j = 0; j < 2; j = j + 1) {
+        let k = select(1.0 - l.more, l.more, j == 1);
+        if (k <= 0.0 && weight > 0.0) {
+            break;
+        }
+        let read = read_at(copy, p, face, round, l.first + j);
+        if (read.weight > 0.0) {
+            let part = max(k, 1e-3) / read.weight;
+            met = met + read.met * part;
+            sky = sky + read.sky * part;
+            weight = weight + max(k, 1e-3);
+        }
+    }
+    if (weight == 0.0) {
+        return Lit(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec3<f32>(0.0), false);
+    }
+    return Lit(met / weight, sky / weight, true);
+}
+
+@compute @workgroup_size(8, 8)
+fn show_far(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = textureDimensions(far_bounce);
+    if (any(id.xy >= size)) {
+        return;
+    }
+    let own = far_at(id.xy);
+    if (!own.ok) {
+        return;
+    }
+    var out = lit_at(own.copy, own.p, own.s.face, own.s.round, own.away);
+    for (var k = 1u; k < 24u && !out.ok; k = k + 1u) {
+        let turned = f32(k) * 2.3999632;
+        let at = vec2<u32>(clamp(vec2<i32>(id.xy) + vec2<i32>(round(vec2<f32>(cos(turned), sin(turned)) * exp2(f32(k) * 0.25))), vec2<i32>(0), vec2<i32>(size) - 1));
+        let there = far_at(at);
+        if (there.ok) {
+            out = lit_at(there.copy, there.p, there.s.face, own.s.round, there.away);
+        }
+    }
+    textureStore(far_bounce, id.xy, vec4<f32>(out.met.rgb * u.asked.x, pow(saturate(out.met.a), u.asked.y)));
+    textureStore(far_sky, id.xy, vec4<f32>(out.sky, 1.0));
 }

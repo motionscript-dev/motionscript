@@ -33,6 +33,7 @@ pub(super) struct Rays {
     spots: Option<Spots>,
     texels: Option<wgpu::Buffer>,
     tiles: Option<Tiles>,
+    pub(super) reflected: Option<reflected::Reflected>,
 }
 
 struct Spots {
@@ -50,17 +51,20 @@ struct Spots {
 }
 
 /// Which squares of a picture of hits each thing is in (`shaders/tiles.wgsl`).
-struct Tiles {
-    things: u32,
+pub(super) struct Tiles {
+    pub(super) things: u32,
+    /// How many times a thing in a square.
+    room: u32,
     counts: wgpu::Buffer,
     pairs: wgpu::Buffer,
-    corners: wgpu::Buffer,
-    args: wgpu::Buffer,
+    pub(super) corners: wgpu::Buffer,
+    pub(super) args: wgpu::Buffer,
 }
 
 pub(super) struct BouncedPasses {
     main: wgpu::BindGroupLayout,
     pictures: wgpu::BindGroupLayout,
+    far: wgpu::BindGroupLayout,
     args: wgpu::BindGroupLayout,
     tiles: wgpu::BindGroupLayout,
     module: wgpu::ShaderModule,
@@ -98,11 +102,25 @@ impl Rays {
         }
         self.texels.take().iter().for_each(wgpu::Buffer::destroy);
         self.tiles.take().iter().for_each(Tiles::destroy);
+        self.reflected.take().iter().for_each(reflected::Reflected::destroy);
     }
 }
 
 impl Tiles {
-    fn destroy(&self) {
+    pub(super) fn new(device: &wgpu::Device, things: u32, room: u32) -> Tiles {
+        let things = things.next_power_of_two();
+        let make = |label, size: u64, usage| buffer(device, label, size, usage);
+        Tiles {
+            things,
+            room,
+            counts: make("r3d-tile-counts", (things as u64 + 1) * 4, STORAGE),
+            pairs: make("r3d-tile-pairs", room as u64 * 8, STORAGE),
+            corners: make("r3d-tile-corners", room as u64 * 24, STORAGE | wgpu::BufferUsages::VERTEX),
+            args: make("r3d-tile-args", (things as u64 + 1) * 16, STORAGE | wgpu::BufferUsages::INDIRECT),
+        }
+    }
+
+    pub(super) fn destroy(&self) {
         [&self.counts, &self.pairs, &self.corners, &self.args].into_iter().for_each(wgpu::Buffer::destroy);
     }
 }
@@ -121,6 +139,7 @@ impl BouncedPasses {
         BouncedPasses {
             main: layout("r3d-bounced", &[uniform, words(1, true), words(2, false), words(3, false), words(4, false), words(5, false), words(6, false)]),
             pictures: layout("r3d-bounced-pictures", &[picture(0), picture(1), entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)), picture(3), picture(4), written(5), written(6), words(7, false)]),
+            far: layout("r3d-bounced-far", &[words(8, true), written(9), written(10)]),
             args: layout("r3d-bounced-args", &[words(0, false)]),
             tiles: layout("r3d-tiles", &[uniform, words(1, true), words(2, false), words(3, false), words(4, false), words(5, true)]),
             module: crate::programs::module_of(device, "r3d-bounced", BOUNCED_WGSL.into()),
@@ -135,11 +154,12 @@ impl BouncedPasses {
             .borrow_mut()
             .entry((entry, kind, odd))
             .or_insert_with(|| {
-                let tiles = matches!(entry, "sort_spots" | "sum" | "lay");
+                let tiles = matches!(entry, "sort_spots" | "sort_pixels" | "sum" | "lay");
                 let layouts: &[Option<&wgpu::BindGroupLayout>] = match entry {
                     "sum" => &[Some(&self.tiles), Some(&self.args)],
                     _ if tiles => &[Some(&self.tiles)],
                     "next" | "fit" => &[Some(&self.main), None, Some(&self.args)],
+                    "look_far" | "show_far" => &[Some(&self.main), Some(&self.far)],
                     "every" | "wipe" => &[Some(&self.main)],
                     _ => &[Some(&self.main), Some(&self.pictures)],
                 };
@@ -165,9 +185,11 @@ impl Shared3D {
 }
 
 /// A frame's bind groups for the passes over spots.
-struct Bound {
+pub(super) struct Bound {
     main: wgpu::BindGroup,
     pictures: wgpu::BindGroup,
+    /// What reflections show.
+    far: Option<wgpu::BindGroup>,
     args: wgpu::BindGroup,
     again: wgpu::BindGroup,
 }
@@ -187,7 +209,7 @@ impl Renderer3D {
     /// Writes what rays go through, where the scene asks for any. False where it doesn't, or this GPU can't: then light is found as
     /// it is without, and `issues` says so.
     pub(super) fn raised(&mut self, rays: &mut Rays, settings: &Settings, draws: &Draws, scene: &Scene, placed: &[draws::Placed]) -> bool {
-        if !settings.indirect.as_ref().is_some_and(|i| i.rays && i.strength > 0.0) {
+        if !settings.lit_by_rays() && settings.mirrored_by_rays().is_none() {
             // Nothing is kept for a scene that has none.
             rays.destroy();
             return false;
@@ -200,16 +222,16 @@ impl Renderer3D {
         } else {
             "the scene is too large for this GPU's memory for them"
         };
-        self.issues.push(format!("`rays`: {why}, so light is found without them and the picture is another one"));
+        self.issues.push(format!("`rays`: {why}, so light and reflections are found without them and the picture is another one"));
         false
     }
 
     /// Lights the wide view's points by rays: its shape is drawn already.
-    pub(super) fn draw_bounced(&self, rays: &mut Rays, enc: &mut Recorder, f: &Frame, frame: &FrameU, wide_frame: &FrameU, eye: &Eye, asked: &Indirect, view: &WideView, sky: &Sky) {
+    pub(super) fn draw_bounced(&self, rays: &mut Rays, enc: &mut Recorder, f: &Frame, frame: &FrameU, wide_frame: &FrameU, eye: &Eye, asked: &Indirect, view: &WideView, sky: &Sky, far: Option<&reflected::Reflected>) -> Option<Bound> {
         let wide = self.wide.as_ref().unwrap();
         self.make_spots(rays, f.draws.uniforms.len() as u32, view);
-        let Rays { world, spots: Some(s), texels: Some(texels), tiles: Some(tiles) } = &*rays else { return };
-        let Some(world) = world.buffer() else { return };
+        let Rays { world, spots: Some(s), texels: Some(texels), tiles: Some(tiles), .. } = &*rays else { return None };
+        let world = world.buffer()?;
         let area = view.inner();
         let unproject = (Mat4::from_cols_array_2d(&wide_frame.proj) * eye.view).inverse();
         let u = BouncedU {
@@ -234,10 +256,14 @@ impl Renderer3D {
         let bound = Bound {
             main: group("r3d-bounced", &passes.main, &[u.binding(), whole(world), whole(&s.table), whole(&s.counts), whole(&s.spots), whole(&s.ends), whole(texels)]),
             pictures: group("r3d-bounced", &passes.pictures, &[TextureView(&wide.layers[0]), TextureView(sky.view), Sampler(&self.shared.sky_sampler), TextureView(&s.light), TextureView(&s.color), TextureView(&wide.layers[2]), TextureView(&wide.layers[1]), whole(&s.hits)]),
+            far: far.and_then(|r| Some((r, r.light()?))).map(|(r, light)| {
+                let entries = [(8, whole(&r.hits)), (9, TextureView(&light.bounce)), (10, TextureView(&light.sky))].map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
+                self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-bounced-far"), layout: &passes.far, entries: &entries })
+            }),
             args: group("r3d-bounced", &passes.args, &[whole(&s.args)]),
             again: group("r3d-bounced", &passes.args, &[whole(&s.again)]),
         };
-        for buffer in [&s.table, &s.counts, &tiles.counts] {
+        for buffer in [&s.table, &s.counts] {
             enc.encoder.clear_buffer(buffer, 0, None);
         }
 
@@ -250,6 +276,9 @@ impl Renderer3D {
                     go("wipe", SEEN, 0, Over::Wipe);
                 }
                 go("look", SEEN, 0, picture);
+                if bound.far.is_some() {
+                    go("look_far", SEEN, 0, picture);
+                }
                 go("next", SEEN, again, one);
                 go("stand", SEEN, 0, Over::Many);
                 go("spread", SEEN, 0, Over::Many);
@@ -301,6 +330,14 @@ impl Renderer3D {
             go("blend", SEEN, 0, Over::Many);
             go("show", SEEN, 0, picture);
         });
+        Some(bound)
+    }
+
+    /// What lights where a picture's rays off smooth surfaces ended.
+    pub(super) fn light_far(&self, rays: &Rays, enc: &mut Recorder, bound: &Bound, far: &reflected::Reflected) {
+        if let (Some(s), true) = (&rays.spots, bound.far.is_some()) {
+            self.spot_pass(enc, "r3d-spots-far", s, bound, |go| go("show_far", SEEN, 0, Over::All(far.size.0.div_ceil(8), far.size.1.div_ceil(8))));
+        }
     }
 
     fn spot_pass(&self, enc: &mut Recorder, label: &str, s: &Spots, bound: &Bound, passes: impl FnOnce(&mut dyn FnMut(&'static str, u32, u32, Over))) {
@@ -315,7 +352,8 @@ impl Renderer3D {
                 "fit" => Some(&bound.again),
                 _ => None,
             };
-            pass.set_bind_group(1, counts.is_none().then_some(&bound.pictures), &[]);
+            let pictures = if matches!(entry, "look_far" | "show_far") { bound.far.as_ref() } else { Some(&bound.pictures) };
+            pass.set_bind_group(1, pictures.filter(|_| counts.is_none()), &[]);
             pass.set_bind_group(2, counts, &[]);
             match over {
                 Over::All(x, y) => pass.dispatch_workgroups(x, y, 1),
@@ -329,23 +367,7 @@ impl Renderer3D {
 
     /// Each thing's own script says what the spots on it send.
     fn colour_spots(&self, enc: &mut Recorder, f: &Frame, frame: &FrameU, world: &wgpu::Buffer, s: &Spots, tiles: &Tiles, sky: &Sky) {
-        let made = self.shared.bounced();
-        let u = self.scratch.push(bytemuck::cast_slice(&[ATLAS.0, ATLAS.1, f.draws.uniforms.len() as u32, COLOURED]));
-        let entries: Vec<_> = [&s.hits, &tiles.counts, &tiles.pairs, &tiles.corners, &s.counts].into_iter().zip(1..).map(|(b, binding)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }).chain([wgpu::BindGroupEntry { binding: 0, resource: u.binding() }]).collect();
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-tiles"), layout: &made.tiles, entries: &entries });
-        let sums = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-tiles"), layout: &made.args, entries: &[wgpu::BindGroupEntry { binding: 0, resource: tiles.args.as_entire_binding() }] });
-        let mut pass = enc.compute("r3d-spots-sort");
-        pass.set_bind_group(0, &group, &[]);
-        pass.set_pipeline(&made.pass(&self.device, "sort_spots", 0, 0));
-        pass.dispatch_workgroups(COLOURED / 64, 1, 1);
-        pass.set_bind_group(1, &sums, &[]);
-        pass.set_pipeline(&made.pass(&self.device, "sum", 0, 0));
-        pass.dispatch_workgroups(1, 1, 1);
-        pass.set_bind_group(1, None, &[]);
-        pass.set_pipeline(&made.pass(&self.device, "lay", 0, 0));
-        pass.dispatch_workgroups_indirect(&tiles.args, 0);
-        drop(pass);
-
+        self.sort_hits(enc, "r3d-spots-sort", tiles, &s.hits, &s.counts, "sort_spots", ATLAS, f.draws.uniforms.len() as u32);
         self.queue.write_buffer(&s.frame, 0, bytemuck::bytes_of(&frame.of_hits(ATLAS, 2)));
         sky.around.iter().for_each(|a| a.light(enc, &s.frame));
         let sh = &self.shared;
@@ -361,6 +383,31 @@ impl Renderer3D {
         }
     }
 
+    /// Finds which squares of a picture of hits each of the `things` is in: `by`, a pass of `shaders/tiles.wgsl`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn sort_hits(&self, enc: &mut Recorder, label: &str, tiles: &Tiles, hits: &wgpu::Buffer, spots: &wgpu::Buffer, by: &'static str, (w, h): (u32, u32), things: u32) {
+        let made = self.shared.bounced();
+        enc.encoder.clear_buffer(&tiles.counts, 0, None);
+        let u = self.scratch.push(bytemuck::cast_slice(&[w, h, things, tiles.room]));
+        let entries: Vec<_> = [hits, &tiles.counts, &tiles.pairs, &tiles.corners, spots].into_iter().zip(1..).map(|(b, binding)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }).chain([wgpu::BindGroupEntry { binding: 0, resource: u.binding() }]).collect();
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout: &made.tiles, entries: &entries });
+        let sums = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout: &made.args, entries: &[wgpu::BindGroupEntry { binding: 0, resource: tiles.args.as_entire_binding() }] });
+        let mut pass = enc.compute(label);
+        pass.set_bind_group(0, &group, &[]);
+        pass.set_pipeline(&made.pass(&self.device, by, 0, 0));
+        if by == "sort_pixels" {
+            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        } else {
+            pass.dispatch_workgroups(COLOURED / 64, 1, 1);
+        }
+        pass.set_bind_group(1, &sums, &[]);
+        pass.set_pipeline(&made.pass(&self.device, "sum", 0, 0));
+        pass.dispatch_workgroups(1, 1, 1);
+        pass.set_bind_group(1, None, &[]);
+        pass.set_pipeline(&made.pass(&self.device, "lay", 0, 0));
+        pass.dispatch_workgroups_indirect(&tiles.args, 0);
+    }
+
     fn make_spots(&self, rays: &mut Rays, things: u32, view: &WideView) {
         let make = |label, size: u64, usage| buffer(&self.device, label, size, usage);
         let texels = view.size.0 as u64 * view.size.1 as u64 * 16;
@@ -368,14 +415,7 @@ impl Renderer3D {
             rays.texels.replace(make("r3d-spot-texels", texels, STORAGE)).iter().for_each(wgpu::Buffer::destroy);
         }
         if rays.tiles.as_ref().is_none_or(|t| t.things < things) {
-            let things = things.next_power_of_two();
-            let old = rays.tiles.replace(Tiles {
-                things,
-                counts: make("r3d-tile-counts", (things as u64 + 1) * 4, STORAGE),
-                pairs: make("r3d-tile-pairs", COLOURED as u64 * 8, STORAGE),
-                corners: make("r3d-tile-corners", COLOURED as u64 * 24, STORAGE | wgpu::BufferUsages::VERTEX),
-                args: make("r3d-tile-args", (things as u64 + 1) * 16, STORAGE | wgpu::BufferUsages::INDIRECT),
-            });
+            let old = rays.tiles.replace(Tiles::new(&self.device, things, COLOURED));
             old.iter().for_each(Tiles::destroy);
         }
         rays.spots.get_or_insert_with(|| {

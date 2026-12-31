@@ -191,7 +191,7 @@ pub enum PostDesc {
     Shader(ShaderUse),
     Bloom { threshold: f32, strength: f32, radius: f32 },
     /// Screen-space reflections, shaded with the surfaces: `reach` and `thickness` NaN for the renderer's own.
-    Ssr { strength: f32, reach: f32, thickness: f32 },
+    Ssr { strength: f32, reach: f32, thickness: f32, rays: bool },
     /// The colour as the screen shows it; `thickness` in pixels.
     Outline { color: Vec4, thickness: f32 },
 }
@@ -566,6 +566,21 @@ pub struct Settings {
     pub post: Vec<PostDesc>,
     /// The plain colour the host paints under the scene, sent when there is glass to look through to it.
     pub under: Option<Vec4>,
+}
+
+impl Settings {
+    /// The light that bounces is found by rays.
+    pub fn lit_by_rays(&self) -> bool {
+        self.indirect.as_ref().is_some_and(|i| i.rays && i.strength > 0.0)
+    }
+
+    /// So are reflections, looked for as far as this.
+    pub fn mirrored_by_rays(&self) -> Option<f32> {
+        self.post.iter().find_map(|p| match p {
+            PostDesc::Ssr { rays: true, strength, reach, .. } if *strength > 0.0 => Some(if reach.is_nan() { 1e9 } else { *reach }),
+            _ => None,
+        })
+    }
 }
 
 impl Default for Settings {
@@ -1202,7 +1217,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             0 => PostDesc::Shader(read_shader(r)?),
             1 => PostDesc::Bloom { threshold: or(r.f()?, 1.0), strength: or(r.f()?, 0.6), radius: or(r.f()?, 0.6) },
             4 => PostDesc::Outline { color: r.color()?.unwrap_or(Vec4::W), thickness: r.f()? },
-            _ => PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()? },
+            kind => PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()?, rays: kind == 6 },
         })
     })?;
 

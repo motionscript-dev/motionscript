@@ -77,6 +77,11 @@ impl Layers {
         self.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), array_layer_count: Some(count), ..Default::default() })
     }
 
+    /// One of them with its mips, as a picture.
+    pub(super) fn one(&self, layer: u32) -> wgpu::TextureView {
+        self.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: layer, array_layer_count: Some(1), ..Default::default() })
+    }
+
     pub(super) fn destroy(&self) {
         self.texture.destroy();
     }

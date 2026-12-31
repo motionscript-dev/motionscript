@@ -64,6 +64,7 @@ Every scene then goes through the same passes, in linear light until the last.
 | Mirror | a surface mirrors | layer `mirror` and its mips |
 | Distances | `ssr`, `scene_depth`, soft particles, a lens blur | view distance; one sample |
 | Wide view, gather, even twice | `indirect` | the three layers of `wide`, at half size or less, and `r3d-far-sides`: see [Indirect light](#indirect-light) |
+| Reflections: facing, aim, shade, soften | `ssr` by `rays` | three layers: see [Reflections by rays](#reflections-by-rays) |
 | Spots: look, send, colour, light, gather | `indirect` by `rays`, in place of the gather | the same layers: see [Bounced light by rays](#bounced-light-by-rays) |
 | Depth first | much of what is opaque hides more of it, on a GPU that doesn't draw in tiles | the opaque scene's depth, 4 samples |
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
@@ -176,6 +177,24 @@ bit however it was reached.
 - **A GPU that can't** says so in an issue and finds light in the picture, as without. A slow one draws the same picture slowly.
 - An RTX 5070 Ti takes 3.6 ms for a room at 1440 x 1440, as many pixels as 1080p, and the Radeon in a Ryzen 9700X 0.4 s at 960 x 960.
 
+### Reflections by rays
+
+`renderer/reflected.rs`, `shaders/reflected.wgsl`, for a scene whose `ssr` says `rays`. They go through the same world, and end up in one more of the
+`layers`, which `reflected()` in `mesh/reflection.wgsl` reads instead of marching. Nothing is drawn again for it, and nothing is captured.
+
+1. `r3d-facing` draws of each pixel its distance, its roughness and the normal its own scripts give it. What is matt only hides what is behind it.
+2. `aim` sends one ray off each, just as a mirror would, and writes what it meets. A pixel smoother than 0.12 gets four, each from its own place in the pixel,
+   so that edges in a mirror are smooth. A place is left out where the pixel beside is another surface, or its ray would start behind that one.
+3. `sort_pixels` (`shaders/tiles.wgsl`) finds which squares of 8 by 8 pixels each thing is met in, and each is drawn there by its own scripts (`fs_hit`).
+   Where rays find the light that bounces, `look_far` puts down spots where these rays end too, and `show_far` reads them: a mirrored room is lit as the room is.
+4. `fs_width` says how far apart the rays of neighbours end, and from that how many pixels wide a surface's lobe is there: sharp where a thing touches the
+   surface, soft where it is far off. `fs_soften` adds up 32 places over that width, along the same face only.
+
+- **There is no noise**, and nothing is kept from frame to frame: a rough surface shows a mirror's picture softened, not rays drawn at random.
+- **Between roughness 0.35 and 0.5** it gives way to the environment, darkened by what stands near.
+- **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before.
+- An RTX 5070 Ti takes 2.6 ms for it at 1440 x 1440, over what the light that bounces takes.
+
 ### Indirect light
 
 `renderer/indirect.rs`, `shaders/indirect.wgsl`; read by `mesh/indirect.wgsl`. Five passes before the scene, at half size, and never at more than 960 x 540 texels and the margin (a quarter of the size at 4K):
@@ -249,7 +268,7 @@ bit however it was reached.
   `log2(max(w, h))·roughness`, offset by the normal map's tilt, with the
   environment where the pass is empty (premultiplied alpha), mixed in by the
   strength (kept in the draw's `layer1.z`, a dash only lines read). With
-  `ssr`, any other lit surface marches its reflected ray
+  `ssr` and no `rays`, any other lit surface marches its reflected ray
   through the opaque capture's view distance: linear in screen space, a step
   every two pixels (12 to 64), perspective-correct depth, a hit within `max(thickness, the step's
   own depth span)`, five bisections, jittered per pixel; the capture's mip by
@@ -629,7 +648,7 @@ picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag ne
 ```
 
 then, after the ops (and, v5, after the settings' environments: u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
-strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7))):
+strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7) | 6 the same by rays)):
 
 ```
 defs        u count, then per def: u id, geometry      (v3)

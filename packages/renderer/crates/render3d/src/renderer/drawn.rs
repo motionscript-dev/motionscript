@@ -42,7 +42,7 @@ const SKY: u32 = 7;
 const POST: u32 = 8;
 
 const TELLINGS: [Told; 4] = [Told::Object, Told::Material, Told::Share, Told::Shown];
-const PASSES: [Into; 10] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through, Into::Hit, Into::HitMatt];
+const PASSES: [Into; 12] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through, Into::Hit, Into::HitMatt, Into::Facing, Into::Hides];
 
 struct Words<'a>(std::slice::Iter<'a, u32>);
 

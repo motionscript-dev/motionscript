@@ -81,12 +81,13 @@ pub(super) struct Switches {
     pub cuts: bool,
     pub copies: bool,
     pub hit: bool,
+    pub facing: bool,
 }
 
 impl Switches {
     /// For what is drawn for its place alone, or for where its colour lets light through (`base_color`), whichever material it has.
     pub fn colour(shape: VertexShape) -> Switches {
-        Switches { reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: true, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, scatter: false, cuts: true, copies: shape.copies, hit: false }
+        Switches { reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: true, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, scatter: false, cuts: true, copies: shape.copies, hit: false, facing: false }
     }
 
     /// The same for what an author draws, who says its colour.
@@ -96,11 +97,11 @@ impl Switches {
 
     /// For an author's pass over the picture, which may light what it likes.
     pub fn all() -> Switches {
-        Switches { reflections: true, shadows: true, areas: true, lit: true, toon: true, ground: true, moved: true, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, scatter: true, cuts: true, copies: false, hit: false }
+        Switches { reflections: true, shadows: true, areas: true, lit: true, toon: true, ground: true, moved: true, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, scatter: true, cuts: true, copies: false, hit: false, facing: false }
     }
 
     /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
-    pub fn told(&self, prefix: &str) -> [(String, bool); 24] {
+    pub fn told(&self, prefix: &str) -> [(String, bool); 25] {
         [
             ("REFLECTIONS", self.reflections),
             ("SHADOWS", self.shadows),
@@ -126,6 +127,7 @@ impl Switches {
             ("CUTS", self.cuts),
             ("COPIES", self.copies),
             ("HIT", self.hit),
+            ("FACING", self.facing),
         ]
         .map(|(name, on)| (format!("{prefix}{name}"), on))
     }
@@ -155,6 +157,9 @@ pub(super) enum Into {
     /// Where rays met it (`rays.rs`), and there with the light it sends; one sample, no depth.
     Hit,
     HitMatt,
+    /// Which way what rays are sent off faces, and how rough it is; and what only stands before that. One sample.
+    Facing,
+    Hides,
 }
 
 impl Into {
@@ -240,7 +245,7 @@ impl PipeKey {
 
     fn switches(self) -> Switches {
         let PipeKey { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, shape, into, .. } = self;
-        Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, copies: shape.copies, hit: into.hit() }
+        Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, copies: shape.copies, hit: into.hit(), facing: into == Into::Facing }
     }
 
     /// The pictures it binds in an author's shader (bits by slot), which has its own beside them: a stage reads sixteen at most.
@@ -272,6 +277,14 @@ impl PipeKey {
     pub(super) fn wide(self, lit: bool) -> PipeKey {
         let into = if lit { Into::WideLit } else { Into::Wide };
         PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, stacked: self.stacked && lit, rich: self.rich && lit, worn: self.worn && lit, masked: self.masked && lit, scatter: self.scatter && lit, ..self.unlit() }
+    }
+
+    /// What draws it where rays are sent from: which way it faces if any are sent off it, or that it `hides` what does.
+    pub(super) fn facing(self, hides: bool) -> PipeKey {
+        if hides {
+            return PipeKey { into: Into::Hides, ..self.prepass() };
+        }
+        PipeKey { into: Into::Facing, lit: true, reflections: false, shadows: false, areas: false, scatter: false, ..self.unlit() }
     }
 
     /// The one that shades it where rays met it, `matt` or as it looks.
@@ -314,7 +327,9 @@ impl Shared3D {
             Into::Wide => ("fs_wide", vec![target(HDR_FORMAT, None)]),
             Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
             Into::Through => ("fs_through", Vec::new()),
-            Into::Hit => ("fs_hit", vec![target(HDR_FORMAT, None)]),
+            Into::Facing => ("fs_facing", vec![target(reflected::FACING_FORMAT, None)]),
+            Into::Hides => ("fs_prepass", vec![target(reflected::FACING_FORMAT, None)]),
+            Into::Hit => ("fs_hit", vec![target(HDR_FORMAT, Some(reflected::MEAN))]),
             Into::HitMatt => ("fs_hit_matt", vec![target(HDR_FORMAT, None), target(bounced::COLOR_FORMAT, None)]),
         };
         let told = key.switches().told(prefix);
@@ -351,7 +366,7 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides | Into::Hit | Into::HitMatt) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides | Into::Hit | Into::HitMatt | Into::Facing | Into::Hides) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
             fragment: (key.into != Into::First).then_some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some(&entry),

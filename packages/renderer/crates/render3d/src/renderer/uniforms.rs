@@ -60,7 +60,7 @@ pub(super) struct FrameU {
     /// Where the wide view lies (`Indirect::frames`).
     pub(super) wide: [f32; 4],
     pub(super) wide_rays: [f32; 4],
-    /// Whether rays found the sky's light; a hit pass' squares, in pixels.
+    /// Whether rays found the sky's light; a hit pass' squares, in pixels; from 1, the layer with what rays found is reflected.
     pub(super) rays: [f32; 4],
     pub(super) env_turn: [[f32; 4]; 3],
     /// Filled on the GPU (`Surroundings::light`).
@@ -185,6 +185,8 @@ pub(super) const F_OPEN: u32 = 1 << 27;
 /// Its colour picture lies by itself, and over the mesh's box.
 pub(super) const F_FILL: u32 = 1 << 28;
 pub(super) const F_FILL_OBJECT: u32 = 1 << 29;
+/// Its reflections are found by rays, where any are.
+pub(super) const F_FACING: u32 = 1 << 30;
 
 pub(super) fn mat(m: Mat4) -> [[f32; 4]; 4] {
     m.to_cols_array_2d()

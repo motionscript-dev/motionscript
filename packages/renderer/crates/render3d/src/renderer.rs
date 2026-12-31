@@ -54,6 +54,7 @@ mod panels;
 mod pipelines;
 mod plan;
 mod rays;
+mod reflected;
 mod scene_passes;
 mod shadows;
 mod shared;
@@ -490,7 +491,7 @@ impl Renderer3D {
         let mut lighting = Lighting::new(&scene, &written, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
             shot: &shot,
-            all: scene.shot.is_some() || mirrors || settings.indirect.is_some_and(|i| i.rays),
+            all: scene.shot.is_some() || mirrors || settings.lit_by_rays() || settings.mirrored_by_rays().is_some(),
             size: settings.shadow_map_size,
             filter,
         });
@@ -523,6 +524,11 @@ impl Renderer3D {
         if plan.prepass || plan.late_depth {
             self.ensure_prepass(width, height);
         }
+        if plan.reflected.is_some() {
+            self.ensure_reflected(&mut rays.reflected, (width, height), draws.uniforms.len() as u32, plan.traced);
+        } else {
+            rays.reflected.take().iter().for_each(reflected::Reflected::destroy);
+        }
         if let Some(view) = &plan.wide {
             self.ensure_wide(view.size, if plan.panels { panels::LAYERS } else { 3 }, plan.traced);
         } else {
@@ -545,6 +551,7 @@ impl Renderer3D {
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
+        frame.rays[2] = plan.reflected.map_or(0.0, |layer| (layer + reflected::LAYERS) as f32);
         // A studio's panels cast shadows of their own, which the picture takes off its light by itself.
         frame.rays[0] = (plan.traced && lighting.studio == 0) as u32 as f32;
         let wide = plan.wide.as_ref().map(|v| v.frames(&mut frame, &eye, width, height));
@@ -579,17 +586,29 @@ impl Renderer3D {
         if plan.prepass {
             self.draw_prepass(encoder, &f);
         }
+        let reflected = rays.reflected.take();
+        let rayed = reflected.as_ref().zip(plan.reflected).zip(rays.world.buffer().cloned());
+        let aimed = rayed.as_ref().map(|((r, layer), world)| self.aim(r, encoder, &f, &plan, *layer, settings.mirrored_by_rays().unwrap_or(0.0), &eye, world));
+        let around_rays = bounced::Sky { shadow: &shadow, view: &sky, around: around.as_ref() };
+        let mut spots = None;
         if let Some(view) = &plan.wide {
             let group = self.frame_group_for(&self.wide_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
             self.draw_wide(encoder, &f, &group, plan.indirect.as_ref().map(|i| i.bounce > 0.0), plan.traced);
             match &plan.indirect {
-                Some(i) if plan.traced => self.draw_bounced(&mut rays, encoder, &f, &frame, wide.as_ref().unwrap(), &eye, i, view, &bounced::Sky { shadow: &shadow, view: &sky, around: around.as_ref() }),
+                Some(i) if plan.traced => spots = self.draw_bounced(&mut rays, encoder, &f, &frame, wide.as_ref().unwrap(), &eye, i, view, &around_rays, reflected.as_ref()),
                 Some(i) => self.draw_indirect(encoder, &frame, i, view),
                 None => {}
             }
             if plan.panels {
                 self.draw_panels(encoder, &shadow, &sky, view);
             }
+        }
+        if let (Some(((r, _), world)), Some(aimed)) = (&rayed, &aimed) {
+            self.draw_reflected(r, encoder, &f, &frame, aimed, world, &around_rays, |enc| {
+                if let Some(bound) = &spots {
+                    self.light_far(&rays, enc, bound, r);
+                }
+            });
         }
         let groups = {
             let distance = self.prepass.as_ref().filter(|_| plan.prepass).map_or(&sh.far, |p| &p.distance);
@@ -609,6 +628,7 @@ impl Renderer3D {
         self.draw_mark(encoder, target, width, height, &f, &frame);
         self.draw_outlines(encoder, target, width, height, &f, &frame);
 
+        rays.reflected = reflected;
         self.rays = rays;
         self.issues.append(self.refusals.get_mut());
         self.sweep();

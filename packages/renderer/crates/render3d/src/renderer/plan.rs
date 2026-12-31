@@ -13,6 +13,8 @@ pub(super) struct Plan<'a> {
     pub(super) panels: bool,
     /// Screen-space reflections: reach, thickness, strength.
     pub(super) ssr: Option<[f32; 3]>,
+    /// Reflections are found by rays, and the first of the layers that takes (`reflected.rs`).
+    pub(super) reflected: Option<u32>,
     pub(super) mirror: Option<Mirror>,
     pub(super) air: Option<&'a AirDesc>,
     /// What is out of focus, blurred over the lit scene.
@@ -40,7 +42,7 @@ impl<'a> Plan<'a> {
     pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, traced: bool, programs: &Programs3D, sampled: bool, (areas, panels): (bool, bool), span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
         let indirect = settings.indirect.as_ref().and_then(|asked| Indirect::new(asked, eye, looks));
         let ssr = settings.post.iter().find_map(|p| match p {
-            PostDesc::Ssr { strength, reach, thickness } if *strength > 0.0 => {
+            PostDesc::Ssr { strength, reach, thickness, .. } if *strength > 0.0 => {
                 let reach = if reach.is_nan() { span.unwrap_or(looks) } else { *reach };
                 let thickness = if thickness.is_nan() { reach * 0.02 } else { *thickness };
                 Some([reach.max(0.0), thickness.max(reach * 1e-5), strength.min(1.0)])
@@ -63,7 +65,10 @@ impl<'a> Plan<'a> {
                 PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
             }
         }
-        let captures = ssr.is_some() || draws.uses & user_programs::USES_COLOR != 0 || draws.refracts();
+        let rays = traced && settings.mirrored_by_rays().is_some();
+        // What light goes through has only what the picture shows.
+        let marches = ssr.is_some() && (!rays || draws.readers.iter().chain(&draws.transparent).any(|it| it.glossy));
+        let captures = marches || draws.uses & user_programs::USES_COLOR != 0 || draws.refracts();
         let mut layers = 0;
         let mut layer = |on: bool| {
             on.then(|| {
@@ -71,10 +76,13 @@ impl<'a> Plan<'a> {
                 layers - 1
             })
         };
-        let (mirrored, capture) = (layer(mirror.is_some()), layer(captures));
+        let mirrored = layer(mirror.is_some());
+        let reflected = [(); reflected::LAYERS as usize].map(|_| layer(rays))[0];
+        let capture = layer(captures);
         Plan {
             wide: (indirect.is_some() || panels).then(|| WideView::new(w, h)),
-            traced: traced && indirect.is_some(),
+            traced: traced && indirect.is_some() && settings.lit_by_rays(),
+            reflected,
             indirect,
             panels,
             ssr,
@@ -84,7 +92,7 @@ impl<'a> Plan<'a> {
             through: blur.is_some() && draws.items().any(|it| it.through),
             effects,
             late_depth,
-            prepass: ssr.is_some() || draws.uses & user_programs::USES_DEPTH != 0,
+            prepass: marches || draws.uses & user_programs::USES_DEPTH != 0,
             shadows: settings.shadows,
             areas,
             marks: settings.tone as u32 != 0 && draws.marked(settings.fog > 0),

@@ -43,6 +43,29 @@ fn sort_spots(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
+const SIDE: u32 = 8u;
+var<workgroup> there: array<u32, 64>;
+
+// A picture where each pixel's ray went its own way, in squares of eight by eight.
+@compute @workgroup_size(SIDE, SIDE)
+fn sort_pixels(@builtin(workgroup_id) group: vec3<u32>, @builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+    var thing = NOTHING;
+    if (all(id.xy < u.size.xy)) {
+        thing = hits[(id.y * u.size.x + id.x) * 2u].w;
+    }
+    there[l] = thing;
+    workgroupBarrier();
+    if (thing == NOTHING) {
+        return;
+    }
+    for (var k = 0u; k < l; k = k + 1u) {
+        if (there[k] == thing) {
+            return;
+        }
+    }
+    pair(thing, group.xy);
+}
+
 @compute @workgroup_size(1)
 fn sum() {
     let all = min(atomicLoad(&counts[0]), u.size.w);

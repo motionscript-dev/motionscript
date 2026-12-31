@@ -38,6 +38,13 @@ fn find_wide(pixel: vec2<f32>, distance: f32, normal: vec3<f32>) {
     if (frame.wide.x < 0.0) {
         return;
     }
+    if (HIT) {
+        // What rays met has its own, pixel by pixel.
+        wide_at = pixel * frame.viewport.zw;
+        wide_near = 1.0;
+        wide_same = 1.0;
+        return;
+    }
     let at = pixel * frame.wide.y + frame.wide.x;
     let corner = floor(at - 0.5) + 1.0;
     let texel = 1.0 / vec2<f32>(textureDimensions(wide_tex));

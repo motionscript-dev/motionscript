@@ -82,7 +82,8 @@ struct FrameU {
     wide: vec4<f32>,
     // from its texels to view space at a distance of one: scale, offset
     wide_rays: vec4<f32>,
-    // x: `wide_tex`'s second layer is what the sky lights, by rays (`bounced.wgsl`); y: while hits are drawn, how wide their squares are
+    // x: `wide_tex`'s second layer is what the sky lights, by rays (`bounced.wgsl`); y: while hits are drawn, how wide their squares are;
+    // z: from 1, which of `layers` holds what rays found the smooth surfaces reflect (`reflected.wgsl`), 0 where none does
     rays: vec4<f32>,
     // world to panorama directions, columns
     env_turn: array<vec4<f32>, 3>,
@@ -183,6 +184,8 @@ const F_OPEN: u32 = 134217728u;
 // Its colour picture lies by itself, not with the others, and over the mesh's box.
 const F_FILL: u32 = 268435456u;
 const F_FILL_OBJECT: u32 = 536870912u;
+// What it reflects is found by rays, where any are sent.
+const F_FACING: u32 = 1073741824u;
 // Its pictures lie by metres on its surface.
 const F_METRES: u32 = 33554432u;
 
@@ -249,6 +252,8 @@ override CUTS: bool;
 override COPIES: bool;
 // It is shaded where a ray met it (`hit.wgsl`).
 override HIT: bool;
+// Only which way it faces and how rough it is are asked (`fs_facing`).
+override FACING: bool;
 
 @group(0) @binding(0) var<uniform> frame: FrameU;
 @group(0) @binding(1) var dfg_tex: texture_2d<f32>;

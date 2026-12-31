@@ -41,6 +41,7 @@ impl Frame<'_> {
             Into::Prepass => key.prepass(),
             Into::Through => key.through(),
             Into::FarSides => key.far_sides(),
+            Into::Facing | Into::Hides => key.facing(how.into == Into::Hides),
             Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
             _ => key,
         }
@@ -241,23 +242,25 @@ impl Renderer3D {
     pub(super) fn draw_scene(&self, encoder: &mut Recorder, f: &Frame, plan: &Plan, groups: &SceneGroups) {
         let how = How { into: if plan.marks { Into::Marked } else { Into::Scene }, flip: false };
         let mirrors = |it: &Item| plan.mirror.is_some_and(|m| m.shows_in(it));
+        let told = |it: &Item| plan.reflected.is_some() && it.glossy && it.prepass && !mirrors(it);
+        let shows = |it: &Item| mirrors(it) || told(it);
         let store_depth = if plan.late_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         let Some(layer) = plan.capture else {
-            let deep = self.draw_first(encoder, f, &groups.all, how, mirrors);
+            let deep = self.draw_first(encoder, f, &groups.all, how, shows);
             let begin = Begin { label: "r3d-scene", onto: false, deep, resolve: None, store: wgpu::StoreOp::Store, store_depth };
-            return self.scene_pass(encoder, f, begin, &groups.all, &f.draws.items().collect::<Vec<_>>(), how, mirrors);
+            return self.scene_pass(encoder, f, begin, &groups.all, &f.draws.items().collect::<Vec<_>>(), how, shows);
         };
         let resolve = Some(&self.layers.as_ref().unwrap().levels[layer as usize][0]);
-        let deep = self.draw_first(encoder, f, &groups.before_capture, how, mirrors);
+        let deep = self.draw_first(encoder, f, &groups.before_capture, how, shows);
         let begin = Begin { label: "r3d-scene", onto: false, deep, resolve, store: wgpu::StoreOp::Store, store_depth: wgpu::StoreOp::Store };
-        self.scene_pass(encoder, f, begin, &groups.before_capture, &f.draws.opaque.iter().collect::<Vec<_>>(), how, mirrors);
+        self.scene_pass(encoder, f, begin, &groups.before_capture, &f.draws.opaque.iter().collect::<Vec<_>>(), how, shows);
         self.draw_mips(encoder, layer);
         // A reflector is in the picture it reads, so it is drawn again over itself.
-        let traces = |it: &Item| plan.ssr.is_some() && it.glossy && !mirrors(it);
+        let traces = |it: &Item| plan.ssr.is_some() && it.glossy && !shows(it);
         let Redrawn { mut items, afresh } = f.draws.redrawn(traces);
         items.extend(f.draws.readers.iter().chain(&f.draws.transparent));
         let begin = Begin { label: "r3d-readers", onto: !afresh, deep: false, resolve: None, store: wgpu::StoreOp::Store, store_depth };
-        self.scene_pass(encoder, f, begin, &groups.all, &items, how, |it| mirrors(it) || traces(it));
+        self.scene_pass(encoder, f, begin, &groups.all, &items, how, |it| shows(it) || traces(it));
     }
 
     /// The depth of what the scene's first pass covers without holes, so that pass shades only what is in front. Says whether it did.
@@ -329,7 +332,7 @@ impl Renderer3D {
         }
     }
 
-    fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
+    pub(super) fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
         let view = match how.into {
             Into::Wide | Into::WideLit | Into::FarSides => View::Wide,
             _ if how.flip => View::Mirror,

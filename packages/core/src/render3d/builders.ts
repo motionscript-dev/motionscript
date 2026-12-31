@@ -140,7 +140,7 @@ export const Post = {
     /** A line around each object. */
     outline: (o?: { color?: Color; thickness?: number }): Extract<PostEffect3D, { type: "outline" }> => ({ type: "outline", ...o }),
     /** Screen-space reflections on glossy surfaces, `reach` metres long. */
-    ssr: (o?: { strength?: number; reach?: number; thickness?: number }): Extract<PostEffect3D, { type: "ssr" }> => ({ type: "ssr", ...o }),
+    ssr: (o?: { strength?: number; reach?: number; thickness?: number; rays?: boolean }): Extract<PostEffect3D, { type: "ssr" }> => ({ type: "ssr", ...o }),
     /** A pass of your own, `fn post(in: PostIn) -> vec4f`. */
     shader: (source: string, o?: ShaderOptions3D): Extract<PostEffect3D, { type: "shader" }> =>
         ({ type: "shader", ...shaderSource3D("Post.shader", source, o) }),
