@@ -692,14 +692,14 @@ type ModelOp3D = Extract<Scene3DOp, { kind: "model" }>;
 interface NodeScope {
     node: string;
     above: NodeScope | null;
-    names: Set<string>;
+    names: Set<string> | undefined;
     solid: boolean;
     /** Something of it is not there to ask yet. */
     unknown: boolean;
     /** How many scopes are open around its own space. */
     depth: number;
     /** What it draws, and where in it, for a scatter to cover. */
-    drew: { of: Geometry3D | ModelOp3D; at: Matrix4 }[];
+    drew: readonly { of: Geometry3D | ModelOp3D; at: Matrix4 }[];
 }
 
 /** Geometry before solids were values, which a stored document may still hold. */
@@ -712,6 +712,8 @@ function unknownGeometry(type: string, node: string): RenderIssue {
         : "It can be a `Solid`, or one of those `Geo` makes.";
     return { kind: "data", feature: `3d:geometry:${type}`, lacks: "object", message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
 }
+
+const NOTHING_DRAWN: readonly Drawn[] = [], NO_NAMES: readonly string[] = [];
 
 /**
  * Encodes a recorded scene. `report` collects what will not draw. With
@@ -742,20 +744,21 @@ export function encodeScene3D(
     const glass: NonNullable<MaterialContext["glass"]> = { any: false }, lighting = scene.lightingDescriptor();
     const root: ShaderScope3D = { node: "", time: scene.elapsed ?? 0 };
     const at: ShaderScope3D[] = [root];
-    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, lighting, report, glass, here: (t) => isHere(t, host) });
+    const here = (): ShaderScope3D => at[at.length - 1];
+    const ctx = (): MaterialContext => ({ shaders, at: here(), textures, lighting, report, glass, here: (t) => isHere(t, host) });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
-    let within: NodeScope = { node: "", above: null, names: new Set(), solid: false, unknown: false, depth: 0, drew: [] };
+    let within: NodeScope = { node: "", above: null, names: undefined, solid: false, unknown: false, depth: 0, drew: NOTHING_DRAWN };
     const opened: NodeScope[] = [within];
     const abouts: { name: string; node: string; of: NodeScope | null }[] = [];
     const named = (g: Geometry3D, parts: object | undefined) => {
-        if (parts && g !== NOTHING) unknownParts(g, parts, ctx().at.node, report);
+        if (parts && g !== NOTHING) unknownParts(g, parts, here().node, report);
         if (g === NOTHING) within.unknown = true;
         if ("solid" in g) within.solid = true;
-        for (const name of partNames(g) ?? []) within.names.add(name);
+        for (const name of partNames(g) ?? NO_NAMES) (within.names ??= new Set()).add(name);
     };
     const gpuArguments = (g: Geometry3D) => {
-        if (g.type === "gpu") shaders.ref(g.indirect, ctx().at);
+        if (g.type === "gpu") shaders.ref(g.indirect, here());
     };
     const loaded = (src: string): ModelFile | null => {
         const file = host?.model?.(src) ?? null;
@@ -773,16 +776,16 @@ export function encodeScene3D(
             const solid = solidOf(g);
             if (solid.plain()) return g;
             if (!host?.solid) report.unsupported.add("solid");
-            return host?.solid?.(solid, ctx().at.node) ?? NOTHING;
+            return host?.solid?.(solid, here().node) ?? NOTHING;
         }
         if (!GEOMETRIES.has(g.type)) {
-            (report.issues ??= []).push(unknownGeometry(String((g as { type: unknown }).type), ctx().at.node));
+            (report.issues ??= []).push(unknownGeometry(String((g as { type: unknown }).type), here().node));
             return NOTHING;
         }
         if (g.type === "buffer") {
             const short = shortOf(g);
             if (short.length === 0) return g;
-            const n = Math.floor(g.position.length / 3), { node } = ctx().at;
+            const n = Math.floor(g.position.length / 3), { node } = here();
             for (const k of short) {
                 const feature = `3d:buffer:${k}`;
                 if (report.issues?.some((said) => said.feature === feature && (said.nodeId ?? "") === node)) continue;
@@ -798,17 +801,17 @@ export function encodeScene3D(
     const liesOnFolds = (material: Material3D, parts: MaterialParts3D = {}): boolean => [material, ...Object.values(parts).map((part) => partMaterial3D(material, part))].some((m) => !m?.wireframe && onFolds3D(m));
     const geometry = (given: Geometry3D, kind: string, folds = false): Geometry3D => {
         const g = resolved(given);
-        if (folds && g.type === "gpu") materialIssue(report, ctx().at.node, "layers", "The triangles of a mesh that a GPU program makes can't be looked at, so nothing lies on its `\"edges\"` and `\"creases\"`: use another `where` for the layer.");
+        if (folds && g.type === "gpu") materialIssue(report, here().node, "layers", "The triangles of a mesh that a GPU program makes can't be looked at, so nothing lies on its `\"edges\"` and `\"creases\"`: use another `where` for the layer.");
         if (g.type === "gpu") {
             w.u(GPU);
-            shaders.ref(g.vertices, ctx().at);
-            shaders.ref(g.indices, ctx().at);
+            shaders.ref(g.vertices, here());
+            shaders.ref(g.indices, here());
             w.u(g.count ?? 0);
             w.u(g.bounds ? 1 : 0);
             if (g.bounds) { w.vec(g.bounds.min); w.vec(g.bounds.max); }
         } else if (geometries) {
             w.u(REF);
-            w.u(geometries.drawn(geometries.ref(g, scopes[scopes.length - 1], kind, report), ctx().at.node));
+            w.u(geometries.drawn(geometries.ref(g, scopes[scopes.length - 1], kind, report), here().node));
         } else writeGeometry(w, g, report, takesLight(kind));
         return g;
     };
@@ -826,7 +829,7 @@ export function encodeScene3D(
         w.floats(shape.dash);
     };
     let opAt = 0;
-    const drawnWith = (materials: DrawnMaterials["materials"]) => report.drawn?.set(opAt, { node: ctx().at.node, materials });
+    const drawnWith = (materials: DrawnMaterials["materials"]) => report.drawn?.set(opAt, { node: here().node, materials });
     /** The words of this frame's plain materials: of many meshes few differ in what they are made of. */
     const plain = new Map<string, Uint32Array>();
     /** What a mesh of `g` is made of, and each part of it that is something else. */
@@ -841,13 +844,13 @@ export function encodeScene3D(
         }
         if (parts === NO_PARTS) {
             if (report.drawn) drawnWith([{ material }]);
-            if (hasNoUvs(g)) missingUvs(g, [material], ctx().at.node, report);
+            if (hasNoUvs(g)) missingUvs(g, [material], here().node, report);
             w.u(0);
             return;
         }
         const list = Object.entries(parts);
         drawnWith([{ material }, ...list.map(([part, own]) => ({ part, material: partMaterial3D(material, own) }))]);
-        missingUvs(g, [material, ...list.map(([, part]) => partMaterial3D(material, part))], ctx().at.node, report);
+        missingUvs(g, [material, ...list.map(([, part]) => partMaterial3D(material, part))], here().node, report);
         w.u(list.length);
         for (const [name, part] of list) {
             writeText(w, name);
@@ -857,10 +860,10 @@ export function encodeScene3D(
     const misfit = (of: { misfits?: Readonly<Record<string, unknown>>; strays?: Readonly<Record<string, string>> }) => {
         if (!of.misfits && !of.strays) return;
         const { misfits: parts = {}, strays = {} } = of;
-        for (const [name, message] of Object.entries(strays)) materialIssue(report, ctx().at.node, name, `${message} It is left out.`);
+        for (const [name, message] of Object.entries(strays)) materialIssue(report, here().node, name, `${message} It is left out.`);
         for (const [name, given] of Object.entries(parts)) {
             const instead = typeof given === "string" ? ` Write \`{ fill: ${JSON.stringify(given)} }\` for a colour.` : given === false ? " Leave it `undefined` where there is none." : "";
-            materialIssue(report, ctx().at.node, `parts.${name}`, `\`parts.${name}\` is ${JSON.stringify(given)}, which is no material, and is left out.${instead}`);
+            materialIssue(report, here().node, `parts.${name}`, `\`parts.${name}\` is ${JSON.stringify(given)}, which is no material, and is left out.${instead}`);
         }
     };
     if (scene.issues.length > 0) (report.issues ??= []).push(...scene.issues);
@@ -947,11 +950,11 @@ export function encodeScene3D(
     const scattering = ops.some((op) => op.kind === "scatter");
     const locals: Matrix4[] = [], worlds: Matrix4[] = [identity4()];
     const drew = (of: Geometry3D | ModelOp3D, t: Transform3D | undefined) => {
-        if (scattering) within.drew.push({ of, at: multiply4(through(locals.slice(within.depth)) ?? identity4(), transformMatrix4(t, worlds[worlds.length - 1])) });
+        if (scattering) (within.drew === NOTHING_DRAWN ? within.drew = [] : within.drew as Drawn[]).push({ of, at: multiply4(through(locals.slice(within.depth)) ?? identity4(), transformMatrix4(t, worlds[worlds.length - 1])) });
     };
     const reading: Reading = {
         mesh: (g) => {
-            const made = g.type === "solid" ? host?.solid?.(solidOf(g), ctx().at.node) ?? null : resolved(g);
+            const made = g.type === "solid" ? host?.solid?.(solidOf(g), here().node) ?? null : resolved(g);
             if (!made && !host?.solid) report.unsupported.add("solid");
             return made === NOTHING ? null : meshIn(made);
         },
@@ -976,7 +979,7 @@ export function encodeScene3D(
     };
     /** Copies over a surface: how many draws it took. */
     const scatter = (op: ScatterOp3D): number => {
-        const { node, time } = ctx().at, slot = `${scopes[scopes.length - 1]}|${nthScatter++}`;
+        const { node, time } = here(), slot = `${scopes[scopes.length - 1]}|${nthScatter++}`;
         const stands = stand(scatters, slot, op, worlds[worlds.length - 1], around, reading, (what, message, kind = "data") => {
             const feature = `3d:scatter:${what}`;
             if (!report.issues?.some((said) => said.feature === feature && said.message === message && (said.nodeId ?? "") === node)) (report.issues ??= []).push({ kind, feature, message, ...(node && { nodeId: node }) });
@@ -1053,7 +1056,7 @@ export function encodeScene3D(
                 const key = (op.transform as { key?: unknown } | undefined)?.key;
                 scopes.push(key === undefined ? `${scopes[scopes.length - 1]}/${scopes.length}` : String(key));
                 at.push({ node: key === undefined ? "" : String(key), time: (op.transform as { time?: number } | undefined)?.time ?? at[at.length - 1].time });
-                if (key !== undefined) within = { node: String(key), above: within, names: new Set(), solid: false, unknown: false, depth: scopes.length - 1, drew: [] };
+                if (key !== undefined) within = { node: String(key), above: within, names: undefined, solid: false, unknown: false, depth: scopes.length - 1, drew: NOTHING_DRAWN };
                 opened.push(within);
                 if (scattering) {
                     locals.push(transformMatrix4(op.transform, worlds[worlds.length - 1]));
@@ -1069,14 +1072,14 @@ export function encodeScene3D(
             case "light":
                 w.u(3); writeLight(w, op.light);
                 break;
-            case "camera": w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera, ctx().at.node, report); break;
+            case "camera": w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera, here().node, report); break;
             case "mesh": {
                 w.u(5);
                 const g = geometry(op.geometry, op.kind, liesOnFolds(op.material, op.parts));
                 surface(g, op.material, op.parts);
                 misfit(op);
                 if (op.about === undefined) { named(g, op.parts); drew(op.geometry, op.transform); }
-                else abouts.push({ name: op.about, node: ctx().at.node, of: within.above });
+                else abouts.push({ name: op.about, node: here().node, of: within.above });
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
                 break;
@@ -1113,7 +1116,7 @@ export function encodeScene3D(
                 drawnWith([{ material: op.material }]);
                 w.u(8); geometry(op.geometry, op.kind); writeMaterial(w, op.material, ctx());
                 misfit(op);
-                if (op.geometry.type === "gpu" && (op.shape.weightUnit === "m" || op.shape.weight !== 1)) materialIssue(report, ctx().at.node, "stroke.weight", "The lines a GPU program makes are one pixel wide, whatever their `stroke`.");
+                if (op.geometry.type === "gpu" && (op.shape.weightUnit === "m" || op.shape.weight !== 1)) materialIssue(report, here().node, "stroke.weight", "The lines a GPU program makes are one pixel wide, whatever their `stroke`.");
                 writeLine(op);
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
@@ -1131,8 +1134,8 @@ export function encodeScene3D(
                 w.u(op.count);
                 w.u(op.sort === "depth" ? 1 : 0);
                 w.f(op.soft);
-                shaders.ref(op.from, ctx().at);
-                shaders.ref(op.indirect, ctx().at);
+                shaders.ref(op.from, here());
+                shaders.ref(op.indirect, here());
                 writeTransform(w, op.transform, report);
                 break;
             case "volume":
@@ -1148,7 +1151,7 @@ export function encodeScene3D(
                 drew(op, op.transform);
                 misfit(op);
                 const file = loaded(op.src);
-                if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", lacks: "object", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(ctx().at.node && { nodeId: ctx().at.node }) });
+                if (!file && /\.obj(?:$|[?#])/i.test(op.src)) report.issues?.push({ kind: "data", feature: "3d:model:obj", lacks: "object", message: `"${op.src}" is an OBJ file, and only glTF models load, as .glb or .gltf: convert it.`, ...(here().node && { nodeId: here().node }) });
                 const parts = file ? poseModel(file, op.animation, op.parts) : [];
                 drawnWith(parts.map((p) => ({ part: p.own, material: p.material })));
                 w.u(parts.length);
@@ -1156,9 +1159,9 @@ export function encodeScene3D(
                     const { geometry: g, kind } = p.primitive;
                     w.u(kind === "points" ? 1 : kind === "segments" ? 2 : 0);
                     if (kind === "segments") w.f(ratio);
-                    if (geometries) { w.u(REF); w.u(geometries.drawn(geometries.model(g, kind), ctx().at.node)); }
+                    if (geometries) { w.u(REF); w.u(geometries.drawn(geometries.model(g, kind), here().node)); }
                     else writeBuffer(w, g, takesLight(kind));
-                    if (kind === "mesh") missingUvs(g, [p.material], ctx().at.node, report);
+                    if (kind === "mesh") missingUvs(g, [p.material], here().node, report);
                     writeMaterial(w, p.material, ctx());
                     w.floats(p.unit);
                     w.u(p.matrices.length / 16);
@@ -1175,7 +1178,7 @@ export function encodeScene3D(
     }
     w.set(counted, count);
     for (const { name, node, of } of abouts) {
-        if (of?.unknown || of?.names.has(name)) continue;
+        if (of?.unknown || of?.names?.has(name)) continue;
         const message = `\`part\` is "${name}", but nothing the node around it draws is called that. ${namesHave(name, [...(of?.names ?? [])], of?.solid ?? false)}`;
         report.issues?.push({ kind: "missing", feature: `part:${name}`, message, ...(node && { nodeId: node }) });
     }

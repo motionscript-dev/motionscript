@@ -18,6 +18,7 @@ import { command } from "@/tween/command-decorator";
 import type { EasingFunction } from "@/tween/ease/type";
 import type { TweenStepper } from "@/tween/stepper";
 import type { PropSlot } from "@/props/slot";
+import { PropWatch } from "@/props/watch";
 
 export interface Node3DProps extends NodeProps {
     /** Position in the parent's local space. A scalar sets all three axes. */
@@ -131,6 +132,10 @@ interface FillBinding {
 function isFillBinding(fn: unknown): fn is FillBinding {
     return typeof fn === "function" && typeof (fn as Partial<FillBinding>).axis === "string";
 }
+
+/** What {@link Node3D.transform3D} reads. */
+const PLACE = ["x", "y", "z", "rotationX", "rotationY", "rotationZ", "rotationOrder", "quaternion", "scaleX", "scaleY", "scaleZ", "lookAt", "visible", "shadow", "renderOrder"] as const;
+type Placed = readonly [number, number, number, number, number, number, EulerOrder, Quaternion, number, number, number, Vector3Input | undefined, boolean, Shadow3D | undefined, number];
 
 /** The three axis props each vector prop distributes into, in order. */
 const VECTOR_SUGAR: Readonly<Record<string, readonly [string, string, string]>> = {
@@ -266,21 +271,27 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
 
     /** This node's placement in the renderer's vocabulary, sampled fresh each frame from the prop slots. `quaternion` is emitted only when set away from identity: it wins over `rotation` in a {@link Transform3D}, so always sending it would make `rotation` do nothing. */
     protected transform3D(): Transform3D {
-        const quaternion = this.quaternion as unknown as Quaternion;
-        const identityQuaternion =
-            quaternion.x === 0 && quaternion.y === 0 && quaternion.z === 0 && quaternion.w === 1;
         const place = parentPlacementOf(this);
-        return {
-            position: place ? place(this.x, this.y, this.z) : this.position,
-            rotation: this.rotation,
-            quaternion: identityQuaternion ? undefined : quaternion,
-            scale: this.scale,
-            lookAt: this.lookAt,
-            visible: this.visible,
-            shadow: this.shadow,
-            renderOrder: this.renderOrder,
+        let watch = this._place;
+        if (!watch?.reads(this)) watch = this._place = PropWatch.of(this, PLACE);
+        // One that stands still is one object, frame after frame.
+        const stays = watch !== null && !watch.changed() && place === null, before = this._placed;
+        const v = (watch?.values ?? PLACE.map((key) => this[key])) as unknown as Placed;
+        const q = v[7], turned = q.x === 0 && q.y === 0 && q.z === 0 && q.w === 1 ? undefined : q;
+        if (stays && before && before.quaternion === turned) return before;
+        const placed: Transform3D = {
+            position: place ? place(v[0], v[1], v[2]) : { x: v[0], y: v[1], z: v[2] },
+            rotation: { x: v[3], y: v[4], z: v[5], order: v[6] },
+            quaternion: turned,
+            scale: { x: v[8], y: v[9], z: v[10] },
+            lookAt: v[11], visible: v[12], shadow: v[13], renderOrder: v[14],
         };
+        this._placed = place ? undefined : placed;
+        return placed;
     }
+
+    declare private _place: PropWatch | null | undefined;
+    declare private _placed: Transform3D | undefined;
 
     /** The coordinates `child`'s `x`/`y`/`z` are in, or `null` for this node's local space. A `null` child is one not here yet. */
     /** @internal */

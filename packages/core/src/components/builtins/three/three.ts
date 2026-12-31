@@ -13,7 +13,7 @@ import type { ScatterMask3D, ScatterOptions3D, ScatterRange3D, ScatterThing3D, S
 import type { Segments3D } from "@/render3d/segments";
 import type { Vector3Input } from "@/render3d/vector3";
 import type { NodeOf, Type } from "@/components/factory/api";
-import { component3d } from "@/components/factory/component3d";
+import { component3d, drawnFrom } from "@/components/factory/component3d";
 import { Types } from "@/components/factory/types";
 import * as Material from "@/components/modules/material";
 import type { StageShader3D } from "@/components/modules/shader3d";
@@ -56,12 +56,13 @@ const SWEEP_KEYS = ["startAngle", "sweep"] as const;
 function shape3d<const K extends string, const S extends Record<string, Type<unknown>>>(
     key: K, make: (o: never) => Solid, own: S, keys: readonly string[], smooth?: Segments3D,
 ) {
+    const state = { ...mesh, ...own }, drawnBy = Object.keys(state);
     return component3d({
         key,
-        state: { ...mesh, ...own },
+        state,
         commands: Material.commands,
         removed: Material.removed,
-        render: (ctx, s) => ctx.draw(Material.mesh(s as never, make({ ...(smooth !== undefined && { segments: smooth }), ...defined<object>(s, keys) } as never))),
+        render: (ctx, s) => ctx.draw(drawnFrom(ctx, drawnBy, () => Material.mesh(s as never, make({ ...(smooth !== undefined && { segments: smooth }), ...defined<object>(s, keys) } as never)))),
     });
 }
 

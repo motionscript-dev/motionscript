@@ -9,7 +9,7 @@ import type {
 } from "./solid/steps";
 import type { GpuBufferRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialBasics3D, MaterialOptions3D, VolumeMaterial3D } from "./material";
-import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
+import { isBasicLit, isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
 import { BESIDE_FILL, isBesideFill, MOVED_FROM_MESH, writeInstead3D } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
@@ -323,6 +323,19 @@ export function scatteredThing(thing: ScatterThing3D): ScatteredThing3D {
  */
 export class Graphics3D {
     private _ops: Graphics3DOp[] = [];
+
+    /** How many of the ops were looked at, and whether those are plain meshes. */
+    private _looked = 0;
+    private _bare = true;
+
+    /** Whether it is all plain colours on forms, which read no picture and no GPU program. @internal */
+    bare(): boolean {
+        for (; this._looked < this._ops.length; this._looked++) {
+            const op = this._ops[this._looked];
+            this._bare &&= (op.kind === "mesh" || op.kind === "instances") && op.parts === undefined && (op.geometry.type === "solid" || op.geometry.type === "buffer") && isLitMaterial3D(op.material) && isBasicLit(op.material);
+        }
+        return this._bare;
+    }
 
     private record(op: Graphics3DOp): void {
         this._ops.push(op);
