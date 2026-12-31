@@ -79,6 +79,11 @@ export class EngineData {
         return value === MISSING ? null : (value as T);
     }
 
+    /** Lets go of an item the app has replaced: the next scene that opens reads it again. One already open keeps what it draws. */
+    forget(key: string, id: string): void {
+        this.own.delete(`${key}|${id}`);
+    }
+
     /** @internal */
     async load(source: DataSource): Promise<unknown> {
         const collection = this.collection(source.collection!);
@@ -109,7 +114,8 @@ export class EngineData {
             job = this.file(collection, id).then((file) => (file === MISSING ? MISSING : collection.spec.read ? collection.spec.read(file, id) : file));
             items.set(name, job);
             // One that failed is asked for again; one that is not there is remembered only where nothing can add it.
-            job.then((value) => { if (value === MISSING && answered) items.delete(name); }, () => items.delete(name));
+            const gone = () => { if (items.get(name) === job) items.delete(name); };
+            job.then((value) => { if (value === MISSING && answered) gone(); }, gone);
         }
         return job;
     }

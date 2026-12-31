@@ -97,6 +97,16 @@ describe("a component's data", () => {
         expect(probe(card)).toEqual(["France (countries/FR)", 3]);
     });
 
+    it("reads one the app has replaced again, once told to forget it", async () => {
+        let name = "Before";
+        const engine = new EngineData({ "test/regions": async () => ({ name }) });
+        expect(await engine.read("test/regions", "MINE")).toEqual({ name: "Before (MINE)" });
+        name = "After";
+        expect(await engine.read("test/regions", "MINE")).toEqual({ name: "Before (MINE)" });
+        engine.forget("test/regions", "MINE");
+        expect(await engine.read("test/regions", "MINE")).toEqual({ name: "After (MINE)" });
+    });
+
     it("may fall back to another item, or go without", async () => {
         const { engine } = session({ "test/regions": FR });
         vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
