@@ -60,7 +60,7 @@ it("workers that share a large mesh make of it what one alone does", { timeout: 
         const v = j * side + k;
         if (j + 1 < side && k + 1 < side) indices.push(v, v + side, v + 1, v + 1, v + side, v + side + 1);
     }
-    const mesh = { key: "hills", lists: () => [positions.slice(), normals.slice(), new Float32Array(side * side * 2), new Float32Array(), new Uint32Array(indices)] };
+    const mesh = { key: "hills", part: false, lists: () => [positions.slice(), normals.slice(), new Float32Array(side * side * 2), new Float32Array(), new Uint32Array(indices)] };
     const cores = Object.getOwnPropertyDescriptor(Navigator.prototype, "hardwareConcurrency")!;
     const made: (Uint32Array | null)[] = [];
     try {

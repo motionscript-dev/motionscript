@@ -62,6 +62,8 @@ pub(super) struct Item {
     pub(super) solid: bool,
     /// Each of its triangles is lit as a facet.
     pub(super) flat: bool,
+    /// How far its shader moves a vertex at most, in the mesh's own units; infinite where nothing says.
+    pub(super) reach: f32,
 }
 
 pub(super) struct ShadowCaster {
@@ -392,6 +394,7 @@ impl Renderer3D {
                 through: false,
                 solid: false,
                 flat: false,
+                reach: 0.0,
             });
         }
 
@@ -655,6 +658,11 @@ impl Renderer3D {
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
                         flat: flags & F_FLAT != 0,
+                        reach: match &m.surface {
+                            Some(s) if s.reach <= 0.0 && item_uses & user_programs::HAS_VERTEX != 0 => f32::INFINITY,
+                            Some(_) => m.reach(),
+                            None => (m.reach() / d.unit).max_element(),
+                        },
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
                     stats.draws += 1;

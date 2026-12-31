@@ -15,8 +15,9 @@ struct CutU {
     // where in `mesh` they begin
     groups_at: u32,
     triangles_at: u32,
+    // how far its shader may move a vertex, as the mesh counts
+    moved: f32,
     pad0: u32,
-    pad1: u32,
 };
 
 struct Place {
@@ -62,13 +63,14 @@ fn sphere(at: u32) -> vec4<f32> {
 
 fn placed(p: Place, s: vec4<f32>) -> vec4<f32> {
     let at = vec4<f32>(s.xyz, 1.0);
-    return vec4<f32>(dot(p.x, at), dot(p.y, at), dot(p.z, at), s.w * p.size);
+    return vec4<f32>(dot(p.x, at), dot(p.y, at), dot(p.z, at), (s.w + u.moved) * p.size);
 }
 
 // Asked of a group both by what it was made into and by what it was made from: one answer, or there is a hole.
 fn fine(p: Place, group: u32) -> bool {
     let at = u.groups_at + group * 5u;
-    let error = bitcast<f32>(mesh[at + 4u]) * p.size * u.scale;
+    // What was between two vertices is no longer moved, or not as it was.
+    let error = (bitcast<f32>(mesh[at + 4u]) + u.moved) * p.size * u.scale;
     let s = placed(p, sphere(at));
     return error <= u.pixels * select(max(distance(s.xyz, u.eye) - s.w, 1e-6 * s.w), 1.0, u.across != 0u);
 }

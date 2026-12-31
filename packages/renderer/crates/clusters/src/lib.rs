@@ -32,6 +32,8 @@ pub struct Mesh<'a> {
     pub uvs: &'a [[f32; 2]],
     pub colors: &'a [[f32; 3]],
     pub indices: &'a [u32],
+    /// It is part of another: its open edges stay as they are, for what goes on there.
+    pub part: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
@@ -111,7 +113,7 @@ pub fn build(mesh: &Mesh, threads: usize) -> Clusters {
     loop {
         let (tiles, last) = (plan.tiles(), plan.last());
         let open = each((0..tiles).collect(), threads, |t| Tile::open(plan.raw(t)));
-        let shared = Plan::shared(&open.iter().map(|t| t.edge()).collect::<Vec<_>>());
+        let shared = plan.shared(&open.iter().map(|t| t.edge()).collect::<Vec<_>>());
         let parts = each(open.into_iter().zip(shared).collect(), threads, |(tile, shared)| tile.build(&shared, last));
         if !plan.take(parts) {
             return plan.out;

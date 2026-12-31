@@ -30,7 +30,7 @@ if (isMainThread) {
         const x = (await WebAssembly.instantiate(wasm)).exports;
         const blobs = mesh.map((m) => put(x, m));
         lap('mesh in');
-        const s = x.cluster_start(...blobs);
+        const s = x.cluster_start(...blobs, 0);
         lap('tiles');
         do {
             const n = x.cluster_tiles(s);

@@ -382,9 +382,9 @@ impl Shared3D {
                     view_formats: &[],
                 })
                 .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
-            no_lay: init_buffer(device, queue, "r3d-no-lay", bytemuck::bytes_of(&charts::Lay::default()), wgpu::BufferUsages::VERTEX),
+            no_lay: init_buffer(device, queue, "r3d-no-lay", bytemuck::bytes_of(&charts::Lay::default()), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
             no_folds: buffer(device, "r3d-no-folds", 48, wgpu::BufferUsages::STORAGE),
-            solid: init_buffer(device, queue, "r3d-solid", bytemuck::bytes_of(&Within::UNKNOWN), wgpu::BufferUsages::VERTEX),
+            solid: init_buffer(device, queue, "r3d-solid", bytemuck::bytes_of(&Within::UNKNOWN), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
             white_color: init_buffer(device, queue, "r3d-white-color", bytemuck::cast_slice(&[1.0f32, 1.0, 1.0, 0.0]), wgpu::BufferUsages::VERTEX),
             passes: Passes::new(device),
             compiled: Default::default(),

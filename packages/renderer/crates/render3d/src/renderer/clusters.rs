@@ -13,6 +13,8 @@ use ms_clusters::pack::{CHUNK, Head, SLACK};
 const LEAST: u32 = 20_000;
 /// Nor where all its copies together are fewer: what they save is less than what picking costs.
 const MANY: u64 = 2_000_000;
+/// Of that, what a part with a material of its own has to have.
+const PARTS: u64 = 4;
 /// An exact frame waits for them. So many copies and triangles are worth it even for a mesh the next frame may not have again.
 const EXACT: (u32, u64) = (16, 16_000_000);
 /// Frames a mesh has to stay the same for, where nothing says that it will.
@@ -37,7 +39,8 @@ struct CutU {
     clusters: u32,
     groups_at: u32,
     triangles_at: u32,
-    pad: [u32; 2],
+    moved: f32,
+    pad: u32,
 }
 
 #[repr(C)]
@@ -59,29 +62,43 @@ struct GpuClusters {
     head: Head,
 }
 
+/// Geometry, and which of its corners an item draws: all, or those of a part with a material of its own.
+type Drawn = (u64, (u32, u32));
+
 /// A mesh whose clusters are to be made by the host, and what [`Renderer3D::put_clusters`] knows it by.
 pub struct WantedClusters {
     pub key: u64,
     pub mesh: MeshData,
+    part: bool,
+}
+
+/// What is being made: its key, and for a part, which of the mesh's vertices its own are.
+struct Asked {
+    key: u64,
+    names: Option<Vec<u32>>,
 }
 
 impl WantedClusters {
-    fn mesh(m: &MeshData) -> ms_clusters::Mesh<'_> {
+    /// Whether it is one part of a mesh.
+    pub fn part(&self) -> bool {
+        self.part
+    }
+
+    fn mesh(m: &MeshData, part: bool) -> ms_clusters::Mesh<'_> {
         fn all<'a, T>(m: &MeshData, list: &'a [T]) -> &'a [T] {
             if list.len() == m.positions.len() { list } else { &[] }
         }
-        ms_clusters::Mesh { positions: &m.positions, normals: &m.normals, uvs: all(m, &m.uvs), colors: all(m, m.colors.as_deref().unwrap_or(&[])), indices: m.indices.as_deref().unwrap_or(&[]) }
+        ms_clusters::Mesh { positions: &m.positions, normals: &m.normals, uvs: all(m, &m.uvs), colors: all(m, m.colors.as_deref().unwrap_or(&[])), indices: m.indices.as_deref().unwrap_or(&[]), part }
     }
 }
 
 /// The clusters of a renderer's meshes, and the buffers its frames choose them in, one after another.
 #[derive(Default)]
 pub(super) struct Clustered {
-    meshes: HashMap<u64, GpuClusters>,
-    /// Those that are being made, by geometry.
-    asked: HashMap<u64, u64>,
-    /// Geometry that is drawn whole for good.
-    never: HashSet<u64>,
+    meshes: HashMap<Drawn, GpuClusters>,
+    asked: HashMap<Drawn, Asked>,
+    /// What is drawn whole for good.
+    never: HashSet<Drawn>,
     wanted: Vec<WantedClusters>,
     /// This frame is exact, and lacks some.
     awaited: bool,
@@ -114,10 +131,10 @@ impl Clustered {
     }
 
     pub(super) fn forget(&mut self, geom: u64) {
-        self.meshes.remove(&geom).iter().for_each(GpuClusters::destroy);
-        self.never.remove(&geom);
-        if let Some(key) = self.asked.remove(&geom) {
-            self.wanted.retain(|w| w.key != key);
+        self.meshes.extract_if(|d, _| d.0 == geom).for_each(|(_, m)| m.destroy());
+        self.never.retain(|d| d.0 != geom);
+        for (_, gone) in self.asked.extract_if(|d, _| d.0 == geom) {
+            self.wanted.retain(|w| w.key != gone.key);
         }
     }
 }
@@ -161,6 +178,8 @@ impl Cuts {
 
 pub(super) struct Passes {
     draw_layout: wgpu::BindGroupLayout,
+    /// Without what only the renderer's own materials read, as an author's bring buffers too.
+    user_layout: wgpu::BindGroupLayout,
     pipe_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
     /// In the order they run.
@@ -181,10 +200,10 @@ impl Shared3D {
             use wgpu::ShaderStages as S;
             let device = &self.device;
             let draw = [uniform(0, S::VERTEX_FRAGMENT, true), storage(1, S::FRAGMENT, true), storage(2, S::FRAGMENT, true), storage(3, S::VERTEX, true)];
-            let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("r3d-clustered"),
-                entries: &draw.into_iter().chain((4..9).map(|i| storage(i, S::VERTEX, true))).collect::<Vec<_>>(),
-            });
+            let layout_of = |entries: Vec<_>| device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-clustered"), entries: &entries });
+            let vertices = |all: std::ops::Range<u32>| all.map(|i| storage(i, S::VERTEX, true));
+            let user_layout = layout_of(draw[..3].iter().copied().chain(vertices(4..9)).collect());
+            let draw_layout = layout_of(draw.into_iter().chain(vertices(4..11)).collect());
             let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("r3d-clustered"),
                 bind_group_layouts: &[Some(&self.frame_layout), Some(&draw_layout), Some(&self.maps_layout)],
@@ -199,7 +218,7 @@ impl Shared3D {
             let steps = ["mark", "add", "total", "write"].map(|entry| {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("r3d-clusters"), layout: Some(&own), module: &module, entry_point: Some(entry), compilation_options: Default::default(), cache: None })
             });
-            Passes { draw_layout, pipe_layout, layout, steps }
+            Passes { draw_layout, user_layout, pipe_layout, layout, steps }
         })
     }
 
@@ -208,7 +227,7 @@ impl Shared3D {
         program.map_or_else(|| passes.pipe_layout.clone(), |p| {
             self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("user-clustered"),
-                bind_group_layouts: &[Some(&self.frame_layout), Some(&passes.draw_layout), Some(&self.map_layout), Some(&p.layout)],
+                bind_group_layouts: &[Some(&self.frame_layout), Some(&passes.user_layout), Some(&self.map_layout), Some(&p.layout)],
                 immediate_size: 0,
             })
         })
@@ -236,23 +255,24 @@ impl Renderer3D {
     /// Whether `it` is drawn in a way that is content with any of its mesh's levels, in any order.
     fn fits_clusters(&self, it: &Item, users: &[Option<UserDraw>]) -> bool {
         let p = &it.pipe;
-        (it.mesh.is_none() && it.field.is_none() && it.indirect.is_none() && it.folds.is_none() && it.mirror.is_none() && !it.flat)
-            && (p.shape == MESH_SHAPE && !p.lines && !p.background && !p.moved && p.blend == 0 && p.depth_write && p.depth_test)
-            && it.range == (0, self.geoms[&it.geom].count)
-            && it.user.is_none_or(|u| users[u].as_ref().is_some_and(|d| !d.program.uses(user_programs::HAS_VERTEX)))
+        // The vertex stage has five for the clusters and one for an author's order of particles.
+        let buffers = |d: &UserDraw| 6 + d.program.source.bindings.iter().filter(|b| matches!(b.kind, user_programs::BindingKind::Buffer)).count() as u32;
+        (it.mesh.is_none() && it.field.is_none() && it.indirect.is_none() && it.mirror.is_none() && !it.flat && it.reach.is_finite())
+            && (VertexShape { laid: false, within: false, ..p.shape } == MESH_SHAPE && !p.lines && !p.background && p.blend == 0 && p.depth_write && p.depth_test)
+            && it.user.is_none_or(|u| users[u].as_ref().is_some_and(|d| buffers(d) <= self.device.limits().max_storage_buffers_per_shader_stage))
     }
 
     fn many(&self, it: &Item) -> bool {
-        let count = self.geoms[&it.geom].count / 3;
-        count >= LEAST && count as u64 * it.instances as u64 >= MANY
+        let drawn = |corners: u32| (corners / 3) as u64 * it.instances as u64;
+        it.range.1 / 3 >= LEAST && drawn(self.geoms[&it.geom].count) >= MANY && drawn(it.range.1) >= MANY / PARTS
     }
 
     /// Whether clusters pay for `it`, which has `many`. In an exact frame that hangs on the frame alone.
     fn worth_clusters(&self, it: &Item) -> bool {
         let g = &self.geoms[&it.geom];
-        let drawn = (g.count / 3) as u64 * it.instances as u64;
+        let drawn = (it.range.1 / 3) as u64 * it.instances as u64;
         let stays = if self.shared.exact.get() { g.stays || it.instances >= EXACT.0 && drawn >= EXACT.1 } else { g.stays || self.frame_no - g.made >= STAYED };
-        stays && !self.clusters.never.contains(&it.geom)
+        stays && !self.clusters.never.contains(&drawn_of(it))
     }
 
     /// Records which clusters the picture's items are drawn with, and asks for those there are none of.
@@ -264,8 +284,8 @@ impl Renderer3D {
         self.clusters.asks = !items.is_empty();
         items.retain(|it| self.worth_clusters(it));
         for it in &items {
-            if !self.clusters.meshes.contains_key(&it.geom) {
-                self.want_clusters(it.geom);
+            if !self.clusters.meshes.contains_key(&drawn_of(it)) {
+                self.want_clusters(drawn_of(it));
             }
         }
         self.clusters.built.clear();
@@ -273,7 +293,7 @@ impl Renderer3D {
         let shared = self.shared.clone();
         // Their pipelines are asked for beside them. A preview doesn't wait for those either.
         items.retain(|it| self.clustered_ready(f, plan, it) || shared.exact.get());
-        for it in items.into_iter().filter(|it| self.clusters.meshes.contains_key(&it.geom)) {
+        for it in items.into_iter().filter(|it| self.clusters.meshes.contains_key(&drawn_of(it))) {
             let Some(at) = it.placed else { continue };
             let at_work = cuts.0.len();
             if let Some((cut, w)) = self.cut(encoder, f.draws, it, &placed[at], eye, height as f32, pixels, shared.cluster_passes(), work.get(at_work)) {
@@ -285,31 +305,39 @@ impl Renderer3D {
         cuts
     }
 
-    fn want_clusters(&mut self, geom: u64) {
-        if self.clusters.never.contains(&geom) {
+    fn want_clusters(&mut self, of: Drawn) {
+        let (geom, range) = of;
+        if self.clusters.never.contains(&of) {
             return;
         }
-        if !self.clusters.asked.contains_key(&geom) {
+        if !self.clusters.asked.contains_key(&of) {
             let g = &self.geoms[&geom];
-            let built = self.clusters.built.remove(&geom).or_else(|| Some(Self::build_mesh(self.defs.get(&g.def?)?, true)));
+            let part = range != (0, g.count);
+            if let (false, Some(def)) = (self.clusters.built.contains_key(&geom), g.def.and_then(|d| self.defs.get(&d))) {
+                self.clusters.built.insert(geom, Self::build_mesh(def, true));
+            }
+            let (built, names) = match self.clusters.built.get(&geom) {
+                Some(mesh) if part => piece(mesh, range).unzip(),
+                _ => (self.clusters.built.remove(&geom), None),
+            };
             let fits = |m: &MeshData| {
                 m.normals.len() == m.positions.len() && m.positions.iter().flatten().all(|v| v.is_finite()) && m.positions.len() as u64 * 32 <= self.device.limits().max_storage_buffer_binding_size
             };
             let Some(mesh) = built.filter(fits) else {
-                self.clusters.never.insert(geom);
+                self.clusters.never.insert(of);
                 return;
             };
-            let key = ms_clusters::pack::key(&WantedClusters::mesh(&mesh));
-            self.clusters.asked.insert(geom, key);
+            let key = ms_clusters::pack::key(&WantedClusters::mesh(&mesh, part));
+            self.clusters.asked.insert(of, Asked { key, names });
             #[cfg(not(target_arch = "wasm32"))]
             if !self.shared.clusters_by_host {
-                let of = WantedClusters::mesh(&mesh);
+                let of = WantedClusters::mesh(&mesh, part);
                 let list = ms_clusters::pack::pack(&of, &ms_clusters::build(&of, 6));
                 self.put_clusters(key, Some((list.len(), &mut |r| list[r].to_vec())));
                 return;
             }
             if !self.clusters.wanted.iter().any(|w| w.key == key) {
-                self.clusters.wanted.push(WantedClusters { key, mesh });
+                self.clusters.wanted.push(WantedClusters { key, mesh, part });
             }
         }
         self.clusters.awaited |= self.shared.exact.get();
@@ -337,38 +365,43 @@ impl Renderer3D {
     /// Takes the clusters of the mesh `key` as `ms_clusters::pack` has them: how many numbers, and what gives a part of them. Without
     /// them the mesh is drawn whole from now on. Whether it draws that mesh.
     pub fn put_clusters(&mut self, key: u64, mut list: Option<(usize, &mut dyn FnMut(std::ops::Range<usize>) -> Vec<u32>)>) -> bool {
-        let geoms: Vec<u64> = self.clusters.asked.iter().filter(|(_, k)| **k == key).map(|(g, _)| *g).collect();
-        for &geom in &geoms {
-            self.clusters.asked.remove(&geom);
-            match list.as_mut().and_then(|(len, part)| self.take_clusters(*len, part)) {
-                Some(made) => drop(self.clusters.meshes.insert(geom, made)),
-                None => drop(self.clusters.never.insert(geom)),
+        let all: Vec<(Drawn, Asked)> = self.clusters.asked.extract_if(|_, a| a.key == key).collect();
+        let any = !all.is_empty();
+        for (of, asked) in all {
+            match list.as_mut().and_then(|(len, part)| self.take_clusters(*len, part, asked.names.as_deref())) {
+                Some(made) => drop(self.clusters.meshes.insert(of, made)),
+                None => drop(self.clusters.never.insert(of)),
             }
         }
-        !geoms.is_empty()
+        any
     }
 
-    fn take_clusters(&self, len: usize, part: &mut dyn FnMut(std::ops::Range<usize>) -> Vec<u32>) -> Option<GpuClusters> {
+    fn take_clusters(&self, len: usize, part: &mut dyn FnMut(std::ops::Range<usize>) -> Vec<u32>, names: Option<&[u32]>) -> Option<GpuClusters> {
         let n = Head::len(&part(0..Head::FIRST.min(len)))?;
         let head = Head::read(&part(0..n.min(len)))?;
         let most = self.device.limits().max_storage_buffer_binding_size;
         if head.corners.end != len || [&head.mesh, &head.corners].iter().any(|r| r.is_empty() || r.len() as u64 * 4 > most) {
             return None;
         }
-        let mut on_gpu = |label, r: &std::ops::Range<usize>| {
+        let mut on_gpu = |label, r: &std::ops::Range<usize>, names: Option<&[u32]>| {
             let b = buffer(&self.device, label, r.len() as u64 * 4, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
             for at in r.clone().step_by(PIECE) {
-                self.queue.write_buffer(&b, (at - r.start) as u64 * 4, bytemuck::cast_slice(&part(at..(at + PIECE).min(r.end))));
+                let mut piece = part(at..(at + PIECE).min(r.end));
+                if let Some(names) = names {
+                    piece.iter_mut().for_each(|v| *v = names.get(*v as usize).copied().unwrap_or(0));
+                }
+                self.queue.write_buffer(&b, (at - r.start) as u64 * 4, bytemuck::cast_slice(&piece));
             }
             b
         };
-        Some(GpuClusters { mesh: on_gpu("r3d-clusters", &head.mesh), corners: on_gpu("r3d-cluster-corners", &head.corners), head })
+        Some(GpuClusters { mesh: on_gpu("r3d-clusters", &head.mesh, None), corners: on_gpu("r3d-cluster-corners", &head.corners, names), head })
     }
 
     #[allow(clippy::too_many_arguments)]
     fn cut(&self, encoder: &mut Recorder, draws: &Draws, it: &Item, placed: &Placed, eye: &Eye, height: f32, pixels: f32, passes: &Passes, before: Option<&Work>) -> Option<(Cut, Work)> {
-        let m = &self.clusters.meshes[&it.geom];
+        let m = &self.clusters.meshes[&drawn_of(it)];
         let [x, y, z, reach] = m.head.sphere;
+        let (reach, moved) = (reach + it.reach, it.reach);
         let middle = Vec3::new(x, y, z);
         let scale = eye.proj.y_axis.y * height * 0.5;
         let from = eye.position();
@@ -383,12 +416,12 @@ impl Renderer3D {
             let worth = |far: f32| pixels / (scale * size).max(f32::MIN_POSITIVE) * if eye.ortho { 1.0 } else { far.max(0.0) };
             let had = items.len();
             let place = places.len() as u32;
-            triangles += m.head.chosen(worth(off - reach) / SLACK, worth(off + reach) * SLACK, |chunk| items.push([place, chunk])) as u64;
+            triangles += m.head.chosen(worth(off - reach) / SLACK - moved, (worth(off + reach) * SLACK - moved).max(0.0), |chunk| items.push([place, chunk])) as u64;
             if items.len() == had {
                 continue;
             }
             let rows = world.transpose();
-            let one_sided = it.pipe.cull == 1 && !eye.ortho && (axes.determinant() < 0.0) == it.pipe.cw && axes.determinant() != 0.0;
+            let one_sided = moved == 0.0 && it.pipe.cull == 1 && !eye.ortho && (axes.determinant() < 0.0) == it.pipe.cw && axes.determinant() != 0.0;
             places.push(PlaceU {
                 rows: [rows.x_axis, rows.y_axis, rows.z_axis].map(|r| r.to_array()),
                 eye: if one_sided { world.inverse().transform_point3(from).to_array() } else { [0.0; 3] },
@@ -418,7 +451,7 @@ impl Renderer3D {
             }
         };
         let work = Work { tally: room(0, "r3d-cluster-tally", B::empty()), slots: room(1, "r3d-cluster-slots", B::empty()), indices: room(2, "r3d-cluster-indices", B::INDEX), args: room(3, "r3d-cluster-args", B::INDIRECT) };
-        let u = CutU { sides: sides(eye.proj * eye.view), eye: from.to_array(), scale, pixels, across: eye.ortho as u32, items: count, clusters: m.head.clusters, groups_at: m.head.groups_at, triangles_at: m.head.triangles_at, pad: [0; 2] };
+        let u = CutU { sides: sides(eye.proj * eye.view), eye: from.to_array(), scale, pixels, across: eye.ortho as u32, items: count, clusters: m.head.clusters, groups_at: m.head.groups_at, triangles_at: m.head.triangles_at, moved, pad: 0 };
         let (u, places, items) = (self.scratch.push(bytemuck::bytes_of(&u)), self.scratch.push(bytemuck::cast_slice(&places)), self.scratch.push(bytemuck::cast_slice(&items)));
         let entries = [u.binding(), places.binding(), items.binding(), m.mesh.as_entire_binding(), work.tally.as_entire_binding(), work.slots.as_entire_binding(), work.indices.as_entire_binding(), work.args.as_entire_binding()];
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-clusters"), layout: &passes.layout, entries: &bound(entries) });
@@ -432,11 +465,44 @@ impl Renderer3D {
         drop(pass);
         let g = &self.geoms[&it.geom];
         let draw = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.draw_buf, offset: 0, size: wgpu::BufferSize::new(std::mem::size_of::<DrawU>() as u64) });
-        let read = [&self.stacks.buf, &self.shared.no_folds, &self.shared.no_folds, &work.slots, &m.corners, &g.vbuf, &g.cbuf, copies].map(|b| b.as_entire_binding());
-        let entries: Vec<_> = std::iter::once(draw).chain(read).collect();
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-clustered"), layout: &passes.draw_layout, entries: &bound(entries) });
+        let folds = it.folds.map_or(&self.shared.no_folds, |(k, _)| &self.folded[&k].buf);
+        let mut read = vec![(1, &self.stacks.buf), (2, folds), (4, &work.slots), (5, &m.corners), (6, &g.vbuf), (7, &g.cbuf), (8, copies)];
+        if it.user.is_none() {
+            // What its vertices have of the folds is for small triangles, and these may be large: each pixel looks for itself.
+            let (laid, inner) = (it.laid.as_ref().unwrap_or(&self.shared.no_lay), it.inner.as_ref().unwrap_or(&self.shared.solid));
+            read.extend([(3, &self.shared.no_folds), (9, laid), (10, inner)]);
+        }
+        let read = read.into_iter().map(|(binding, b)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() });
+        let entries: Vec<_> = std::iter::once(wgpu::BindGroupEntry { binding: 0, resource: draw }).chain(read).collect();
+        let layout = if it.user.is_none() { &passes.draw_layout } else { &passes.user_layout };
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-clustered"), layout, entries: &entries });
         Some((Cut { group, indices: work.indices.clone(), args: work.args.clone() }, work))
     }
+}
+
+fn drawn_of(it: &Item) -> Drawn {
+    (it.geom, it.range)
+}
+
+/// The corners `range` of `mesh` as a mesh, and which vertices its own are.
+fn piece(mesh: &MeshData, (first, count): (u32, u32)) -> Option<(MeshData, Vec<u32>)> {
+    let corners = mesh.indices.as_ref()?.get(first as usize..(first + count) as usize)?;
+    let mut number = vec![u32::MAX; mesh.positions.len()];
+    let mut names = Vec::new();
+    let indices = corners.iter().map(|v| {
+        let n = number.get_mut(*v as usize)?;
+        if *n == u32::MAX {
+            *n = names.len() as u32;
+            names.push(*v);
+        }
+        Some(*n)
+    });
+    let indices: Vec<u32> = indices.collect::<Option<_>>()?;
+    fn of<T: Copy>(list: &[T], names: &[u32]) -> Vec<T> {
+        names.iter().filter_map(|v| list.get(*v as usize).copied()).collect()
+    }
+    let part = MeshData { positions: of(&mesh.positions, &names), normals: of(&mesh.normals, &names), uvs: of(&mesh.uvs, &names), colors: mesh.colors.as_ref().map(|c| of(c, &names)), indices: Some(indices), ..Default::default() };
+    Some((part, names))
 }
 
 fn bound<'a>(all: impl IntoIterator<Item = wgpu::BindingResource<'a>>) -> Vec<wgpu::BindGroupEntry<'a>> {

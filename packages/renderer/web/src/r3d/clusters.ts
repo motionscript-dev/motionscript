@@ -6,13 +6,15 @@ import { loadModeler } from "./modeler";
 /** A mesh as the renderer hands it out, and what its clusters are kept by. */
 export interface ClusterMesh {
     key: string;
+    /** It is one part of another, which goes on at its open edges. */
+    part: boolean;
     lists(): [positions: Float32Array, normals: Float32Array, uvs: Float32Array, colors: Float32Array, indices: Uint32Array];
 }
 
 /** What the renderer says of the clusters it lacks (crates/renderer/src/lib.rs). */
 export interface ClusterRenderer {
     set_exact3d(exact: boolean): void;
-    wanted_clusters3d(): { key(): string; positions(): Float32Array; normals(): Float32Array; uvs(): Float32Array; colors(): Float32Array; indices(): Uint32Array; free(): void } | undefined;
+    wanted_clusters3d(): { key(): string; part(): boolean; positions(): Float32Array; normals(): Float32Array; uvs(): Float32Array; colors(): Float32Array; indices(): Uint32Array; free(): void } | undefined;
     awaits_clusters3d(): boolean;
     put_clusters3d(key: string, list?: Uint32Array | null): void;
 }
@@ -33,7 +35,7 @@ interface Exports {
     cluster_blob_at(b: number): number;
     cluster_blob_words(b: number): number;
     cluster_blob_free(b: number): void;
-    cluster_start(positions: number, normals: number, uvs: number, colors: number, indices: number): number;
+    cluster_start(positions: number, normals: number, uvs: number, colors: number, indices: number, part: number): number;
     cluster_tiles(s: number): number;
     cluster_raw(s: number, i: number): number;
     cluster_put_edge(s: number, i: number, edge: number): void;
@@ -48,7 +50,7 @@ interface Exports {
 }
 
 type Words = Uint32Array<ArrayBuffer>;
-type Asked = { module?: WebAssembly.Module; script?: string; hands?: number; mesh?: Words[]; i?: number; raw?: Words; told?: Words };
+type Asked = { module?: WebAssembly.Module; script?: string; hands?: number; mesh?: Words[]; part?: boolean; i?: number; raw?: Words; told?: Words };
 type Told = { i: number; edge?: Words; part?: Words };
 
 /**
@@ -145,7 +147,7 @@ function work(mostMemory: number): void {
         }
         if (!data.mesh) return;
         try {
-            const m = on(), blobs = data.mesh.map(put), s = m.cluster_start(blobs[0], blobs[1], blobs[2], blobs[3], blobs[4]);
+            const m = on(), blobs = data.mesh.map(put), s = m.cluster_start(blobs[0], blobs[1], blobs[2], blobs[3], blobs[4], +!!data.part);
             do await round(s, m.cluster_tiles(s)); while (m.cluster_next(s));
             // Its memory may grow, so it is looked at after.
             const made = m.cluster_result(s), [at, words] = new Uint32Array(m.memory.buffer, made, 2);
@@ -178,7 +180,7 @@ export class ClusterWorkers {
         clearTimeout(this.idle);
         this.waiting++;
         // The renderer lets go of the mesh, so it is copied out now.
-        const lists = mesh.lists().map((l) => new Uint32Array(l.buffer as ArrayBuffer, l.byteOffset, l.length));
+        const { part } = mesh, lists = mesh.lists().map((l) => new Uint32Array(l.buffer as ArrayBuffer, l.byteOffset, l.length));
         const made = this.last.then(async () => {
             const module = await this.module();
             return await new Promise<Uint32Array>((done, fail) => {
@@ -188,7 +190,7 @@ export class ClusterWorkers {
                     e.preventDefault();
                     fail(new Error(e.message));
                 };
-                worker.postMessage({ mesh: lists }, lists.map((l) => l.buffer));
+                worker.postMessage({ mesh: lists, part }, lists.map((l) => l.buffer));
             });
         }).catch((e: unknown) => {
             this.stop();
@@ -292,7 +294,7 @@ export class Clusters3D {
         let had = false;
         for (let w = r.wanted_clusters3d(); w; w = r.wanted_clusters3d()) {
             const wanted = w, key = w.key();
-            const list = this.cache.get({ key, lists: () => [wanted.positions(), wanted.normals(), wanted.uvs(), wanted.colors(), wanted.indices()] });
+            const list = this.cache.get({ key, part: w.part(), lists: () => [wanted.positions(), wanted.normals(), wanted.uvs(), wanted.colors(), wanted.indices()] });
             wanted.free();
             if (!(list instanceof Promise)) {
                 r.put_clusters3d(key, list);

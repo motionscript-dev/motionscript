@@ -107,12 +107,12 @@ impl Session {
 /// # Safety
 /// All five are blobs of this module.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn cluster_start(positions: *const Vec<u32>, normals: *const Vec<u32>, uvs: *const Vec<u32>, colors: *const Vec<u32>, indices: *const Vec<u32>) -> *mut Session {
+pub unsafe extern "C" fn cluster_start(positions: *const Vec<u32>, normals: *const Vec<u32>, uvs: *const Vec<u32>, colors: *const Vec<u32>, indices: *const Vec<u32>, part: bool) -> *mut Session {
     unsafe fn list<T: Plain>(b: *const Vec<u32>) -> &'static [T] {
         let b: &'static Vec<u32> = unsafe { &*b };
         unsafe { std::slice::from_raw_parts(b.as_ptr() as *const T, b.len() * 4 / size_of::<T>()) }
     }
-    let mesh = unsafe { Mesh { positions: list(positions), normals: list(normals), uvs: list(uvs), colors: list(colors), indices: list(indices) } };
+    let mesh = unsafe { Mesh { positions: list(positions), normals: list(normals), uvs: list(uvs), colors: list(colors), indices: list(indices), part } };
     let mut s = Session { plan: Plan::new(mesh, 1), edges: Vec::new(), shared: Vec::new(), parts: Vec::new(), packed: Vec::new(), done: [0; 2] };
     s.round();
     Box::into_raw(Box::new(s))
@@ -152,7 +152,7 @@ pub unsafe extern "C" fn cluster_put_edge(s: *mut Session, i: usize, edge: *mut 
 pub unsafe extern "C" fn cluster_shared(s: *mut Session, i: usize) -> *mut Vec<u32> {
     let s = unsafe { &mut *s };
     if s.shared.is_empty() {
-        s.shared = Plan::shared(&s.edges);
+        s.shared = s.plan.shared(&s.edges);
     }
     let bytes: Vec<u8> = s.shared[i].iter().map(|b| *b as u8).collect();
     Out::default().list(&[s.plan.last() as u32]).list(&bytes).done()

@@ -14,7 +14,7 @@ pub struct Made {
 
 impl Made {
     pub fn mesh(&self) -> Mesh<'_> {
-        Mesh { positions: &self.positions, normals: &self.normals, uvs: &self.uvs, colors: &self.colors, indices: &self.indices }
+        Mesh { positions: &self.positions, normals: &self.normals, uvs: &self.uvs, colors: &self.colors, indices: &self.indices, part: false }
     }
     pub fn bytes(&self) -> usize {
         self.positions.len() * 12 + self.normals.len() * 12 + self.uvs.len() * 8 + self.colors.len() * 12 + self.indices.len() * 4

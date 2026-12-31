@@ -48,8 +48,11 @@ impl<'a> Plan<'a> {
         raw
     }
 
-    /// Per tile, which places of its edge others have too.
-    pub fn shared(edges: &[Vec<[u32; 3]>]) -> Vec<Vec<bool>> {
+    /// Per tile, which places of its edge others have too, be it another tile or another part.
+    pub fn shared(&self, edges: &[Vec<[u32; 3]>]) -> Vec<Vec<bool>> {
+        if self.mesh.part {
+            return edges.iter().map(|e| vec![true; e.len()]).collect();
+        }
         shared(edges)
     }
 

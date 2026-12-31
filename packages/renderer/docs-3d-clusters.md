@@ -70,7 +70,8 @@ renderer's own file has none of it.
 pipeline that compiles. A scene that holds still and could be drawn by clusters is drawn again when a preview becomes exact, and when its clusters
 come. Where the shader for drawing by clusters isn't compiled yet, a preview goes on drawing whole as well. Natively they are built in the frame that wants them, on six threads, and every frame is exact.
 
-**Which meshes** (`worth_clusters`): of 20,000 triangles or more (the processor takes as long to pick for one copy as the card to draw that many), with 2 million or more in all its copies, that stays as it is. An exact frame may not
+**Which meshes** (`worth_clusters`): of 20,000 triangles or more (the processor takes as long to pick for one copy as the card to draw that many), with 2 million or more in all its copies, or half a million of
+them in one part, that stays as it is. An exact frame may not
 ask what was drawn before it, so there it takes the kinds that never change, solids and model files, or 16 copies and 16 million triangles of any mesh. A
 preview also takes a mesh that has stayed for 30 frames; one a component fills anew every frame is never asked for.
 
@@ -85,8 +86,18 @@ preview also takes a mesh that has stayed for 30 frames; one a component fills a
 - The index buffer has room for the finest cut the chosen chunks allow, so it can't run over. Where a buffer would be larger than
   the device takes, the mesh is drawn whole.
 
-Drawn whole as before: small meshes and few copies, as above; blended, skinned or bending ones, parts with materials of their own, scattered copies,
-a surface with `fn vertex`, folds, heights, mirrors, a material lit facet by facet (`flat`), and every shadow map.
+**Kinds of mesh** (`fits_clusters`). What isn't named here is drawn as any other mesh is.
+
+- A part with a material of its own has clusters of its own, by its range of corners. Its open edges stay as they are (`Mesh.part`), as the next part goes on
+  there, and its names of vertices are turned into the mesh's own when they arrive, so both parts read the same vertices.
+- How uvs lie, and how curved and thick a mesh is, come from two more storage buffers. The vertex stage has eight then, as many as every device has. An
+  author's material reads neither and may bring two buffers of its own; with more it is drawn whole.
+- Folds are looked up by each pixel, never by vertex, as a cluster's triangles may be large.
+- Heights, and `fn vertex` where the material says its `reach`, move a vertex by at most so much. That is added to every error and to every sphere, and what faces
+  away is not left out. So such a mesh is thinned only where its heights are under the error themselves.
+
+Drawn whole as before: small meshes and few copies, as above; blended, skinned or bending ones, scattered copies, `fn vertex` that says no `reach`, mirrors, a material
+lit facet by facet (`flat`), and every shadow map.
 
 ## What it gives
 

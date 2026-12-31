@@ -75,6 +75,12 @@ fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {
 @group(1) @binding(7) var<storage, read> cluster_colors: array<vec4<f32>>;
 @group(1) @binding(8) var<storage, read> cluster_copies: array<vec4<f32>>;
 
+// @maps
+// what `VsIn` has from its `lay` on, six and seven numbers a vertex, or those of one where nothing asks
+@group(1) @binding(9) var<storage, read> cluster_lays: array<u32>;
+@group(1) @binding(10) var<storage, read> cluster_bodies: array<f32>;
+// @end
+
 var<private> copy_here: u32;
 
 // The same mesh from its clusters: `at` is a slot, and in its last eight bits which of the vertices there.
@@ -102,6 +108,14 @@ fn cluster_vertex(at: u32) -> VsIn {
     v.n1 = cluster_copies[c + 5u];
     v.n2 = cluster_copies[c + 6u];
     v.icolor = cluster_copies[c + 7u];
+    // @maps
+    let l = min(vertex_here, arrayLength(&cluster_lays) / 6u - 1u) * 6u;
+    v.lay = bitcast<vec4<f32>>(vec4<u32>(cluster_lays[l], cluster_lays[l + 1u], cluster_lays[l + 2u], cluster_lays[l + 3u]));
+    v.tangent = vec4<f32>(unpack2x16snorm(cluster_lays[l + 4u]), unpack2x16snorm(cluster_lays[l + 5u]));
+    let b = min(vertex_here, arrayLength(&cluster_bodies) / 7u - 1u) * 7u;
+    v.body = vec4<f32>(cluster_bodies[b], cluster_bodies[b + 1u], cluster_bodies[b + 2u], cluster_bodies[b + 3u]);
+    v.still = vec3<f32>(cluster_bodies[b + 4u], cluster_bodies[b + 5u], cluster_bodies[b + 6u]);
+    // @end
     return v;
 }
 

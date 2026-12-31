@@ -155,6 +155,49 @@ fn a_mesh_drawn_by_its_clusters_looks_the_same() {
     }
 }
 
+/// Two parts, each with a material, that meet along two lines from pole to pole.
+fn in_parts(orbit: f32) -> Scene {
+    let mut s = scene(lit(), orbit, CameraKind::Perspective);
+    let GeometryDesc::Buffer(mesh) = &mut s.geometry_defs[0].1 else { unreachable!() };
+    let half = mesh.indices.as_ref().unwrap().len() as u32 / 2;
+    mesh.parts = vec![ms_render3d::geometry::Group { start: half, count: half, part: "back".into() }];
+    s.draws[0].parts = vec!["back".into()];
+    s.draws[0].materials.push(MaterialDesc { color: Vec3::new(0.2, 0.4, 0.9), roughness: 0.3, ..Default::default() });
+    s
+}
+
+#[test]
+fn every_kind_of_mesh_looks_the_same_by_its_clusters() {
+    let Some(gpu) = gpu() else { return };
+    let source = "fn surface(in: SurfaceIn) -> Surface {\n    return new_surface(in);\n}\nfn vertex(in: VertexIn) -> Vertex {\n    var v = new_vertex(in);\n    v.position += in.normal * 0.03 * sin(in.position.y * 9.0);\n    return v;\n}";
+    let program = ms_renderer::user_shader::compile(ms_render3d::programs::KIND_SURFACE, source).unwrap().program(ms_render3d::programs::KIND_SURFACE);
+    let programs = Programs3D::from([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
+    let moved = |reach| MaterialDesc { surface: Some(SurfaceDesc { shader: ShaderUse { program: 3, time: 0.0, params: Vec::new(), textures: Vec::new(), buffers: Vec::new() }, mirror: false, reach, steps: 0, volume: false }), ..lit() };
+    let on = |m: MaterialDesc| scene(m, 0.4, CameraKind::Perspective);
+    let bumpy = MaterialDesc { noise: Noises { of: [None, None, None, Some([4.0, 2.0, 1.0, 0.0])], ..Default::default() }, relief: Relief { height: 0.05, ..Default::default() }, ..lit() };
+    let brushed = MaterialDesc { metalness: 1.0, roughness: 0.35, brushed: Brushed { amount: 0.8, angle: 0.3, up: 1.0 }, ..lit() };
+    let waxy = MaterialDesc { subsurface: Subsurface { amount: 0.8, color: Vec3::new(1.0, 0.4, 0.2), radius: 0.2 }, ..lit() };
+    let edge = StackLayer { place: LayerWhere::Edges, strength: 1.0, spread: 0.5, width: 0.05, softness: 0.3, whole: true, material: Box::new(MaterialDesc { color: Vec3::ONE, ..lit() }), ..Default::default() };
+    let worn = MaterialDesc { layers: vec![edge], ..lit() };
+    for (name, scene) in [("parts", in_parts(1.6)), ("heights", on(bumpy)), ("moved", on(moved(0.03))), ("brushed", on(brushed)), ("waxy", on(waxy)), ("worn", on(worn))] {
+        let of = |pixels| {
+            let mut r = gpu.renderer(pixels);
+            let picture = gpu.picture(&mut r, scene.clone(), &programs);
+            (picture, r.stats.clustered)
+        };
+        let ((whole, _), (cut, by), (coarse, _)) = (of(None), of(Some(0.25)), of(Some(8.0)));
+        let (near, holes) = compared(&whole, &cut);
+        eprintln!("{name}: {near:.1} dB, {holes} holes, {by} by clusters");
+        assert!(by > 0, "{name} is drawn whole");
+        assert!(holes == 0 && near > 38.0, "{name}: {near} dB, {holes} holes");
+        assert!(compared(&whole, &coarse).0 < near - 3.0, "{name}");
+    }
+    // How far it moves is not said, so nothing is known of what it takes.
+    let mut r = gpu.renderer(Some(0.25));
+    gpu.picture(&mut r, on(moved(0.0)), &programs);
+    assert_eq!(r.stats.clustered, 0);
+}
+
 #[test]
 fn a_frame_hangs_on_its_view_alone() {
     let Some(gpu) = gpu() else { return };
@@ -170,7 +213,7 @@ fn a_frame_hangs_on_its_view_alone() {
 
 /// What a worker sends back.
 fn made(w: &ms_render3d::WantedClusters) -> Vec<u32> {
-    let m = ms_clusters::Mesh { positions: &w.mesh.positions, normals: &w.mesh.normals, uvs: &w.mesh.uvs, colors: w.mesh.colors.as_deref().unwrap_or(&[]), indices: w.mesh.indices.as_ref().unwrap() };
+    let m = ms_clusters::Mesh { positions: &w.mesh.positions, normals: &w.mesh.normals, uvs: &w.mesh.uvs, colors: w.mesh.colors.as_deref().unwrap_or(&[]), indices: w.mesh.indices.as_ref().unwrap(), part: w.part() };
     assert_eq!(ms_clusters::pack::key(&m), w.key);
     ms_clusters::pack::pack(&m, &ms_clusters::build(&m, 6))
 }

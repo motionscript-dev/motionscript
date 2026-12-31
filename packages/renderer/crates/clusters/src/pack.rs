@@ -119,7 +119,7 @@ fn in_order(c: &Clusters) -> (Vec<Cluster>, Vec<Span>, Vec<Level>) {
 pub fn key(mesh: &Mesh) -> u64 {
     const BY: u64 = 0x9e37_79b9_7f4a_7c15;
     let turn = |h: u64, v: u64| (h ^ v).wrapping_mul(BY).rotate_left(29);
-    let mut lanes = [FORM as u64, mesh.positions.len() as u64, mesh.uvs.len() as u64, mesh.indices.len() as u64];
+    let mut lanes = [FORM as u64, mesh.positions.len() as u64, mesh.uvs.len() as u64, (mesh.indices.len() as u64) << 1 | mesh.part as u64];
     let mut take = |words: &mut dyn Iterator<Item = u32>| {
         let mut at = 0;
         while let Some(a) = words.next() {

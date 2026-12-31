@@ -220,9 +220,10 @@ impl PipeKey {
         Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, copies: shape.copies }
     }
 
-    /// Of its clusters, where `is` so.
+    /// Of its clusters, where `is` so. It has no vertex buffers then, whose strides would be another pipeline's.
     pub(super) fn clustered(self, is: bool) -> PipeKey {
-        PipeKey { shape: VertexShape { clustered: is, ..self.shape }, ..self }
+        let VertexShape { laid, within, .. } = self.shape;
+        PipeKey { shape: VertexShape { clustered: is, laid: laid && !is, within: within && !is, ..self.shape }, ..self }
     }
 
     /// Without what only the scene's own light asks.
