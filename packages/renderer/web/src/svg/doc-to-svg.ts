@@ -4,7 +4,7 @@
 // a perspective transform, a 3D or surface texture) is handed to `raster`,
 // which draws just that node, and lands as an <image> over its box.
 
-import { imageMatrix, isProjective, memberOp, mulX, pathBounds, transformPath, VERB, type ImageAsset, type Mat, type Member, type Node, type Paint, type PathData, type RGBA, type Shadow, type StrokeStyle, type TextSpec, type Xform } from "../doc";
+import { BLEND_LIGHT, imageMatrix, isProjective, memberOp, mulX, pathBounds, transformPath, VERB, type ImageAsset, type Mat, type Member, type Node, type Paint, type PathData, type RGBA, type Shadow, type StrokeStyle, type TextSpec, type Xform } from "../doc";
 import type { TextOutlines } from "./text-outlines";
 
 export type Box = [number, number, number, number];
@@ -355,7 +355,7 @@ class Writer {
     private common(n: Node, own: Xform): string {
         let a = "";
         if (n.opacity < 1) a += ` opacity="${num(n.opacity)}"`;
-        const blend = BLEND_CSS[n.blend];
+        const blend = n.blend === BLEND_LIGHT ? undefined : BLEND_CSS[n.blend];
         if (blend) a += ` style="mix-blend-mode:${blend}"`;
         if (n.clip) {
             const id = this.id("clip");

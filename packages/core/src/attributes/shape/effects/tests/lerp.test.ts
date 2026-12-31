@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { Effects, type EffectChain } from '@/attributes/shape/effects/chain';
 import { effectTypes, equalsEffect, lerpEffect } from '@/attributes/shape/effects/registry';
 import { resolveEffectAxis, resolveEffectColor } from '@/attributes/shape/effects/effect-data';
-import { resolveMotionBlurAlignment } from '@/attributes/shape/effects/implementations/motion-blur';
 import type { NodeEffect } from '@/attributes/shape/effects/union';
 
 /**
@@ -32,7 +31,6 @@ const ROSTER: Record<string, () => EffectChain> = {
     invert: () => Effects.invert(0.5),
     scatter: () => Effects.scatter(2),
     posterize: () => Effects.posterize(5),
-    motionBlur: () => Effects.motionBlur(3),
     shader: () => Effects.shader({ source: SHADER, uniforms: { u_amount: 0.5 } }),
     outline: () => Effects.outline(2),
     dropShadow: () => Effects.dropShadow({}),
@@ -68,8 +66,8 @@ const ROSTER: Record<string, () => EffectChain> = {
 
 /** Option keys whose value is a colour: compared by what it resolves to, not by spelling. */
 const COLOUR_KEYS = new Set(['color', 'ink', 'background', 'shadows', 'highlights']);
-/** Fields a lerp may rewrite into another form (`alignment` into a number, `axis` into a vector) and the type tag, which no lerp switches. */
-const RESOLVED_KEYS = new Set(['type', 'alignment', 'axis']);
+/** Fields a lerp may rewrite into another form (`axis` into a vector) and the type tag, which no lerp switches. */
+const RESOLVED_KEYS = new Set(['type', 'axis']);
 
 type Json = Record<string, unknown>;
 
@@ -108,7 +106,6 @@ function sameColour(a: unknown, b: unknown): boolean {
 /** Whether `actual` is `expected`, allowing a colour to have been resolved and a number to carry rounding noise. */
 function matches(actual: unknown, expected: unknown, key = ''): boolean {
     // A shutter preset comes back as the phase it names.
-    if (key === 'alignment') return matches(actual, resolveMotionBlurAlignment(expected as never));
     // An axis keyword and the vector it names are the same axis.
     if (key === 'axis') return matches(resolveEffectAxis(actual as never), resolveEffectAxis(expected as never));
     if (typeof expected === 'number') return typeof actual === 'number' && Math.abs(actual - expected) < 1e-9;

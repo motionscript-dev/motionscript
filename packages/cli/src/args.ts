@@ -34,7 +34,6 @@ const OPTIONS = {
     quality: { type: 'string' },
     bitrate: { type: 'string' },
     samples: { type: 'string' },
-    shutter: { type: 'string' },
     software: { type: 'boolean' },
     ffmpeg: { type: 'string' },
     editor: { type: 'string' },
@@ -121,12 +120,10 @@ export function numberFlag(value: string | undefined, name: string, check: (n: n
     return n;
 }
 
-/** `--samples` and `--shutter <degrees>` as the engine's `sampling`, or `undefined` with neither. */
-export function samplingFlags(flags: Flags): { samples?: number; shutter?: boolean; shutterAngle?: number } | undefined {
+/** `--samples` as the engine's `sampling`, or `undefined` without it. */
+export function samplingFlags(flags: Flags): { samples: number } | undefined {
     const samples = numberFlag(flags.samples, 'samples', (n) => Number.isInteger(n) && n >= 1);
-    const shutterAngle = numberFlag(flags.shutter, 'shutter', (n) => n >= 0 && n <= 720);
-    if (samples === undefined && shutterAngle === undefined) return undefined;
-    return { samples, shutter: shutterAngle !== undefined, shutterAngle };
+    return samples === undefined ? undefined : { samples };
 }
 
 const SIZES: Record<string, [number, number]> = {

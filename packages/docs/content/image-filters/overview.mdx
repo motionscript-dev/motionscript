@@ -82,9 +82,8 @@ the same thing to different things. See each effect's page for its options.
 | Displacement & lens | `chromaticAberration`, `rgbShift`, `scatter`, `blockDisplace`, `bulge`, `twirl`, `wave`, `kaleidoscope`, `shader` (WGSL) |
 | Video only (`VideoAdjustments`) | `posterizeTime`, `echo` |
 
-Three effects are deliberately **not** filters, because a fill layer has nothing to give
-them: `magnify` samples the backdrop beneath the node, `motionBlur` is
-derived from the node's own velocity, and `outline` draws outside the silhouette a fill
+Two effects are deliberately **not** filters, because a fill layer has nothing to give
+them: `magnify` samples the backdrop beneath the node, and `outline` draws outside the silhouette a fill
 is clipped to. Use them as node effects.
 
 A filter takes the matching effect's options **minus `mode`** — a filter is on the fill's

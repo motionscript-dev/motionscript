@@ -1,4 +1,4 @@
-import { resolveSampling, type FrameSampling, type Size2D } from "@motionscript/core";
+import { samplesAsked, samplesWritten, type FrameSampling, type ProjectDocument, type Size2D } from "@motionscript/core";
 
 /** Frames are drawn at twice the output and averaged down unless asked otherwise. */
 export const DEFAULT_SUPERSAMPLE = 2;
@@ -6,10 +6,10 @@ export const DEFAULT_SUPERSAMPLE = 2;
 /** From this many subframes their sub-pixel jitter antialiases as well as supersampling would, at a quarter of the work. */
 const JITTER_ANTIALIASES = 4;
 
-/** `supersample` as asked, else the default for this sampling: 1 once subframes jitter enough to antialias on their own. */
-export function exportSupersample(supersample: number | undefined, sampling?: FrameSampling): number {
+/** `supersample` as asked, else the default: 1 once every frame has samples enough, asked for or its scenes' own, for their jitter to antialias. */
+export function exportSupersample(supersample: number | undefined, sampling: FrameSampling | undefined, project: ProjectDocument): number {
     if (supersample !== undefined) return supersample;
-    return resolveSampling(sampling).samples >= JITTER_ANTIALIASES ? 1 : DEFAULT_SUPERSAMPLE;
+    return Math.max(samplesAsked(sampling), samplesWritten(project)) >= JITTER_ANTIALIASES ? 1 : DEFAULT_SUPERSAMPLE;
 }
 /** AAC, Opus and MP3, in bits per second. */
 export const DEFAULT_AUDIO_BITRATE = 192_000;

@@ -10,7 +10,6 @@ import type { ChromaticAberrationEffect } from "./implementations/chromatic-aber
 import type { InvertEffect } from "./implementations/invert";
 import type { ScatterEffect } from "./implementations/scatter";
 import type { PosterizeEffect } from "./implementations/posterize";
-import type { MotionBlurEffect } from "./implementations/motion-blur";
 import type { ShaderEffect } from "./implementations/shader";
 import type { OutlineEffect } from "./implementations/outline";
 import type { DropShadowEffect } from "./implementations/drop-shadow";
@@ -54,7 +53,6 @@ export type NodeEffect =
     | InvertEffect
     | ScatterEffect
     | PosterizeEffect
-    | MotionBlurEffect
     | ShaderEffect
     | OutlineEffect
     | DropShadowEffect

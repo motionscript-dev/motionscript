@@ -1,7 +1,7 @@
 //! What is drawn over a lit scene: air, the effects in document order, the tone map, outlines.
 
 use super::*;
-use crate::passes::{self, Over, cover, cover_area};
+use crate::passes::{Shows, self, Over, cover, cover_all};
 
 /// How far a point out of focus spreads at most, as a share of the picture's height.
 const WIDEST_BLUR: f32 = 0.06;
@@ -19,13 +19,13 @@ impl Renderer3D {
     /// The lit scene on its canvas: through air and the effects in document order where it has any, then the tone curve.
     /// `area`: all the scene drew into, where that is known.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D, lights: &Uses) {
+    pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, ghosts: Option<&wgpu::TextureView>, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D, lights: &Uses) {
         let t = self.target.as_ref().unwrap();
         let marks = t.marks.as_ref().filter(|_| plan.marks);
         let toned = scene.settings.toned.as_ref().and_then(|s| Some((s, programs.get(&s.program)?)));
-        let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog], area };
+        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [frame.tone, frame.fog], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
-            return self.present(enc, target, &present, toned, frame.viewport);
+            return self.present(enc, target, Shows::Samples, &present, toned, frame.viewport);
         };
         // The frame's samples as one linear picture, for its effects.
         self.end(enc, passes::RESOLVE, &p.views[0], &Present { marks: None, ..present }, None);
@@ -86,6 +86,10 @@ impl Renderer3D {
                 cur = 1 - cur;
             }
         }
+        if let Some(motion) = plan.motion {
+            self.draw_motion(enc, f, motion, frame, distance, &p.views[cur], &p.views[1 - cur]);
+            cur = 1 - cur;
+        }
         for post in &scene.settings.post {
             match post {
                 PostDesc::Shader(shader) => full(enc, "r3d-post", shader, 0, 0.0, &mut cur),
@@ -97,7 +101,15 @@ impl Renderer3D {
                 PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
             }
         }
-        self.present(enc, target, &Present { picture: Some(&p.views[cur]), area: None, ..present }, toned, frame.viewport);
+        let whole = Present { picture: Some(&p.views[cur]), area: None, ..present };
+        match (ghosts, plan.motion.and(self.moved.as_ref())) {
+            (Some(ghosts), Some(moved)) => {
+                let apart = Present { moving: Some(&moved.moving), ..whole };
+                self.present(enc, target, Shows::Rest, &apart, toned, frame.viewport);
+                self.present(enc, ghosts, Shows::Ghosts, &apart, toned, frame.viewport);
+            }
+            _ => self.present(enc, target, Shows::Picture, &whole, toned, frame.viewport),
+        }
     }
 
     /// Draws `entry` of `post.wgsl` over `target`, reading `src` and `data` (view distance, or object ids, or how much of a mark
@@ -121,8 +133,8 @@ impl Renderer3D {
     }
 
     /// The frame on its canvas: tone mapped, encoded, premultiplied. `toned`: by an author's curve.
-    fn present(&self, enc: &mut Recorder, target: &wgpu::TextureView, from: &Present, toned: Option<(&ShaderUse, &Rc<crate::programs::Program3D>)>, [width, height, ..]: [f32; 4]) {
-        let over = passes::end(from.picture.is_some(), from.marks.is_some(), self.format);
+    fn present(&self, enc: &mut Recorder, target: &wgpu::TextureView, shows: Shows, from: &Present, toned: Option<(&ShaderUse, &Rc<crate::programs::Program3D>)>, [width, height, ..]: [f32; 4]) {
+        let over = passes::end(shows, from.marks.is_some(), self.format);
         let own = toned.and_then(|(shader, program)| {
             let none = Uses::default();
             let (buf, at, uses) = self.full_uniforms(program, shader, &none, bytemuck::cast_slice(&[width, height, shader.time, 0.0]));
@@ -147,7 +159,8 @@ impl Renderer3D {
             None => bindings.push((1, wgpu::BindingResource::TextureView(from.samples))),
         }
         bindings.extend(from.marks.map(|m| (2, wgpu::BindingResource::TextureView(m))));
-        cover_area(&self.device, enc, if over == passes::RESOLVE { "r3d-resolve" } else { "r3d-present" }, target, false, &self.shared.passes.layout(over), &pipeline, &bindings, from.area, given.as_ref());
+        bindings.extend(from.moving.map(|m| (4, wgpu::BindingResource::TextureView(m))));
+        cover_all(&self.device, enc, if over == passes::RESOLVE { "r3d-resolve" } else { "r3d-present" }, &[target], false, &self.shared.passes.layout(over), &pipeline, &bindings, from.area, given.as_ref());
     }
 
     /// Draws which object each pixel shows, then a line where they change.

@@ -163,6 +163,8 @@ pub(super) enum Told {
     Share,
     /// That it is there, and how much of the grid over it, times the blend constant; multisampled.
     Shown,
+    /// How far it moved on the picture (`motion.rs`), without a depth of its own to go by.
+    Motion,
 }
 
 impl Told {
@@ -178,9 +180,11 @@ impl Told {
 
     /// What of `key` it is drawn by; `own`: with a material of the renderer's, which says itself what it cuts away.
     pub(super) fn key(self, key: PipeKey, own: bool) -> PipeKey {
-        let over = !self.plain();
+        let over = !self.plain() && self != Told::Motion;
+        // What is seen through is told by how much of it there is.
+        let cuts = key.cuts || self == Told::Motion && key.blend != 0;
         let (stacked, rich, worn, masked) = (key.stacked && over, key.rich && over, key.worn && over, key.masked && over);
-        PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: false, mapped: false, noisy: false, projected: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked, rich, worn, masked, broken: false, scatter: false, cuts: own && key.cuts && self != Told::Object, ..key }
+        PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: false, mapped: false, noisy: false, projected: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked, rich, worn, masked, broken: false, scatter: false, cuts: own && cuts && self != Told::Object, ..key }
     }
 
     pub(super) fn format(self) -> wgpu::TextureFormat {
@@ -189,6 +193,7 @@ impl Told {
             Told::Material => wgpu::TextureFormat::Rg32Uint,
             Told::Share => wgpu::TextureFormat::R8Unorm,
             Told::Shown => wgpu::TextureFormat::Rg8Unorm,
+            Told::Motion => HDR_FORMAT,
         }
     }
 }
@@ -362,6 +367,7 @@ impl Shared3D {
             Told::Material => "fs_picked",
             Told::Share => "fs_share",
             Told::Shown => "fs_shown",
+            Told::Motion => "fs_motion",
         };
         let colour = if program.is_some() { Switches::place(key.shape) } else { Switches::colour(key.shape) };
         let told = if asked.plain() { colour } else { Switches { stacked: key.stacked, rich: key.rich, worn: key.worn, masked: key.masked, ..colour } }.told(prefix);
@@ -387,7 +393,7 @@ impl Shared3D {
                 },
                 ..Default::default()
             },
-            depth_stencil: Some(wgpu::DepthStencilState {
+            depth_stencil: (asked != Told::Motion).then(|| wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::GreaterEqual),

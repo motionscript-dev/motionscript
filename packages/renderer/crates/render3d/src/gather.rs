@@ -19,6 +19,8 @@ struct Alike {
     cast: Casts,
     receive: bool,
     turn: u32,
+    /// What moves otherwise is smeared otherwise.
+    motion: u32,
 }
 
 /// The materials of a stream by their words, and which draws are alike.
@@ -49,7 +51,7 @@ impl<'a> Gather<'a> {
         if d.kind != DrawKind::Mesh || !d.parts.is_empty() || !d.instances.is_empty() || d.list.is_some() || !plain(&d.materials[0]) || Mat3::from_mat4(d.world).determinant() <= 0.0 {
             return;
         }
-        let key = Alike { geometry, material, cast: d.cast_shadow, receive: d.receive_shadow, turn: d.render_order.to_bits() };
+        let key = Alike { geometry, material, cast: d.cast_shadow, receive: d.receive_shadow, turn: d.render_order.to_bits(), motion: d.motion };
         self.alike.entry(key).or_default().push(at);
     }
 
@@ -119,6 +121,7 @@ mod tests {
     #[test]
     fn those_asked_for_stand_by_themselves_again() {
         let one = |k: u32| Draw {
+            motion: 0,
             kind: DrawKind::Mesh,
             geometry: GeometryDesc::Ref(9),
             materials: vec![MaterialDesc::default()],

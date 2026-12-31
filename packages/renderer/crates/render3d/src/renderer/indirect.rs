@@ -2,7 +2,7 @@
 //! surroundings and is lit by from what stands near, before anything is lit.
 
 use super::*;
-use crate::passes::{Slot, cover_area, fullscreen, layout, module};
+use crate::passes::{Slot, cover_all, fullscreen, layout, module};
 use crate::scene::IndirectDesc;
 
 /// Its passes, on one layout.
@@ -130,7 +130,7 @@ impl Shared3D {
         let IndirectPasses { layout, module, .. } = self.indirect();
         let (entry, bounce) = PASSES[i];
         let bounce = bounce.map(|on| ("BOUNCE", on as u32 as f64));
-        fullscreen(&self.device, layout, module, entry, HDR_FORMAT, None, bounce.as_slice())
+        fullscreen(&self.device, layout, module, entry, &[HDR_FORMAT], None, bounce.as_slice())
     }
 }
 
@@ -154,7 +154,7 @@ impl Renderer3D {
         for (label, pass, from, into) in [("r3d-gather", gather, light, found), ("r3d-even", even, found, light), ("r3d-even", wider, light, found)] {
             let Some(pipeline) = self.pipe(Program::Indirect(pass)) else { continue };
             let bindings = [(0, u.binding()), (1, TextureView(shape)), (2, TextureView(from)), (3, Sampler(&self.shared.passes.linear)), (4, TextureView(&wide.far_sides))];
-            cover_area(&self.device, encoder, label, into, false, &made.layout, &pipeline, &bindings, area, None);
+            cover_all(&self.device, encoder, label, &[into], false, &made.layout, &pipeline, &bindings, area, None);
         }
     }
 }

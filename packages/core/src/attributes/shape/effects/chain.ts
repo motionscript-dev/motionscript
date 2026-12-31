@@ -17,7 +17,6 @@ import { chromaticAberrationSpec } from "./implementations/chromatic-aberration"
 import { invertSpec } from "./implementations/invert";
 import { scatterSpec } from "./implementations/scatter";
 import { posterizeSpec } from "./implementations/posterize";
-import { motionBlurSpec } from "./implementations/motion-blur";
 import { outlineSpec } from "./implementations/outline";
 import { dropShadowSpec } from "./implementations/drop-shadow";
 import { vignetteSpec } from "./implementations/vignette";
@@ -89,7 +88,6 @@ export type ScatterOptions = EffectOptionsOf<typeof scatterSpec.params>;
 export type PosterizeOptions = EffectOptionsOf<typeof posterizeSpec.params>;
 
 /** Velocity-driven motion blur. Scalar shorthand sets `length`. */
-export type MotionBlurOptions = EffectOptionsOf<typeof motionBlurSpec.params>;
 
 /** A custom shader. `mode` picks the layer `sample_src` reads: `'foreground'` (default) the node's own, or `'backdrop'` what is painted beneath it. */
 export interface ShaderEffectOptions extends EffectOptions {
@@ -250,11 +248,6 @@ export class EffectChain {
 
     posterize(options?: number | PosterizeOptions) {
         return this.append(buildEffect(posterizeSpec, options));
-    }
-
-    /** Smears along the node's actual per-frame motion (a static node stays sharp); `length` is the shutter angle, `alignment` the phase. */
-    motionBlur(options?: number | MotionBlurOptions) {
-        return this.append(buildEffect(motionBlurSpec, options));
     }
 
     /** Follows alpha silhouettes (text, cutouts, subtrees) that a geometry `stroke` can't. */

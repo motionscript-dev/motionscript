@@ -82,6 +82,12 @@ export class HostRenderContext extends WgpuRenderContext {
         this.backend.accumEnd();
     }
 
+    override dropSamples(): void {
+        if (!this.averaging) return;
+        this.averaging = false;
+        this.backend.accumClear();
+    }
+
     /** Samples are being added; what is read back once they end is their average. */
     private averaging = false;
     private averaged = false;

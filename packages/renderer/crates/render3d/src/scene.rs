@@ -12,7 +12,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 32;
+pub const VERSION: u32 = 33;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -300,6 +300,8 @@ pub struct ParticlesDesc {
 #[derive(Clone, Debug)]
 pub struct Draw {
     pub kind: DrawKind,
+    /// Which of `MotionDesc::moves` it moves by, from 1; 0 stands still.
+    pub motion: u32,
     pub geometry: GeometryDesc,
     /// The mesh's own, then one for each of `parts`.
     pub materials: Vec<MaterialDesc>,
@@ -596,6 +598,8 @@ pub struct Scene {
     pub draws: Vec<Draw>,
     pub lights: Vec<Light>,
     pub camera: Option<CameraDesc>,
+    /// What a motion blur goes by (v28).
+    pub motion: Option<MotionDesc>,
     /// The shot's own camera, and its picture's width over its height, where `camera` is another view of it: shadows are
     /// made for the shot.
     pub shot: Option<(CameraDesc, f32)>,
@@ -617,6 +621,36 @@ pub struct Scene {
     pub dropped_textures: Vec<u32>,
     /// What the scene's GPU programs keep (v5).
     pub programs: Vec<GpuProgramDesc>,
+}
+
+/// How a scene is smeared by its movement since the frame before.
+#[derive(Clone, Debug, Default)]
+pub struct MotionDesc {
+    pub blur: MotionBlur,
+    /// Where the camera stood; `None` where there was none.
+    pub camera: Option<CameraDesc>,
+    /// What moved by itself, or is smeared otherwise than the scene, by `Draw::motion` less one.
+    pub moves: Vec<Movement>,
+    /// The host's picture for what moves, where it goes apart (`Renderer3D::render_apart`).
+    pub ghosts: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Movement {
+    /// From where it is in the world to where it was.
+    pub back: Mat4,
+    pub blur: MotionBlur,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct MotionBlur {
+    /// How much of a frame's movement it smears across.
+    pub amount: f32,
+    /// How much of that goes across the picture, and up it.
+    pub x: f32,
+    pub y: f32,
+    /// -1 behind what moves, 0 about it, 1 ahead of it.
+    pub phase: f32,
 }
 
 // ─── three.js math ───────────────────────────────────────────────────────────
@@ -782,6 +816,9 @@ struct Transform {
     /// (casts, receives); `None` means unset (casts and receives).
     shadow: Option<(bool, bool)>,
     render_order: Option<f32>,
+    /// Where it was a frame ago, unless it stayed, and a motion blur of its own.
+    was: Option<Box<Transform>>,
+    blur: Option<MotionBlur>,
 }
 
 impl Transform {
@@ -816,6 +853,12 @@ impl Transform {
         }
         if flags & 128 != 0 {
             t.render_order = Some(r.f()?);
+        }
+        if flags & 256 != 0 {
+            t.was = Some(Box::new(Transform::read(r)?));
+        }
+        if flags & 512 != 0 {
+            t.blur = Some(read_blur(r)?);
         }
         Ok(t)
     }
@@ -1109,9 +1152,55 @@ fn read_program(r: &mut Reader) -> Result<GpuProgramDesc, String> {
     })
 }
 
+#[derive(Clone, Copy)]
 struct Frame {
     world: Mat4,
     visible: bool,
+    /// Where it was a frame ago, and what moves it so (`Draw::motion`).
+    was: Mat4,
+    motion: u32,
+}
+
+impl Frame {
+    /// The space of `t` in this one. What moves as this does keeps its movement.
+    fn within(&self, t: &Transform, motion: &mut Option<MotionDesc>) -> Frame {
+        let world = self.world * t.local(&self.world, false);
+        let visible = self.visible && !t.hidden;
+        let Some(m) = motion else { return Frame { world, visible, was: world, motion: 0 } };
+        let was = self.was * t.was.as_deref().unwrap_or(t).local(&self.was, false);
+        if t.was.is_none() && t.blur.is_none() && (t.look_at.is_none() || self.was == self.world) {
+            return Frame { world, visible, was, motion: self.motion };
+        }
+        let blur = t.blur.unwrap_or(if self.motion > 0 { m.moves[self.motion as usize - 1].blur } else { m.blur });
+        let back = was * world.inverse();
+        m.moves.push(Movement { back: if back.is_finite() { back } else { Mat4::IDENTITY }, blur });
+        Frame { world, visible, was, motion: m.moves.len() as u32 }
+    }
+}
+
+fn read_blur(r: &mut Reader) -> Result<MotionBlur, String> {
+    Ok(MotionBlur { amount: r.f()?, x: r.f()?, y: r.f()?, phase: r.f()? })
+}
+
+fn read_camera(r: &mut Reader, parent: &Mat4) -> Result<CameraDesc, String> {
+    let kind = if r.u()? == 1 { CameraKind::Orthographic } else { CameraKind::Perspective };
+    let t = Transform::read(r)?;
+    let (fov, lens, sensor, f_stop) = (r.f()?, r.f()?, r.f()?, r.f()?);
+    let focus = if r.u()? == 1 { Focus::On(r.v3()?) } else { Focus::At(r.v3()?.x) };
+    let (fh, near, far, distance) = (r.f()?, r.f()?, r.f()?, r.f()?);
+    Ok(CameraDesc {
+        kind,
+        world: *parent * t.local(parent, true),
+        fov,
+        lens: lens.max(0.1),
+        sensor: sensor.max(0.1),
+        f_stop,
+        focus,
+        frustum_height: or(fh, 10.0),
+        near,
+        far,
+        distance,
+    })
 }
 
 /// Decodes a scene stream (see `docs-3d-renderer.md`).
@@ -1203,20 +1292,25 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         })
     })?;
 
+    // v28: motion blur.
+    if r.u()? != 0 {
+        scene.motion = Some(MotionDesc { blur: read_blur(&mut r)?, ghosts: r.u()?.checked_sub(1), ..Default::default() });
+    }
+
     let count = r.u()? as usize;
-    let mut stack = vec![Frame { world: Mat4::IDENTITY, visible: true }];
+    let mut stack = vec![Frame { world: Mat4::IDENTITY, visible: true, was: Mat4::IDENTITY, motion: 0 }];
     let mut gather = Gather::default();
     // Shadow flags ride on each drawable's own transform (core copies the
     // scope's onto ops that state none), so groups don't pass them down.
     let mut order = 0u32;
     for at in 0..count as u32 {
         let op = r.u()?;
-        let top = stack.last().map(|f| (f.world, f.visible)).unwrap_or((Mat4::IDENTITY, true));
+        let scope = *stack.last().unwrap();
+        let top = (scope.world, scope.visible);
         match op {
             1 => {
                 let t = Transform::read(&mut r)?;
-                let world = top.0 * t.local(&top.0, false);
-                stack.push(Frame { world, visible: top.1 && !t.hidden });
+                stack.push(scope.within(&t, &mut scene.motion));
             }
             2 => {
                 if stack.len() > 1 {
@@ -1289,28 +1383,13 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             4 => {
                 // The picture's shape where it is the shot's camera, and not the one to draw from.
                 let shot = r.f()?;
-                let kind = if r.u()? == 1 { CameraKind::Orthographic } else { CameraKind::Perspective };
-                let t = Transform::read(&mut r)?;
-                let (fov, lens, sensor, f_stop) = (r.f()?, r.f()?, r.f()?, r.f()?);
-                let focus = if r.u()? == 1 { Focus::On(r.v3()?) } else { Focus::At(r.v3()?.x) };
-                let (fh, near, far, distance) = (r.f()?, r.f()?, r.f()?, r.f()?);
-                let camera = CameraDesc {
-                    kind,
-                    world: top.0 * t.local(&top.0, true),
-                    fov,
-                    lens: lens.max(0.1),
-                    sensor: sensor.max(0.1),
-                    f_stop,
-                    focus,
-                    frustum_height: or(fh, 10.0),
-                    near,
-                    far,
-                    distance,
-                };
+                let camera = read_camera(&mut r, &scope.world)?;
+                let was = if scene.motion.is_some() && r.u()? != 0 { Some(read_camera(&mut r, &scope.was)?) } else { None };
                 if shot > 0.0 {
                     scene.shot = Some((camera, shot));
                 } else {
                     scene.camera = Some(camera);
+                    scene.motion.iter_mut().for_each(|m| m.camera = was.clone());
                 }
             }
             5..=9 => {
@@ -1365,7 +1444,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     scene.skipped.push("geometry");
                     continue;
                 }
-                let world = top.0 * t.local(&top.0, false);
+                let Frame { world, motion, .. } = scope.within(&t, &mut scene.motion);
                 let (cast, receive) = t.shadows();
                 scene.draws.push(Draw {
                     kind: match op {
@@ -1378,6 +1457,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     materials,
                     parts,
                     world,
+                    motion,
                     unit: Vec3::ONE,
                     instances,
                     instance_colors,
@@ -1409,7 +1489,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     material.depth_write = material.depth_write && material.depth_write_set;
                 }
                 let t = Transform::read(&mut r)?;
-                if !(top.1 && !t.hidden) {
+                let placed = scope.within(&t, &mut scene.motion);
+                if !placed.visible {
                     continue;
                 }
                 let (cast, receive) = t.shadows();
@@ -1420,7 +1501,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     geometry,
                     materials: vec![material],
                     parts: Vec::new(),
-                    world: top.0 * t.local(&top.0, false),
+                    world: placed.world,
+                    motion: placed.motion,
                     unit: Vec3::ONE,
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
@@ -1444,7 +1526,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let size = Vec3::new(or(r.f()?, 1.0), or(r.f()?, 1.0), or(r.f()?, 1.0));
                 let material = read_material(&mut r)?;
                 let t = Transform::read(&mut r)?;
-                if !(top.1 && !t.hidden) {
+                let placed = scope.within(&t, &mut scene.motion);
+                if !placed.visible {
                     continue;
                 }
                 scene.draws.push(Draw {
@@ -1452,7 +1535,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     geometry: GeometryDesc::Volume(size),
                     materials: vec![material],
                     parts: Vec::new(),
-                    world: top.0 * t.local(&top.0, false),
+                    world: placed.world,
+                    motion: placed.motion,
                     unit: Vec3::ONE,
                     instances: Vec::new(),
                     instance_colors: Vec::new(),
@@ -1475,7 +1559,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             10 => {
                 let t = Transform::read(&mut r)?;
                 let shown = top.1 && !t.hidden;
-                let world = top.0 * t.local(&top.0, false);
+                let Frame { world, motion, .. } = scope.within(&t, &mut scene.motion);
                 let (cast, receive) = t.shadows();
                 let first = order;
                 for nth in 0..r.u()? {
@@ -1513,6 +1597,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         geometry,
                         materials: vec![material],
                         parts: Vec::new(),
+                        motion,
                         world: if places.len() == 1 { world * places[0] } else { world },
                         unit: if unit.is_finite() && unit.min_element() > 0.0 { unit } else { Vec3::ONE },
                         instances: if places.len() == 1 { Vec::new() } else { places },
@@ -1573,7 +1658,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     materials.push(read_material(&mut r)?);
                 }
                 let t = Transform::read(&mut r)?;
-                if !(top.1 && !t.hidden) || !(copies.grow > 0.0) {
+                let placed = scope.within(&t, &mut scene.motion);
+                if !placed.visible || !(copies.grow > 0.0) {
                     continue;
                 }
                 let (cast, receive) = t.shadows();
@@ -1582,7 +1668,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     geometry,
                     materials,
                     parts,
-                    world: top.0 * t.local(&top.0, false),
+                    world: placed.world,
+                    motion: placed.motion,
                     unit: if unit.is_finite() && unit.min_element() > 0.0 { unit } else { Vec3::ONE },
                     instances: Vec::new(),
                     instance_colors: Vec::new(),

@@ -15,6 +15,7 @@ pub(super) struct Plan<'a> {
     pub(super) air: Option<&'a AirDesc>,
     /// What is out of focus, blurred over the lit scene.
     pub(super) blur: Option<Blur>,
+    pub(super) motion: Option<&'a Motion>,
     /// That goes by something that left no depth.
     pub(super) through: bool,
     /// Something runs over the lit scene as one picture.
@@ -35,7 +36,7 @@ pub(super) struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, (areas, panels): (bool, bool), span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
+    pub(super) fn new(settings: &'a Settings, draws: &Draws, motion: Option<&'a Motion>, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, (areas, panels): (bool, bool), span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
         let indirect = settings.indirect.as_ref().and_then(|asked| Indirect::new(asked, eye, looks));
         let ssr = settings.post.iter().find_map(|p| match p {
             PostDesc::Ssr { strength, reach, thickness } if *strength > 0.0 => {
@@ -48,7 +49,7 @@ impl<'a> Plan<'a> {
         let air = settings.air.as_ref().filter(|a| programs.contains_key(&a.shader.program));
         // A sampled frame is drawn through the lens (`sample.rs`).
         let blur = eye.blur.filter(|_| !sampled);
-        let mut effects = air.is_some() || blur.is_some();
+        let mut effects = air.is_some() || blur.is_some() || motion.is_some();
         let mut late_depth = effects;
         for p in &settings.post {
             match p {
@@ -78,6 +79,7 @@ impl<'a> Plan<'a> {
             mirror,
             air,
             blur,
+            motion,
             through: blur.is_some() && draws.items().any(|it| it.through),
             effects,
             late_depth,
@@ -105,6 +107,7 @@ impl<'a> Plan<'a> {
             (self.areas, does::AREAS),
             (!self.areas, does::NO_AREAS),
             (self.blur.is_some(), does::LENS_BLUR),
+            (self.motion.is_some(), does::MOTION_BLUR),
         ]
         .iter()
         .fold(0, |all, (on, bit)| if *on { all | bit } else { all })

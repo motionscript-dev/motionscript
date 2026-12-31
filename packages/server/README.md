@@ -170,10 +170,9 @@ extension.
 - `engine.renderVideo({ document?, scale?, supersample?, sampling?, container?, codec?, quality?, bitrate?, includeAudio?, frames?, concurrency?, manifest?, onProgress?, signal? })`
   returns the encoded bytes. The options are the browser exporter's:
   `supersample` defaults to 2 (frames drawn at twice the output and averaged
-  down), or 1 from 4 `sampling.samples`; `sampling` (`{ samples, shutter,
-  shutterAngle }`) averages that many subframes into each frame, spread across
-  `shutterAngle` degrees of it (default 180) with `shutter` on, which is motion
-  blur (core's `docs/subframes.md`); `container` to `'mp4'` (H.264, AAC 192 kbps) or `'webm'` (VP9, Opus);
+  down), or 1 where every frame has 4 samples; `sampling` (`{ samples }`)
+  averages that many into each frame, where its scenes ask for fewer themselves
+  (core's `docs/subframes.md`); `container` to `'mp4'` (H.264, AAC 192 kbps) or `'webm'` (VP9, Opus);
   `codec` to the container's (one it cannot hold, or this ffmpeg has no encoder
   for, is `INVALID_OPTION`); `quality` (`'high'` or `'standard'`) sizes the
   bitrate the way every platform does (`exportBitrate` in

@@ -45,7 +45,7 @@ export interface RenderStillOptions {
     time?: number;
     /** Draw this call at this pixel ratio instead of the renderer's. **Resizes the canvas and rebuilds the surface**, and the next call without it rebuilds back: keep it off the per-edit path. */
     scale?: number;
-    /** Average subframes into the image, as a video export does: a still of a moving frame then carries its motion blur. Without `samples`, the shadow of a `softBox` is averaged by itself over 16 more draws: pass `samples: 1` on a per-edit path. */
+    /** Average samples into the image, as a video export does, where its scenes ask for fewer themselves. Without `samples`, the shadow of a `softBox` is averaged by itself over 16 more draws: pass `samples: 1` on a per-edit path. */
     sampling?: FrameSampling;
     /** What the renderer drew but not as the document says; a lost GPU device throws `RenderBackendError` instead. */
     onIssue?: (issue: RenderIssue) => void;
