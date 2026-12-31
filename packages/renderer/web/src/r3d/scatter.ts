@@ -6,10 +6,10 @@
 // only adds, a surface that moves a little carries its copies along, and two meshes of one shape get the same ones.
 
 import {
-    hash3D, MOST_SCATTERED, parseColor, turned3D,
-    type Color, type Matrix4, type ScatterMask3D, type ScatterPlan3D, type Vector3Input,
+    hash3D, MOST_SCATTERED, nearestOn, parseColor, spread, turned3D, upIn,
+    type Color, type Matrix4, type ScatterMask3D, type ScatterPlan3D, type Surface, type Vector3Input,
 } from "@motionscript/core";
-import { distanceToSegment2, Grid, nearEdges, nearestOn, spread, upIn, type Surface } from "./scatter-surface";
+import { distanceToSegment2, Grid, nearEdges } from "./scatter-surface";
 
 /** A thing as placing sees it: the box around it at its own size. */
 export interface Footprint {
@@ -53,6 +53,22 @@ export interface MaskPicture {
     at(x: number, y: number): number;
 }
 
+/** What a `near` mask measures to, in the surface's space. */
+export interface NearTo {
+    /** Another one where it is another thing or elsewhere. */
+    readonly key: string;
+    /** How far a point is from the outside of it, below 0 inside; no more than `reach` is told. */
+    far(x: number, y: number, z: number, reach: number): number;
+}
+
+/** What masks read beside their own numbers. */
+export interface MaskReading {
+    picture(mask: ScatterMask3D): MaskPicture | null;
+    near(mask: ScatterMask3D): NearTo | null;
+}
+
+const NOTHING_READ: MaskReading = { picture: () => null, near: () => null };
+
 const TURN = 4294967296;
 /** Cells of the widest lattice, in metres. */
 const WIDEST = 1024;
@@ -64,7 +80,7 @@ const MOST_POINTS = 6_000_000;
 /** How much of what could stand at a point does: where that is around the scatter, and where on the surface. */
 type Weight = (x: number, y: number, z: number, a: number, b: number, c: number) => number;
 /** Whether that is 0 (-1) or 1 (1) all over a ball, as far as is known (0). */
-type Known = (x: number, y: number, z: number, r: number) => number;
+type Known = (x: number, y: number, z: number, r: number, a: number, b: number, c: number) => number;
 interface Mask { weight: Weight; known: Known | null }
 
 /** Not `Math.hypot`, which rounds as each engine likes. */
@@ -87,17 +103,17 @@ function noise(x: number, y: number, z: number, seed: number): number {
 const inside = (d: number, soft: number) => (soft > 0 ? smooth(d / soft + 0.5) : d >= 0 ? 1 : 0);
 const both = (v: number | readonly [number, number]): readonly [number, number] => (typeof v === "number" ? [v, v] : v);
 
-function maskOf(mask: ScatterMask3D, extent: () => { min: readonly number[]; max: readonly number[] }, seed: number, picture: (mask: ScatterMask3D) => MaskPicture | null): Mask {
-    const turned = ({ weight, known }: Mask): Mask => (mask.outside === true ? { weight: (x, y, z, a, b, c) => 1 - weight(x, y, z, a, b, c), known: known && ((x, y, z, r) => -known(x, y, z, r)) } : { weight, known });
+function maskOf(mask: ScatterMask3D, extent: () => { min: readonly number[]; max: readonly number[] }, seed: number, read: MaskReading): Mask {
+    const turned = ({ weight, known }: Mask): Mask => (mask.outside === true ? { weight: (x, y, z, a, b, c) => 1 - weight(x, y, z, a, b, c), known: known && ((...ball) => -known(...ball)) } : { weight, known });
     if ("any" in mask) {
-        const all = mask.any.map((m) => maskOf(m, extent, seed, picture)), known = all.map((m) => m.known).filter((k) => k !== null);
+        const all = mask.any.map((m) => maskOf(m, extent, seed, read)), known = all.map((m) => m.known).filter((k) => k !== null);
         return turned({
             weight: (x, y, z, a, b, c) => all.reduce((most, m) => Math.max(most, m.weight(x, y, z, a, b, c)), 0),
-            known: known.length < all.length ? null : (x, y, z, r) => known.reduce((most, k) => Math.max(most, k(x, y, z, r)), -1),
+            known: known.length < all.length ? null : (...ball) => known.reduce((most, k) => Math.max(most, k(...ball)), -1),
         });
     }
     if ("picture" in mask) {
-        const of = picture(mask);
+        const of = read.picture(mask);
         if (!of) return { weight: () => 1, known: () => 1 };
         const s = mask.size === undefined ? extent() : { min: [0, 0, 0], max: [0, 0, 0] };
         const [w, d] = mask.size !== undefined ? both(mask.size) : [s.max[0] - s.min[0], s.max[2] - s.min[2]];
@@ -119,6 +135,14 @@ function maskOf(mask: ScatterMask3D, extent: () => { min: readonly number[]; max
         return turned({ weight: (_x, _y, _z, a, b, c) => smooth((amount - noise(a / across * 2, b / across * 2, c / across * 2, own)) / steep + 0.5), known: null });
     }
     const soft = mask.soft ?? 0;
+    if ("near" in mask) {
+        const { radius } = mask, of = read.near(mask);
+        if (!of) return turned({ weight: () => 0, known: () => -1 });
+        return turned({
+            weight: (_x, _y, _z, a, b, c) => inside(radius - of.far(a, b, c, radius + soft / 2 + 1e-9), soft),
+            known: (_x, _y, _z, r, a, b, c) => { const by = r + soft / 2 + 1e-9, d = radius - of.far(a, b, c, radius + by * (1 + 1e-9)); return d > by ? 1 : d < -by ? -1 : 0; },
+        });
+    }
     // `into`: how far in a point is, which no two points differ by more in than they are apart.
     const shape = (into: (x: number, y: number, z: number) => number) => turned({
         weight: (x, y, z) => inside(into(x, y, z), soft),
@@ -165,8 +189,8 @@ interface Allowed {
     none: ((x: number, y: number, z: number, r: number) => boolean) | null;
 }
 
-function allowed(plan: ScatterPlan3D, frame: Matrix4 | null, extent: () => { min: readonly number[]; max: readonly number[] }, picture: (mask: ScatterMask3D) => MaskPicture | null): Allowed {
-    const masks = plan.masks.map((m) => maskOf(m, extent, plan.seed, picture)), { slope, height, clumps } = plan;
+function allowed(plan: ScatterPlan3D, frame: Matrix4 | null, extent: () => { min: readonly number[]; max: readonly number[] }, read: MaskReading): Allowed {
+    const masks = plan.masks.map((m) => maskOf(m, extent, plan.seed, read)), { slope, height, clumps } = plan;
     // The steepest has the least cosine; a hair more, as a level floor is at 0.
     const low = slope ? cosine(slope[1]) - 1e-9 : -2, high = slope ? cosine(slope[0]) + 1e-9 : 2;
     const tufts = Math.trunc(plan.seed) ^ 0x2c1b, [ux, uy, uz] = upIn(frame), f = frame ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -186,7 +210,7 @@ function allowed(plan: ScatterPlan3D, frame: Matrix4 | null, extent: () => { min
         },
         none: height || known.length > 0 ? (x, y, z, r) => {
             const px = f[0] * x + f[4] * y + f[8] * z + f[12], py = f[1] * x + f[5] * y + f[9] * z + f[13], pz = f[2] * x + f[6] * y + f[10] * z + f[14];
-            return (height !== undefined && (py + r < height[0] || py - r > height[1])) || known.some((k) => k(px, py, pz, r) < 0);
+            return (height !== undefined && (py + r < height[0] || py - r > height[1])) || known.some((k) => k(px, py, pz, r, x, y, z) < 0);
         } : null,
     };
 }
@@ -595,19 +619,19 @@ const toward = (n: Vec, upright: number, up: Vec): Vec => {
 };
 
 /** Where copies of things with these `feet` stand on `surface` (or along the plan's own line), in the space it is in. `frame` is where the line's own is, where there is no surface. */
-export function place(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface | null, picture: (mask: ScatterMask3D) => MaskPicture | null = () => null, frame: Matrix4 | null = null): Scattered {
+export function place(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface | null, read: MaskReading = NOTHING_READ, frame: Matrix4 | null = null): Scattered {
     if (plan.things.length === 0) return { sets: [], count: 0 };
-    if (plan.along) return alongLine(plan, feet, surface, picture, surface?.frame ?? frame);
-    if (surface && surface.n > 0) return over(plan, feet, surface, picture);
+    if (plan.along) return alongLine(plan, feet, surface, read, surface?.frame ?? frame);
+    if (surface && surface.n > 0) return over(plan, feet, surface, read);
     return { sets: new Copies(plan, feet).sets(), count: 0, bare: true };
 }
 
 /** With so many points for every copy there could be room for, the rest find none. */
 const FULL = 64;
 
-function over(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface, picture: (mask: ScatterMask3D) => MaskPicture | null): Scattered {
+function over(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface, read: MaskReading): Scattered {
     const { count, spacing } = plan, seed = Math.trunc(plan.seed), up = upIn(surface.frame);
-    const allow = allowed(plan, surface.frame, () => extentOf(surface), picture), near = plan.edge > 0 ? nearEdges(surface, plan.edge, plan.slope) : null;
+    const allow = allowed(plan, surface.frame, () => extentOf(surface), read), near = plan.edge > 0 ? nearEdges(surface, plan.edge, plan.slope) : null;
     const area = Math.max(allow.none ? reached(surface, allow.none) : surface.area, 1e-9);
     const wanted = Math.min(count ?? Infinity, MOST_SCATTERED), asked = plan.density ?? Math.max(count!, 1) / area * 1.25;
     let copies = new Copies(plan, feet), taken = 0, before = -1, limit = MOST_POINTS / area;
@@ -655,7 +679,7 @@ function over(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface,
     };
 }
 
-function alongLine(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface | null, picture: (mask: ScatterMask3D) => MaskPicture | null, frame: Matrix4 | null): Scattered {
+function alongLine(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Surface | null, read: MaskReading, frame: Matrix4 | null): Scattered {
     const line = plan.along!, seed = Math.trunc(plan.seed), copies = new Copies(plan, feet);
     const lengths = [0];
     for (let i = 1; i < line.length; i++) {
@@ -664,7 +688,7 @@ function alongLine(plan: ScatterPlan3D, feet: readonly Footprint[], surface: Sur
     }
     const long = lengths[lengths.length - 1];
     const extent = () => extentOf(surface ?? { frame, corner: Float64Array.from(line.flat()) });
-    const allow = allowed(plan, frame, extent, picture), near = surface && plan.edge > 0 ? nearEdges(surface, plan.edge, plan.slope) : null;
+    const allow = allowed(plan, frame, extent, read), near = surface && plan.edge > 0 ? nearEdges(surface, plan.edge, plan.slope) : null;
     const nearest = surface && nearestOn(surface), straight = upIn(frame);
     let taken = 0, k = 0;
     const put = (s: number, own: number, i: number, size: number, shift: number): void => {

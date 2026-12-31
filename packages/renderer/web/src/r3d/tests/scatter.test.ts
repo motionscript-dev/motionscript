@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { resolveScatter3D, transformMatrix4, type BufferGeometry3D, type Matrix4, type ScatterMask3D, type ScatterOptions3D, type ScatterThing3D, type Transform3D } from "@motionscript/core";
+import { framed, nearestOn, resolveScatter3D, surfaceOf, transformMatrix4, type BufferGeometry3D, type Matrix4, type ScatterMask3D, type ScatterOptions3D, type ScatterThing3D, type Surface, type Transform3D } from "@motionscript/core";
 import { place, rowsPicture, type Footprint, type Scattered } from "../scatter";
-import { framed, nearestOn, surfaceOf, type Surface } from "../scatter-surface";
 
 const FOOT: Footprint = { min: [-0.1, 0, -0.1], max: [0.1, 0.2, 0.1] };
 
@@ -25,7 +24,7 @@ function sphere(r: number, n = 48): BufferGeometry3D {
 
 const on = (mesh: BufferGeometry3D, at: Matrix4 | null = null): Surface => surfaceOf([{ mesh, at }]);
 function scatter(surface: Surface | null, options: ScatterOptions3D, things: ScatterThing3D[] = [{}], feet = things.map(() => FOOT)): Scattered {
-    return place(resolveScatter3D(options, things as never), feet, surface, (m) => ("picture" in m && typeof m.picture !== "string" ? rowsPicture(m.picture) : null));
+    return place(resolveScatter3D(options, things as never), feet, surface, { picture: (m) => ("picture" in m && typeof m.picture !== "string" ? rowsPicture(m.picture) : null), near: () => null });
 }
 interface Copy { x: number; y: number; z: number; size: number; q: number[]; color: number[]; rank: number }
 const copies = (s: Scattered): Copy[] => s.sets.flatMap(({ data, count }) => Array.from({ length: count }, (_, i) => {

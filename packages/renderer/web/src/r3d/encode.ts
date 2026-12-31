@@ -13,8 +13,8 @@ import {
     cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, isParallel3D, lightColor3D, lightIssues3D, lightScripts3D, NO_PASS, resolveCameraPlacement, sunPlace3D, TWO_LENSES, wholeLight3D,
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
-    identity4, invert4, multiply4, onFolds3D, transformMatrix4,
-    isFlat3D, type Instances3DInput, type Matrix4, type ScatterOp3D,
+    onFolds3D,
+    isFlat3D, type Instances3DInput, type ScatterOp3D,
     resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneData3D, type Transform3D,
 } from "@motionscript/core";
 import { drawsIn } from "./chosen";
@@ -27,7 +27,8 @@ import { modelGeometry, poseModel } from "./model";
 import { castsWritten, type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 import { namesHave, partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
 import { rowsPicture, type MaskPicture } from "./scatter";
-import { levelsOf, meshIn, posed, ScatterTable, stand, through, type Drawn, type KeptCopies, type Reading } from "./scattered";
+import { Nearby, Scopes } from "./nearby";
+import { levelsOf, meshIn, posed, ScatterTable, stand, type Drawn, type KeptCopies, type Reading } from "./scattered";
 import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
@@ -715,7 +716,6 @@ function unknownParts(g: Geometry3D, parts: object, node: string, report: Encode
     }
 }
 
-type ModelOp3D = Extract<Scene3DOp, { kind: "model" }>;
 
 /** What a node's own drawing calls its parts, for what is drawn inside it and belongs to one. */
 interface NodeScope {
@@ -725,10 +725,6 @@ interface NodeScope {
     solid: boolean;
     /** Something of it is not there to ask yet. */
     unknown: boolean;
-    /** How many scopes are open around its own space. */
-    depth: number;
-    /** What it draws, and where in it, for a scatter to cover. */
-    drew: readonly { of: Geometry3D | ModelOp3D; at: Matrix4 }[];
 }
 
 /** Geometry before solids were values, which a stored document may still hold. */
@@ -742,7 +738,7 @@ function unknownGeometry(type: string, node: string): RenderIssue {
     return { kind: "data", feature: `3d:geometry:${type}`, lacks: "object", message: `Nothing is drawn for a geometry of type "${type}", as there is none. ${instead}`, ...(node && { nodeId: node }) };
 }
 
-const NOTHING_DRAWN: readonly Drawn[] = [], NO_NAMES: readonly string[] = [];
+const NO_NAMES: readonly string[] = [];
 
 /**
  * Encodes a recorded scene. `report` collects what will not draw. With
@@ -778,7 +774,7 @@ export function encodeScene3D(
     const ctx = (): MaterialContext => ({ shaders, at: here(), textures, lighting, root, report, glass, here: (t) => isHere(t, host) });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
-    let within: NodeScope = { node: "", above: null, names: undefined, solid: false, unknown: false, depth: 0, drew: NOTHING_DRAWN };
+    let within: NodeScope = { node: "", above: null, names: undefined, solid: false, unknown: false };
     const opened: NodeScope[] = [within];
     const abouts: { name: string; node: string; of: NodeScope | null }[] = [];
     const named = (g: Geometry3D, parts: object | undefined) => {
@@ -988,10 +984,8 @@ export function encodeScene3D(
     });
     // Where the scopes stand, only for scenes that ask.
     const scattering = ops.some((op) => op.kind === "scatter");
-    const locals: Matrix4[] = [], worlds: Matrix4[] = [identity4()];
-    const drew = (of: Geometry3D | ModelOp3D, t: Transform3D | undefined) => {
-        if (scattering) (within.drew === NOTHING_DRAWN ? within.drew = [] : within.drew as Drawn[]).push({ of, at: multiply4(through(locals.slice(within.depth)) ?? identity4(), transformMatrix4(t, worlds[worlds.length - 1])) });
-    };
+    const stood = new Scopes();
+    const drew = (of: Drawn["of"], t: Transform3D | undefined) => { if (scattering) stood.drew(of, t); };
     const reading: Reading = {
         mesh: (g) => {
             const made = g.type === "solid" ? host?.solid?.(solidOf(g), here().node) ?? null : resolved(g);
@@ -1002,25 +996,35 @@ export function encodeScene3D(
         picture: (mask) => (!("picture" in mask) ? null : typeof mask.picture === "string" ? host?.mask?.(mask.picture) ?? null : rowsPicture(mask.picture)),
     };
     const scatters = geometries?.scatters ?? new ScatterTable();
+    /** The same, with what is in `of` for a mask to be near to. */
+    const readingIn = (of: Scene3D, slots: string): Reading => {
+        let nearby: Nearby | undefined;
+        const read: Reading = {
+            ...reading,
+            near: (mask, op, world, say) => {
+                nearby ??= new Nearby(of.ops(), {
+                    mesh: reading.mesh, model: reading.model, elsewhen: (id) => of.lastWith(id) !== null,
+                    stand: (other, at, around, slot) => stand(scatters, `${slots}${slot}`, other, at, around, read, () => { }),
+                });
+                return nearby.placed(op, () => nearby!.to(mask, op, world, say));
+            },
+        };
+        return read;
+    };
     if (ground === "auto" && rest) {
         // What there is to say of a geometry is said where it is drawn, with its node.
         const said = report.issues?.length ?? 0;
         const there = (g: Geometry3D) => { const found = resolved(g); return found === NOTHING ? null : found; };
-        const lowest = lowestAtRest(rest, { geometry: there, model: (src) => host?.model?.(src) ?? null, scatter: (op, parent, around, n) => stand(scatters, `rest|${n}`, op, parent, around, reading, () => { }) });
+        const atRest = readingIn(rest, "rest|");
+        const lowest = lowestAtRest(rest, { geometry: there, model: (src) => host?.model?.(src) ?? null, scatter: (op, parent, around, n) => stand(scatters, `rest|${n}`, op, parent, around, atRest, () => { }) });
         if (report.issues) report.issues.length = said;
         w.setF(level, Math.min(lowest ?? 0, 0));
     }
-    /** What the nearest node around this one draws, this one's own first, as seen from in here. */
-    const around = (): Drawn[] | null => {
-        let of: NodeScope | null = within;
-        while (of && of.drew.length === 0) of = of.above;
-        const back = of && invert4(through(locals.slice(of.depth)) ?? identity4());
-        return back ? of!.drew.map((d) => ({ of: d.of, at: multiply4(back, d.at) })) : null;
-    };
+    const now = readingIn(scene, "");
     /** Copies over a surface: how many draws it took. */
     const scatter = (op: ScatterOp3D): number => {
         const { node, time } = here(), slot = `${scopes[scopes.length - 1]}|${nthScatter++}`;
-        const stands = stand(scatters, slot, op, worlds[worlds.length - 1], around, reading, (what, message, kind = "data") => {
+        const stands = stand(scatters, slot, op, stood.world, () => stood.around(), now, (what, message, kind = "data") => {
             const feature = `3d:scatter:${what}`;
             if (!report.issues?.some((said) => said.feature === feature && said.message === message && (said.nodeId ?? "") === node)) (report.issues ??= []).push({ kind, feature, message, ...(node && { nodeId: node }) });
         });
@@ -1099,18 +1103,15 @@ export function encodeScene3D(
                 const key = (op.transform as { key?: unknown } | undefined)?.key;
                 scopes.push(key === undefined ? `${scopes[scopes.length - 1]}/${scopes.length}` : String(key));
                 at.push({ node: key === undefined ? "" : String(key), time: (op.transform as { time?: number } | undefined)?.time ?? at[at.length - 1].time });
-                if (key !== undefined) within = { node: String(key), above: within, names: undefined, solid: false, unknown: false, depth: scopes.length - 1, drew: NOTHING_DRAWN };
+                if (key !== undefined) within = { node: String(key), above: within, names: undefined, solid: false, unknown: false };
                 opened.push(within);
-                if (scattering) {
-                    locals.push(transformMatrix4(op.transform, worlds[worlds.length - 1]));
-                    worlds.push(multiply4(worlds[worlds.length - 1], locals[locals.length - 1]));
-                }
+                if (scattering) stood.push(op.transform);
                 w.u(1); writeTransform(w, op.transform, report, moves?.push(op.transform));
                 break;
             }
             case "pop":
                 moves?.pop();
-                if (scopes.length > 1) { scopes.pop(); at.pop(); opened.pop(); locals.pop(); if (worlds.length > 1) worlds.pop(); within = opened[opened.length - 1]; }
+                if (scopes.length > 1) { scopes.pop(); at.pop(); opened.pop(); stood.pop(); within = opened[opened.length - 1]; }
                 w.u(2);
                 break;
             case "light":

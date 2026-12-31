@@ -64,7 +64,7 @@ To scatter on a model, draw it and leave `on` out: `g.model({ src }).scatter({ t
 
 A lawn seen from standing height takes about 200 tufts a square metre near by. One scatter draws up to 200,000 copies; one that asks for more, where its `mask` lets them, draws the first of them and reports an issue.
 
-Two scatters make no room for each other: grass grows through pebbles. Give both a mask, one with `outside: true`, to keep them apart.
+Two scatters make no room for each other by themselves: grass grows through pebbles. A mask that is [`near`](#near-another) the pebbles keeps it out of them.
 
 ## How each stands
 
@@ -97,10 +97,26 @@ A mask is one of these. All but the picture and `any` take `soft`, how far it ta
 { noise: 3, amount: 0.6 }           // patches about 3 m across, over 60 % of it
 { picture: 'where.png' }            // white keeps all, black none; from above, -z up
 { picture: ['0099', '0999'] }       // the same as rows of digits
+{ near: 'pebbles', radius: 0.1 }    // within 10 cm of what the node `pebbles` draws
 { any: [ … ] }                      // where one of them does
 ```
 
 An edge that is rounded or beveled counts where it turns within half of `edge`. What is round all over, as a ball or a smooth rock, has none.
+
+### Near another
+
+`near` names what else there is: a node by its `key` or `id`, or, for two scatters in one drawing, the very object the other was given.
+
+```ts
+const pebbles = { on: bank, things: { geometry: pebble, fill: '#8b8d86' }, density: 6, spacing: 0.05 };
+g.scatter(pebbles);
+g.scatter({ on: bank, things: tuft, density: 200, mask: { near: pebbles, radius: 0, outside: true } });       // grass around them
+g.scatter({ on: bank, things: moss, density: 400, mask: { near: pebbles, radius: 0.04, soft: 0.04 } });       // moss at their feet
+```
+
+`radius` counts from the outside of each copy: from the circle its farthest corner turns in, which is what `spacing` counts from too. So `radius: 0` with `outside: true` is where no copy stands. It is the middle of the masked copies that keeps out, so give it half a copy's width to have none reach in. From a node that draws no scatter it counts from its surface, inside a closed one too.
+
+The other scatter is placed first, wherever it is written, so it can't have a mask that is `near` this one. What moves on its own has the copies near it placed again, on every frame it moves. A model that moves by its own clip counts as it is at rest.
 
 ## Along a line
 

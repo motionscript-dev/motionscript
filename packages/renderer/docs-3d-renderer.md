@@ -1028,7 +1028,7 @@ map see, by the boxes around them. Passes ask `Draws::seen` for the runs to draw
 
 ## Scattered copies
 
-`web/src/r3d/scatter.ts` works out where they stand, `scatter-surface.ts` what they stand on and its edges, `scattered.ts` keeps what was worked out from frame to frame, `encode.ts` writes
+`web/src/r3d/scatter.ts` works out where they stand, `scatter-surface.ts` the edges of what they stand on, `nearby.ts` what a `near` mask measures to, `scattered.ts` keeps what was worked out from frame to frame, `encode.ts` writes
 one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs` with `stood` in `mesh/vertex.wgsl` draws them.
 
 - **The places are made in TypeScript**, the same code in a page and on a server, out of sums, products, square roots and
@@ -1045,6 +1045,10 @@ one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs
   or a mask stands around it. Those are asked through the frame.
 - **Only where a mask can let something through** are points looked for: a cell of a triangle is halved while the masks may say
   different things of it, so a small patch of a large ground costs what the patch does.
+- **`near` another scatter** (`nearby.ts`): the other one is placed first, by the same code with the same key, so it is worked out once.
+  Each of its copies is a cylinder around its own up, as wide as the circle `spacing` keeps. All is measured in the asker's own space,
+  and where the other stands in it is in the asker's key, to eight decimals: two that move as one are placed once. Nothing of this
+  runs in a scene without such a mask.
 - **Edges** (`edgesOf`) are open, sharp, on the border of `part` or `slope`, or eased: the surface turns by a sharp edge's angle within half
   of `edge` ahead, and by less than half of that behind. A ball turns as much behind.
 - **A set of copies** (48 bytes each: position and size, a quaternion, a linear colour, a rank) goes in the stream once, with the first

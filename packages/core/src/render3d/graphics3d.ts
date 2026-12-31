@@ -15,6 +15,7 @@ import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
 import { lineMaterial3D, lineShape3D, type LineShape3D, type LineStroke3D } from "./line-stroke";
 import type { ScatteredThing3D, ScatterOp3D, ScatterOptions3D, ScatterStance3D, ScatterThing3D } from "./scatter";
+import { rememberScatter3D } from "./scatter";
 import type { Transform3D } from "./transform";
 import type { Vector3Input } from "./vector3";
 
@@ -475,13 +476,14 @@ export class Graphics3D {
         things: ScatterThing3D | readonly ScatterThing3D[];
     } & Transform3D): this {
         const { on, part, things, ...rest } = options;
-        const own: Record<string, unknown> = {};
+        const own: Record<string, unknown> = {}, scattered = (Array.isArray(things) ? things : [things]).filter((t) => t !== undefined && t !== null).map(scatteredThing);
+        rememberScatter3D(scattered, options);
         for (const key in rest) if (!(TRANSFORM_KEYS as readonly string[]).includes(key)) own[key] = rest[key as keyof typeof rest];
         this.record({
             kind: "scatter",
             ...(on && { on }),
             ...(part && { part }),
-            things: (Array.isArray(things) ? things : [things]).filter((t) => t !== undefined && t !== null).map(scatteredThing),
+            things: scattered,
             options: own as ScatterOptions3D,
             transform: pickTransform(rest),
         });
