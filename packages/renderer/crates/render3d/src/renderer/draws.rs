@@ -369,7 +369,7 @@ impl Renderer3D {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn collect<'a>(&mut self, encoder: &mut Recorder, scene: &'a Scene, programs: &Programs3D, placed: &[Placed], eye: &Eye, (width, height): (u32, u32), lighting: &Lighting, lights: &'a Uses, background: bool, stats: &mut Stats) -> Draws<'a> {
+    pub(super) fn collect<'a>(&mut self, encoder: &mut Recorder, scene: &'a Scene, programs: &Programs3D, placed: &[Placed], eye: &Eye, canvas: Canvas, lighting: &Lighting, lights: &'a Uses, background: bool, stats: &mut Stats) -> Draws<'a> {
         let mut instances: Vec<InstanceU> = Vec::new();
         let mut uniforms: Vec<DrawU> = Vec::new();
         let mut opaque: Vec<Item> = Vec::new();
@@ -429,10 +429,15 @@ impl Renderer3D {
 
         scene.draws.iter().filter_map(|d| d.list).for_each(|id| self.upload_list(id));
         let mut models: HashMap<u32, u32> = HashMap::new();
+        // Each material's number, its layers' after it.
+        let mut numbers: (u32, HashMap<u64, u32>) = (1, HashMap::new());
         // Only the wide view asks (`Plan::wide`).
         let closes = scene.settings.indirect.is_some() || lighting.panels || scene.lights.iter().any(|l| l.kind == LightKind::Area);
         for (at, r) in placed.iter().enumerate() {
             let d = &scene.draws[r.draw];
+            if d.unseen && (d.cast_shadow == Casts::No || lighting.layers.is_empty()) {
+                continue;
+            }
             if closes {
                 self.closes(r.geom, &d.geometry);
             }
@@ -469,7 +474,7 @@ impl Renderer3D {
             if let Some(line) = band {
                 let Some(world) = bands::whole(d.world) else { continue };
                 instances[first as usize] = instance(0, &world, Vec3::ONE);
-                let Some(vertices) = self.band(encoder, r.geom, line, world, eye, Vec2::new(width as f32, height as f32), d.order) else { continue };
+                let Some(vertices) = self.band(encoder, r.geom, line, world, eye, canvas, d.order) else { continue };
                 let g = &self.geoms[&r.geom];
                 mesh_count = g.count;
                 mesh = Some(meshes.len());
@@ -479,7 +484,7 @@ impl Renderer3D {
             let mut seen = None;
             if let GeometryDesc::Line { line, .. } = &d.geometry
                 && band.is_none()
-                && let Some(vertices) = self.no_thinner(encoder, r.geom, line, r.instances[0], eye, Vec2::new(width as f32, height as f32), d.order)
+                && let Some(vertices) = self.no_thinner(encoder, r.geom, line, r.instances[0], eye, canvas, d.order)
             {
                 seen = Some(meshes.len());
                 meshes.push(GpuMesh { vertices, indices: Some(self.geoms[&r.geom].ibuf.clone()), indirect: None, colored: true });
@@ -652,9 +657,15 @@ impl Renderer3D {
                     flags |= F_METRES;
                 }
                 let mut dressed = self.dress(m, d.kind, lines);
+                // So many pixels of the picture.
+                if d.kind == DrawKind::Points && (eye.ortho || !m.size_attenuation) {
+                    dressed.uniform.pbr[3] /= canvas.grain;
+                }
                 if let Some(f) = field {
                     dressed.uniform.copies = fields[f].uniform();
                 }
+                let (next, of) = &mut numbers;
+                dressed.uniform.disp[3] = *of.entry(m.told).or_insert_with(|| std::mem::replace(next, *next + 1 + m.layers.len() as u32)) as f32;
                 dressed.uniform.unit = v4(d.unit, if m.flat { 0.0 } else { 1.0 });
                 // The whole mesh's box, so that its parts share one picture.
                 if let (true, Some((lo, hi))) = (m.place.fill.is_some_and(|f| f.object), g.bounds) {
@@ -673,6 +684,7 @@ impl Renderer3D {
                     dressed.uniform.feat[0] |= let_out * G_LETS_OUT | if casts { 0 } else { G_CASTS_NONE };
                     dressed.uniform.through[3] = r.lamp_off;
                 }
+                dressed.uniform.feat[3] |= lighting.for_others(d.made.0);
                 for (side, side_flag) in look.sides {
                     let uniform = uniforms.len() as u32;
                     let mut u = dressed.uniform;
@@ -722,6 +734,9 @@ impl Renderer3D {
                         line: band.is_some(),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
+                    if d.unseen {
+                        continue;
+                    }
                     stats.draws += 1;
                     if look.reads {
                         readers.push(item)

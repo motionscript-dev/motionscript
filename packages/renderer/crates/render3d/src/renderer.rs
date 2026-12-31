@@ -29,6 +29,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+mod aside;
 mod bands;
 mod camera;
 mod casters;
@@ -68,7 +69,7 @@ mod uniforms;
 mod user;
 use camera::{Blur, Eye};
 pub use camera::{orthographic_reversed, perspective_reversed};
-use bands::BandSource;
+use bands::{BandSource, Canvas};
 use casters::{Stops, boxed};
 use compiled::{Compiled, Program, Stage};
 pub use compiled::Lacking;
@@ -89,7 +90,7 @@ use motion::{Motion, Moved};
 pub use mirror::flat_plane;
 use covers::Covers;
 use packs::Packs;
-use pipelines::{Into, OWN_SLOTS, PipeKey, Switches, Told};
+use pipelines::{HEIGHTS_BY_PIXELS, Into, OWN_SLOTS, PipeKey, Switches, Told};
 use plan::{Plan, SceneGroups};
 use scene_passes::Frame;
 pub use shared::{KeptClusters, Shared3D};
@@ -181,13 +182,16 @@ pub struct Renderer3D {
     draw_group: wgpu::BindGroup,
     shadow_group: wgpu::BindGroup,
     target: Option<SceneTarget>,
+    /// The same in other sizes, for the grids of GPU programs the scene is drawn into.
+    asides: Vec<SceneTarget>,
     layers: Option<Layers>,
     prepass: Option<Prepass>,
     wide: Option<Wide>,
     seen: Option<Seen>,
     pictures: Option<Pictures>,
     moved: Option<Moved>,
-    motion_frame_buf: wgpu::Buffer,
+    /// What effects ask about each pixel.
+    asked: Option<traced::Asked>,
     scratch: Scratch,
     /// User shaders: what the scene's GPU programs keep, their uniforms, and the images they read.
     gpu: GpuPrograms,
@@ -254,7 +258,7 @@ pub struct Renderer3D {
 // its JS object, which a WASM heap rarely prompts: what a scene owns goes with it.
 impl Drop for Renderer3D {
     fn drop(&mut self) {
-        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.traced_frame_buf, &self.motion_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
+        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.traced_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
             b.destroy();
         }
         self.scratch.destroy();
@@ -270,13 +274,14 @@ impl Drop for Renderer3D {
         self.orders.values().for_each(wgpu::Buffer::destroy);
         self.sets.values().for_each(|s| s.buf.destroy());
         self.lists.values().for_each(lists::KeptList::destroy);
-        self.target.iter().for_each(SceneTarget::destroy);
+        self.target.iter().chain(&self.asides).for_each(SceneTarget::destroy);
         self.layers.iter().for_each(Layers::destroy);
         self.prepass.iter().for_each(Prepass::destroy);
         self.wide.iter().for_each(Wide::destroy);
         self.seen.iter().for_each(Seen::destroy);
         self.pictures.iter().for_each(Pictures::destroy);
         self.moved.iter().for_each(Moved::destroy);
+        self.asked.iter().for_each(traced::Asked::destroy);
         self.marked.iter().for_each(traced::MarkTarget::destroy);
         self.outlined.iter().for_each(traced::OutlineTarget::destroy);
         self.outline_frames.iter().for_each(wgpu::Buffer::destroy);
@@ -326,7 +331,6 @@ impl Renderer3D {
         let wide_frame_buf = buffer(device, "r3d-frame-wide", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let post_frame_buf = buffer(device, "r3d-frame-post", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let traced_frame_buf = buffer(device, "r3d-frame-traced", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let motion_frame_buf = buffer(device, "r3d-frame-motion", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let user_cap = 4 * UNIFORM_STRIDE;
         let user_buf = buffer(device, "r3d-user", user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let no_order = buffer(device, "r3d-no-order", 16, wgpu::BufferUsages::STORAGE);
@@ -371,13 +375,14 @@ impl Renderer3D {
             draw_group,
             shadow_group,
             target: None,
+            asides: Vec::new(),
             layers: None,
             prepass: None,
             wide: None,
             seen: None,
             pictures: None,
             moved: None,
-            motion_frame_buf,
+            asked: None,
             scratch: Scratch::new(device, &shared.queue),
             gpu: GpuPrograms::default(),
             user_buf,
@@ -513,7 +518,8 @@ impl Renderer3D {
         let gone = self.stacks.retire(self.frame_no, None, &mut self.textures);
         self.forget_textures(&gone);
         self.stand_out(&mut scene);
-        self.run_programs(&scene, programs);
+        self.begin_clusters();
+        self.run_programs(&scene, programs, (width, height));
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
         let (mut placed, mut extent) = self.place(&scene, programs);
@@ -539,11 +545,7 @@ impl Renderer3D {
         let settings = &scene.settings;
         let eye = Eye::new(&scene, &self.sample, span, width, height);
         let mirrors = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.mirror.amount > 0.0 || m.surface.as_ref().is_some_and(|s| s.mirror)));
-        let filter = match () {
-            _ if self.sample.whole() => shadows::Filter::Sharp,
-            _ if settings.shadow_map_size <= FEW_SAMPLES => shadows::Filter::Few,
-            _ => shadows::Filter::Soft,
-        };
+        let filter = self.shadow_filter(settings);
         let written = Written::new(&scene.lights, programs);
         let mut lighting = Lighting::new(&scene, &written, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
@@ -553,18 +555,10 @@ impl Renderer3D {
             filter,
         });
         self.issues.append(&mut lighting.issues);
-        let maps = lighting.layers.len();
-        // Where no light needs more, the texture is only as wide as a soft box's map.
-        let halved = maps > 0 && lighting.layers.iter().all(|l| l.halved);
-        if halved {
-            lighting.layers.iter_mut().for_each(|l| (l.halved, l.uniform.blend[1]) = (false, 0.0));
-        }
-        // What light gets into is on maps of its own behind the others, which tell where it gets in.
-        let twice = maps > 0 && scene.draws.iter().any(|d| d.kind == DrawKind::Mesh && d.materials.iter().any(|m| m.visible && m.scatters(m.wireframe)));
-        self.ensure_shadow_maps(maps as u32 * (1 + twice as u32), if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
+        self.fit_shadow_maps(&scene, &mut lighting, filter);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
-        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, (width, height), &lighting, &written.uses, background, &mut stats);
+        let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, Canvas::new((width, height), (width, height)), &lighting, &written.uses, background, &mut stats);
         self.sort_particles(encoder, &scene, programs, eye.world);
         let area = inside.filter(|_| !background).and_then(|b| {
             let past = scene.draws.iter().filter_map(|d| if let GeometryDesc::Line { line, .. } = &d.geometry { Some(line.reach()) } else { None });
@@ -573,13 +567,12 @@ impl Renderer3D {
         let users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = far(span);
-        let motion = scene.motion.as_ref().and_then(|m| {
-            let before = m.camera.as_ref().or(scene.camera.as_ref());
-            Motion::of(&scene, &mut draws, &placed, &eye, &Eye::sampled(before, &self.sample, span, width, height), (width, height))
-        });
+        let before = scene.motion.as_ref().map(|m| Eye::sampled(m.camera.as_ref().or(scene.camera.as_ref()), &self.sample, span, width, height));
+        let motion = before.as_ref().and_then(|before| Motion::of(&scene, &mut draws, &placed, &eye, before, (width, height), false));
         let plan = Plan::new(settings, &draws, motion.as_ref(), mirror, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
+        let moves = before.as_ref().filter(|_| plan.moves).and_then(|before| Motion::of(&scene, &mut draws, &placed, &eye, before, (width, height), true));
 
         self.ensure_scene_target(width, height, plan.marks);
         self.ensure_layers(width, height, plan.layers);
@@ -599,6 +592,9 @@ impl Renderer3D {
         }
         if let Some(motion) = plan.motion {
             self.ensure_moved(motion);
+        }
+        if plan.told || plan.moves {
+            self.ensure_asked((width, height), plan.told, plan.moves);
         }
         if settings.post.iter().any(|p| matches!(p, PostDesc::Bloom { .. })) {
             self.ensure_bloom(width, height);
@@ -634,7 +630,7 @@ impl Renderer3D {
         let first = self.shared.depth_first && self.depth_first(&draws, &placed, &eye, plan.shadows, (width, height));
         let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: plan.shadows, areas: plan.areas, first };
         let views = [Some((View::Picture, &frame, height)), wide.as_ref().zip(plan.wide.as_ref()).map(|(w, v)| (View::Wide, w, v.size.1)), mirrored.as_ref().map(|m| (View::Mirror, m, height))];
-        f.cuts = self.cut_clusters(&f, &plan, &placed, &views.into_iter().flatten().collect::<Vec<_>>(), &lighting.layers);
+        f.cuts = self.cut_clusters(&f, &plan, moves.as_ref(), &placed, &views.into_iter().flatten().collect::<Vec<_>>(), &lighting.layers);
         if self.awaits_clusters() {
             // No frame to show: nor is what it would draw whole worth compiling for.
             self.sweep();
@@ -677,7 +673,7 @@ impl Renderer3D {
         if let Some(ghosts) = ghosts.filter(|_| plan.motion.is_none()) {
             drop(encoder.over("r3d-no-ghosts", ghosts, false));
         }
-        self.finish(encoder, target, ghosts, &scene, &f, &plan, &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs, &written.uses);
+        self.finish(encoder, target, ghosts, &scene, &f, &plan, moves.as_ref(), &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs, &written.uses);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
             self.draw_outline(encoder, target, width, height, &f, *color, *thickness);
@@ -686,6 +682,12 @@ impl Renderer3D {
         self.draw_outlines(encoder, target, width, height, &f, &frame);
 
         self.issues.append(self.refusals.get_mut());
+        if !self.asides.is_empty() || scene.programs.iter().flat_map(|p| &p.passes).any(|p| p.scene.is_some()) {
+            // What is drawn twice is wrong twice.
+            let (mut said, mut shapes) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+            self.issues.retain(|i| said.insert(i.clone()));
+            self.shape_errors.retain(|e| shapes.insert(e.clone()));
+        }
         self.sweep();
         stats.geometries = self.geoms.len() as u32;
         stats.pipelines = (self.shared.compiled() + programs.values().map(|p| p.compiled()).sum::<usize>()) as u32;
@@ -695,22 +697,25 @@ impl Renderer3D {
         self.scene = scene;
     }
 
-    /// The scene's GPU programs, brought to this frame's time.
-    fn run_programs(&mut self, scene: &Scene, programs: &Programs3D) {
-        let mut gpu = std::mem::take(&mut self.gpu);
-        let (textures, shared) = (&self.textures, &self.shared);
-        gpu.update(
-            &self.device,
-            &self.queue,
-            programs,
-            &scene.programs,
-            &|id| textures.get(&id).cloned(),
-            &|key| shared.sampler(key),
-            &shared.white,
-            &|t, e| Renderer3D::fill_mips(shared, t, &mut Recorder::new(e, None)),
-        );
-        self.issues.append(&mut gpu.issues);
-        self.gpu = gpu;
+    fn shadow_filter(&self, settings: &Settings) -> shadows::Filter {
+        match () {
+            _ if self.sample.whole() => shadows::Filter::Sharp,
+            _ if settings.shadow_map_size <= FEW_SAMPLES => shadows::Filter::Few,
+            _ => shadows::Filter::Soft,
+        }
+    }
+
+    /// Has the texture the scene's shadow maps are drawn into there.
+    fn fit_shadow_maps(&mut self, scene: &Scene, lighting: &mut Lighting, filter: shadows::Filter) {
+        let maps = lighting.layers.len();
+        // Where no light needs more, the texture is only as wide as a soft box's map.
+        let halved = maps > 0 && lighting.layers.iter().all(|l| l.halved);
+        if halved {
+            lighting.layers.iter_mut().for_each(|l| (l.halved, l.uniform.blend[1]) = (false, 0.0));
+        }
+        // What light gets into is on maps of its own behind the others, which tell where it gets in.
+        let twice = maps > 0 && scene.draws.iter().any(|d| d.kind == DrawKind::Mesh && d.materials.iter().any(|m| m.visible && m.scatters(m.wireframe)));
+        self.ensure_shadow_maps(maps as u32 * (1 + twice as u32), if maps == 0 { 1 } else { scene.settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
     }
 
     /// Writes what the draws read: their uniforms, layer stacks, instances and the shadow passes' projections.

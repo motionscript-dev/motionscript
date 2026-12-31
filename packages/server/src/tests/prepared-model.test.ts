@@ -1,8 +1,9 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { component3d, Graphics3D } from '@motionscript/core/sdk';
 import type { ProjectDocument } from '@motionscript/core';
 import { NativeRenderer } from '@motionscript/renderer-native';
 import { createServerEngine, prepareModel3D } from '../index.js';
+import { NativeSink } from '../native/sink.js';
 
 /** Meshes the last picture drew by their clusters. */
 let clustered = 0;
@@ -49,23 +50,25 @@ function hills(): Uint8Array {
 }
 
 const land = component3d({ key: 'land', render: (ctx) => { ctx.draw(new Graphics3D().model({ src: 'hills.glb' })); } });
-const document = {
+const documentOf = (view: object, moves: Record<string, object>) => ({
     kind: 'project', name: 'p', fps: 30, viewport: { width: 160, height: 90 }, theme: { colors: {} },
-    tracks: [{ id: 't', duration: 1, clip: { kind: 'composition', duration: 1, commands: [], nodes: [
-        { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 160, height: 90, distance: 9, elevation: 30 } },
+    tracks: [{ id: 't', duration: 1, clip: { kind: 'composition', duration: 1, commands: Object.entries(moves).map(([targetId, args], i) => ({ id: `c${i}`, type: 'to', targetId, at: 0, duration: 1, easing: { kind: 'linear' }, args })), nodes: [
+        { id: 'view', type: 'canvas3d', parentId: null, layerOrder: 0, props: { width: 160, height: 90, distance: 9, elevation: 30, ...view } },
         { id: 'land', type: 'land', parentId: 'view', layerOrder: 0, props: {} },
     ] } }],
-} as unknown as ProjectDocument;
+}) as unknown as ProjectDocument;
 
-async function drawn(file: Uint8Array): Promise<{ bytes: Uint8Array; clustered: number }> {
-    const e = createServerEngine({
-        project: { nodes: [land as never], shaders: {} } as never,
-        loadBytes: async (src: string) => (src.endsWith('hills.glb') ? new Blob([file as BlobPart]) : null),
-        manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'hills.glb': { src: 'hills.glb' } } } as never,
-        softwareRender: process.platform === 'linux',
-    } as never);
+const engineOf = (file: Uint8Array) => createServerEngine({
+    project: { nodes: [land as never], shaders: {} } as never,
+    loadBytes: async (src: string) => (src.endsWith('hills.glb') ? new Blob([file as BlobPart]) : null),
+    manifest: { image: {}, video: {}, audio: {}, font: {}, file: { 'hills.glb': { src: 'hills.glb' } } } as never,
+    softwareRender: process.platform === 'linux',
+} as never);
+
+async function drawn(file: Uint8Array, view = {}, moves: Record<string, object> = {}, frame = 0): Promise<{ bytes: Uint8Array; clustered: number }> {
+    const e = engineOf(file);
     try {
-        const { bytes } = await e.renderImage({ document, frame: 0 }) as unknown as { bytes: Uint8Array };
+        const { bytes } = await e.renderImage({ document: documentOf(view, moves), frame }) as unknown as { bytes: Uint8Array };
         return { bytes, clustered };
     } finally {
         await e.close();
@@ -87,4 +90,50 @@ it.skipIf(!adapter)('a model is drawn by what its file has saved, and whole wher
     const list = new DataView(saved.buffer), json = JSON.parse(new TextDecoder().decode(saved.subarray(20, 20 + list.getUint32(12, true)))) as { bufferViews: { byteOffset: number }[] };
     list.setUint32(28 + list.getUint32(12, true) + json.bufferViews.at(-1)!.byteOffset, 1, true);
     expect((await drawn(saved)).clustered).toBe(0);
+}, 120_000);
+
+it.skipIf(!adapter)('a model on a clock stands as at its step, whichever clusters a free camera picks', async () => {
+    const file = await prepareModel3D(hills()), clock = { fps: 5 }, along = { land: { x: 4 } };
+    const [held, step, loose] = [await drawn(file, { clock }, along, 10), await drawn(file, {}, along, 6), await drawn(file, {}, along, 10)];
+    expect([held.clustered, step.clustered, loose.clustered].every((n) => n > 0)).toBe(true);
+    expect(Buffer.from(held.bytes).equals(Buffer.from(step.bytes))).toBe(true);
+    expect(Buffer.from(held.bytes).equals(Buffer.from(loose.bytes))).toBe(false);
+    // The camera goes on, and the model beneath it doesn't.
+    const [free, there] = [await drawn(file, { clock }, { ...along, view: { orbit: 60 } }, 10), await drawn(file, { clock: { ...clock, camera: true } }, { ...along, view: { orbit: 60 } }, 10)];
+    expect(free.clustered).toBe(there.clustered);
+    expect(Buffer.from(free.bytes).equals(Buffer.from(there.bytes))).toBe(false);
+}, 120_000);
+
+it.skipIf(!adapter)('a model in a sampled export that is drawn larger is by its clusters what it is whole', async () => {
+    const file = await prepareModel3D(hills()), frames: { px: Uint8Array; clustered: number }[] = [];
+    vi.spyOn(NativeSink.prototype, 'start').mockImplementation(async () => {});
+    vi.spyOn(NativeSink.prototype, 'addFrame').mockImplementation(async function (this: NativeSink) {
+        const px = new Uint8Array(await this['options'].context.readPixels());
+        frames.push({ px, clustered });
+    });
+    vi.spyOn(NativeSink.prototype, 'finalize').mockImplementation(async () => new Uint8Array(1));
+    const exported = async (range: { start: number; end: number }) => {
+        const e = engineOf(file);
+        frames.length = 0;
+        try {
+            await e.renderVideo({ document: documentOf({}, { land: { x: 4 }, view: { orbit: 60 } }), supersample: 2, samples: 4, frames: range } as never);
+            return frames.slice();
+        } finally {
+            await e.close();
+        }
+    };
+    try {
+        const all = await exported({ start: 8, end: 11 }), alone = await exported({ start: 10, end: 11 });
+        expect(all.map((f) => f.clustered > 0)).toEqual([true, true, true]);
+        expect(all[2]!.px).toEqual(alone[0]!.px);
+        process.env.MS_CLUSTERS = '0';
+        const [whole] = await exported({ start: 10, end: 11 });
+        expect(whole!.clustered).toBe(0);
+        const off = whole!.px.reduce((n, v, i) => n + Math.abs(v - alone[0]!.px[i]!), 0) / whole!.px.length;
+        expect(off).toBeLessThan(0.5);
+        expect(new Set(whole!.px).size).toBeGreaterThan(20);
+    } finally {
+        delete process.env.MS_CLUSTERS;
+        vi.restoreAllMocks();
+    }
 }, 120_000);

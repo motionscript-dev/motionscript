@@ -17,6 +17,7 @@ import {
     isFlat3D, type Instances3DInput, type Matrix4, type ScatterOp3D,
     resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneData3D, type Transform3D,
 } from "@motionscript/core";
+import { drawsIn } from "./chosen";
 import { CopyTable } from "./copies";
 import type { ModelFile, ModelGeometry } from "./gltf";
 import { lowestAtRest } from "./ground";
@@ -31,7 +32,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 35;
+export const VERSION = 36;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -1087,6 +1088,9 @@ export function encodeScene3D(
     const counted = w.n;
     let count = ops.length;
     w.u(count);
+    /** How many draws each scatter took. */
+    const scattered: number[] = [];
+    const lights: { light: LightData3D; node: string }[] = [];
     for (const op of ops) {
         switch (op.kind) {
             case "push": {
@@ -1109,6 +1113,7 @@ export function encodeScene3D(
                 break;
             case "light":
                 w.u(3); writeLight(w, op.light, shaders, ctx().at, report);
+                lights.push({ light: fitLight3D(op.light), node: ctx().at.node });
                 break;
             case "camera": {
                 w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera, here().node, report);
@@ -1191,7 +1196,13 @@ export function encodeScene3D(
                 writeMaterial(w, op.material, ctx());
                 writeTransform(w, op.transform, report, moves?.op(op));
                 break;
-            case "scatter": moves?.op(op); count += scatter(op) - 1; break;
+            case "scatter": {
+                moves?.op(op);
+                const draws = scatter(op);
+                scattered.push(draws);
+                count += draws - 1;
+                break;
+            }
             case "model": {
                 w.u(10); writeTransform(w, op.transform, report, moves?.op(op));
                 drew(op, op.transform);
@@ -1230,7 +1241,26 @@ export function encodeScene3D(
     }
     if (geometries) geometries.end(w);
     else w.u(0);
-    shaders.programs(programs ? scene.sims() : []);
+    const some = lights.flatMap(({ light: { only }, node }, nth) => (only ? [{ only, node, nth }] : []));
+    w.u(some.length);
+    for (const { only, node, nth } of some) {
+        const { draws, missing } = drawsIn(ops, only, scattered);
+        for (const name of missing) (report.issues ??= []).push({ kind: "missing", feature: `3d:light:only:${name}`, message: `A light is \`only\` for "${name}", but no node of the scene has that \`key\` or \`id\`.`, ...(node && { nodeId: node }) });
+        w.u(nth);
+        w.u(draws.length);
+        w.words(draws);
+    }
+    shaders.programs(programs ? scene.sims() : [], (pass, by) => {
+        w.u(pass.only ? 1 : 0);
+        if (pass.only) {
+            const { draws, missing } = drawsIn(ops, pass.only, scattered);
+            for (const name of missing) (report.issues ??= []).push({ kind: "missing", feature: `gpu:scene:${name}`, message: `\`Gpu.scene\` draws only "${name}" into \`${pass.into}\`, but no node of the scene has that \`key\` or \`id\`.`, ...(by.node && { nodeId: by.node }) });
+            w.u(draws.length);
+            w.words(draws);
+        }
+        w.u(pass.material ? 1 : 0);
+        if (pass.material) writeMaterial(w, pass.material, { ...ctx(), at: by });
+    });
     const gone = textures?.end() ?? [];
     w.u(gone.length);
     w.words(gone);

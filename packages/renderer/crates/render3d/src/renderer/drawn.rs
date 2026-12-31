@@ -41,7 +41,7 @@ const USER: u32 = 6;
 const SKY: u32 = 7;
 const POST: u32 = 8;
 
-const TELLINGS: [Told; 5] = [Told::Object, Told::Material, Told::Share, Told::Shown, Told::Motion];
+const TELLINGS: [Told; 6] = [Told::Object, Told::Material, Told::Share, Told::Shown, Told::Motion, Told::Seen];
 const PASSES: [Into; 8] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through];
 
 struct Words<'a>(std::slice::Iter<'a, u32>);
@@ -114,6 +114,7 @@ fn read_key(w: &mut Words) -> Option<PipeKey> {
         scatter: has(24),
         cuts: has(25),
         masked: has(26),
+        sunk: has(27),
         cull: w.u()? as u8,
         blend: w.u()? as u8,
         into: w.of(&PASSES)?,

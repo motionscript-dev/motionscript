@@ -13,6 +13,8 @@ import type { Transform3D } from "./transform";
 export interface Node3DRenderState {
     /** Stable node identifier: keys the renderer's cache so a drawable survives a conditional sibling appearing or disappearing, where a positional index would renumber and rebuild the tail. */
     id: string;
+    /** What its author calls it (`Node.key`). @internal */
+    name?: string;
     /** This node's placement relative to its parent. */
     transform?: Transform3D;
     /** This node's seconds into its span, what its shaders read as `in.time`. @internal */

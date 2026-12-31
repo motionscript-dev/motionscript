@@ -325,6 +325,12 @@ export class WgpuBackend {
         this.r.set_options(linear, dither);
     }
 
+    /** How many pixels across are averaged into one of what is written: 3D pictures are averaged as light for it (`crates/renderer/src/average3d.rs`). */
+    setOversample(n: number) {
+        if (n !== this.oversample) this.r.set_oversample((this.oversample = n));
+    }
+    private oversample = 1;
+
     /** Whether `render` keeps what stays the same between frames (`crates/renderer/src/keep.rs`). */
     setKeep(on: boolean) {
         this.r.set_keep(on);

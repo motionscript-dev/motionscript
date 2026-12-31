@@ -175,7 +175,7 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
     w.f(m.ior);
     w.u(bits(...Object.values(groups)));
     if (groups.maps) writeMaps(w, maps, m.placement, m.wrap, ctx, m.fillPlace);
-    if (groups.relief) { w.f(relief.normal); w.f(relief.occlusion); w.f(relief.height); w.f(relief.level); }
+    if (groups.relief) { w.f(relief.normal); w.f(relief.occlusion); w.f(relief.height); w.f(relief.level); w.u(relief.by === "pixels" ? 1 : 0); }
     if (groups.coat) { w.f(coat.amount); w.f(coat.roughness); }
     if (groups.sheen) { w.color(sheen.color); w.f(sheen.amount); w.f(sheen.roughness); }
     if (groups.glass) { w.f(glass.amount); w.f(glass.thickness); w.color(glass.tint); w.f(glass.tint === undefined ? 0 : glass.tintDepth); }

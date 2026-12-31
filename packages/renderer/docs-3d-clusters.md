@@ -122,6 +122,8 @@ The picture picks twice where a pass before the wide view draws it too.
 - Light as an author writes it is asked for each pixel, so clusters stay what they were. One item may then be drawn by the script in one pass and by the renderer's own program
   in another, both with the same clusters.
 - Motion blur draws what moved again, by the clusters the picture has (`draw_told_by`): it is told from what is in front of it by the picture's depth.
+- What a post script asks of the scene (`in.normal`, `in.motion` and the like) is drawn the same way, and a picture a script takes of the scene (`Gpu.scene`) picks
+  clusters of its own for its own camera. Telling objects and materials apart for a host draws whole.
 - Heights, and `fn vertex` where the material says its `reach`, move a vertex by at most so much. That is added to every error and to every sphere, and what faces
   away is not left out. So such a mesh is thinned only where its heights are under the error themselves.
 
@@ -211,7 +213,7 @@ the next, root mean square of 255:
 The bound is broken by up to 1.8 times, as errors are asked at points and not everywhere.
 
 Tests: `crates/clusters/tests` (no cracks, nor along a seam closed but for rounding, the same bytes on any number of threads, levels, cones, all that is drawn is looked at and has room),
-`crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, light as it is written, motion blur, lines and refilled meshes whole, scattered copies, a crowd picked
+`crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, light as it is written, motion blur, what scripts ask of a scene, lines and refilled meshes whole, scattered copies, a crowd picked
 on the card against one picked by the processor, the same frame twice, who waits), and
 `packages/browser/test/clusters-3d.test.ts`, which has a page's own workers make them.
 

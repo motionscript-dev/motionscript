@@ -105,7 +105,9 @@ fn decodes_a_scene_stream() {
     w.material(0, [1.0, 0.0, 0.0, 0.5]).u(0);
     w.u(1).f(1.0).f(0.0).f(0.0);
     w.u(2);
-    w.u(0).u(0); // no geometry defs, no GPU programs
+    w.u(0); // no geometry defs
+    w.u(1).u(0).u(2).u(4).u(3); // the first light is for what ops 3 and 4 draw
+    w.u(0); // no GPU programs
     w.u(2).u(6).u(8); // textures to let go of
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.dropped_textures, [6, 8]);
@@ -119,6 +121,7 @@ fn decodes_a_scene_stream() {
     assert!(sun.position.abs_diff_eq(Vec3::new(0.6, 0.8, 0.0), 1e-6) && lamp.position.abs_diff_eq(Vec3::new(0.0, 3.0, 0.0), 1e-6));
     assert!((sun.color / std::f32::consts::PI).abs_diff_eq(Vec3::splat(2.0), 1e-5) && (lamp.color / std::f32::consts::PI).abs_diff_eq(Vec3::X, 1e-5));
     assert_eq!((sun.shadow, sun.size, lamp.shadow), (scene::Casts::Asked, 2.0, scene::Casts::No));
+    assert_eq!([2, 3, 4].map(|op| (sun.lights(op), lamp.lights(op))), [(false, true), (true, true), (true, true)]);
     assert_eq!(s.draws.len(), 1);
     let d = &s.draws[0];
     assert_eq!(d.kind, DrawKind::Mesh);
@@ -152,7 +155,7 @@ fn decodes_what_moved() {
     cube(&mut w);
     w.u(0);
     w.u(2);
-    w.u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     let motion = s.motion.expect("a motion blur");
     assert_eq!((motion.blur, motion.ghosts), (blur, Some(5)));
@@ -175,7 +178,7 @@ fn geometry_defs_and_refs() {
     w.u(5).u(16).u(7).material(0, [1.0; 4]).u(0).u(0);
     w.u(5).u(16).u(9).material(0, [1.0; 4]).u(0).u(32);
     // def 7 is new this frame: a sphere of radius 2
-    w.u(1).u(7).ball(2.0).u(0).u(0);
+    w.u(1).u(7).ball(2.0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws.len(), 1);
     assert_eq!(s.draws[0].geometry, GeometryDesc::Ref(7));
@@ -194,7 +197,7 @@ fn decodes_polygon_offset() {
     w.common(1, [1.0; 4], 512).f(1.0).f(2.0).lit(0).u(0).u(0);
     w.u(5).cube();
     w.material(1, [1.0; 4]).u(0).u(0);
-    w.u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws[0].materials[0].polygon_offset, Some((1.0, 2.0)));
     assert_eq!(s.draws[1].materials[0].polygon_offset, None);
@@ -232,7 +235,7 @@ fn decodes_every_group_of_a_lit_material() {
     w.u(1 | 1 << 2 | 1 << 3).f(3.0).f(4.0).f(0.0).f(1.0).f(1.0).f(1.0).f(0.0).f(0.0).f(2.0).f(1.0).f(0.5).f(3.0);
     w.color(None).color(Some([1.0, 0.0, 0.0, 1.0]));
     // relief, coat, sheen, glass, brushed, film, mirror
-    w.f(0.5).f(0.8).f(0.2).f(0.25);
+    w.f(0.5).f(0.8).f(0.2).f(0.25).u(0);
     w.f(1.0).f(0.1);
     w.color(Some([1.0; 4])).f(0.5).f(0.3);
     w.f(0.9).f(2.0).color(Some([0.0, 1.0, 0.0, 1.0])).f(3.0);
@@ -244,7 +247,7 @@ fn decodes_every_group_of_a_lit_material() {
     w.f(0.7).color(Some([1.0, 0.5, 0.0, 1.0])).f(0.2);
     w.u(0).u(0);
     w.u(5).cube().material(0, [1.0; 4]).u(0).u(0);
-    w.u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     let m = &s.draws[0].materials[0];
     assert_eq!((m.place.projection, m.place.metres, m.place.rows, m.place.sharpness), (scene::Projection::Object, false, [2.0, 0.0, 0.1, 0.0, 3.0, 0.2], 6.0));
@@ -255,7 +258,7 @@ fn decodes_every_group_of_a_lit_material() {
     assert_eq!((m.maps.color, m.maps.opacity), (None, None));
     assert_eq!(m.noise.of, [Some([3.0, 4.0, 0.0, 1.0]), None, Some([1.0, 1.0, 0.0, 0.0]), Some([2.0, 1.0, 0.5, 3.0])]);
     assert_eq!(m.noise.colors, [Vec4::new(0.0, 0.0, 0.0, 1.0), Vec4::new(1.0, 0.0, 0.0, 1.0)]);
-    assert_eq!(m.relief, scene::Relief { normal: 0.5, occlusion: 0.8, height: 0.2, level: 0.25 });
+    assert_eq!(m.relief, scene::Relief { normal: 0.5, occlusion: 0.8, height: 0.2, level: 0.25, by_pixels: false });
     assert!((m.reach() - 0.15).abs() < 1e-6);
     assert_eq!(m.coat, scene::Coat { amount: 1.0, roughness: 0.1 });
     assert_eq!(m.sheen, scene::Sheen { color: Vec3::splat(0.5), roughness: 0.3 });
@@ -286,7 +289,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     w.u(2);
     w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
     w.u(5).f(f32::NAN).f(6.0).f(f32::NAN);
-    w.u(0).u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0).u(0);
     let scene::Scene { settings: s, lights, .. } = scene::decode(&w.0).expect("decodes");
     let env = &s.environments[0];
     assert_eq!((&env.source, env.intensity, env.weight), (&scene::EnvSource::Image(7), 1.5, 1.0));
@@ -336,7 +339,7 @@ fn decodes_a_models_parts() {
     w.u(0);
     // a hidden model is read past
     w.u(10).u(32).u(0);
-    w.u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws.len(), 2);
     let pose = s.draws[0].deform.as_ref().unwrap();
@@ -388,7 +391,7 @@ fn decodes_a_material_stack() {
     w.common(0, [1.0; 4], 0).lit(256);
     stack(&mut w, 2);
     w.u(0).u(0);
-    w.u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     let layers = &s.draws[0].materials[0].layers;
     assert_eq!(layers.len(), 2);
@@ -406,14 +409,14 @@ fn decodes_a_material_stack() {
     assert_eq!((wear.whole, wear.states, wear.material.metalness, wear.material.coat.amount), (false, scene::STATES_METALNESS | scene::STATES_COAT, 1.0, 0.5));
     assert_eq!((wear.mask.width, wear.mask.sized, wear.mask.softness, wear.height), (0.01, 0.25, 0.05, -0.001));
 
-    // Past eight layers the stream is refused.
+    // Past so many layers the stream is refused.
     let mut w = W(Vec::new());
     header(&mut w);
     w.u(1);
     mesh(&mut w);
     w.common(0, [1.0; 4], 0).lit(256);
-    stack(&mut w, 9);
-    assert!(scene::decode(&w.0).is_err_and(|e| e.contains("at most 8")));
+    stack(&mut w, 65);
+    assert!(scene::decode(&w.0).is_err_and(|e| e.contains("at most 64")));
 }
 
 #[test]
@@ -461,7 +464,7 @@ fn a_lens_sees_and_blurs_as_a_thin_one() {
     w.u(1);
     // 50 mm at f/2.8 on a full frame, 2 m to what is sharp
     w.u(4).f(0.0).u(0).u(0).f(f32::NAN).f(50.0).f(36.0).f(2.8).u(0).f(2.0).f(0.0).f(0.0).f(10.0).f(f32::NAN).f(f32::NAN).f(2.0);
-    w.u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0);
     let camera = scene::decode(&w.0).expect("decodes").camera.expect("a camera");
     assert_eq!((camera.focus, camera.f_stop, camera.distance), (scene::Focus::At(2.0), 2.8, 2.0));
     let wide = 16.0 / 9.0;
@@ -498,7 +501,7 @@ fn copies_come_with_the_first_draw_of_their_set() {
     copies(&mut w, false, 1.0);
     // Not grown at all: nothing to draw, and still kept.
     copies(&mut w, false, 0.0);
-    w.u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!((s.draws.len(), s.copy_refs.as_slice()), (2, &[3, 3, 3][..]));
     let [(3, set)] = &s.copy_sets[..] else { panic!("{} sets", s.copy_sets.len()) };
@@ -527,7 +530,7 @@ fn a_list_of_copies_comes_with_the_draw_that_brings_it() {
     copies(&mut w, 7, true);
     copies(&mut w, 7, false);
     copies(&mut w, 0, true);
-    w.u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.list_refs, [7, 7]);
     let [(7, list)] = &s.lists[..] else { panic!("{} lists", s.lists.len()) };
@@ -564,7 +567,7 @@ fn flat_places_are_those_of_a_list() {
             }
         }
         w.u(0);
-        w.u(0).u(0).u(0);
+        w.u(0).u(0).u(0).u(0);
         scene::decode(&w.0).expect("decodes").draws[0].instances.clone()
     };
     for (scale, turned) in [(0, false), (0, true), (1, false), (1, true), (3, true)] {
@@ -585,7 +588,7 @@ fn many_equal_objects_are_one_draw_with_a_copy_for_each() {
             w.material(0, [if odd(k) { 0.5 } else { 1.0 }, 1.0, 1.0, 1.0]).u(0);
             w.u(1).f(k as f32).f(0.0).f(0.0);
         }
-        w.u(0).u(0).u(0);
+        w.u(0).u(0).u(0).u(0);
         scene::decode(&w.0).expect("decodes")
     };
     // One in four is of another colour: with 40 of the rest, they alone are gathered.

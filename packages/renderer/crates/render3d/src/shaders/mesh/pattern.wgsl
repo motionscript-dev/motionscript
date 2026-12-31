@@ -95,8 +95,13 @@ fn broken_up(at: Spot) -> Spot {
 
 // The moves of a side, for a picture whose rows may run down.
 fn moved(slot: u32, side: u32) -> vec4<f32> {
-    let down = select(1.0, -1.0, (draw.flags.z & (1u << slot)) != 0u);
+    let down = upright(slot);
     return spot.moves[side] * vec4<f32>(1.0, down, 1.0, down);
+}
+
+// Which way up its rows run.
+fn upright(slot: u32) -> f32 {
+    return select(1.0, -1.0, (draw.flags.z & (1u << slot)) != 0u);
 }
 
 // Where the picture in a slot has `uv`: its rows run down.
@@ -114,9 +119,7 @@ fn held(v: f32, how: u32, edge: f32) -> f32 {
 }
 
 // A pack whose channels go on differently past their edges, two bits an axis and four a channel.
-fn read_apart(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec4<f32> {
-    let dx = dpdx(uv);
-    let dy = dpdy(uv);
+fn read_apart(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, wraps: u32) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(t));
     let level = 0.5 * log2(max(max(dot(dx * size, dx * size), dot(dy * size, dy * size)), 1.0));
     let edge = min(0.5 * exp2(ceil(level)) / size, vec2<f32>(0.5));
@@ -129,9 +132,12 @@ fn read_apart(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec
     return out;
 }
 
-fn read_at(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec4<f32> {
+fn read_at(t: texture_2d<f32>, sm: sampler, slot: u32, uv: vec2<f32>, side: u32, wraps: u32) -> vec4<f32> {
     if (wraps != 0u) {
-        return read_apart(t, sm, uv, wraps);
+        return read_apart(t, sm, uv, laid_dx(uv, slot, side), laid_dy(uv, slot, side), wraps);
+    }
+    if (SUNK) {
+        return textureSampleGrad(t, sm, uv, laid_dx(uv, slot, side), laid_dy(uv, slot, side));
     }
     return textureSample(t, sm, uv);
 }
@@ -140,11 +146,11 @@ fn read_at(t: texture_2d<f32>, sm: sampler, uv: vec2<f32>, wraps: u32) -> vec4<f
 fn read_side(t: texture_2d<f32>, sm: sampler, slot: u32, at: vec2<f32>, side: u32, wraps: u32) -> vec4<f32> {
     let uv = flipped(slot, at);
     if (!BROKEN || draw.flags.w == 0u || wraps != 0u) {
-        return read_at(t, sm, uv, wraps);
+        return read_at(t, sm, slot, uv, side, wraps);
     }
     let moves = moved(slot, side);
-    let dx = dpdx(uv);
-    let dy = dpdy(uv);
+    let dx = laid_dx(uv, slot, side);
+    let dy = laid_dy(uv, slot, side);
     return mix(textureSampleGrad(t, sm, uv + moves.xy, dx, dy), textureSampleGrad(t, sm, uv + moves.zw, dx, dy), spot.mixed[side]);
 }
 
@@ -163,9 +169,9 @@ fn look(t: texture_2d<f32>, sm: sampler, slot: u32) -> vec4<f32> {
     return read_side(t, sm, slot, spot.uv, 0u, wraps);
 }
 
-// `n` tilted as a picture says at `uv`, whose rows run down: a tangent frame from the coordinates' own derivatives.
-fn tilted(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>, tilt: vec3<f32>) -> vec3<f32> {
-    return tilted_by(n, dpdx(p), -dpdy(p), dpdx(uv), -dpdy(uv), tilt);
+// `n` tilted as the normal map says at `uv`, whose rows run down: a tangent frame from the coordinates' own derivatives.
+fn tilted(n: vec3<f32>, p: vec3<f32>, uv: vec2<f32>, side: u32, tilt: vec3<f32>) -> vec3<f32> {
+    return tilted_by(n, world_dx(p), -world_dy(p), laid_dx(uv, S_NORMAL, side), -laid_dy(uv, S_NORMAL, side), tilt);
 }
 
 // The same where the position and the coordinates go by these from pixel to pixel, across and up.
@@ -190,13 +196,13 @@ fn mapped_normal(n: vec3<f32>, p: vec3<f32>) -> vec4<f32> {
         let x = read_side(normal_tex, normal_sampler, S_NORMAL, spot.x, 0u, 0u);
         let y = read_side(normal_tex, normal_sampler, S_NORMAL, spot.y, 1u, 0u);
         let z = read_side(normal_tex, normal_sampler, S_NORMAL, spot.z, 2u, 0u);
-        let out = tilted(n, p, ux, (x.xyz * 2.0 - 1.0) * strength) * spot.w.x + tilted(n, p, uy, (y.xyz * 2.0 - 1.0) * strength) * spot.w.y
-            + tilted(n, p, uz, (z.xyz * 2.0 - 1.0) * strength) * spot.w.z;
+        let out = tilted(n, p, ux, 0u, (x.xyz * 2.0 - 1.0) * strength) * spot.w.x + tilted(n, p, uy, 1u, (y.xyz * 2.0 - 1.0) * strength) * spot.w.y
+            + tilted(n, p, uz, 2u, (z.xyz * 2.0 - 1.0) * strength) * spot.w.z;
         return vec4<f32>(normalize(out), pow2(k * dot(vec3<f32>(x.a, y.a, z.a), spot.w)));
     }
     let uv = flipped(S_NORMAL, spot.uv);
     let t = read_side(normal_tex, normal_sampler, S_NORMAL, spot.uv, 0u, 0u);
-    return vec4<f32>(tilted(n, p, uv, (t.xyz * 2.0 - 1.0) * strength), pow2(k * t.a));
+    return vec4<f32>(tilted(n, p, uv, 0u, (t.xyz * 2.0 - 1.0) * strength), pow2(k * t.a));
 }
 
 // A surface of `roughness` whose normals also differ by `variance` within the pixel.
@@ -328,7 +334,7 @@ fn noise_at(c: vec4<f32>, p: vec3<f32>) -> vec4<f32> {
 
 // A height's slope across the screen (dhx, dhy) bent into n (Mikkelsen's surface gradient).
 fn bumped(n: vec3<f32>, p: vec3<f32>, dhx: f32, dhy: f32) -> vec3<f32> {
-    return bent(n, dpdx(p), dpdy(p), dhx, dhy);
+    return bent(n, world_dx(p), world_dy(p), dhx, dhy);
 }
 
 // The same where the position goes by sx and sy from pixel to pixel.

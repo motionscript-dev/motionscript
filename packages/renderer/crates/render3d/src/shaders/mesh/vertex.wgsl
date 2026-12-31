@@ -240,6 +240,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
 }
 
 // ─── Scattered copies ───────────────────────────────────────────────────────
+// @copies
 
 // The least share of tall things and of round ones that is left far off (`LEAST` in renderer/copies.rs).
 const LEAST_TALL: f32 = 0.0625;
@@ -437,20 +438,20 @@ fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, model: mat4x4<f32>)
             q = broken_up(q);
         }
         if (PROJECTED && has(F_PROJECTED)) {
-            h = height_at(q.x, q.moves[0], q.mixed.x) * q.w.x + height_at(q.y, q.moves[1], q.mixed.y) * q.w.y + height_at(q.z, q.moves[2], q.mixed.z) * q.w.z;
+            h = height_at(q.x, q.moves[0], q.mixed.x, 0.0) * q.w.x + height_at(q.y, q.moves[1], q.mixed.y, 0.0) * q.w.y + height_at(q.z, q.moves[2], q.mixed.z, 0.0) * q.w.z;
         } else {
-            h = height_at(q.uv, q.moves[0], q.mixed.x);
+            h = height_at(q.uv, q.moves[0], q.mixed.x, 0.0);
         }
     }
     return Displaced(p + n * (h * draw.disp.x + draw.disp.y) / unit, bent);
 }
 
-fn height_at(uv: vec2<f32>, moves: vec4<f32>, mixed: f32) -> f32 {
-    let h = textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv + moves.xy), 0.0).x;
+fn height_at(uv: vec2<f32>, moves: vec4<f32>, mixed: f32, level: f32) -> f32 {
+    let h = textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv + moves.xy), level).x;
     if (mixed == 0.0) {
         return h;
     }
-    return mix(h, textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv + moves.zw), 0.0).x, mixed);
+    return mix(h, textureSampleLevel(height_tex, height_sampler, flipped(S_HEIGHT, uv + moves.zw), level).x, mixed);
 }
 
 struct DressedShadowU {

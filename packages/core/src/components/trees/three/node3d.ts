@@ -340,12 +340,12 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
         // The editor's flag folds into `visible` (honoured by the picking walk) rather than adding a second "do not show"
         // flag; the scope still opens, as above.
         if (this.hidden) {
-            ctx.begin({ id: this.id, transform: { ...this.groupTransform(), visible: false }, time: this._recordedTime() });
+            ctx.begin({ id: this.id, name: this.key, transform: { ...this.groupTransform(), visible: false }, time: this._recordedTime() });
             ctx.end();
             return;
         }
         const motionBlur = motionBlurGiven() ? (this.motionBlur as MotionBlurResolved | undefined) : undefined;
-        ctx.begin({ id: this.id, transform: this.groupTransform(), time: this._recordedTime(), motionBlur });
+        ctx.begin({ id: this.id, name: this.key, transform: this.groupTransform(), time: this._recordedTime(), motionBlur });
         ctx.recorded(this.id, () => this.renderSelf(ctx), (error) => this._leftOut(error));
         for (const child of this._children) {
             if (child instanceof Node3D) child.render(ctx);

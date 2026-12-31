@@ -7,7 +7,7 @@ import { gridGeometry3D, type Grid3DOptions } from "@/components/builtins/three/
 import type { BufferGeometry3D } from "@/render3d/geometry";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { LENS_DEFAULTS, resolveCameraPlacement, type CameraData3D } from "@/render3d/camera";
-import { isShadows3D, resolveShadows3D, type Shadows3D } from "@/render3d/scene-settings";
+import { isShadows3D, resolveShadows3D, type Clock3D, type Shadows3D } from "@/render3d/scene-settings";
 import { lerpTone3D, toneOf, type ToneData3D } from "@/render3d/tone";
 import { withStage } from "@/render3d/stage";
 import { Scene3D } from "@/render3d/scene3d";
@@ -32,6 +32,8 @@ export { STAGE_FOG_DEFAULTS, STAGE_FOG_TYPES } from "@/components/modules/fog3d"
 export { stageRig } from "@/components/modules/lights3d";
 export { LIGHT_DEFAULTS as STAGE_LIGHT_DEFAULTS, LIGHT_TYPES as STAGE_LIGHT_TYPES } from "@/render3d/light";
 export { STAGE_POST_DEFAULTS, STAGE_POST_TYPES } from "@/components/modules/post3d";
+import { clockOf } from "@/components/modules/stage-kinds3d";
+
 export { STAGE_REMOVED as removed } from "@/components/modules/stage-kinds3d";
 import { optionalNumber, optionalVector3 } from "@/components/modules/three-entries";
 
@@ -96,6 +98,8 @@ export const state = {
     indirect: indirectEntry(),
     /** How light brighter than a screen is brought onto one: `Tone.neutral()` while unset, `null` for light as it is. */
     tone: Types.custom<ToneData3D | null | undefined>(undefined, { kind: "tone3d", resolve: toneOf, lerp: lerpTone3D }),
+    /** The steps its scene moves in, as stop motion is shot; every frame while `null`. */
+    clock: Types.custom<Clock3D | null>(null, { kind: "clock3d", resolve: clockOf, lerp: (from, to, t) => (t < 1 ? from : to) }),
     /** In stops: +1 is twice as bright. */
     exposure: Types.number(0, { min: -10, max: 10, step: 0.25 }),
     post: postEntry(),
@@ -215,7 +219,22 @@ const grids = new WeakMap<object, { readonly key: string; readonly geometry: Buf
  * `null` when there is nothing to show.
  */
 export function scene(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => void): Scene3D | null {
-    return withStage(ctx.size.height, () => build(ctx, s, extend));
+    const now = withStage(ctx.size.height, () => build(ctx, s, extend));
+    const held = s.clock && heldScene(ctx, s.clock.fps);
+    if (!held) return now;
+    if (!s.clock?.camera && now) {
+        const own = stageCameras.get(now) !== now.cameraDescriptor();
+        held._seenAs(own ? now : null);
+        // Its focus is on what is shown.
+        if (!own) stageCamera(held, s);
+    }
+    return internalsOf(ctx).showing(held);
+}
+
+/** The scene at the last of `fps` steps a second, where that is another than now's. */
+function heldScene(ctx: RenderContext2D, fps: number): Scene3D | null {
+    const { host } = internalsOf(ctx);
+    return host._simPast()?.held(host, fps) ?? null;
 }
 
 function build(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => void): Scene3D | null {
@@ -243,16 +262,22 @@ function build(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => 
         }));
     }
     if (!extend && scene.isEmpty() && !hasChildren) return null;
-    if (scene.cameraDescriptor() === null) {
-        const place = { orbit: cameraOrbit(s.orbit), elevation: s.elevation, distance: s.distance, ...(s.target ? { target: s.target } : {}) };
-        if (s.projection === "orthographic") scene.orthographic({ ...place, frustumHeight: s.frustumHeight });
-        else {
-            const camera = { ...place, type: "perspective" as const, sensor: s.sensor, ...(s.fov === undefined || s.fov === null ? { lens: s.lens } : { fov: s.fov }) };
-            scene.camera(s.fStop === undefined ? camera : { ...camera, fStop: s.fStop, focus: focusDistance3D(scene, camera, s.focus) });
-        }
-    }
+    if (scene.cameraDescriptor() === null) stageCamera(scene, s);
     extend?.(scene);
     return scene.isEmpty() ? null : scene;
+}
+
+const stageCameras = new WeakMap<Scene3D, CameraData3D | null>();
+
+/** The camera of a scene that has none of its own. */
+function stageCamera(scene: Scene3D, s: ViewState): void {
+    const place = { orbit: cameraOrbit(s.orbit), elevation: s.elevation, distance: s.distance, ...(s.target ? { target: s.target } : {}) };
+    if (s.projection === "orthographic") scene.orthographic({ ...place, frustumHeight: s.frustumHeight });
+    else {
+        const camera = { ...place, type: "perspective" as const, sensor: s.sensor, ...(s.fov === undefined || s.fov === null ? { lens: s.lens } : { fov: s.fov }) };
+        scene.camera(s.fStop === undefined ? camera : { ...camera, fStop: s.fStop, focus: focusDistance3D(scene, camera, s.focus) });
+    }
+    stageCameras.set(scene, scene.cameraDescriptor());
 }
 
 /** The box painted, with the scene as its top fill layer. */
@@ -263,7 +288,7 @@ export function draw(ctx: RenderContext2D, s: ViewState & Parameters<typeof Pain
         built.assertBalanced();
         built.under = topFill(s.fill);
         // A surface texture draws a detached 2D node: it renders in this node's scope.
-        const host = internals.host as unknown as { attachDetached(node: object): void };
+        const host = (built._host() ?? internals.host) as unknown as { attachDetached(node: object): void };
         forEachTexture3D(built, (texture) => {
             if (!isSurfaceTexture3D(texture)) return;
             const source = resolveSurfaceSource(texture.source);

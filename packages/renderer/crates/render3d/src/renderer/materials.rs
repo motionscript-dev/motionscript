@@ -11,6 +11,7 @@ pub(super) const G_FILM_MAP: u32 = 16;
 pub(super) const G_HEIGHT: u32 = 32;
 pub(super) const G_GLASS: u32 = 64;
 /// Per source (colour 0, roughness 1, normal 2, height 3), shifted by its index.
+pub(super) const G_SUNK: u32 = 128;
 pub(super) const G_NOISE: u32 = 256;
 pub(super) const G_CASTS_NONE: u32 = 4096;
 pub(super) const G_LETS_OUT: u32 = 65536;
@@ -114,12 +115,13 @@ impl Renderer3D {
             }
         }
         if mesh && m.relief.height != 0.0 {
+            let used = if m.relief.by_pixels { G_SUNK } else { G_HEIGHT };
             if let Some(o) = loaded(&m.maps.height) {
-                feat |= G_HEIGHT;
+                feat |= used;
                 bind(S_HEIGHT, o);
             }
             if feat & (G_NOISE << 3) != 0 {
-                feat |= G_HEIGHT;
+                feat |= used;
             }
         }
         match m.place.projection {

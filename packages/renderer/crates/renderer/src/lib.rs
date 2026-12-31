@@ -11,6 +11,8 @@ mod layout_parity_test;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod accum;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod average3d;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod bc7;
 #[cfg_attr(not(any(target_arch = "wasm32", feature = "native")), allow(dead_code))]
 mod checked;
@@ -42,7 +44,7 @@ pub mod user_shader3d;
 /// Built-in effects (`src/effects/*.wgsl`) and the header each is compiled with.
 pub mod effects {
     include!(concat!(env!("OUT_DIR"), "/effects_gen.rs"));
-    pub const HEADER: &str = include_str!("effects/_header.wgsl");
+    pub const HEADER: &str = ms_render3d::bare!(include_str!("effects/_header.wgsl"));
     /// Floats an effect pass takes (`EffectU.p`).
     pub const PARAMS: usize = 64;
 
@@ -60,13 +62,13 @@ pub mod effects {
 
 /// The brushes the renderer draws itself, as brush programs.
 pub mod brushes {
-    const LIB: &str = include_str!("brushes/_lib.wgsl");
+    const LIB: &str = ms_render3d::bare!(include_str!("brushes/_lib.wgsl"));
     const BODIES: &[(&str, &str)] = &[
-        ("stamp", include_str!("brushes/stamp.wgsl")),
-        ("bristle", include_str!("brushes/bristle.wgsl")),
-        ("wash", include_str!("brushes/wash.wgsl")),
-        ("stretch", include_str!("brushes/stretch.wgsl")),
-        ("pattern", include_str!("brushes/pattern.wgsl")),
+        ("stamp", ms_render3d::bare!(include_str!("brushes/stamp.wgsl"))),
+        ("bristle", ms_render3d::bare!(include_str!("brushes/bristle.wgsl"))),
+        ("wash", ms_render3d::bare!(include_str!("brushes/wash.wgsl"))),
+        ("stretch", ms_render3d::bare!(include_str!("brushes/stretch.wgsl"))),
+        ("pattern", ms_render3d::bare!(include_str!("brushes/pattern.wgsl"))),
     ];
 
     pub fn names() -> impl Iterator<Item = &'static str> {
@@ -375,6 +377,11 @@ mod api {
 
         pub fn set_options(&mut self, linear: bool, dither: bool) {
             self.core.set_options(linear, dither);
+        }
+
+        /// How many of the frame's pixels across are averaged into one of what is written: 3D pictures are averaged as light for it.
+        pub fn set_oversample(&mut self, n: u32) {
+            self.core.set_oversample(n);
         }
 
         /// Whether `render` keeps what stays the same from one frame to the next (`keep.rs`). Off by default; a

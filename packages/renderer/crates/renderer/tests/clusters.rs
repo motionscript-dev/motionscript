@@ -97,10 +97,10 @@ fn copies() -> Vec<Mat4> {
 
 fn scene(material: MaterialDesc, orbit: f32, kind: CameraKind) -> Scene {
     let from = Vec3::new(orbit.sin() * 4.0, 0.8, orbit.cos() * 4.0);
-    let light = Light { kind: LightKind::Directional, color: Vec3::splat(3.0), measured: 1.0, ground: Vec3::ZERO, position: Vec3::new(2.0, 4.0, 3.0), target: Vec3::ZERO, distance: 0.0, angle: 0.0, penumbra: 0.0, shadow: Casts::Asked, size: 1.0, half_width: Vec3::ZERO, half_height: Vec3::ZERO, script: None, shade: None, share: 1.0 };
+    let light = Light { kind: LightKind::Directional, color: Vec3::splat(3.0), measured: 1.0, ground: Vec3::ZERO, position: Vec3::new(2.0, 4.0, 3.0), target: Vec3::ZERO, distance: 0.0, angle: 0.0, penumbra: 0.0, shadow: Casts::Asked, size: 1.0, half_width: Vec3::ZERO, half_height: Vec3::ZERO, script: None, shade: None, share: 1.0, only: None };
     let draw = Draw {
         kind: DrawKind::Mesh, geometry: GeometryDesc::Ref(7), materials: vec![material], parts: Vec::new(), world: Mat4::IDENTITY, unit: Vec3::ONE, instances: copies(), instance_colors: Vec::new(), motion: 0, list: None, members: Vec::new(),
-        cast_shadow: Casts::Default, receive_shadow: true, render_order: 0.0, order: 0, made: (0, 0), particles: None, size: Vec3::ONE, indirect: None, deform: None, model: None, copies: None,
+        cast_shadow: Casts::Default, receive_shadow: true, render_order: 0.0, order: 0, made: (0, 0), particles: None, size: Vec3::ONE, indirect: None, deform: None, model: None, copies: None, unseen: false,
     };
     Scene {
         draws: vec![draw],
@@ -431,6 +431,109 @@ fn what_moves_is_smeared_by_its_clusters() {
             assert!(by > 0 && smeared < 34.0, "{name}: {by} by clusters, {smeared} dB smeared");
             assert!(near > if pixels < 1.0 { 38.0 } else { unsmeared }, "{name} at {pixels}: {near} dB, {unsmeared} dB still");
         }
+    }
+}
+
+/// What a grid of a script has of the scene, what a pass over the picture asks of it, whom a light is for, and heights each pixel looks for.
+#[test]
+fn what_scripts_ask_of_a_scene_is_told_by_its_clusters() {
+    use ms_render3d::programs::{KIND_POST, KIND_SCENE, KIND_SURFACE};
+    let Some(gpu) = gpu() else { return };
+    const GRID: &str = "\u{1}tex\u{1f}shapes\u{1f}2d\u{1f}1\u{2}fn post(in: PostIn) -> vec4f { return vec4f(sample_shapes(in.uv).rgb, 1.0); }";
+    let asks = |of: &str| format!("fn post(in: PostIn) -> vec4f {{ {of} }}");
+    let normal = asks("return vec4f(in.normal * 0.5 + 0.5, 1.0);");
+    let object = asks("let i = f32(in.object); return vec4f(fract(i * vec3f(0.381, 0.618, 0.273)), 1.0);");
+    let motion = asks("return vec4f(0.5 + in.motion * 8.0, 0.5, 1.0);");
+    let (programs, uses) = scripts(&gpu, &[(KIND_POST, GRID), (KIND_POST, &normal), (KIND_POST, &object), (KIND_POST, &motion), (KIND_SURFACE, SWELLING)]);
+    let sun = |m: MaterialDesc| on_a_floor(m, LightKind::Directional);
+    let post = |mut s: Scene, at: usize| {
+        s.settings.post = vec![PostDesc::Shader(uses[at].clone())];
+        s
+    };
+    let grid = |s: Scene, size: [u32; 3], material: Option<MaterialDesc>| {
+        let mut s = post(s, 0);
+        let PostDesc::Shader(shown) = &mut s.settings.post[0] else { unreachable!() };
+        shown.textures = vec![TextureUse::Gpu { at: ResourceRef { program: 1, resource: 0 }, sampler: 0 }];
+        let of = SceneUse { ops: Some(vec![0]), material };
+        let pass = PassDesc { kind: KIND_SCENE, program: 0, over: Over::Resource(0), repeat: 1, params: Vec::new(), inputs: Vec::new(), draw: None, scene: Some(Box::new(of)) };
+        s.programs = vec![GpuProgramDesc { slot: 1, resources: vec![ResourceDesc::Grid { size, three_d: false, format: 0 }], textures: Vec::new(), buffers: Vec::new(), init: Vec::new(), passes: vec![pass], time: 0.0, step: 0.0, checkpoint: 1, target: 0, seed: 0.0 }];
+        s
+    };
+    let swelling = MaterialDesc { surface: Some(SurfaceDesc { shader: uses[4].clone(), mirror: false, reach: 0.03, steps: 0, volume: false }), ..lit() };
+    let moving = |mut s: Scene| {
+        let blur = MotionBlur { amount: 0.0, x: 1.0, y: 1.0, phase: 0.0 };
+        s.motion = Some(MotionDesc { blur, camera: None, moves: vec![Movement { back: Mat4::from_translation(Vec3::new(0.3, 0.1, 0.0)), blur }], ghosts: None });
+        s.draws[0].motion = 1;
+        s
+    };
+    let lit_by = |op: u32| {
+        let mut s = sun(lit());
+        s.lights[0].only = Some(Arc::new(vec![op]));
+        s
+    };
+    let sunk = MaterialDesc { noise: Noises { of: [None, None, None, Some([4.0, 2.0, 1.0, 0.0])], ..Default::default() }, relief: Relief { height: 0.05, by_pixels: true, ..Default::default() }, ..lit() };
+    for (name, scene, least) in [
+        ("a grid", grid(sun(lit()), [0, 0, 1], None), 38.0),
+        ("half a grid", grid(sun(lit()), [W / 2, H / 2, 1], None), 38.0),
+        ("a grid in one material", grid(sun(swelling.clone()), [0, 0, 1], Some(MaterialDesc { color: Vec3::new(0.2, 0.9, 0.4), ..lit() })), 38.0),
+        ("a grid of a script's", grid(sun(swelling.clone()), [0, 0, 1], None), 38.0),
+        ("which way it faces", post(sun(lit()), 1), 34.0),
+        ("which way a script's faces", post(sun(swelling), 1), 34.0),
+        ("whose it is", post(sun(lit()), 2), 30.0),
+        ("how far it moved", post(moving(sun(lit())), 3), 34.0),
+        ("a light for it", lit_by(0), 38.0),
+        ("a light for others", lit_by(1), 38.0),
+        ("heights by pixels", sun(sunk), 34.0),
+    ] {
+        let of = |pixels| {
+            let mut r = gpu.renderer(pixels);
+            (gpu.picture(&mut r, scene.clone(), &programs), r.stats.clustered)
+        };
+        let ((whole, _), (cut, by), (coarse, _)) = (of(None), of(Some(0.25)), of(Some(8.0)));
+        let ((near, _), far) = (compared(&whole, &cut), compared(&whole, &coarse).0);
+        eprintln!("{name}: {near:.1} dB, {far:.1} dB at 8 pixels, {by} by clusters");
+        assert!(by > 0, "{name} is drawn whole");
+        assert!(near > least, "{name}: {near} dB");
+        assert!(far < near - 3.0, "{name}: {far} dB at 8 pixels");
+    }
+}
+
+/// A stage reads eight buffers, seven or six of which are a cluster's and one is every script's: what brings more is drawn whole.
+#[test]
+fn scripts_with_buffers_of_their_own_leave_room_for_clusters_or_go_without() {
+    use ms_render3d::programs::{KIND_KERNEL, KIND_LIGHT, KIND_LIGHTING, KIND_SURFACE};
+    let Some(gpu) = gpu() else { return };
+    let source = |names: &[&str], body: &str| format!("\u{1}{}\u{2}{body}", names.iter().map(|n| format!("buf\u{1f}{n}\u{1f}f32")).collect::<Vec<_>>().join("\u{1e}"));
+    let surface = source(&["a"], "fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color *= a[0]; return s; }");
+    let shade = source(&["a", "b"], "fn shade(in: SurfaceIn) -> vec4f { return vec4f((0.5 + 0.5 * in.normal) * a[0] * b[1], 1.0); }");
+    let light = source(&["a"], "fn light(in: LightIn) -> Light { var o = new_light(in); o.color *= a[0]; return o; }");
+    let lighting = source(&["a"], "fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f { return s.color * l.color * max(dot(s.normal, l.direction), 0.0) * a[0]; }");
+    let filled = "\u{1}state\u{1f}cells\u{1f}f32\u{2}@compute @workgroup_size(2) fn fill(@builtin(global_invocation_id) at: vec3u) { cells[at.x] = 0.9 - 0.1 * f32(at.x); }";
+    let (programs, mut uses) = scripts(&gpu, &[(KIND_SURFACE, &surface), (KIND_SURFACE, &shade), (KIND_LIGHT, &light), (KIND_LIGHTING, &lighting), (KIND_KERNEL, filled)]);
+    let at = Some(ResourceRef { program: 1, resource: 0 });
+    uses.iter_mut().zip([1, 2, 1, 1]).for_each(|(u, n)| u.buffers = vec![at; n]);
+    let made = |k: usize| MaterialDesc { surface: Some(SurfaceDesc { shader: uses[k].clone(), mirror: false, reach: 0.0, steps: 0, volume: false }), ..lit() };
+    let mut by_light = on_a_floor(made(1), LightKind::Directional);
+    by_light.lights[0].script = Some(uses[2].clone());
+    let mut plain = on_a_floor(lit(), LightKind::Directional);
+    plain.lights[0].script = Some(uses[2].clone());
+    for (name, mut scene, clustered) in [
+        ("a surface", on_a_floor(made(0), LightKind::Directional), false),
+        ("a colour of its own", on_a_floor(made(1), LightKind::Directional), true),
+        ("and a light", by_light, true),
+        ("a light", plain, false),
+        ("a lighting", on_a_floor(MaterialDesc { lighting: Some(uses[3].clone()), ..lit() }, LightKind::Directional), false),
+    ] {
+        let fill = PassDesc { kind: KIND_KERNEL, program: uses[4].program, over: Over::Groups([1; 3]), repeat: 1, params: vec![Vec::new()], inputs: vec![PassInput::Own(0)], draw: None, scene: None };
+        scene.programs = vec![GpuProgramDesc { slot: 1, resources: vec![ResourceDesc::Buffer { count: 2, init: Vec::new() }], textures: Vec::new(), buffers: Vec::new(), init: Vec::new(), passes: vec![fill], time: 0.0, step: 0.0, checkpoint: 1, target: 0, seed: 0.0 }];
+        let of = |pixels| {
+            let mut r = gpu.renderer(pixels);
+            (gpu.picture(&mut r, scene.clone(), &programs), r.stats.clustered)
+        };
+        let ((whole, _), (cut, by)) = (of(None), of(Some(0.25)));
+        assert!(whole.chunks(4).filter(|p| p[3] == 255).count() > 20_000, "{name} isn't there");
+        assert_eq!(by > 0, clustered, "{name}");
+        assert!(compared(&whole, &cut).0 > 38.0, "{name}");
     }
 }
 

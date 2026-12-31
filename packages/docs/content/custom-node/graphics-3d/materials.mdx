@@ -28,7 +28,7 @@ Sphere3D({ radius: 1, fill: '#3a0a18', roughness: 0.9, sheen: { color: '#ff9ab8'
 | Group | For | Values |
 |---|---|---|
 | [`maps`](#scanned-materials) | The pictures a surface is made of, and how they lie on it | `color`, `normal`, `orm`, `height`, …, `size` |
-| [`relief`](#relief) | How strongly those pictures shape it | `normal`, `occlusion`, `height`, `level` |
+| [`relief`](#relief) | How strongly those pictures shape it | `normal`, `occlusion`, `height`, `level`, `by` |
 | [`coat`](#coat) | Lacquer, car paint, varnish, a wet surface | `amount`, `roughness` |
 | [`sheen`](#sheen) | Velvet, felt, brushed cotton, dust | `amount`, `color`, `roughness` |
 | [`subsurface`](#subsurface) | Skin, wax, marble, milk, jade, leaves, paper | `amount`, `color`, `radius` |
@@ -166,8 +166,17 @@ From far off, where a normal picture's detail is finer than a pixel, the surface
 | `occlusion` | `1` | How strongly the `occlusion` picture darkens crevices |
 | `height` | `0` | How much higher the `height` picture's white stands than its black, in metres |
 | `level` | `0.5` | The brightness that stays where the mesh is |
+| `by` | `'vertices'` | What `height` moves: `'vertices'`, or `'pixels'` |
 
-`height` moves vertices, not pixels, so the geometry needs the subdivisions to show it (`segments` on a primitive). It runs after skinning and morphs, along the posed normal, and the mesh's shadow moves with it. A [noise](#procedural-noise) height also bends the shading by its own slope; a picture leaves that to a `normal` picture. A surface written in WGSL is not moved.
+`height` moves vertices, so the geometry needs the subdivisions to show it (`segments` on a primitive). It runs after skinning and morphs, along the posed normal, and the mesh's shadow moves with it. A [noise](#procedural-noise) height also bends the shading by its own slope; a picture leaves that to a `normal` picture. A surface written in WGSL is not moved.
+
+With `by: 'pixels'` the mesh stays as it is, and each pixel finds where its line of sight meets the relief. Two triangles are enough for a brick wall or a street of cobbles. The relief hides and shades itself, and shadows from other things bend over it.
+
+```ts
+Plane3D({ width: 4, height: 3, maps: { color, normal, height, size: 1.2 }, relief: { height: 0.02, by: 'pixels' } })
+```
+
+The outline of the mesh stays straight, and so does its shadow on other things. Use `'pixels'` for what is shallow and seen from in front: walls, floors, bark. Use `'vertices'` where the relief shows against the background, or is deep.
 
 ## Coat
 
@@ -367,7 +376,7 @@ The scene is drawn a second time, mirrored, for it, so a scene has one mirror pl
 
 ## Layers
 
-A lit material can carry a stack of `layers`: other materials that lie over it somewhere, as moss, rust or dust do. The list is topmost first, at most 8:
+A lit material can carry a stack of `layers`: other materials that lie over it somewhere, as moss, rust or dust do. The list is topmost first, at most 64:
 
 ```ts
 Sphere3D({ radius: 1, fill: '#b8322a', roughness: 0.2, material: { layers: [

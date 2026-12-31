@@ -4,6 +4,23 @@
 use super::*;
 use crate::lines::{Band, LineDesc};
 
+/// What a line's pixels are counted in.
+#[derive(Clone, Copy)]
+pub(super) struct Canvas {
+    /// The picture's, in pixels, whatever is drawn into.
+    pub(super) size: Vec2,
+    /// How many of them a pixel of what is drawn into takes, or one: no line is thinner.
+    pub(super) grain: f32,
+}
+
+impl Canvas {
+    /// Of a picture of `of` pixels drawn into `into` of them.
+    pub(super) fn new(of: (u32, u32), into: (u32, u32)) -> Canvas {
+        let size = Vec2::new(of.0 as f32, of.1 as f32);
+        Canvas { size, grain: (size / Vec2::new(into.0 as f32, into.1 as f32)).max_element().max(1.0) }
+    }
+}
+
 /// What a band is made from, beside its geometry.
 pub(super) struct BandSource {
     points: wgpu::Buffer,
@@ -79,8 +96,8 @@ pub(super) fn whole(world: Mat4) -> Option<Mat4> {
 }
 
 impl Renderer3D {
-    /// `geom` as the band `line` is over a `size` picture seen by `eye`, for draw `order`.
-    pub(super) fn band(&mut self, enc: &mut Recorder, geom: u64, line: &LineDesc, world: Mat4, eye: &Eye, size: Vec2, order: u32) -> Option<wgpu::Buffer> {
+    /// `geom` as the band `line` is on `canvas` seen by `eye`, for draw `order`.
+    pub(super) fn band(&mut self, enc: &mut Recorder, geom: u64, line: &LineDesc, world: Mat4, eye: &Eye, canvas: Canvas, order: u32) -> Option<wgpu::Buffer> {
         let source = self.geoms[&geom].band.as_ref()?;
         let out = made_for(&mut self.bands, &self.device, order, source.count as u64 * 32, self.frame_no);
         let to_view = eye.view * world;
@@ -88,8 +105,8 @@ impl Renderer3D {
         let u = LinesU {
             to_view: to_view.to_cols_array_2d(),
             from_view: to_view.inverse().to_cols_array_2d(),
-            pixel: (2.0 / (size * Vec2::new(eye.proj.x_axis.x, eye.proj.y_axis.y))).to_array(),
-            half: line.width.max(1.0) * 0.5,
+            pixel: (2.0 / (canvas.size * Vec2::new(eye.proj.x_axis.x, eye.proj.y_axis.y))).to_array(),
+            half: line.width.max(canvas.grain) * 0.5,
             miter_limit: line.miter_limit,
             ortho: eye.ortho as u32 as f32,
             // A little past it, where rounding can't cut it off.
@@ -120,11 +137,11 @@ impl Renderer3D {
     }
 
     /// The vertices of `geom`, a tube around `line`, a pixel wide wherever they would be less; `None` where they nowhere are.
-    pub(super) fn no_thinner(&mut self, enc: &mut Recorder, geom: u64, line: &LineDesc, world: Mat4, eye: &Eye, size: Vec2, order: u32) -> Option<wgpu::Buffer> {
+    pub(super) fn no_thinner(&mut self, enc: &mut Recorder, geom: u64, line: &LineDesc, world: Mat4, eye: &Eye, canvas: Canvas, order: u32) -> Option<wgpu::Buffer> {
         let g = &self.geoms[&geom];
         let (middles, (lo, hi)) = (g.middles.as_ref()?, g.bounds?);
         let to_view = eye.view * world;
-        let pixel = (1.0 / (size * Vec2::new(eye.proj.x_axis.x, eye.proj.y_axis.y)).abs()).max_element();
+        let pixel = (canvas.grain / (canvas.size * Vec2::new(eye.proj.x_axis.x, eye.proj.y_axis.y)).abs()).max_element();
         let thin = to_view.to_cols_array_2d()[..3].iter().map(|c| Vec4::from(*c).length()).fold(f32::INFINITY, f32::min) * line.width * 0.5;
         let far = if eye.ortho { 1.0 } else { shadows::corners(lo, hi).map(|c| -to_view.transform_point3(c).z).into_iter().fold(0.0, f32::max) };
         let bytes = g.vbuf.size();
@@ -182,11 +199,11 @@ fn made_for(bands: &mut HashMap<u32, (wgpu::Buffer, u64)>, device: &wgpu::Device
 
 impl Shared3D {
     pub(super) fn bars(&self) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
-        self.bars.get_or_init(|| self.line_pass("r3d-bars", include_str!("../shaders/bars.wgsl"), 2))
+        self.bars.get_or_init(|| self.line_pass("r3d-bars", bare!(include_str!("../shaders/bars.wgsl")), 2))
     }
 
     pub(super) fn bands(&self) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
-        self.bands.get_or_init(|| self.line_pass("r3d-bands", include_str!("../shaders/lines.wgsl"), 3))
+        self.bands.get_or_init(|| self.line_pass("r3d-bands", bare!(include_str!("../shaders/lines.wgsl")), 3))
     }
 
     /// A compute pass that reads a uniform block and `read` buffers, and writes one.

@@ -5,7 +5,7 @@ import type { Removed } from "@/document/prop-evolution";
 import { CAMERA_FITS } from "@/render3d/camera";
 import { COLOR, fitting3D, FLAG, misfit3D, namedFit, numberFit, POINT, shown3D, TEXT, type Fit3D, type Fits3D } from "@/render3d/fits3d";
 import { lightingIssue3D } from "@/render3d/lighting";
-import { isShadows3D } from "@/render3d/scene-settings";
+import { isShadows3D, type Clock3D } from "@/render3d/scene-settings";
 import { toneIssue3D } from "@/render3d/tone";
 import { STUDIO_LAYOUT_NAMES, type StudioPanel3D } from "@/render3d/studio";
 
@@ -63,6 +63,11 @@ export const STAGE_FIELD_FITS: Fits3D = {
 /** What each field of a stage's indirect light has to be. */
 export const INDIRECT_FITS: Fits3D = { strength: AMOUNT, reach: AMOUNT, bounce: AMOUNT, ownReach: AMOUNT };
 
+const CLOCK_FITS: Fits3D = { fps: numberFit({ above: 0 }), camera: FLAG };
+
+/** A stage's `clock` as it is written, `null` where that is none. */
+export const clockOf = (value: Clock3D | null | undefined): Clock3D | null => (value && misfit3D(ENTRY_FITS.clock, value) === undefined ? value : null);
+
 /** What each field of a studio's panel has to be. */
 export const PANEL_FITS: Fits3D = {
     position: POINT,
@@ -96,6 +101,10 @@ const ENTRY_FITS: Fits3D = {
     indirect: {
         takes: (v) => typeof v === "boolean" || (typeof v === "object" && v !== null && Object.entries(v).every(([key, own]) => Object.hasOwn(INDIRECT_FITS, key) && misfit3D(INDIRECT_FITS[key], own) === undefined)),
         says: "true, false or `{ strength, reach, bounce }`: a strength and a bounce of 0 or more, 1 as it would be, and a reach of 0 or more, in metres",
+    },
+    clock: {
+        takes: (v) => typeof v === "object" && v !== null && CLOCK_FITS.fps.takes((v as { fps?: unknown }).fps) && Object.entries(v).every(([key, own]) => Object.hasOwn(CLOCK_FITS, key) && misfit3D(CLOCK_FITS[key], own) === undefined),
+        says: "`{ fps, camera }`: the steps a second, above 0, and whether the camera is on them too",
     },
     exposure: numberFit({ least: -10, most: 10 }, "stops, 1 twice as bright"),
     lights: { takes: Array.isArray, says: 'a list, `[{ type: "sun" }]`' },

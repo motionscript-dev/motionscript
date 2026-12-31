@@ -177,6 +177,13 @@ impl Renderer3D {
         self.draw_mips(encoder, layer);
     }
 
+    /// The scene in linear light and one pass, into `target`, on nothing.
+    pub(super) fn draw_apart(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, target: &wgpu::TextureView) {
+        self.cut_view(encoder, f, View::Picture);
+        let begin = Begin { label: "r3d-aside", onto: false, deep: false, resolve: Some(target), store: wgpu::StoreOp::Discard, store_depth: wgpu::StoreOp::Discard };
+        self.scene_pass(encoder, f, begin, group, &f.draws.items().collect::<Vec<_>>(), How { into: Into::Scene, flip: false }, |_| false);
+    }
+
     /// The opaque scene's distances, for what reads them while it is lit.
     pub(super) fn draw_prepass(&self, encoder: &mut Recorder, f: &Frame) {
         self.cut_view(encoder, f, View::Picture);
@@ -290,13 +297,13 @@ impl Renderer3D {
         passes.into_iter().filter(|p| p.2).map(|(into, reflections, _)| (how(into), reflections)).collect()
     }
 
-    /// Asks the host for all that draws `it` by clusters in `passes`, and for how it `moves`, where it isn't compiled.
-    pub(super) fn want_clustered(&self, f: &Frame, it: &Item, passes: &[(How, bool)], moves: bool) {
-        let smeared = moves.then(|| match it.user.filter(|_| it.own).and_then(|u| f.users[u].as_ref()) {
-            Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Told(Told::Motion, Told::Motion.key(it.pipe.clustered(true), false))),
-            None => compiled::Program::Told(Told::Motion, Told::Motion.key(it.pipe.clustered(true), true)),
+    /// Asks the host for all that draws `it` by clusters in `passes`, and for what is `told` of it, where it isn't compiled.
+    pub(super) fn want_clustered(&self, f: &Frame, it: &Item, passes: &[(How, bool)], told: impl Iterator<Item = Told>) {
+        let told = told.map(|asked| match it.user.filter(|_| it.own).and_then(|u| f.users[u].as_ref()) {
+            Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Told(asked, asked.key(it.pipe.clustered(true), false))),
+            None => compiled::Program::Told(asked, asked.key(it.pipe.clustered(true), true)),
         });
-        self.want_all(smeared.into_iter().chain(passes.iter().map(|(how, reflections)| {
+        self.want_all(told.chain(passes.iter().map(|(how, reflections)| {
             let key = f.key(it, *how, *reflections).clustered(true);
             match it.shader(how.into).and_then(|u| f.users[u].as_ref()) {
                 Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Draw(key)),

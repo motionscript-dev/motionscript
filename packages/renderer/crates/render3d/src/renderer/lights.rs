@@ -14,8 +14,11 @@ pub(super) struct Lighting {
     /// A soft box casts, and its light point stays where it is: its shadow is smoothed in a picture of its own.
     pub(super) panels: bool,
     pub(super) ambient: Vec3,
-    /// The light a shader means by the main one: the strongest sun, else the strongest lamp, spot or soft box.
+    /// The light a shader means by the main one: the strongest sun, else the strongest lamp, spot or soft box. One for some objects
+    /// only comes after those for all.
     pub(super) main: Option<usize>,
+    /// For what each light is, where that isn't everything.
+    pub(super) only: Vec<(u32, Arc<Vec<u32>>)>,
     /// What a light asked for and didn't get.
     pub(super) issues: Vec<String>,
 }
@@ -74,6 +77,7 @@ pub(super) fn studio(scene: &Scene) -> Vec<Light> {
                 script: None,
                 shade: None,
                 share: 1.0,
+                only: None,
             });
         }
         out[first..].sort_by(|a, b| (strength(b) * b.position.y).total_cmp(&(strength(a) * a.position.y)));
@@ -121,6 +125,11 @@ impl Written {
 }
 
 impl Lighting {
+    /// A bit for each light that doesn't light what the op at `op` draws, where `for_others` in `mesh/frame.wgsl` looks for them.
+    pub(super) fn for_others(&self, op: u32) -> u32 {
+        self.only.iter().filter(|(_, only)| only.binary_search(&op).is_err()).fold(0, |all, (i, _)| all | 1 << (8 + i))
+    }
+
     pub(super) fn new(scene: &Scene, written: &Written, studio: &[Light], sample: &crate::sample::Sample3D, stage: &Stage) -> Lighting {
         let mut lights = [LightU::default(); MAX_LIGHTS];
         let ambient = scene.lights.iter().filter(|l| l.kind == LightKind::Ambient).map(|l| l.color).sum();
@@ -138,7 +147,8 @@ impl Lighting {
             of
         };
         let all = |kinds: &[LightKind]| (0..lit.len()).filter(|i| kinds.contains(&lit[*i].kind)).collect::<Vec<_>>();
-        let main = strongest(all(&[LightKind::Directional])).first().or(strongest(all(&[LightKind::Point, LightKind::Spot, LightKind::Area])).first()).copied();
+        let first = |kinds: &[LightKind], whole: bool| strongest(all(kinds)).into_iter().find(|i| lit[*i].only.is_none() == whole);
+        let main = [true, false].into_iter().find_map(|whole| first(&[LightKind::Directional], whole).or_else(|| first(&[LightKind::Point, LightKind::Spot, LightKind::Area], whole)));
 
         // Who asked for a shadow comes before who has one by default, and the stronger before the weaker.
         let mut casting = strongest(casting(scene, studio).iter().map(|(i, _)| *i).collect());
@@ -149,6 +159,7 @@ impl Lighting {
         let mut slots = [None; MAX_LIGHTS];
         let mut taken = 0;
         let mut without = 0;
+        let mut bare = Vec::new();
         for i in casting {
             let l = lit[i];
             if taken == MAX_SHADOWS && l.shadow != Casts::Asked {
@@ -183,6 +194,7 @@ impl Lighting {
             };
             // One with nothing to show takes no place from another.
             if maps.is_empty() {
+                bare.push(i);
                 continue;
             }
             if taken == MAX_SHADOWS {
@@ -231,7 +243,9 @@ impl Lighting {
                 }
                 LightKind::Ambient => {}
             }
-            u.info[1] = slots[i].map_or(-1.0, |s| s as f32);
+            // Without a map it may still have a slot, for relief by pixels: `slot_of` in `mesh/light.wgsl`.
+            let own = || bare.iter().position(|b| *b == i).map(|k| taken + k).filter(|s| *s < MAX_SHADOWS);
+            u.info[1] = slots[i].map_or_else(|| own().map_or(-1.0, |s| -2.0 - s as f32), |s| s as f32);
             if let Some([(light, at), (shade, shade_at)]) = written.of.get(i).filter(|_| i < count) {
                 (u.info[2], u.color[3], u.info[3], u.ground[3]) = (*light as f32, *at as f32, *shade as f32, *shade_at as f32);
                 if !matches!(l.kind, LightKind::Area | LightKind::Hemisphere) {
@@ -240,9 +254,11 @@ impl Lighting {
                     u.direction = v4(to_light, l.share);
                 }
             }
+            u.position[3] = l.only.is_some() as u32 as f32;
             lights[i] = u;
         }
+        let only = lit.iter().enumerate().filter_map(|(i, l)| Some((i as u32, l.only.clone()?))).collect();
         let panels = !sample.active && lit.iter().zip(&slots).any(|(l, slot)| l.kind == LightKind::Area && slot.is_some());
-        Lighting { lights, count, studio: lit.len() - count, shadows, layers, panels, ambient, main, issues }
+        Lighting { lights, count, studio: lit.len() - count, shadows, layers, panels, ambient, main, only, issues }
     }
 }

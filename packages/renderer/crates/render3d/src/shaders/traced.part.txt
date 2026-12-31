@@ -19,7 +19,7 @@ fn trace(in: VsOut, front: bool) {
         discard;
     }
     shares = vec3<f32>(f32(frame.reflections.x == 0.0), 1.0, 0.0);
-    if (STACKED && draw.feat.w > 0u) {
+    if (STACKED && layer_count() > 0u) {
         var n = geometry_normal(in, front);
         g_geometry_n = n;
         if (MAPPED && has(F_NORMAL_MAP)) {
@@ -34,6 +34,12 @@ fn trace(in: VsOut, front: bool) {
 fn fs_picked(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec2<u32> {
     trace(in, front);
     return vec2<u32>(draw.flags.z >> 8u, u32(shares.z));
+}
+
+@fragment
+fn fs_seen(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    trace(in, front);
+    return seen(geometry_normal(in, front), in.object, u32(shares.z));
 }
 
 @fragment

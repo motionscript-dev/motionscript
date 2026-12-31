@@ -95,6 +95,13 @@ export class AssetIndex {
         return this._refresh(new Set(this._byKey.keys()));
     }
 
+    /** How many frames a scene on a clock of its own may go on showing what the clip has let go of. */
+    setHeldFrames(frames: number): AssetDelta {
+        if (frames === this._heldFrames) return { keys: new Set() };
+        this._heldFrames = frames;
+        return this._refresh(new Set(this._byKey.keys()));
+    }
+
     owners(key: string): ReadonlySet<string> {
         return this._byKey.get(key) ?? NO_OWNERS;
     }
@@ -139,6 +146,7 @@ export class AssetIndex {
     }
 
     private _frameCount: number;
+    private _heldFrames = 0;
     private readonly _owners = new Map<string, OwnerSegments>();
     private readonly _byKey = new Map<string, Set<string>>();
     private readonly _entries = new Map<string, KeyEntry>();
@@ -201,7 +209,7 @@ export class AssetIndex {
             if (!list) return;
             for (const segment of list) {
                 const from = Math.max(0, segment.startFrame);
-                const to = Math.min(last, segment.endFrame);
+                const to = Math.min(last, segment.endFrame + this._heldFrames);
                 if (to < from) continue;
                 // The earliest segment speaks for the key.
                 if (from < start) {

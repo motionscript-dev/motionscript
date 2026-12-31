@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt;
 #[path = "gpu_native.rs"]
 mod native;
 
+use crate::average3d::{Averager, Grid};
 use crate::checked;
 use crate::effect_programs::{EffectProgram, EffectPrograms};
 use crate::frame::{hardware_blend, DevEffect, DevFilter, Frame, Op};
@@ -27,7 +28,7 @@ const CLIP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// room for 64 parameters).
 const SLOT: u64 = 512;
 /// Images and video frames: 8-bit, premultiplied, sRGB-encoded values.
-const IMAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const IMAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// How a 3D map of `kind` is sampled, and its levels drawn.
 fn map_format(kind: TextureKind) -> wgpu::TextureFormat {
@@ -705,11 +706,11 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
 
     let prim_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("prim"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/prim.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(ms_render3d::bare!(include_str!("shaders/prim.wgsl")).into()),
     });
     let comp_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("composite"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/composite.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(ms_render3d::bare!(include_str!("shaders/composite.wgsl")).into()),
     });
     // group(1) of the shape pipeline: the image an image paint samples.
     let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -952,6 +953,9 @@ pub struct Gpu {
     scenes3d: std::collections::HashMap<u32, ms_render3d::Renderer3D>,
     /// Scenes changed since they were last drawn.
     dirty3d: Vec<u32>,
+    /// How 3D scenes lie on the blocks of pixels an export averages, for those that do.
+    grids3d: std::collections::HashMap<u32, Grid>,
+    averager: Averager,
     /// Per scene, the textures it takes from images (and surfaces).
     bindings3d: std::collections::HashMap<u32, Vec<Binding3d>>,
     /// 3D maps by (image, sRGB).
@@ -1179,6 +1183,8 @@ impl Gpu {
             pixels: Default::default(),
             scenes3d: Default::default(),
             dirty3d: Vec::new(),
+            grids3d: Default::default(),
+            averager: Averager::default(),
             bindings3d: Default::default(),
             maps3d: Default::default(),
             bc7: None,
@@ -1954,6 +1960,28 @@ impl Gpu {
         !self.dirty3d.is_empty()
     }
 
+    /// Where each 3D scene lies in `frame`, `n` by `n` pixels of which are averaged into one. One that lies otherwise than it was
+    /// drawn for is drawn again.
+    pub fn place_scenes3d(&mut self, n: u32, paints: &[GpuPaint], frame: &Frame) {
+        if n < 2 && self.grids3d.is_empty() {
+            return;
+        }
+        for &id in self.scenes3d.keys() {
+            let size = self.images.get(id as usize).and_then(|i| i.as_ref()).map(|i| [i.w, i.h]);
+            let grid = size.filter(|_| n > 1).and_then(|size| Grid::of(n, id, size, paints, frame));
+            let was = match grid {
+                Some(grid) => self.grids3d.insert(id, grid),
+                None => self.grids3d.remove(&id),
+            };
+            if was != grid && !self.dirty3d.contains(&id) {
+                self.dirty3d.push(id);
+            }
+        }
+        if n < 2 {
+            self.averager.free();
+        }
+    }
+
     /// Draws the 3D scenes that changed into their images. `hosted`: one that lacks a pipeline is left for when the host has compiled it
     /// (`Shared3D::ask`), and the answer is false; else the pipeline is made here.
     pub fn draw_scenes3d(&mut self, hosted: bool) -> bool {
@@ -1976,6 +2004,13 @@ impl Gpu {
             let ghosts = renderer.scene().motion.as_ref().and_then(|m| m.ghosts);
             let apart = ghosts.and_then(|g| self.images.get(g as usize)?.as_ref()).map(|g| g.tex.create_view(&Default::default()));
             renderer.render_apart(&mut enc, &view, apart.as_ref(), img.w, img.h, &self.programs3d);
+            if let Some(&grid) = self.grids3d.get(&id) {
+                let under = renderer.scene().settings.under.map_or([0.0; 4], |c| c.to_array());
+                self.averager.record(&self.device, &mut enc, &view, [img.w, img.h], grid, under);
+                if let Some(ghosts) = &apart {
+                    self.averager.record(&self.device, &mut enc, ghosts, [img.w, img.h], grid, [0.0; 4]);
+                }
+            }
             let shapes = renderer.shape_errors.drain(..).map(|(def, e)| format!("geometry {id} {def}: {e}"));
             for issue in renderer.issues.drain(..).chain(shapes) {
                 if !self.issues3d.contains(&issue) {
@@ -1994,6 +2029,7 @@ impl Gpu {
         }
         shared.note_in(&mut self.drawn3d);
         self.queue.submit([enc.finish()]);
+        self.averager.submitted();
         for id in drawn {
             if let Some(renderer) = self.scenes3d.get_mut(&id) {
                 renderer.submitted();
@@ -2155,6 +2191,7 @@ impl Gpu {
     /// it would go on drawing the scene into whatever the id holds now.
     pub fn drop_scene3d(&mut self, id: u32) {
         self.scenes3d.remove(&id);
+        self.grids3d.remove(&id);
         self.dirty3d.retain(|&d| d != id);
         if self.bindings3d.remove(&id).is_some() {
             self.sweep_maps3d();

@@ -6,9 +6,8 @@ use super::*;
 /// Cover ids, above any the host hands out and below the packs'. Each has the next one too: its texels as they are.
 const COVER_IDS: u32 = 0xD000_0000;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// The finest a stack's pictures are kept, with a few of them and with many.
-const FINEST: [u32; 2] = [2048, 1024];
-const FEW: usize = 4;
+/// The finest a stack's pictures are kept, with up to so many of them.
+const FINEST: [(usize, u32); 3] = [(4, 2048), (16, 1024), (usize::MAX, 512)];
 /// Frames that pictures nobody has drawn with are kept for.
 const KEPT: u64 = 120;
 
@@ -152,7 +151,7 @@ impl Renderer3D {
             }
             return;
         }
-        let most = FINEST[(key.len() > FEW) as usize];
+        let most = FINEST.iter().find(|(few, _)| key.len() <= *few).map_or(512, |f| f.1);
         let size = |of: fn(&wgpu::Texture) -> u32| {
             key.iter().flat_map(|s| s.sources.iter().flatten()).map(|s| of(self.textures[&s.texture].texture())).max().unwrap_or(1).clamp(1, most)
         };
@@ -306,7 +305,7 @@ impl Shared3D {
                 .collect();
             let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-cover"), entries: &entries });
             let module = |source: &'static str| self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-cover"), source: wgpu::ShaderSource::Wgsl(source.into()) });
-            let (cover, mip) = (module(include_str!("../shaders/covers.wgsl")), module(include_str!("../shaders/mip.wgsl")));
+            let (cover, mip) = (module(bare!(include_str!("../shaders/covers.wgsl"))), module(bare!(include_str!("../shaders/mip.wgsl"))));
             let pipeline = |module: &wgpu::ShaderModule, layout: &wgpu::BindGroupLayout, vs: &str, entry: &str, format: wgpu::TextureFormat| {
                 let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-cover"), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
                 self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

@@ -1,6 +1,7 @@
 import {
     assertResourceCount, assertSource, shaderResources3D, shaderUniforms3D, type ShaderOptions3D, type ShaderUniforms3D,
 } from "./shader";
+import type { Material3D } from "./material";
 import type { Texture3D, TextureOptions3D } from "./texture";
 import type { Blend3D } from "./transform";
 
@@ -28,7 +29,8 @@ export type GpuGridFormat3D = "rgba16float" | "r32float" | "rgba32float" | "rgba
 
 /** A 2D or 3D grid of texels a program writes and a shader samples. */
 export interface GpuGridSpec3D {
-    readonly size: readonly [number, number] | readonly [number, number, number];
+    /** `"frame"`: as large as the picture. */
+    readonly size: readonly [number, number] | readonly [number, number, number] | "frame";
     readonly format: GpuGridFormat3D;
 }
 
@@ -78,7 +80,20 @@ export interface GpuDrawPass3D {
     readonly uniforms?: ShaderUniforms3D;
 }
 
-export type GpuPass3D = GpuKernelPass3D | GpuTexelPass3D | GpuElementPass3D | GpuDrawPass3D;
+/** The scene's own objects, drawn into a grid of the program. */
+export interface GpuScenePass3D {
+    readonly kind: "scene";
+    readonly into: string;
+    readonly only?: readonly string[];
+    readonly material?: Material3D;
+}
+
+export type GpuPass3D = GpuKernelPass3D | GpuTexelPass3D | GpuElementPass3D | GpuDrawPass3D | GpuScenePass3D;
+
+/** Whether a pass runs a shader of its author's. */
+export function isWrittenPass3D(pass: GpuPass3D): pass is Exclude<GpuPass3D, GpuScenePass3D> {
+    return pass.kind !== "scene";
+}
 
 /** What a program reads and does not own. */
 export interface GpuInputs3D {
@@ -139,10 +154,11 @@ function buffer(o: { type: string; count: number; init?: ArrayLike<number> }): G
 }
 
 function grid(
-    size: readonly [number, number] | readonly [number, number, number],
+    size: GpuGridSpec3D["size"],
     o?: { format?: GpuGridFormat3D },
 ): GpuGridSpec3D {
-    if (size.length !== 2 && size.length !== 3) throw new TypeError("Gpu.grid takes [width, height] or [width, height, depth].");
+    if (size === "frame") return { size, format: o?.format ?? "rgba16float" };
+    if (!Array.isArray(size) || size.length !== 2 && size.length !== 3) throw new TypeError('Gpu.grid takes [width, height], [width, height, depth] or "frame", as large as the picture.');
     for (const length of size) assertCount("Gpu.grid", "each size", length);
     return { size, format: o?.format ?? "rgba16float" };
 }
@@ -178,6 +194,31 @@ function draw(
     };
 }
 
+/**
+ * Draws objects of the scene into a grid, from its camera: a pixel of the picture and the grid's texel at the same `uv` show the
+ * same place. In linear light, premultiplied, before fog, tone curve and post, and nothing where nothing is.
+ *
+ *   const ink = Gpu.program({
+ *       textures: { shapes: Gpu.grid("frame") },
+ *       passes: [Gpu.scene({ into: "shapes", only: ["hero"], material: Mat.lit({ fill: "white", lighting: Lighting.unlit() }) })],
+ *   });
+ *   <scene3d post={[Post.shader(LINES, { textures: { shapes: ink.textures.shapes } })]} />
+ */
+function scene(o: {
+    /** The grid, a 2D one of `"rgba16float"`. */
+    into: string;
+    /** The nodes it draws, by `key` or `id`, each with all that is in it. All there are, unset. */
+    only?: readonly string[];
+    /** What their meshes and lines are made of there. What they are made of, unset. */
+    material?: Material3D;
+}): GpuScenePass3D {
+    if (typeof o?.into !== "string") throw new TypeError("Gpu.scene needs `into`, the grid it draws into.");
+    if (o.only !== undefined && !(Array.isArray(o.only) && o.only.every((name) => typeof name === "string"))) {
+        throw new TypeError("Gpu.scene: `only` is a list of nodes, by the `key` or `id` of each.");
+    }
+    return { kind: "scene", into: o.into, ...(o.only && { only: o.only }), ...(o.material && { material: o.material }) };
+}
+
 /** @internal */
 export function gpuProgram3D<B extends string, T extends string>(
     where: string,
@@ -199,7 +240,13 @@ export function gpuProgram3D<B extends string, T extends string>(
     const init = o.init && [...o.init];
     for (const pass of [...passes, ...(init ?? [])]) assertPass(where, pass, new Set(names), bufferSpecs, textureSpecs);
 
-    const sources = [o.types ?? "", ...passes.map((pass) => pass.source), ...(init ?? []).map((pass) => pass.source)];
+    if (gpu === "sim") {
+        if ([...passes, ...(init ?? [])].some((pass) => pass.kind === "scene")) throw new TypeError(`${where} can't draw the scene: its steps are of other moments than the picture. Draw it in a Gpu.program and read that.`);
+        const frame = Object.keys(textureSpecs).find((name) => textureSpecs[name].size === "frame");
+        if (frame !== undefined) throw new TypeError(`${where}: "${frame}" is as large as the picture, and what a simulation comes to can't hang on that. Give it a size.`);
+    }
+
+    const sources = [o.types ?? "", ...[...passes, ...(init ?? [])].filter(isWrittenPass3D).map((pass) => pass.source)];
     const buffers: Record<string, GpuBufferRef3D> = {};
     const textures: Record<string, GpuTextureRef3D> = {};
     const program: GpuProgram3D = {
@@ -224,8 +271,14 @@ export function gpuProgram3D<B extends string, T extends string>(
 
 function assertPass(
     where: string, pass: GpuPass3D, names: ReadonlySet<string>,
-    buffers: Readonly<Record<string, unknown>>, textures: Readonly<Record<string, unknown>>,
+    buffers: Readonly<Record<string, unknown>>, textures: Readonly<Record<string, GpuGridSpec3D>>,
 ): void {
+    if (pass.kind === "scene") {
+        const grid = Object.hasOwn(textures, pass.into) ? textures[pass.into] : null;
+        if (!grid) throw new TypeError(`${where}: Gpu.scene draws into "${pass.into}", which is none of its textures.`);
+        if (grid.format !== "rgba16float" || grid.size.length === 3) throw new TypeError(`${where}: Gpu.scene draws into a grid of two sides and the format "rgba16float", which "${pass.into}" isn't.`);
+        return;
+    }
     if (pass.kind === "draw") {
         for (const target of pass.targets) {
             if (!(target in textures)) throw new TypeError(`${where}: a draw's target "${target}" is none of its textures.`);
@@ -270,6 +323,7 @@ export const Gpu = {
     grid,
     kernel,
     draw,
+    scene,
     program<B extends string = never, T extends string = never>(o: GpuProgramOptions3D<B, T>): GpuProgram3D<B, T> {
         return gpuProgram3D("Gpu.program", "program", o);
     },
@@ -339,7 +393,8 @@ function keyOf(program: GpuProgram3D, open: Set<GpuProgram3D>): string {
     open.add(program);
     const sorted = (bag: Readonly<Record<string, unknown>> | undefined, describe: (value: never) => unknown) =>
         Object.keys(bag ?? {}).sort().map((name) => [name, describe(bag![name] as never)]);
-    const pass = (p: GpuPass3D) => ({ ...p, uniforms: undefined });
+    // As the values of a shader, those of a material don't count.
+    const pass = (p: GpuPass3D) => ({ ...p, uniforms: undefined, material: undefined });
     key = hash(JSON.stringify([
         program.gpu, program.types,
         sorted(program.bufferSpecs, (spec: GpuBufferSpec3D) => [spec.type, spec.count, spec.init === undefined ? null : dataKey(spec.init)]),

@@ -3,6 +3,7 @@
 use super::*;
 use crate::scene::AirDesc;
 
+#[derive(Default)]
 pub(super) struct Plan<'a> {
     /// The opaque scene at half size, for indirect light and the soft boxes' pictures.
     pub(super) wide: Option<WideView>,
@@ -20,6 +21,9 @@ pub(super) struct Plan<'a> {
     pub(super) through: bool,
     /// Something runs over the lit scene as one picture.
     pub(super) effects: bool,
+    /// An effect asks about each pixel: what is there, and how far it moved.
+    pub(super) told: bool,
+    pub(super) moves: bool,
     /// Something reads the depth the finished scene leaves.
     pub(super) late_depth: bool,
     /// The opaque scene's distances come first.
@@ -51,12 +55,15 @@ impl<'a> Plan<'a> {
         let blur = eye.blur.filter(|_| !sampled);
         let mut effects = air.is_some() || blur.is_some() || motion.is_some();
         let mut late_depth = effects;
+        let (mut told, mut moves) = (false, false);
         for p in &settings.post {
             match p {
                 PostDesc::Shader(s) => {
                     let program = programs.get(&s.program);
                     effects |= program.is_some();
                     late_depth |= program.is_some_and(|p| p.uses(user_programs::USES_DEPTH));
+                    told |= program.is_some_and(|p| p.uses(user_programs::USES_TOLD));
+                    moves |= program.is_some_and(|p| p.uses(user_programs::USES_MOTION));
                 }
                 PostDesc::Bloom { .. } => effects = true,
                 PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
@@ -82,6 +89,8 @@ impl<'a> Plan<'a> {
             motion,
             through: blur.is_some() && draws.items().any(|it| it.through),
             effects,
+            told,
+            moves,
             late_depth,
             prepass: ssr.is_some() || draws.uses & user_programs::USES_DEPTH != 0,
             shadows: settings.shadows,

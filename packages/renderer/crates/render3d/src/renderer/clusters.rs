@@ -136,6 +136,8 @@ pub(super) struct Clustered {
     awaited: bool,
     /// Large meshes built this frame, in case it wants their clusters.
     built: HashMap<u64, MeshData>,
+    /// What is chosen now is for a grid of a script (`aside.rs`): the picture comes after it.
+    pub(super) aside: bool,
     /// What a view's are picked in, one for each it draws: the next view's go over them.
     work: Vec<Work>,
 }
@@ -464,10 +466,15 @@ impl Renderer3D {
         (g.prepared || g.stays || instances >= MOVING.0 && drawn >= MOVING.1) && !self.clusters.never.contains(&of)
     }
 
-    /// Chooses what each of `views` and the shadow maps draws by clusters, and asks for those there are none of.
-    pub(super) fn cut_clusters(&mut self, f: &Frame, plan: &Plan, placed: &[Placed], views: &[Seen], maps: &[shadows::Layer]) -> Cuts {
-        let mut cuts = Cuts::default();
+    /// Before a frame chooses anything.
+    pub(super) fn begin_clusters(&mut self) {
         self.clusters.awaited = false;
+    }
+
+    /// Chooses what each of `views` and the shadow maps draws by clusters, and asks for those there are none of. `moves`: what is drawn
+    /// for how it moves beside `plan.motion`.
+    pub(super) fn cut_clusters(&mut self, f: &Frame, plan: &Plan, moves: Option<&Motion>, placed: &[Placed], views: &[Seen], maps: &[shadows::Layer]) -> Cuts {
+        let mut cuts = Cuts::default();
         let Some(pixels) = self.shared.cluster_pixels.filter(|_| self.clusters.any) else { return cuts };
         let many = |field, instances| self.copies_in(f.draws, field, instances);
         let mut items: Vec<(usize, &Item)> = f.draws.items().enumerate().filter(|(_, it)| self.many(drawn_of(it), many(it.field, it.instances), it.field.is_some()) && self.fits_clusters(f.draws, it, f.users)).collect();
@@ -479,7 +486,9 @@ impl Renderer3D {
                 self.want_clusters(of);
             }
         }
-        self.clusters.built.clear();
+        if !self.clusters.aside {
+            self.clusters.built.clear();
+        }
         // Their pipelines are asked for beside them, before they are there.
         casters.iter().for_each(|(_, c)| self.want_clustered_shadow(f, c));
         let mut sizes: Vec<[u64; 8]> = Vec::new();
@@ -501,7 +510,9 @@ impl Renderer3D {
                 if passes.is_empty() {
                     continue;
                 }
-                self.want_clustered(f, it, &passes, *view == View::Picture && plan.motion.is_some_and(|m| m.draws(*at)));
+                let moved = plan.motion.is_some_and(|m| m.draws(*at)) || moves.is_some_and(|m| m.draws(*at));
+                let told = [(Told::Motion, moved), (Told::Seen, plan.told && it.solid)].into_iter().filter(|(_, on)| *on && *view == View::Picture).map(|(asked, _)| asked);
+                self.want_clustered(f, it, &passes, told);
                 let (Some(placed), Some(m)) = (it.placed.map(|p| &placed[p]), self.clusters.meshes.get(&drawn_of(it))) else { continue };
                 let through = Through::frame(frame, *lines, pixels);
                 let all = [Run { first: 0, count: it.instances }];
@@ -559,6 +570,7 @@ impl Renderer3D {
             }
             let (built, names) = match self.clusters.built.get(&geom) {
                 Some(mesh) if part => piece(mesh, range).unzip(),
+                mesh if self.clusters.aside => (mesh.cloned(), None),
                 _ => (self.clusters.built.remove(&geom), None),
             };
             let fits = |m: &MeshData| WantedClusters::sound(m) && m.positions.len() as u64 * 32 <= self.device.limits().max_storage_buffer_binding_size;
