@@ -46,6 +46,33 @@ describe.skipIf(!adapter)("a post pass asks about a pixel", () => {
         expect(right.has(left)).toBe(false);
     });
 
+    it("the same of a line in pixels, dashes and all, as of one in metres", { timeout: 60_000 }, async () => {
+        const asked = async (source: string, stroke: object) => {
+            const one = lab(), g = new Graphics3D()
+                .plane({ width: 1.6, height: 1.6, rotation: [0, -30, 0], position: [0, 0, -1], material: Mat.lit({ fill: "#ff0000", roughness: 1 }) })
+                .line({ points: [[-0.75, 0, 0], [0.75, 0, 0]], stroke: { fill: "#00ff00", ...stroke } })
+                .line({ points: [[-0.75, 0.5, 0], [0.75, 0.5, 0]], stroke: { fill: "#0000ff", ...stroke } });
+            const px = await one.draw(one.front(g).post([Post.shader(`fn post(in: PostIn) -> vec4f { ${source} }`)])), issues = one.issues();
+            one.free();
+            expect(issues).toEqual([]);
+            return (x: number, y: number) => px[(Math.floor((0.5 - y / 2) * SIZE) * SIZE + Math.floor((0.5 + x / 2) * SIZE)) * 4]!;
+        };
+        const number = (of: string) => `return vec4f(vec3f(f32(${of}) / 8.0), 1.0);`;
+        for (const stroke of [{ weight: 6 }, { weight: 6 / 48, weightUnit: "m" }]) {
+            const what = JSON.stringify(stroke);
+            for (const of of ["in.object", "in.material"]) {
+                const at = await asked(number(of), stroke), said = [at(0, -0.4), at(0, 0), at(0, 0.5)];
+                expect(new Set(said).size, `${of} of ${what}`).toBe(3);
+                expect(said, `${of} of ${what}`).not.toContain(0);
+            }
+            const facing = await asked("return vec4f(vec3f(in.normal.z), 1.0);", stroke);
+            expect(facing(0, 0), what).toBeGreaterThan(250);
+            expect(facing(0, -0.4), what).toBeLessThan(250);
+            const dashed = await asked(number("in.object"), { ...stroke, dash: [0.5, 0.5] });
+            expect([dashed(-0.5, 0) === dashed(0, 0), dashed(0, 0)], what).toEqual([false, dashed(0, -0.4)]);
+        }
+    });
+
     it("what is in the shade", { timeout: 60_000 }, async () => {
         const { at } = await drawn("return vec4f(vec3f(in.shadow), 1.0);");
         // Of the box, as far under it as it stands in front.

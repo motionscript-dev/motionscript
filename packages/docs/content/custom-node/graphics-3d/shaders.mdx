@@ -167,7 +167,7 @@ Canvas3D({ post: [Post.bloom({ threshold: 1, strength: 0.6 }), Post.shader(LENS,
 | | `scene_depth(uv)` | How far it is from the camera, in scene units. |
 | | `scene_color(uv)` | The pass before, in linear light. |
 
-Where there is nothing, the numbers are 0, the direction is zero and the light is 1. Something see-through tells of itself, all but its distance and its light, which are of what is behind it. What a shader doesn't read is never worked out.
+Where there is nothing, the numbers are 0, the direction is zero and the light is 1. Something see-through tells of itself, all but its distance and its light, which are of what is behind it. A line whose width is in pixels faces the camera. What a shader doesn't read is never worked out.
 
 A line wherever one object, or one material, ends:
 

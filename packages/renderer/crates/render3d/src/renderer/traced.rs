@@ -176,7 +176,7 @@ impl Renderer3D {
         if let Some(deep) = &asked.depth {
             let mut pass = enc.render("r3d-asked", &[cleared(&asked.layers[0], None)], depth(deep));
             pass.set_bind_group(0, &f.standins, &[]);
-            for it in f.draws.items().filter(|it| it.solid) {
+            for it in f.draws.items().filter(|it| it.solid || it.line || it.pipe.lines) {
                 self.draw_told(&mut pass, f, it, Told::Seen);
             }
         }
