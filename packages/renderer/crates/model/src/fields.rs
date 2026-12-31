@@ -125,6 +125,16 @@ impl<'a, 'r, 's> Fields<'a, 'r, 's> {
         self.map.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
+    /// Of a field that came later: a recipe without it keeps the hash it had.
+    #[inline(never)]
+    pub fn newer(&mut self, key: &'static str) -> Option<&'a Json> {
+        if self.has(key) {
+            return self.get(key);
+        }
+        self.asked.push(key);
+        None
+    }
+
     #[inline(never)]
     fn missing(&mut self, key: &str, like: &str) {
         let what = self.what.clone();

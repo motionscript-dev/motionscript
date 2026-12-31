@@ -1,5 +1,5 @@
 use super::place::{Laying, place, usual};
-use super::{Kept, Sculpted, sculpt};
+use super::{Kept, Sculpted, Start, sculpt};
 use crate::boolean::Limits;
 use crate::cases::{Rng, SCULPTED, sculpted};
 use crate::math::*;
@@ -11,8 +11,8 @@ use ms_solid::sculpt::stitch::Placed;
 fn placed(text: &str) -> Option<Placed> {
     let r = Recipe::read(text).unwrap();
     let Op::Sculpt(s) = &r.steps[0].op else { panic!() };
-    let cell = s.detail.unwrap_or_else(|| usual(s));
-    place(s, cell, &mut Laying::new(cell, u64::MAX), &mut Kept::default()).ok()
+    let cell = s.detail.unwrap_or_else(|| usual(s, &[]));
+    place(s, &Start::default(), cell, &mut Laying::new(cell, u64::MAX), &mut Kept::default()).ok()
 }
 
 /// What is left out near a place may not change a bit of what is seen there.

@@ -8,6 +8,8 @@ type Fields = Readonly<Record<string, unknown>>;
 export interface SculptBoxes {
     whole: Box3 | null;
     parts: Map<string, Box3>;
+    /** How far outwards work on the surface moves it at most. */
+    out: number;
 }
 
 const FORMS: Readonly<Record<string, (f: Fields) => Box3 | null>> = {
@@ -36,12 +38,13 @@ export function sculptBoxes(f: Fields): SculptBoxes {
     const parts = new Map<string, Box3>();
     const edits = (f.edits ?? []) as readonly Fields[];
     const flip = f.symmetry as Axis | undefined;
-    let whole: Box3 | null = null, softest = 0;
+    let whole = (f.of as { bounds: Box3 | null } | undefined)?.bounds ?? null, softest = 0, most = 0;
     const name = (part: string, box: Box3 | null) => {
         const all = unionBox3(parts.get(part) ?? null, box);
         if (all) parts.set(part, all);
     };
     const grow = (by: number) => {
+        most += by;
         whole = grown(whole, by);
         for (const [part, box] of parts) parts.set(part, grown(box, by)!);
     };
@@ -78,7 +81,7 @@ export function sculptBoxes(f: Fields): SculptBoxes {
     }
     // Where forms meet, what fills the corner may stand out a little.
     if (softest > 0) grow(softest * 0.1);
-    return { whole, parts };
+    return { whole, parts, out: most };
 }
 
 const spread = (r: unknown): number[] => (typeof r === "number" ? [r, r, r] : r as number[]);

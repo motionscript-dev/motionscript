@@ -334,6 +334,50 @@ export const Head = component3d({
 
 Short fur is `noise` along lines instead, and curls are small spheres.
 
+### Wearing and carving a finished solid
+
+`solid.sculpt({ edits })` does the same work on any closed solid. It starts from what is there instead of from nothing: edges stay sharp and parts keep their names, but for what the edits change. `Mask`, the same as in a [material's layers](./materials), says where:
+
+```ts
+export const OldPillar = component3d({
+  key: 'oldPillar',
+  state: { wear: Types.number(1, { min: 0, max: 1.5 }) },
+  render: (ctx, { wear }) => {
+    const stone = { part: 'stone' };
+    const shaft = Solid.cylinder({ radius: [0.42, 0.5], height: 2, segments: 64, ...stone });
+    const flutes = Solid.capsule({ radius: 0.07, height: 1.5, position: [0.5, 0, 0], ...stone }).radial({ count: 14, join: false });
+    const pillar = shaft.subtract(flutes).union(
+      Solid.box({ width: 1.3, height: 0.25, depth: 1.3, position: [0, 1.1, 0], ...stone }),
+      Solid.box({ width: 1.3, height: 0.25, depth: 1.3, position: [0, -1.1, 0], ...stone }),
+    );
+
+    // The same mask on each, so that the chips, their roughness and their colour are in the same places.
+    const chips = Mask.edges({ width: 0.12, noise: { scale: 5, seed: 3 } });
+    const old = pillar.sculpt({ edits: [
+      { op: 'smooth', amount: 0.06, mask: chips },
+      { op: 'inflate', amount: -0.05 * wear, mask: chips },
+      { op: 'noise', noise: 'cellular', size: 0.2, amount: -0.05 * wear, octaves: 3, mask: chips },
+      { op: 'noise', size: 0.15, amount: 0.006, octaves: 3 },
+      { op: 'paint', part: 'broken', mask: chips },
+    ] });
+
+    ctx.draw(new Graphics3D().mesh(old, { fill: '#b9ae9a', roughness: 0.85, parts: { broken: { fill: '#d8d0c0', roughness: 0.95 } } }));
+  },
+});
+```
+
+| `mask` on `inflate`, `noise`, `smooth`, `paint` | |
+|---|---|
+| `Mask.edges({ width })` | What sticks out: chips, wear, rounding |
+| `Mask.creases({ width })` | What goes in: a weld with `inflate`, dirt with `paint` |
+| `Mask.top()` | What looks up: snow and icing, with `inflate`. Turn it with the edit's `rotation`: `[180, 0, 0]` is what looks down |
+| `Mask.bottom()` | The lower part of it |
+| `Mask.noise({ scale })` | Patches |
+
+In a list, all of them have to say so, and a `position` or `points` with a `radius` narrows it further. `noise: null` makes a clean border. `Mask.rim`, `Mask.facing` and `Mask.picture` are for materials only: a shape is the same from everywhere, and a picture is pressed on with `stamp`.
+
+The other edits work too: a carved `box` with a turn is a bite, `crease` with `onto: 'nearest'` a crack, `stamp` a relief. Small ones get small triangles of their own, however large the solid is. Smoothing the edges first, as above, keeps a chipped edge from showing a line down its middle.
+
 **Work from the large to the small.** First the masses with wide blends, and look from the front, the side and the top: detail can't save a wrong outline. Then hollows and muscles with `inflate`, not with more spheres. Then lines, then `noise`, and last what stays smooth: eyes, nails, teeth. Give each edit a `name`. To correct one thing, change that one; only what it touches is made again.
 
 ## Looking inside
@@ -380,7 +424,7 @@ const nodes = [
 
 ## What it costs
 
-* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 396 KB, before its frame is drawn.
+* **Plain shapes are free.** The renderer has them built in. The first solid that is cut, joined, repeated or worked on loads the modeler, a file of 416 KB, before its frame is drawn.
 * **Each step is made once** and kept. Moving a door makes the wall again and not the windows, and a scene seen before is instant.
 * **A tween that changes the solid makes it again each frame.** That is fine for a wall. When it is too slow to play, one warning names the step that takes longest. Animate the node, a material, or a count that changes a few times.
 * **Every frame has its model.** Seeking, exporting and `motionscript still` never show a half made one. In a player, an edit to a solid that takes long is made beside the page, and the one before stays in view until then.

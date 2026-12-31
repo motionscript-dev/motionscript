@@ -1,7 +1,8 @@
 //! From edits to one closed mesh: finds the blocks the surface is in, makes those that aren't kept, and joins them.
 
 use super::blocks::*;
-use super::field::{Act, Acts, List, Live, Warp, What, looks};
+use super::field::{Act, Acts, List, Live, Stages, Warp, What, looks};
+use super::mask::{Grids, Key, Mask};
 use crate::boolean::Limits;
 use crate::fast::{FastMap, Fnv, sort_by_number, sort_numbers};
 use crate::math::*;
@@ -17,6 +18,74 @@ pub struct Kept {
     /// How many were made and how many are in use, for tests and reports.
     pub made: usize,
     pub used: usize,
+    /// How many threads share the work, at most.
+    pub threads: usize,
+    /// What masks measured, a set for each thread. All of it comes out the same if it is measured again.
+    grids: Vec<Grids>,
+}
+
+/// More threads than this wait for memory more than they help, and others need some too.
+#[cfg(not(target_family = "wasm"))]
+const MOST_THREADS: usize = 8;
+/// Fewer blocks than this for each aren't worth a thread.
+#[cfg(not(target_family = "wasm"))]
+const FOR_A_THREAD: usize = 16;
+
+#[cfg(target_family = "wasm")]
+fn threads() -> usize {
+    1
+}
+#[cfg(not(target_family = "wasm"))]
+fn threads() -> usize {
+    static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *COUNT.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2).min(MOST_THREADS)))
+}
+
+/// `make` of each number below `count`, in order, by as many threads as there are `grids`.
+fn shared_out<T: Send>(count: usize, grids: &mut [Grids], make: impl Fn(usize, &mut Stages) -> T + Sync) -> Vec<T> {
+    let run = |grids: &mut Grids, next: &mut dyn FnMut() -> std::ops::Range<usize>| {
+        let mut stages = Stages::default();
+        stages.1 = std::mem::take(grids);
+        let mut out = Vec::new();
+        loop {
+            let some = next();
+            if some.is_empty() {
+                break;
+            }
+            out.extend(some.map(|i| (i, make(i, &mut stages))));
+        }
+        *grids = stages.1;
+        out
+    };
+    #[cfg(not(target_family = "wasm"))]
+    if grids.len() > 1 && count >= 2 * FOR_A_THREAD {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let grids_in_use = grids.len().min(count / FOR_A_THREAD);
+        // Neighbours together, as they ask for the same places.
+        let some = (count / (grids_in_use * 8)).max(1);
+        let at = AtomicUsize::new(0);
+        let mut all: Vec<Option<T>> = (0..count).map(|_| None).collect();
+        std::thread::scope(|s| {
+            let (run, at) = (&run, &at);
+            let threads: Vec<_> = grids[..grids_in_use]
+                .iter_mut()
+                .map(|g| {
+                    s.spawn(move || {
+                        run(g, &mut || {
+                            let from = at.fetch_add(some, Ordering::Relaxed).min(count);
+                            from..(from + some).min(count)
+                        })
+                    })
+                })
+                .collect();
+            for t in threads {
+                t.join().unwrap().into_iter().for_each(|(i, v)| all[i] = Some(v));
+            }
+        });
+        return all.into_iter().flatten().collect();
+    }
+    let mut once = Some(0..count);
+    run(&mut grids[0], &mut || once.take().unwrap_or(0..0)).into_iter().map(|(_, v)| v).collect()
 }
 
 impl Default for Kept {
@@ -28,16 +97,19 @@ impl Default for Kept {
 impl Kept {
     /// Holds about so many bytes between builds.
     pub fn new(most: usize) -> Kept {
-        Kept { blocks: FastMap::default(), places: FastMap::default(), turn: 0, most, made: 0, used: 0 }
+        Kept { blocks: FastMap::default(), places: FastMap::default(), turn: 0, most, made: 0, used: 0, threads: threads(), grids: Vec::new() }
     }
 
     /// Bytes it holds.
     pub fn room(&self) -> usize {
-        self.blocks.values().map(|b| b.0.room() + 48).sum::<usize>() + self.places.len() * 100
+        self.blocks.values().map(|b| b.0.room() + 48).sum::<usize>() + self.places.len() * 100 + self.grids.iter().map(Grids::room).sum::<usize>()
     }
 
     /// Lets go of what was used longest ago.
     fn settle(&mut self) {
+        if self.grids.iter().map(Grids::room).sum::<usize>() > self.most / 2 {
+            self.grids.clear();
+        }
         let mut turns: Vec<(u32, usize)> = self.blocks.values().map(|b| (b.1, b.0.room() + 48)).chain(self.places.values().map(|p| (p.1, 100))).collect();
         let mut room: usize = turns.iter().map(|t| t.1).sum();
         if room <= self.most {
@@ -127,7 +199,6 @@ fn wide(level: u8) -> i32 {
     step(level) * CELLS as i32
 }
 
-const FINEST: u8 = 3;
 /// Bytes and work for a block, before it is made.
 const ROOM: usize = 24_000;
 const MOST_TRIANGLES: usize = 2_000_000;
@@ -146,6 +217,10 @@ struct Search<'a> {
     room: usize,
     /// How many times finer it is, in halves, where forms flow into each other in less than the grid can show.
     seams: u8,
+    /// Those that may be left as they are or not, by whether masks find something in them.
+    open: Vec<Leaf>,
+    /// What they found in each cube so far, by act.
+    seen: (FastMap<Key, u32>, Vec<Vec<(u32, bool)>>),
 }
 
 /// What one costs that takes about a second, which is for how fine one gets by itself.
@@ -173,6 +248,16 @@ fn step_of(level: u8) -> f64 {
     (1u32 << level) as f64
 }
 
+/// What a mask takes at a point.
+const MASKED: u64 = 8;
+
+fn masks(act: &Act) -> &[Mask] {
+    match &act.what {
+        What::Noise { at, .. } | What::Inflate { at, .. } | What::Smooth { at, .. } | What::Paint { at } => &at.masks,
+        _ => &[],
+    }
+}
+
 /// What a list takes at a point, where a plain form takes 1, `times` over. All before a smoothing is looked at many times.
 /// `tell` hears what each edit has of it.
 pub fn weight(acts: &[Act], list: &List, mut deep: u32, times: u64, tell: &mut dyn FnMut(u32, u64)) -> u64 {
@@ -184,7 +269,8 @@ pub fn weight(acts: &[Act], list: &List, mut deep: u32, times: u64, tell: &mut d
                 sum += weight(acts, inner, deep, times, tell);
                 1
             }
-            (What::Noise { octaves, .. }, _) => pieces + 6 * *octaves as u64,
+            (What::Noise { octaves, at, .. }, _) => pieces + 6 * *octaves as u64 + MASKED * at.masks.len() as u64,
+            (What::Inflate { at, .. } | What::Smooth { at, .. } | What::Paint { at }, _) => pieces + MASKED * at.masks.len() as u64,
             (What::Form { shape, .. }, _) => pieces + shape.form.corners() as u64 / 6,
             // Its height, and two more each way for the slope.
             (What::Stamp { places, .. }, _) => 16 * places.len() as u64,
@@ -205,7 +291,7 @@ pub fn weight(acts: &[Act], list: &List, mut deep: u32, times: u64, tell: &mut d
 impl Search<'_> {
     /// In a cube of the grid.
     fn cube(&mut self, among: Option<&List>, lo: I3, wide_: i32) -> Result<(), String> {
-        let unit = self.grid.cell / 8.0;
+        let unit = self.grid.step();
         let half = wide_ as f64 / 2.0 * unit;
         let c = add(self.grid.at(lo), [half; 3]);
         let mut steps = 0;
@@ -220,6 +306,52 @@ impl Search<'_> {
         }
         let level = (0..=FINEST).find(|l| wide(*l) == wide_);
         if let Some(level) = level
+            && list.live.iter().any(|l| !masks(&self.acts[l.act as usize]).is_empty())
+        {
+            self.open.push(Leaf { lo, level, list });
+            if (self.leaves.len() + self.open.len()) * ROOM > self.room {
+                return Err(self.too_many());
+            }
+            return Ok(());
+        }
+        self.settled(lo, wide_, level, list)
+    }
+
+    fn too_many(&self) -> String {
+        format!("it comes to more than {MOST_TRIANGLES} triangles; make `detail` larger than {}, or say it only on the edits that need it", self.grid.cell)
+    }
+
+    /// Those that masks may leave out, without the edits that find nothing there.
+    fn look(&mut self, grids: &mut [Grids]) -> Result<(), String> {
+        while !self.open.is_empty() {
+            let open = std::mem::take(&mut self.open);
+            let (acts, grid) = (self.acts, self.grid);
+            let key = |l: &Leaf| (l.level as u128, l.lo);
+            let new: Vec<usize> = (0..open.len()).filter(|i| !self.seen.0.contains_key(&key(&open[*i]))).collect();
+            let found = shared_out(new.len(), grids, |i, stages| {
+                let Leaf { lo, level, list } = &open[new[i]];
+                let (lo, wide) = (grid.at(*lo).map(|v| v - list.beyond), wide(*level) as f64 * grid.step() + 2.0 * list.beyond);
+                let is_in = |(n, l): (usize, &Live)| {
+                    let masks = masks(&acts[l.act as usize]);
+                    (!masks.is_empty()).then(|| (l.act, masks.iter().all(|m| m.is_in(lo, wide, list.worth(acts, n), &mut stages.1))))
+                };
+                list.live.iter().enumerate().filter_map(is_in).collect()
+            });
+            for (i, found) in new.into_iter().zip(found) {
+                self.seen.0.insert(key(&open[i]), self.seen.1.len() as u32);
+                self.seen.1.push(found);
+            }
+            for mut l in open {
+                let found = &self.seen.1[*self.seen.0.get(&key(&l)).unwrap() as usize];
+                l.list.live.retain(|l| found.iter().all(|(act, found)| *found || *act != l.act));
+                self.settled(l.lo, wide(l.level), Some(l.level), l.list)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn settled(&mut self, lo: I3, wide_: i32, level: Option<u8>, list: List) -> Result<(), String> {
+        if let Some(level) = level
             && (level == FINEST || finest(self.acts, &list, self.grid.cell, self.seams) <= level)
         {
             let costs = &mut self.costs;
@@ -227,7 +359,7 @@ impl Search<'_> {
             self.cost += SAMPLES * (1 + weight(self.acts, &list, 0, 1, &mut |edit, w| costs[edit as usize] += SAMPLES * w) - spared);
             self.leaves.push(Leaf { lo, level, list });
             if self.leaves.len() * ROOM > self.room {
-                return Err(format!("it comes to more than {MOST_TRIANGLES} triangles; make `detail` larger than {}, or say it only on the edits that need it", self.grid.cell));
+                return Err(self.too_many());
             }
             return Ok(());
         }
@@ -440,7 +572,8 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, (usual, most):
     let most = most.min(steps(limits));
     let usual = usual.min(most);
     let laid: Vec<u64> = said.iter().map(|s| s.1).collect();
-    let mut search = Search { acts: &acts, said: &said, grid, leaves: Vec::new(), cost, steps: 0, costs: laid.clone(), most: usual, room: limits.room, seams: 2 };
+    let mut search = Search { acts: &acts, said: &said, grid, leaves: Vec::new(), cost, steps: 0, costs: laid.clone(), most: usual, room: limits.room, seams: 2, open: Vec::new(), seen: Default::default() };
+    kept.grids.resize_with(kept.threads.max(1), Default::default);
     let root = wide(0);
     // From a cube that everything is in, with corners on the grid of blocks.
     let first = bounds.lo.map(|v| ((v / cell - 1.0) / CELLS as f64).floor());
@@ -455,7 +588,7 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, (usual, most):
     }
     let mut short = false;
     loop {
-        let made = search.cube(None, first.map(|v| v as i32 * root), blocks * root);
+        let made = search.cube(None, first.map(|v| v as i32 * root), blocks * root).and_then(|_| search.look(&mut kept.grids));
         if search.seams == 0 || made.is_ok() && search.leaves.len() <= SEAMED {
             // What came to nothing took its time too.
             limits.work = limits.work.saturating_sub(if made.is_err() { search.steps * STEP / 6 } else { 0 });
@@ -466,6 +599,7 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, (usual, most):
         search.seams -= 1;
         search.most = if search.seams == 0 { most } else { usual };
         search.leaves.clear();
+        search.open.clear();
         search.cost = cost;
         search.costs.clone_from(&laid);
     }
@@ -489,27 +623,44 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, (usual, most):
     let beside: Vec<[Beside; 27]> = (0..leaves.len()).map(|i| neighbours(&leaves, &at, &inner, i)).collect();
     let finer: Vec<Finer> = beside.iter().map(|b| if levels { b.iter().enumerate().map(|(i, b)| ((*b == Beside::Finer) as u32) << i).sum() } else { 0 }).collect();
     let pieces = Pieces::new();
-    let mut made: Vec<Rc<Block>> = Vec::with_capacity(leaves.len());
     (kept.made, kept.used) = (0, leaves.len());
     let mut quick = vec![true; leaves.len()];
-    let mut make = |l: &Leaf, finer: Finer, quick: bool| {
-        let mut h = Fnv::default();
-        h.number(cell);
-        l.lo.iter().for_each(|v| h.word(*v as u32));
-        h.word(l.level as u32 | (quick as u32) << 8);
-        h.word(finer);
-        key(&acts, &l.list, &mut h);
-        let turn = kept.turn;
-        let b = kept.blocks.entry(h.0).or_insert_with(|| {
-            kept.made += 1;
-            (Rc::new(block(&acts, &l.list, &grid, l.lo, l.level, finer, &pieces, quick)), turn)
+    // Those of a list of leaves, out of what is kept or made together.
+    let mut make = |leaves: &[Leaf], finer: &[Finer], which: &[u32], quick: bool| -> Vec<Rc<Block>> {
+        let keys: Vec<u128> = which
+            .iter()
+            .map(|i| {
+                let l = &leaves[*i as usize];
+                let mut h = Fnv::default();
+                h.number(cell);
+                l.lo.iter().for_each(|v| h.word(*v as u32));
+                h.word(l.level as u32 | (quick as u32) << 8);
+                h.word(finer[*i as usize]);
+                key(&acts, &l.list, &mut h);
+                h.0
+            })
+            .collect();
+        let missing: Vec<usize> = (0..which.len()).filter(|i| !kept.blocks.contains_key(&keys[*i])).collect();
+        let new = shared_out(missing.len(), &mut kept.grids, |n, stages| {
+            let i = which[missing[n]] as usize;
+            let l = &leaves[i];
+            block(&acts, &l.list, &grid, l.lo, l.level, finer[i], &pieces, quick, stages)
         });
-        b.1 = turn;
-        b.0.clone()
+        kept.made += new.len();
+        for (n, b) in missing.iter().zip(new) {
+            kept.blocks.insert(keys[*n], (Rc::new(b), 0));
+        }
+        let turn = kept.turn;
+        keys.iter()
+            .map(|k| {
+                let b = kept.blocks.get_mut(k).unwrap();
+                b.1 = turn;
+                b.0.clone()
+            })
+            .collect()
     };
-    for (i, l) in leaves.iter().enumerate() {
-        made.push(make(l, finer[i], quick[i]));
-    }
+    let every: Vec<u32> = (0..leaves.len() as u32).collect();
+    let made = make(&leaves, &finer, &every, true);
     let mut all = Blocks { leaves, blocks: made, beside, finer };
     loop {
         // Whoever sees a corner on their common side another way is made again without shortcuts.
@@ -519,9 +670,10 @@ pub fn mesh(placed: Placed, kept: &mut Kept, limits: &mut Limits, (usual, most):
         if again.is_empty() {
             break;
         }
-        for i in again.into_iter().map(|i| i as usize) {
-            quick[i] = false;
-            all.blocks[i] = make(&all.leaves[i], all.finer[i], false);
+        let made = make(&all.leaves, &all.finer, &again, false);
+        for (i, b) in again.into_iter().zip(made) {
+            quick[i as usize] = false;
+            all.blocks[i as usize] = b;
         }
     }
     kept.settle();
@@ -632,7 +784,7 @@ fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<Tri>) {
             let cell = &e.cells[k];
             let b = &all.blocks[cell.leaf as usize];
             ring.verts[k] = if pieces.count(b.mask(cell.c)) == 0 {
-                let size = grid.cell / 8.0 * step(all.level(cell)) as f64;
+                let size = grid.step() * step(all.level(cell)) as f64;
                 let lo = grid.at(all.lo(cell));
                 let p = blind.get_mut(&(cell.leaf, cell.c)).unwrap();
                 *p.vert.get_or_insert_with(|| {
@@ -657,7 +809,7 @@ fn join(all: &Blocks, grid: &Grid, pieces: &Pieces) -> (Vec<Vert>, Vec<Tri>) {
                 }
             }
             let single = |c: &Cell| all.blocks[c.leaf as usize].is_single(c.c, all.finer[c.leaf as usize], pieces);
-            let size = grid.cell / 8.0 * step(f.level) as f64;
+            let size = grid.step() * step(f.level) as f64;
             let lo = grid.at(f.lo);
             // Both ways it is asked for, it is the same question.
             let (u, v) = (ring.verts[k], ring.verts[(k + 1) % e.count]);
