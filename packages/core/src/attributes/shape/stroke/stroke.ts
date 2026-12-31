@@ -6,6 +6,7 @@ import type { AssetScope } from '@/assets/scope';
 import { profileOps, type WidthProfile, type WidthProfileResolved } from './profile';
 import type { AttributeOps } from '@/attributes/shared/operators';
 import { lerpList } from '@/attributes/shared/lerp-list';
+import type { WeightUnit3D } from '@/render3d/line-stroke';
 
 /** Where the stroke sits relative to the shape's edge, in `[-1, 1]`: -1 fully inside, 0 centred (straddling), +1 fully outside; named values map to the endpoints, intermediate numbers bias partway (like Figma's stroke alignment). */
 export type StrokeAlign = number | 'inside' | 'center' | 'outside';
@@ -74,6 +75,8 @@ export function resolveStrokeJoin(join: StrokeJoin | undefined, fallback: Stroke
 
 export interface StrokeProp {
     weight?: number;
+    /** What a 3D component's `weight` is counted in: `'px'` of the picture, or `'m'` of the scene, and its dashes in metres. Without one, all three are in millimetres. A 2D shape has no use for it. */
+    weightUnit?: WeightUnit3D;
     /** Any loose fill: a CSS color string, fill prop object, resolved fill, or {@link FillChain}/array of layers. */
     fill?: Fill;
     /** Dash pattern. A single number `n` becomes `[n, n]`. */
@@ -102,6 +105,8 @@ export interface StrokeProp {
 /** Fully resolved stroke: all fields normalised, defaults applied. */
 export interface StrokeResolved {
     weight: number;
+    /** Absent means millimetres on a 3D component. */
+    weightUnit?: WeightUnit3D;
     fill: FillResolved[];
     dash?: number[];
     dashOffset: number;
@@ -141,6 +146,7 @@ export function resolveStroke(prop: StrokeProp, previous?: StrokeResolved): Stro
     const brush = prop.brush === undefined ? previous?.brush : brushOps.resolve(prop.brush, previous?.brush) ?? undefined;
     // Only ever recorded on a resolved stroke (a sketch's), which passes back through here.
     const tilt = (prop as Partial<StrokeResolved>).tilt ?? previous?.tilt;
+    const weightUnit = prop.weightUnit ?? previous?.weightUnit;
     return {
         weight: prop.weight ?? previous?.weight ?? 1,
         fill: prop.fill != null ? fillOps.resolve(prop.fill) : (previous?.fill ?? fillOps.resolve('transparent')),
@@ -157,6 +163,7 @@ export function resolveStroke(prop: StrokeProp, previous?: StrokeResolved): Stro
         ...(profile && { profile }),
         ...(brush && { brush }),
         ...(tilt && { tilt }),
+        ...(weightUnit && { weightUnit }),
     };
 }
 
@@ -178,11 +185,21 @@ function lerpDashArray(from: number[] | undefined, to: number[] | undefined, t: 
 
 const UNIFORM = profileOps.resolve([1]);
 
+/** One counted in millimetres, in metres. */
+function inMetres(stroke: StrokeResolved): StrokeResolved {
+    if (stroke.weightUnit) return stroke;
+    return { ...stroke, weight: stroke.weight / 1000, weightUnit: 'm', dash: stroke.dash?.map((d) => d / 1000), dashOffset: stroke.dashOffset / 1000 };
+}
+
 function lerpStroke(from: StrokeResolved, to: StrokeResolved, t: number): StrokeResolved {
+    if (from.weightUnit !== to.weightUnit) [from, to] = [inMetres(from), inMetres(to)];
+    // Pixels and metres have nothing between them.
+    const weightUnit = t < 0.5 ? from.weightUnit : to.weightUnit;
+    const weight = from.weightUnit === to.weightUnit ? from.weight + (to.weight - from.weight) * t : t < 0.5 ? from.weight : to.weight;
     const profile = from.profile || to.profile ? profileOps.lerp(from.profile ?? UNIFORM, to.profile ?? UNIFORM, t) : undefined;
     const brush = brushOps.lerp(from.brush ?? null, to.brush ?? null, t);
     return {
-        weight: from.weight + (to.weight - from.weight) * t,
+        weight,
         fill: fillOps.lerp(from.fill, to.fill, t),
         dash: lerpDashArray(from.dash, to.dash, t) as number[],
         dashOffset: from.dashOffset + (to.dashOffset - from.dashOffset) * t,
@@ -196,6 +213,7 @@ function lerpStroke(from: StrokeResolved, to: StrokeResolved, t: number): Stroke
         miterLimit: from.miterLimit + (to.miterLimit - from.miterLimit) * t,
         ...(profile && { profile }),
         ...(brush && { brush }),
+        ...(weightUnit && { weightUnit }),
     };
 }
 

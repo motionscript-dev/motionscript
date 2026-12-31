@@ -43,7 +43,7 @@ export type Vec3 = readonly [number, number, number];
 /** A line segment from one point to another. */
 export type Segment3D = readonly [Vec3, Vec3];
 
-/** A stroke `weight`, `dash` or `dashOffset` of 1 is this many metres: weights are in millimetres. */
+/** A stroke `weight`, `dash` or `dashOffset` of 1 is this many metres where the stroke has no `weightUnit`: weights are in millimetres. */
 export const STROKE_UNIT = 0.001;
 
 /** What {@link material} takes beside the fill. */
@@ -148,10 +148,11 @@ export function dashes(length: number, pattern: readonly number[], offset = 0): 
     return out;
 }
 
-/** One layer of a 2D stroke as a line in space takes it, `unit` metres to a unit of its weight and dashes. Its paint is not in it. */
-export function lineStroke({ weight, dash, dashOffset, cap, startCap, endCap, join, miterLimit, brush, profile }: StrokeResolved, unit = STROKE_UNIT): LineStroke3D {
+/** One layer of a 2D stroke as a line in space takes it, `unit` metres to a unit of its weight and dashes where it has no `weightUnit`. Its paint is not in it. */
+export function lineStroke({ weight, weightUnit, dash, dashOffset, cap, startCap, endCap, join, miterLimit, brush, profile }: StrokeResolved, unit = STROKE_UNIT): LineStroke3D {
+    if (weightUnit) unit = 1;
     return {
-        weight: weight * unit, weightUnit: "m", ...(dash?.length && { dash: dash.map((d) => d * unit) }), dashOffset: dashOffset * unit,
+        weight: weight * unit, weightUnit: weightUnit ?? "m", ...(dash?.length && { dash: dash.map((d) => d * unit) }), dashOffset: dashOffset * unit,
         // A marker, a brush and a profile are told of by the line, which has none.
         cap, startCap: startCap as StrokeCap | undefined, endCap: endCap as StrokeCap | undefined, join, miterLimit, ...(brush && { brush }), ...(profile && { profile }),
     };
@@ -193,10 +194,10 @@ export function lineOf(g3: Graphics3D, stroke: readonly StrokeResolved[], line: 
 }
 
 /**
- * Draws `segments` with each layer of `stroke`, one `g3.line` in metres per layer, bottom to top.
+ * Draws `segments` with each layer of `stroke`, one `g3.line` per layer, bottom to top.
  *
  * - **`weight`, `dash` and `dashOffset` are in millimetres**: weight 5.5 is a 0.0055-wide bar, a CAD
- *   hairline on a model a few units across.
+ *   hairline on a model a few units across. A layer with a `weightUnit` counts its weight in that and its dashes in metres.
  * - **Caps and joins** are the stroke's. Segments that meet are joined where nothing is dashed, or with `joined`.
  * - **Colour** is the layer's first solid fill, its alpha the line's `opacity` (below 1 the lines blend and stop writing
  *   depth). A layer with no solid fill, or nothing opaque in it, draws nothing; so does an empty `stroke`.
