@@ -35,7 +35,6 @@ const NEUTRAL: Record<string, () => EffectChain> = {
     invert: () => Effects.invert(0),
     scatter: () => Effects.scatter(0),
     posterize: () => Effects.posterize(255),
-    motionBlur: () => Effects.motionBlur(0),
     outline: () => Effects.outline(0),
     // Nowhere to fall, no softness and no growth: the silhouette sits exactly
     // under the content it was cast from, so nothing of it is ever visible.
@@ -134,8 +133,7 @@ describe('Effect neutral forms', () => {
 
     it.each(NEUTRALS)('%s does not drift when lerped onto itself', (_type, effect) => {
         // Not a fixed-point check: several effects legitimately *normalise* on the
-        // first lerp — `duotone`/`outline` resolve a Color to RGBA, `motionBlur`
-        // resolves its alignment to a phase, `colorAdjustment`/`vignette` fill in
+        // first lerp — `duotone`/`outline` resolve a Color to RGBA, `colorAdjustment`/`vignette` fill in
         // defaults. What must hold is that this settles. A lerp that kept
         // re-resolving would drift a held effect frame after frame.
         const once = lerpEffect(effect, effect, 0.5);

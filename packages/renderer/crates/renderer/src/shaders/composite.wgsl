@@ -228,6 +228,12 @@ fn fs_comp_advanced(in: VOut) -> @location(0) vec4f {
     }
     let cs = select(vec3f(0.0), s.rgb / s.a, s.a > 0.0);
     let cb = select(vec3f(0.0), b.rgb / b.a, b.a > 0.0);
+    if (mode == 17u) {
+        // As light: what a moving thing covers for a part of an exposure.
+        let over = s.a + b.a * (1.0 - s.a);
+        let light = (srgb_to_linear(cs) * s.a + srgb_to_linear(cb) * b.a * (1.0 - s.a)) / max(over, 1e-6);
+        return mix(b, vec4f(linear_to_srgb(light) * over, over), clip_value(in.pos.xy));
+    }
     let mixed = blend_fn(mode, clamp(cb, vec3f(0.0), vec3f(1.0)), clamp(cs, vec3f(0.0), vec3f(1.0)));
     let rgb = s.rgb * (1.0 - b.a) + b.rgb * (1.0 - s.a) + s.a * b.a * mixed;
     let a = s.a + b.a - s.a * b.a;

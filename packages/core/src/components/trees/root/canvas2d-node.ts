@@ -16,6 +16,7 @@ import { CameraScope, Node2D, NodeConfig, Node2DProps } from "@/components/trees
 import { spaceRootFrame } from "@/components/trees/2d/node-space";
 import type { Node, NodeDimension } from "@/components/trees/node/node";
 import { NodeAudio } from "@/components/trees/audio/node-audio";
+import { MAX_SAMPLES } from "@/attributes/motion/motion-blur";
 import { declareMembers, property } from "@/attributes/properties/decorator";
 import { alignmentProperty, fillProperty, flowProperty, strokeProperty } from "@/attributes/properties/typed";
 
@@ -27,6 +28,8 @@ export interface Canvas2DProps extends Node2DProps, FlowProps {
     overlay: Fill;
     /** A border drawn over everything, always inside the frame whatever its `align` (half a centred one would fall off the picture). A profiled or brushed stroke stays centred on the edge. */
     stroke: Stroke;
+    /** Draws averaged into each frame. 1 (the default) smears a `motionBlur` along the way each thing moved; more moves the whole scene through the frame that many times instead, which is exact for limbs that bend and drawings that change, and costs as many draws. 16 is enough for most. A preview and an export draw the same. */
+    samples: number;
     /** Camera magnification factor. Values > 1 zoom in; < 1 zoom out. */
     zoom: number;
     /** World-space point mapped to the viewport centre. In a {@link space3D} it is also what the camera orbits, and `z` puts it in depth (as a node's `depth`: negative `z` flies in). */
@@ -61,6 +64,7 @@ export class Canvas2D extends Node2D<Canvas2DProps> {
     // Declared loose as `Alignment`; the accessor stores the resolved per-axis `Vector2` pivot. See Rect.
     declare align: Alignment;
 
+    declare samples: number;
     /** Camera magnification factor (default: 1). */
     declare zoom: number;
     /** World-space focus point (default: {x:0, y:0}). */
@@ -246,6 +250,8 @@ function insideStroke(stroke: StrokeResolved): StrokeResolved {
     return stroke.align === -1 || stroke.profile || stroke.brush ? stroke : { ...stroke, align: -1 };
 }
 
+const samplesOf = (value: number): number => (Number.isFinite(value) ? Math.max(1, Math.min(MAX_SAMPLES, Math.round(value))) : 1);
+
 declareMembers(Canvas2D, {
     fill: fillProperty(),
     overlay: fillProperty(),
@@ -256,6 +262,7 @@ declareMembers(Canvas2D, {
     crossGap: property({ default: undefined }),
     columns: property({ default: 1 }),
     align: alignmentProperty(),
+    samples: property({ default: 1, min: 1, max: MAX_SAMPLES, step: 1, animatable: false, mapper: samplesOf }),
     zoom: property({ default: 1 }),
     lookAt: property({ default: { x: 0, y: 0 }, tween: lerpLookAt }),
     heading: property({ default: 0 }),

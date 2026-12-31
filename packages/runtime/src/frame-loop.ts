@@ -3,7 +3,7 @@ import {
     AssetTimeline, type AssetTimelineResult, type FrameRange, type ProjectDocument, type Registry,
     isFatalRenderIssue, RenderBackendError, type RenderIssue, renderIssueKey, renderSettled, SETTLE_PASSES,
     type FrameSpec, type Size2D, spansCovering, StateEvaluator, type StorageAdapter, type ThemeTokens, yieldToScheduler,
-    type FrameSampling, type ResolvedSampling, resolveSampling, shutterOffset, SOFT_BOX_SAMPLES, subframeSamples, type Subframe,
+    type FrameSampling, samplesAsked, samplePasses, SOFT_BOX_SAMPLES, subframeSamples, type Subframe,
 } from "@motionscript/core";
 
 /** Rendering a timeline is portable; encoding is not, so the codec is injected as a `VideoFrameSink` (the browser's mediabunny over WebCodecs, a server's ffmpeg). */
@@ -80,7 +80,7 @@ interface CommonParams extends RenderHarness {
     theme?: ThemeTokens;
     /** What the backend drew but not as the document says, once per kind, feature and node. A lost device or crashed backend throws a {@link RenderBackendError} instead. */
     onIssue?: (issue: RenderIssue) => void;
-    /** Draw each frame several times through the shutter, across a pixel and the lens, and average them (see `FrameSampling`). One sample by default. */
+    /** Draw each frame several times and average them, more than its scenes ask for by themselves (see `FrameSampling`). */
     sampling?: FrameSampling;
     /**
      * Output pixels per logical px, which the sub-pixel shift spans one of: the encoded size over the layout's,
@@ -118,8 +118,8 @@ async function settleWarm(storageAdapter: StorageAdapter, pass: () => void, fram
 
 /** How a render draws each frame: once, or averaged over {@link Subframe}s. */
 interface FramePlan {
-    sampling: ResolvedSampling;
-    samples: Subframe[];
+    /** Samples the host asks for; a scene may ask for more. */
+    samples: number;
     /** What a frame drawn once is averaged over again, by the soft boxes' light points alone, where one casts a shadow. */
     softBoxes: Subframe[];
     /** Logical px per output pixel, what a sample's shift is a fraction of. */
@@ -127,9 +127,9 @@ interface FramePlan {
 }
 
 function framePlan(params: CommonParams, scale: number, still = false): FramePlan {
-    const sampling = resolveSampling(params.sampling);
-    const softBoxes = still && sampling.samples === 1 && params.sampling?.samples === undefined ? subframeSamples(SOFT_BOX_SAMPLES) : [];
-    return { sampling, samples: subframeSamples(sampling.samples), softBoxes, pixel: 1 / (params.outputScale ?? scale) };
+    const samples = samplesAsked(params.sampling);
+    const softBoxes = still && samples === 1 && params.sampling?.samples === undefined ? subframeSamples(SOFT_BOX_SAMPLES) : [];
+    return { samples, softBoxes, pixel: 1 / (params.outputScale ?? scale) };
 }
 
 const UNSAMPLED_FEATURE = "export:samples";
@@ -137,13 +137,11 @@ const UNSAMPLED_FEATURE = "export:samples";
 const UNSAMPLED: RenderIssue = {
     kind: "missing",
     feature: UNSAMPLED_FEATURE,
-    message: "This renderer cannot average subframes: each frame is drawn once, without motion blur from the shutter.",
+    message: "This renderer cannot average samples: each frame is drawn once.",
 };
 
 /**
  * Evaluates `frame` and draws it into the surface: once, or, when the plan samples, once per subframe and averaged.
- * A subframe draws the scene at its point through the shutter, each node that keeps a shutter of its own (a
- * `motionBlur` effect, a 3D viewport's `shutter`) captured at its own point and drawn in its place.
  */
 async function drawFrame(
     harness: RenderHarness,
@@ -157,7 +155,7 @@ async function drawFrame(
     const { renderContext, storageAdapter } = harness;
     const render = () => stateEvaluator.render(renderContext);
     stateEvaluator.stateAt(frame);
-    const count = plan.samples.length;
+    const count = Math.max(plan.samples, stateEvaluator.samples());
     if (count <= 1 || !renderContext.beginSamples(count)) {
         if (count > 1 && !seen.has(UNSAMPLED_FEATURE)) {
             seen.add(UNSAMPLED_FEATURE);
@@ -168,33 +166,8 @@ async function drawFrame(
         if (plan.softBoxes.length > 0 && renderContext.drewSoftBoxShadows()) await averageSoftBoxes(harness, render, frame, plan.softBoxes);
         return;
     }
-    const scene = plan.sampling.shutter;
-    const classes = stateEvaluator.shutterClasses(scene);
-    try {
-        for (let index = 0; index < count; index++) {
-            const sample = plan.samples[index];
-            renderContext.setSample({
-                index, count,
-                jitterX: sample.jitterX * plan.pixel, jitterY: sample.jitterY * plan.pixel,
-                lensX: sample.lensX, lensY: sample.lensY, lightX: sample.lightX, lightY: sample.lightY,
-            });
-            // Captures and the scene together, so a settling pass that draws again draws all of them again.
-            await settleWarm(storageAdapter, () => {
-                for (const c of classes) {
-                    stateEvaluator.stateAtSample(frame, shutterOffset(sample.shutter, c.shutter));
-                    stateEvaluator.layout(measurer);
-                    renderContext.captureNodes(c.nodeIds, render);
-                }
-                stateEvaluator.stateAtSample(frame, scene ? shutterOffset(sample.shutter, scene) : 0);
-                stateEvaluator.layout(measurer);
-                renderContext.execute(render);
-            }, frame);
-            renderContext.addSample();
-        }
-        renderContext.endSamples();
-    } finally {
-        renderContext.setSample(null);
-    }
+    const passes = samplePasses({ evaluator: stateEvaluator, context: renderContext, measurer, frame, count, pixel: plan.pixel, draw: render });
+    for (const pass of passes) await settleWarm(storageAdapter, pass, frame);
 }
 
 /** The frame as it stands, averaged over points across its soft boxes: nothing else in it moves, so text and edges keep their pixels. */

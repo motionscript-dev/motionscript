@@ -16,6 +16,7 @@ export * from './audio/ramp';
 export * from './audio/transition';
 export * from './layout';
 export * from './mask/boolean';
+export * from './motion/motion-blur';
 export * from './mask/mask';
 export * from './text';
 // What a host reads to draw an inspector: every property a node type declares.

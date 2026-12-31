@@ -10,7 +10,7 @@ import { type ProgramHost, ProgramTable, shaderLacks } from "./r3d/programs";
 import { SharedFaces } from "./r3d/shared-faces";
 import { stepIssue } from "./r3d/solid-store";
 import init, { Renderer } from "../pkg/ms_renderer.js";
-import { BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
+import { BLEND_LIGHT, BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
 import { checkMaterialLayers3D, type DrawnMaterialPlace, type EnvironmentData3D, isWgslShader, type LitMaterial3D, type Material3D, normalizeUniforms, type PrepareShadersOptions, type RenderIssue, type ShaderList, type Solid, withTheme } from "@motionscript/core";
@@ -633,7 +633,7 @@ export class WgpuBackend {
         }
         if (bits & D.BLEND && (n.blend !== "normal" || !(bits & D.CREATE))) {
             w.begin(3);
-            w.u(OP.BLEND); w.u(id); w.u(BLEND_MODES.indexOf(n.blend));
+            w.u(OP.BLEND); w.u(id); w.u(n.blend === BLEND_LIGHT ? BLEND_MODES.length : BLEND_MODES.indexOf(n.blend));
         }
         if (n.kind === "group") {
             if (bits & D.CLIP && (n.clip || !(bits & D.CREATE))) {
@@ -897,7 +897,7 @@ export class WgpuBackend {
                 const p = port.pack(e);
                 if (!p) continue;
                 this.effectPrograms.use(index);
-                packed.push({ index, flags: (e.clip ? 1 : 0) | (backdrop ? 2 : 0) | (backdrop && surface === "filter" ? 4 : 0) | (p.field ? 8 : 0), aux: this.auxId(p.aux), p });
+                packed.push({ index, flags: (e.clip ? 1 : 0) | (backdrop ? 2 : 0) | (backdrop && surface === "filter" ? 4 : 0) | (p.field ? 8 : 0) | (p.travels ? 16 : 0), aux: this.auxId(p.aux), p });
             }
         }
         const w = this.w;

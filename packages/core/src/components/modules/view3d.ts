@@ -99,8 +99,6 @@ export const state = {
     /** In stops: +1 is twice as bright. */
     exposure: Types.number(0, { min: -10, max: 10, step: 0.25 }),
     post: postEntry(),
-    /** Motion blur on export, in degrees the shutter stays open per frame (180 is a film camera's), centred on the frame; 0 is none. Needs an export that samples each frame. */
-    shutter: Types.number(0, { min: 0, max: 720, step: 15, unit: "°" }),
 };
 
 export const commands = commandsFor(state, {

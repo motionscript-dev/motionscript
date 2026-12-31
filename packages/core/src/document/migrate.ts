@@ -1,4 +1,5 @@
 import { format6 } from "./migrations/format-6";
+import { format7 } from "./migrations/format-7";
 import { flashRemoved } from "./migrations/flash-removed";
 import { graphInScene } from "./migrations/graph-in-scene";
 import { lightScale } from "./migrations/light-scale";
@@ -17,7 +18,7 @@ import type { ClipDocument } from "./types";
  * The format this engine reads natively and writes. 1.0 started the count again: no 0.x format is read, and a
  * document without `formatVersion` is read as this one.
  */
-export const DOCUMENT_FORMAT_VERSION = 6;
+export const DOCUMENT_FORMAT_VERSION = 7;
 
 export class DocumentTooNewError extends Error {
     readonly version: number;
@@ -66,7 +67,7 @@ export interface DocumentMigrationResult<T> {
  * A release that changes what a stored document means adds the next step here, bumps {@link
  * DOCUMENT_FORMAT_VERSION}, and gives the step a test (`tests/migrate.test.ts`).
  */
-export const DOCUMENT_MIGRATIONS: readonly DocumentMigration[] = [richTextToText, flashRemoved, lightScale, graphInScene, format6];
+export const DOCUMENT_MIGRATIONS: readonly DocumentMigration[] = [richTextToText, flashRemoved, lightScale, graphInScene, format6, format7];
 
 export function documentFormatVersion(doc: unknown): number {
     if (typeof doc !== "object" || doc === null) return DOCUMENT_FORMAT_VERSION;

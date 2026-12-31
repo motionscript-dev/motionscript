@@ -8,7 +8,7 @@ import { effectTypes } from '@/attributes/shape/effects/registry';
  * `filters/union.ts` — that one is a type, so this is the runtime half of the
  * same statement and the sweep below is what keeps them honest.
  */
-const NOT_FILTERS = ['magnify', 'glass', 'motionBlur', 'outline', 'dropShadow', 'glow'];
+const NOT_FILTERS = ['magnify', 'glass', 'outline', 'dropShadow', 'glow'];
 
 describe('Adjustments builders', () => {
     it('blur stores its radius under the shared `radius` name', () => {

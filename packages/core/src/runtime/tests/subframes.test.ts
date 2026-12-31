@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Node2D } from "@/components/trees/2d/node2d";
 import type { NodeRenderState } from "@/render/render-context2d";
-import { Effects } from "@/attributes/shape/effects/chain";
-import {
-    DEFAULT_SHUTTER_SAMPLES, halton, motionBlurShutter, resolveSampling, shutterOffset, subframeSamples,
-} from "@/runtime/subframes";
+import { halton, samplesAsked, samplesWritten, sceneShutter, shutterOffset, subframeSamples } from "@/runtime/subframes";
+import { ROOT_NODE_ID } from "@/document/types";
+import type { MotionBlur } from "@/attributes/motion/motion-blur";
 import { comp, evaluatorFor, node, probeRegistry, project, track, type CommandStep } from "@/runtime/document.fixtures";
 import { FakeRenderContext } from "@/runtime/runtime.fixtures";
-import type { MotionBlurEffect } from "@/attributes/shape/effects/implementations/motion-blur";
 
 describe("the sample sequence", () => {
     it("is the same every time it is asked for", () => {
@@ -58,22 +56,11 @@ describe("the shutter", () => {
         expect(shutterOffset(1, { angle: 360, phase: 0 }) - shutterOffset(0, { angle: 360, phase: 0 })).toBe(1);
     });
 
-    it("reads a motion blur's length as percent of a full frame, times its strength", () => {
-        const blur = (over: Partial<MotionBlurEffect>) => ({ ...Effects.motionBlur().list[0], ...over }) as MotionBlurEffect;
-        expect(motionBlurShutter(blur({ length: 50 }))).toEqual({ angle: 180, phase: 0 });
-        expect(motionBlurShutter(blur({ length: 100, strength: 0.5, alignment: "behind" }))).toEqual({ angle: 180, phase: -1 });
-        expect(motionBlurShutter(blur({ length: 0 }))).toBeNull();
-        // One axis can't be sampled through time: it keeps its streak.
-        expect(motionBlurShutter(blur({ axis: "x" }))).toBeNull();
-    });
-
-    it("defaults to one sample and no scene-wide shutter, and refuses nonsense", () => {
-        expect(resolveSampling(undefined)).toEqual({ samples: 1, shutter: null });
-        expect(resolveSampling({ samples: 16, shutter: true })).toEqual({ samples: 16, shutter: { angle: 180, phase: 0 } });
-        expect(resolveSampling({ samples: 8, shutter: true, shutterAngle: 90 }).shutter).toEqual({ angle: 90, phase: 0 });
-        expect(resolveSampling({ shutter: true }).samples).toBe(DEFAULT_SHUTTER_SAMPLES);
-        expect(() => resolveSampling({ samples: 0 })).toThrow(RangeError);
-        expect(() => resolveSampling({ samples: 16, shutterAngle: -1 })).toThrow(RangeError);
+    it("takes one sample unless a host asks for more, and refuses nonsense", () => {
+        expect(samplesAsked(undefined)).toBe(1);
+        expect(samplesAsked({ samples: 16 })).toBe(16);
+        expect(() => samplesAsked({ samples: 0 })).toThrow(RangeError);
+        expect(() => samplesAsked({ samples: 1000 })).toThrow(RangeError);
     });
 });
 
@@ -139,15 +126,42 @@ describe("StateEvaluator – subframes", () => {
         expect(velocity()).toBeCloseTo(100);
     });
 
-    it("finds the nodes keeping a shutter of their own", () => {
-        const { registry } = probeRegistry();
-        const blur = Effects.motionBlur({ length: 100 });
-        const clip = comp([probe("p", { effects: blur }), probe("q")], [slide("p", 100, 1)]);
-        const evaluator = evaluatorFor(project([track("a", clip)]), { registry });
+    const root = (props: Record<string, unknown>) => ({ ...node(ROOT_NODE_ID, "canvas2d", props) });
+    const blurred = (scene: MotionBlur | undefined, rows: ReturnType<typeof probe>[], samples?: number) => {
+        const clip = comp([root({ motionBlur: scene, samples }), ...rows], [slide("p", 100, 1)]);
+        const evaluator = evaluatorFor(project([track("a", clip)]), { registry: probeRegistry().registry });
         evaluator.stateAt(2);
-        const id = probeIn(evaluator)!.id;
-        expect(evaluator.shutterClasses(null)).toEqual([{ shutter: { angle: 360, phase: 0 }, nodeIds: [id] }]);
-        // The scene's own shutter covers it already.
-        expect(evaluator.shutterClasses({ angle: 360, phase: 0 })).toEqual([]);
+        return evaluator;
+    };
+
+    it("draws a scene through its own shutter, and what has another through that", () => {
+        const evaluator = blurred(180, [probe("p", { motionBlur: 360 }), probe("q"), probe("r", { motionBlur: 0 }), probe("s", { motionBlur: 180 })]);
+        expect(sceneShutter(evaluator.currentCanvas!)).toEqual({ angle: 180, phase: 0 });
+        expect(evaluator.shutterClasses()).toEqual([
+            { shutter: { angle: 360, phase: 0 }, nodeIds: [probeIn(evaluator)!.id] },
+            { shutter: { angle: 0, phase: 0 }, nodeIds: [probeIn(evaluator, "r")!.id] },
+        ]);
+    });
+
+    it("moves nothing through time for a blur that takes less of one direction", () => {
+        const evaluator = blurred({ amount: 180, y: 0 }, [probe("p", { motionBlur: { amount: 300, alignment: "behind" } })]);
+        expect(sceneShutter(evaluator.currentCanvas!).angle).toBe(0);
+        expect(evaluator.shutterClasses()).toMatchObject([{ shutter: { angle: 300, phase: -1 } }]);
+    });
+
+    it("takes each scene through its own shutter", () => {
+        const evaluator = blurred(360, [probe()]);
+        evaluator.stateThrough(3, 1);
+        expect(probeIn(evaluator)!.x).toBeCloseTo(35);
+        evaluator.stateThrough(3, 1, { angle: 180, phase: 0 });
+        expect(probeIn(evaluator)!.x).toBeCloseTo(32.5);
+    });
+
+    it("saves its samples with the scene", () => {
+        expect(blurred(180, [probe()]).samples()).toBe(1);
+        expect(blurred(180, [probe()], 16).samples()).toBe(16);
+        const of = (samples?: number) => track("a", comp([root({ samples }), probe()]));
+        expect(samplesWritten(project([of(16), of(8)]))).toBe(8);
+        expect(samplesWritten(project([of(16), of()]))).toBe(1);
     });
 });

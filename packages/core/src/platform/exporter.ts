@@ -26,7 +26,7 @@ export interface ExportVideoRequest {
     includeAudio?: boolean;
     /** Encodes only these frames, as a file of their own starting at 0 and always silent: one segment of a split export, whose audio is mixed once over the whole timeline. */
     frames?: FrameRange;
-    /** Subframes averaged into each frame: sub-pixel jitter, and with `shutter` on, motion blur. Default one sample, no shutter. */
+    /** Samples averaged into each frame, with sub-pixel jitter, where its scenes ask for fewer themselves (`samples`). Default 1. Costs that many times the drawing. */
     sampling?: FrameSampling;
     onProgress?: (progress: number) => void;
     signal?: AbortSignal;
@@ -43,7 +43,7 @@ export interface ExportStillRequest {
     manifest?: AssetManifest;
     format?: "png" | "jpeg";
     quality?: number;
-    /** As a video export's: a still of a moving frame then carries its motion blur. */
+    /** As a video export's. */
     sampling?: FrameSampling;
     signal?: AbortSignal;
     /** What the renderer drew but not as the document says, once per kind, feature and node. A lost GPU device fails the export with a `RenderBackendError` instead. */

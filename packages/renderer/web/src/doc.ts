@@ -174,6 +174,8 @@ export const BLEND_MODES = [
     "hardLight", "softLight", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "plus",
 ] as const;
 export type BlendMode = (typeof BLEND_MODES)[number];
+/** Normal, but mixed with what is under it as light, as a smear is; nothing a scene can ask for. */
+export const BLEND_LIGHT = "light";
 
 export const VERB = { move: 0, line: 1, quad: 2, cubic: 3, close: 4 } as const;
 
@@ -304,7 +306,7 @@ export class Node {
     children: Node[] = [];
     transform: Xform = [1, 0, 0, 1, 0, 0];
     opacity = 1;
-    blend: BlendMode = "normal";
+    blend: BlendMode | typeof BLEND_LIGHT = "normal";
     w = 0;
     h = 0;
     radii: [number, number, number, number] = [0, 0, 0, 0];
