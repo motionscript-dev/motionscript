@@ -64,6 +64,8 @@ export interface ServerImageOptions {
     document?: unknown;
     frame?: number | 'first' | 'last';
     scale?: number;
+    /** Keep what is see-through instead of putting black behind it: the image is a PNG with an alpha channel. */
+    transparent?: boolean;
     format?: 'png' | 'jpeg';
     /** Subframes averaged into the image, as {@link ServerVideoOptions.sampling}. */
     sampling?: FrameSampling;
@@ -74,6 +76,8 @@ export interface ServerImagesOptions {
     document?: unknown;
     frames: readonly number[];
     scale?: number;
+    /** Keep what is see-through instead of putting black behind it: the image is a PNG with an alpha channel. */
+    transparent?: boolean;
     format?: 'png' | 'jpeg';
     sampling?: FrameSampling;
 }
@@ -148,17 +152,19 @@ export interface ServerVideoOptions {
     /** The document to render: the object, or its JSON text. Defaults to the entry's `default` project. */
     document?: unknown;
     scale?: number;
+    /** Keep what is see-through instead of putting black behind it: a WebM (VP9 with an alpha channel), encoded by the CPU. */
+    transparent?: boolean;
     /** Frames drawn at this multiple of the output and averaged down (default 2, or 1 where every frame has 4 `samples`, whose jitter antialiases already). */
     supersample?: number;
     /** Samples averaged into each frame, with sub-pixel jitter, where its scenes ask for fewer themselves (`samples`). Default 1. Costs that many times the drawing. */
     sampling?: FrameSampling;
-    /** `'mp4'` (default; H.264 and AAC) or `'webm'` (VP9 and Opus). */
+    /** `'mp4'` (default; H.264 and AAC) or `'webm'` (VP9 and Opus; default with `transparent`). */
     container?: 'mp4' | 'webm';
     /** The container's own by default; one it cannot hold, or this ffmpeg has no encoder for, is `INVALID_OPTION`. */
     codec?: 'avc' | 'hevc' | 'av1' | 'vp9';
-    /** `'high'` (0.2 bits per pixel per frame) or `'standard'` (half), sized for the codec: the same bitrate every platform encodes at (`exportBitrate`). Ignored when `bitrate` is given. */
+    /** `'high'` (0.8 bits per pixel per frame) or `'standard'` (half), sized for the codec: the same bitrate every platform encodes at (`exportBitrate`). Ignored when `bitrate` is given. */
     quality?: ExportQuality;
-    /** Bits per second; defaults to `quality`'s, else 0.2 bits per pixel per frame. */
+    /** Bits per second; defaults to `quality`'s, else 0.8 bits per pixel per frame. */
     bitrate?: number;
     /** Default `'no-preference'`: the machine's hardware encoder where one works (VideoToolbox on a Mac, NVENC on an NVIDIA GPU), else ffmpeg's software one. `'prefer-software'` for the same bytes across machines. */
     hardwareAcceleration?: 'no-preference' | 'prefer-hardware' | 'prefer-software';
@@ -260,6 +266,7 @@ export class MotionScriptServerEngine {
                 const still = await session.image({
                     frame: typeof frame === 'number' ? { kind: 'frame', frame } : { kind: frame },
                     scale: options.scale,
+                    transparent: options.transparent,
                     format: options.format,
                     sampling: options.sampling,
                     onIssue: this.options.onIssue ?? warnIssue,
@@ -280,7 +287,7 @@ export class MotionScriptServerEngine {
                 const images: ServerImage[] = [];
                 for (const frame of options.frames) {
                     this.assertOpen();
-                    const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, format: options.format, sampling: options.sampling, onIssue: this.options.onIssue ?? warnIssue });
+                    const still = await session.image({ frame: { kind: 'frame', frame }, scale: options.scale, transparent: options.transparent, format: options.format, sampling: options.sampling, onIssue: this.options.onIssue ?? warnIssue });
                     images.push({ bytes: asBuffer(still.bytes), frame: still.frame, totalFrames: still.totalFrames });
                 }
                 return images;
@@ -396,12 +403,12 @@ export class MotionScriptServerEngine {
     async renderVideo(options: ServerVideoOptions = {}): Promise<Uint8Array> {
         const { engine, project, video } = await this.engine();
         const {
-            concurrency = 1, document, container, codec, quality, hardwareAcceleration, bitrate, supersample, sampling, scale, includeAudio, frames,
+            concurrency = 1, document, transparent, container, codec, quality, hardwareAcceleration, bitrate, supersample, sampling, scale, includeAudio, frames,
             onProgress, signal,
         } = options;
         if (frames && concurrency > 1) throw new EngineError('INVALID_OPTION', 'renderVideo takes `frames` or `concurrency`, not both: a segment is already one run.');
         return this.reporting(async () => {
-            const request = this.videoRequest(engine, project, { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal, manifest: options.manifest });
+            const request = this.videoRequest(engine, project, { document, scale, transparent, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal, manifest: options.manifest });
             const tools = await video();
             const bytes = (concurrency > 1 ? await exportSplitInProcess(tools, request, concurrency) : null) ?? await exportVideoInProcess(tools, request);
             return asBuffer(bytes);
@@ -582,13 +589,13 @@ export class MotionScriptServerEngine {
     }
 
     private videoRequest(engine: Running['engine'], project: ProjectModule, options: ServerVideoOptions) {
-        const { document, scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, onIssue = this.options.onIssue ?? warnIssue } = options;
+        const { document, scale, transparent, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, onIssue = this.options.onIssue ?? warnIssue } = options;
         const signal = options.signal ? AbortSignal.any([options.signal, this.stopping.signal]) : this.stopping.signal;
         return {
             project: resolveProjectDocument(documentOf(document, project) as never, {}, engine),
             registry: engine.registry,
             manifest: (options.manifest as AssetManifest | undefined) ?? engine.manifest,
-            scale, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal,
+            scale, transparent, supersample, sampling, container, codec, quality, hardwareAcceleration, bitrate, includeAudio, frames, onProgress, signal,
             onIssue,
         };
     }

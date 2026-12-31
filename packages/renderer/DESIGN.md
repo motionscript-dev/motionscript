@@ -361,7 +361,7 @@ surface keeps what a target begins with as a texture, copies it back and draws o
   rest again. Layers found only inside pictures are not rendered.
 - **Exactness.** A picture has its target's own format, so going on from a copy rounds as drawing everything does.
   Layer texels can still round the other way: where a layer lies in its atlas page depends on what else is drawn, with or
-  without pictures. That is one 8-bit step in a few channels, two in one or two of them, and three under a blur.
+  without pictures. That is one 8-bit step in a few channels, two in up to five of them, and three under a blur.
 - **Bounds.** At most 256 MiB, two pictures to a line of strokes; one goes after 240 frames unused (30 once nothing
   heavy is drawn), and all go with the canvas size, `set_keep(false)` or the device. Textures are destroyed, not dropped.
 - **Off unless asked for.** `createRenderContext(storage, { live: true })`, which a browser session passes. Readbacks,

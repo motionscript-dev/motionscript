@@ -97,6 +97,9 @@ an ellipse, a path, or a run of text just like any other fill.
 Ellipse({ fill: Fills.video('./clip.mp4', { fit: 'fill' }), width: 400, height: 400 })
 ```
 
+A video with an alpha channel (a WebM in VP8 or VP9) stays see-through where it
+is, so what is behind the shape shows.
+
 The frame it shows is worked out as it paints, from **how long the node carrying
 the fill has existed** — so the clip runs on its own wherever paint is accepted:
 a `fill`, an `overlay`, inside a `stroke` or `shadow`, or in a custom node's raw

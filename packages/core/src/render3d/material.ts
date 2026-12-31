@@ -258,21 +258,21 @@ export interface PointsMaterial3D extends MaterialCommon3D {
     map?: Texture3D;
 }
 
-/** Shading for a `line`. `width` is capped at 1px by most WebGL implementations and **nothing substitutes a mesh-backed line**; draw a `tube` for a thick one. */
+/** The colour of a `line`. Its `stroke` says how thick it is; `width`, in pixels, counts where that doesn't. */
 export interface LineBasicMaterial3D extends MaterialCommon3D {
     type: "lineBasic";
     color?: Color;
     width?: number;
 }
 
-/** A dashed line. Requires computed line distances, which the renderer handles. */
+/** A dashed line, where its `stroke` has no `dash` of its own. */
 export interface LineDashedMaterial3D extends MaterialCommon3D {
     type: "lineDashed";
     color?: Color;
     width?: number;
     dashSize?: number;
     gapSize?: number;
-    /** Offset along the line — animate for a marching-ants effect. */
+    /** How many of the dashes and gaps lie in the length of one. */
     scale?: number;
 }
 

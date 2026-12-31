@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Graphics3D, Registry, Scene3D, type Solid, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
+import { Graphics3D, Registry, Scene3D, type BufferGeometry3D, type Solid, type Geometry3D, type Node3D, type Scene3DOp, type Vector3 } from "@motionscript/sdk";
 import { AssetDeclaration, ManifestAssetCatalog } from "@motionscript/core";
 import { EQUATION_KINDS, parseSpaceCurve, parseSurface, spaceCurveError, surfaceError, surfaceParams } from "../kit/equation3d";
 import { NODES } from "../nodes";
@@ -140,8 +140,9 @@ describe("3D axes", () => {
         const played = play(scene([STAGE, full]));
         played.at(0);
         const own = furniture(sceneOf(played.node("stage")).ops());
-        const ruled = own.filter((op) => op.kind === "instances")[1] as Extract<Scene3DOp, { kind: "instances" }>;
-        const heights = (ruled.instances as unknown as readonly { position: Vector3 | readonly number[] }[]).map(({ position }) => (Array.isArray(position) ? position[1] : (position as Vector3).y));
+        const ruled = own.find((op) => op.kind === "line") as Extract<Scene3DOp, { kind: "line" }>;
+        expect(ruled.shape).toMatchObject({ weight: 0.012, weightUnit: "m" });
+        const heights = Array.from((ruled.geometry as BufferGeometry3D).position as Float32Array).filter((_, i) => i % 3 === 1);
         // Where the axes cross: the graph's z = 0, which is the middle of this box.
         expect(new Set(heights)).toEqual(new Set([0]));
         // The crossing and the tipped end go unmarked: x is twice as long, so it is marked every half.
@@ -243,8 +244,8 @@ describe("a surface", () => {
         const drawn = (props: Record<string, unknown>) =>
             drawnBy(recorded([{ id: "s", type: "surfacePlot3d", parentId: "axes", props: { expression: "x", meshLines: 4, ...props } }]).ops, "s").own;
         const lined = drawn({ stroke: { fill: "#ff0000", weight: 20 }, opacity: 0.5 });
-        const bars = lined.find((op) => op.kind === "instances") as Extract<Scene3DOp, { kind: "instances" }>;
-        expect(bars.material).toMatchObject({ fill: [1, 0, 0, 1], opacity: 0.5 });
+        const across = lined.find((op) => op.kind === "line") as Extract<Scene3DOp, { kind: "line" }>;
+        expect(across.material).toMatchObject({ fill: [1, 0, 0, 1], opacity: 0.5 });
         expect(lined.find((op) => op.kind === "mesh")).toMatchObject({ material: { polygonOffset: true } });
         for (const none of [{ stroke: [] }, { meshLines: 0 }]) {
             const bare = drawn(none);

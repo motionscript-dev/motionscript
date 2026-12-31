@@ -1,5 +1,6 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { BufferGeometry3D, Geometry3D } from "./geometry";
+import { instancesIssue3D, type Instances3DInput } from "./copies";
 import { shape, Solid } from "./solid/solid";
 import { shapeWords } from "./solid/shapes";
 import type {
@@ -8,10 +9,11 @@ import type {
 } from "./solid/steps";
 import type { GpuBufferRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialBasics3D, MaterialOptions3D, SurfaceOver3D, VolumeMaterial3D } from "./material";
-import { isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
+import { isBasicLit, isLitMaterial3D, layMaterial3D, materialKindIssue3D } from "./material-lit";
 import { BESIDE_FILL, isBesideFill, MOVED_FROM_MESH, SURFACE_OVER, writeInstead3D } from "./material-table";
 import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
+import { lineMaterial3D, lineShape3D, type LineShape3D, type LineStroke3D } from "./line-stroke";
 import type { ScatteredThing3D, ScatterOp3D, ScatterOptions3D, ScatterStance3D, ScatterThing3D } from "./scatter";
 import type { Transform3D } from "./transform";
 import type { Vector3Input } from "./vector3";
@@ -64,8 +66,8 @@ export type Graphics3DOp =
         parts?: MaterialParts3D;
         misfits?: Readonly<Record<string, unknown>>;
         strays?: Strays;
-        /** Per-instance placement. Length drives the instance count. The same array is taken to hold the same placements: give a new one when they change. */
-        instances: readonly Transform3D[];
+        /** Per-instance placement. Length drives the instance count. The same arrays are taken to hold the same placements: give new ones when they change. */
+        instances: Instances3DInput;
         /** Per-instance tint. Needs a material that reads instance colour. */
         colors?: readonly Color[];
         transform?: Transform3D;
@@ -76,6 +78,9 @@ export type Graphics3DOp =
         geometry: Geometry3D;
         material: Material3D;
         mode: LineMode3D;
+        /** Of `segments`: one that starts where the one before ends goes on from it. */
+        joined?: true;
+        shape: LineShape3D;
         strays?: Strays;
         transform?: Transform3D;
     }
@@ -166,7 +171,7 @@ const SURFACE_KEYS = ["wireframe", "faces", "blend", "mirror", "lighting", ...Ob
 const NOTHING: ReadonlySet<string> = new Set();
 
 /** The words each call takes that is not a mesh's, beside those that place it. */
-const LINE_WORDS: ReadonlySet<string> = new Set(["points", "geometry", "closed", "segments", "stroke", "material", "opacity", ...TRANSFORM_KEYS]);
+const LINE_WORDS: ReadonlySet<string> = new Set(["points", "geometry", "closed", "segments", "joined", "stroke", "material", "opacity", ...TRANSFORM_KEYS]);
 const POINTS_WORDS: ReadonlySet<string> = new Set(["fill", "material", "opacity", ...TRANSFORM_KEYS]);
 const SPRITE_WORDS = POINTS_WORDS;
 const MODEL_WORDS: ReadonlySet<string> = new Set(["src", "animation", "parts", ...TRANSFORM_KEYS]);
@@ -322,6 +327,19 @@ export function scatteredThing(thing: ScatterThing3D): ScatteredThing3D {
 export class Graphics3D {
     private _ops: Graphics3DOp[] = [];
 
+    /** How many of the ops were looked at, and whether those are plain meshes. */
+    private _looked = 0;
+    private _bare = true;
+
+    /** Whether it is all plain colours on forms, which read no picture and no GPU program. @internal */
+    bare(): boolean {
+        for (; this._looked < this._ops.length; this._looked++) {
+            const op = this._ops[this._looked];
+            this._bare &&= (op.kind === "mesh" || op.kind === "instances") && op.parts === undefined && (op.geometry.type === "solid" || op.geometry.type === "buffer") && isLitMaterial3D(op.material) && isBasicLit(op.material);
+        }
+        return this._bare;
+    }
+
     private record(op: Graphics3DOp): void {
         this._ops.push(op);
     }
@@ -416,15 +434,17 @@ export class Graphics3D {
      * wouldn't keep up. The rest is a mesh's, and places all of them together.
      *
      *   g.instances(bolt, { instances: places, material: steel })
+     *   g.instances(fish, { instances: { positions, rotations }, material: scales })
      */
     instances(geometry: Geometry3D, options: MeshShorthand3D & {
-        /** Where each copy stands. The same array is taken to hold the same places: give a new one when they change. */
-        instances: readonly Transform3D[];
+        /** Where each copy stands: a list, or flat arrays where thousands move. The same arrays are taken to hold the same places: give new ones when they change. */
+        instances: Instances3DInput;
         /** A colour for each copy, which its material's is multiplied by. */
         colors?: readonly Color[];
     }): this {
         oneObject("instances", arguments.length, options, "instances: places, material");
-        if (!Array.isArray(options?.instances)) throw new TypeError("Graphics3D.instances needs `instances`, a list with a place for each copy: write `g.instances(geometry, { instances: places, material })`.");
+        const wrong = instancesIssue3D(options?.instances);
+        if (wrong) throw new TypeError(wrong);
         noTransform("A set of instances", options, "`instances`");
         this.record({
             kind: "instances",
@@ -482,41 +502,36 @@ export class Graphics3D {
         return this;
     }
 
-    /** Records a line from explicit `points` or a `geometry` (typically `Geo.edges(...)`). `closed` joins the last point to the first; `segments` treats points as disjoint start/end pairs, the form `Geo.edges(...)` produces. */
+    /** Records a line from explicit `points` or a `geometry` (typically `Geo.edges(...)`). `closed` joins the last point to the first; `segments` treats points as start/end pairs, the form `Geo.edges(...)` produces, each a line of its own unless `joined` has those that meet go on from one another. How thick it is, its caps, joins and dashes are its `stroke`'s, whatever its `material`. */
     line(options: {
         points?: readonly Vector3Input[];
         geometry?: Geometry3D;
         material?: Material3D;
         closed?: boolean;
         segments?: boolean;
-        /** The line's paint. Cap and join have no meaning on a GL line. */
+        joined?: boolean;
         stroke?: LineStroke3D;
         opacity?: number;
     } & Transform3D): this {
-        const { points, geometry, material, closed, segments, stroke, opacity } = options;
+        const { points, geometry, material, closed, segments, joined, stroke, opacity } = options;
         noTransform("A line", options, "`points`");
 
         if (!points && !geometry) {
             throw new Error("Graphics3D.line() needs either `points` or `geometry`.");
         }
 
-        const resolved: Material3D = material ?? {
-            type: stroke?.dash !== undefined ? "lineDashed" : "lineBasic",
-            ...(stroke?.fill !== undefined ? { color: stroke.fill } : {}),
-            ...(stroke?.weight !== undefined ? { width: stroke.weight } : {}),
-            ...(stroke?.dash !== undefined
-                ? { dashSize: stroke.dash[0], gapSize: stroke.dash[1] ?? stroke.dash[0] }
-                : {}),
-            ...(opacity !== undefined ? { opacity } : {}),
-        } as Material3D;
+        const { shape, strays } = lineShape3D(stroke, material);
+        const all = { ...othersOf("A line", options, LINE_WORDS)?.strays, ...strays };
 
         this.record({
             kind: "line",
             geometry: geometry ?? lineBuffer(points!),
-            material: resolved,
+            material: material ?? lineMaterial3D(stroke?.fill, opacity),
             mode: segments ? "segments" : closed ? "loop" : "strip",
+            ...(segments && joined && { joined: true as const }),
+            shape,
             transform: pickTransform(options),
-            ...othersOf("A line", options, LINE_WORDS),
+            ...(Object.keys(all).length > 0 && { strays: all }),
         });
         return this;
     }
@@ -616,15 +631,6 @@ export class Graphics3D {
 }
 
 const UNIT_QUAD: Geometry3D = Solid.plane();
-
-/** A 3D line's paint, mirroring the 2D `Stroke`. `cap`/`join` are absent (a GL line has no outline to cap); `weight` above 1 is ignored by most WebGL implementations, so draw a `tube` for a thick line. */
-export interface LineStroke3D {
-    /** The line's colour. Named `fill` to match the 2D `Stroke`. */
-    fill?: Color;
-    weight?: number;
-    /** Dash and gap lengths, in metres. */
-    dash?: readonly [number, number?];
-}
 
 /** The buffer each points array was last flattened into. */
 const lineBuffers = new WeakMap<readonly Vector3Input[], Float32Array>();

@@ -1,4 +1,4 @@
-import { Paint3D, type Material3D, type StrokeResolved, type Transform3D } from "@motionscript/sdk"
+import type { Material3D, StrokeResolved } from "@motionscript/sdk"
 import { geoGraticule } from "d3-geo"
 
 import type { GeoContour } from "../region/geometry"
@@ -137,12 +137,35 @@ export function graticuleLineSet(step: number, mask: Uint8Array): GlobeLineSet {
     return set
 }
 
-/** The segments of `set` between `start` and `end` of its whole length, on a sphere of `radius`. */
-export function globeSegments(set: GlobeLineSet, start: number, end: number, radius: number): Paint3D.Segment3D[] {
-    const out: Paint3D.Segment3D[] = []
+const PART_POINTS = 1000
+const parted = new WeakMap<GlobeLineSet, readonly GlobeLineSet[]>()
+
+/** `set` in parts, one after another: while its lines are drawn on, all but the part they have come to stay as they are. */
+export function globeParts(set: GlobeLineSet): readonly GlobeLineSet[] {
+    let parts = parted.get(set)
+    if (!parts) {
+        const out: { lines: GlobeLine[]; length: number }[] = []
+        let points = Infinity
+        for (const line of set.lines) {
+            if (points >= PART_POINTS) {
+                out.push({ lines: [], length: 0 })
+                points = 0
+            }
+            const part = out[out.length - 1]
+            part.lines.push(line)
+            part.length += line.length
+            points += line.points.length / 3
+        }
+        parted.set(set, (parts = out))
+    }
+    return parts
+}
+
+/** The segments of `set` between `start` and `end` of its whole length, on a sphere of `radius`: both ends of each, one after another. */
+export function globeSegments(set: GlobeLineSet, start: number, end: number, radius: number): Float32Array {
+    const out: number[] = []
     const from = Math.max(0, start) * set.length
     const to = Math.min(1, end) * set.length
-    if (!(to > from)) return out
     let at = 0
     for (const { points, length } of set.lines) {
         if (at + length <= from) {
@@ -151,58 +174,26 @@ export function globeSegments(set: GlobeLineSet, start: number, end: number, rad
         }
         if (at >= to) break
         for (let i = 3; i < points.length; i += 3) {
-            const p: Vec3 = [points[i - 3], points[i - 2], points[i - 1]]
-            const q: Vec3 = [points[i], points[i + 1], points[i + 2]]
-            const step = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])
+            const dx = points[i] - points[i - 3], dy = points[i + 1] - points[i - 2], dz = points[i + 2] - points[i - 1]
+            const step = Math.hypot(dx, dy, dz)
             const a = at
             at += step
             if (at <= from || step <= 0) continue
             if (a >= to) break
-            const t0 = Math.max(0, (from - a) / step)
-            const t1 = Math.min(1, (to - a) / step)
-            const lerp = (t: number): Vec3 => [
-                (p[0] + (q[0] - p[0]) * t) * radius,
-                (p[1] + (q[1] - p[1]) * t) * radius,
-                (p[2] + (q[2] - p[2]) * t) * radius,
-            ]
-            out.push([lerp(t0), lerp(t1)])
+            for (const t of [Math.max(0, (from - a) / step), Math.min(1, (to - a) / step)]) {
+                out.push((points[i - 3] + dx * t) * radius, (points[i - 2] + dy * t) * radius, (points[i - 1] + dz * t) * radius)
+            }
         }
     }
-    return out
+    return new Float32Array(out)
 }
 
-/** The bars one stroke layer draws, `unit` scene units to a stroke unit; `null` when the layer draws nothing. */
-export function globeBars(
-    layer: StrokeResolved,
-    segments: readonly Paint3D.Segment3D[],
-    unit: number,
-): { material: Material3D; bars: Transform3D[] } | null {
-    if (!(layer.weight > 0) || segments.length === 0) return null
+/** What one stroke layer is painted with; `null` when it draws nothing. */
+export function globeInk(layer: StrokeResolved): Material3D | null {
     const solid = layer.fill.find((fill) => fill.type === "solid" && fill.blend === undefined)
-    if (!solid || solid.type !== "solid") return null
+    if (!(layer.weight > 0) || !solid || solid.type !== "solid") return null
     const [r, g, b, a = 1] = solid.color
     const alpha = a * (solid.opacity ?? 1)
-    if (alpha <= 0) return null
-    const w = layer.weight * unit
-    const extend = layer.cap === "square" ? w / 2 : 0
-    const dash = layer.dash && layer.dash.length > 0 ? layer.dash.map((d) => Math.max(0, d) * unit) : null
-    const pattern = dash && (dash.length % 2 === 1 ? [...dash, ...dash] : dash)
-    const live = pattern && pattern.reduce((sum, d) => sum + d, 0) > 1e-9 ? pattern : null
-    const offset = layer.dashOffset * unit
-    const bars: Transform3D[] = []
-    for (const [p, q] of segments) {
-        if (live === null) {
-            bars.push(Paint3D.bar(p, q, w, extend))
-            continue
-        }
-        const length = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])
-        const at = (s: number): Vec3 => {
-            const t = s / length
-            return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]
-        }
-        for (const [a0, a1] of Paint3D.dashes(length, live, offset)) bars.push(Paint3D.bar(at(a0), at(a1), w, extend))
-    }
     // Blended, so they draw after the horizon's depth-only sphere and hide behind it.
-    const material: Material3D = { lighting: { type: "unlit" }, fill: [r, g, b, 1], opacity: alpha, transparent: true, depthWrite: false, toneMapped: false }
-    return { material, bars }
+    return alpha > 0 ? { lighting: { type: "unlit" }, fill: [r, g, b, 1], opacity: alpha, transparent: true, depthWrite: false, toneMapped: false } : null
 }

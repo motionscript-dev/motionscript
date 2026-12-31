@@ -147,7 +147,7 @@ dependency, or copied into a project from the same source (the files each
   In 3D it is the same through `Paint3D`: spread `...Paint3D.state` and
   `...Paint3D.commands`, paint the surface with `Paint3D.material(s.fill)`
   and the lines with `Paint3D.lines(g3, s.stroke, segments)` (weight and dash
-  in thousandths of a scene unit), never a `color`, `lineColor` or
+  in thousandths of a scene unit; corners join by themselves), never a `color`, `lineColor` or
   `lineWidth`. Built-in meshes keep `Material.state`
   (`packages/core/docs/3d.md#painting-a-custom-3d-node`).
 

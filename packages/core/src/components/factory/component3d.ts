@@ -1,5 +1,6 @@
 import type { AssetScope } from "@/assets/scope";
 import { getNodeDescriptor } from "@/document/node-decorator";
+import { activeTheme, type ThemeScope } from "@/attributes/shape/fill/color/parser";
 import type { Node } from "@/components/trees/node/node";
 import { propEvolutionOf } from "@/document/prop-evolution";
 import { extentAxisOf, Node3D, type Axis3D, type ChildSpace3D, type InsideBox3D } from "@/components/trees/three/node3d";
@@ -21,6 +22,7 @@ import type {
 import { componentBase, finishComponent, lowering, type CoreSpec } from "@/components/factory/factory";
 import type { TypeDef } from "@/components/factory/type-def";
 import { childView, reading, setKeyLookup } from "@/components/factory/views";
+import { PropWatch } from "@/props/watch";
 
 setKeyLookup((n) => getNodeDescriptor(n.constructor as new () => object)?.key);
 
@@ -28,6 +30,21 @@ type AnySpec = Spec3D<string, any, any, any, any, any>;
 
 interface Host3D extends Node3D {
     _ownTransform(): Transform3D;
+}
+
+/**
+ * What `make` draws from the props `keys` name and from nothing else: the very drawing of the frame before where they
+ * are the same. An object could have been written to since, so with one among them it is made again.
+ */
+export function drawnFrom(ctx: RenderContext3D, keys: readonly string[], make: () => Graphics3D): Graphics3D {
+    const own = ctx as RenderContext3DImpl, theme = activeTheme();
+    if (!own.watch?.reads(own.host)) own.watch = PropWatch.of(own.host, keys);
+    const same = own.watch !== null && !own.watch.changed();
+    if (same && own.drawn && own.theme === theme) return own.drawn;
+    const drawn = make();
+    own.drawn = own.watch?.values.some((value) => typeof value === "object" && value !== null) === false ? drawn : null;
+    own.theme = theme;
+    return drawn;
 }
 
 /** What a 3D `render` draws into: the scene being built, with a camera placed where its node stands. */
@@ -39,6 +56,10 @@ class RenderContext3DImpl implements RenderContext3D {
     lastCamera: CameraData3D | null = null;
     environment3D: EnvironmentData3D | null = null;
     declaring = false;
+    /** See {@link drawnFrom}. */
+    watch: PropWatch | null = null;
+    drawn: Graphics3D | null = null;
+    theme: ThemeScope | null = null;
 
     constructor(readonly host: Host3D) { }
 

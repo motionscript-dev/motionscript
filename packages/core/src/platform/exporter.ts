@@ -22,6 +22,8 @@ export interface ExportVideoRequest {
     registry: Registry;
     /** Resolution multiplier on the viewport. Default 1. */
     scale?: number;
+    /** Keep what is see-through instead of putting black behind it: a WebM (VP9 with an alpha channel). */
+    transparent?: boolean;
     manifest?: AssetManifest;
     includeAudio?: boolean;
     /** Encodes only these frames, as a file of their own starting at 0 and always silent: one segment of a split export, whose audio is mixed once over the whole timeline. */
@@ -40,6 +42,8 @@ export interface ExportStillRequest {
     registry: Registry;
     frame: FrameSpec;
     scale?: number;
+    /** Keep what is see-through instead of putting black behind it: a PNG with an alpha channel. */
+    transparent?: boolean;
     manifest?: AssetManifest;
     format?: "png" | "jpeg";
     quality?: number;

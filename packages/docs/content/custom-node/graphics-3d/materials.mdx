@@ -262,7 +262,7 @@ On the stage it is [the whole scene's](./scene#lighting), and a material that sa
 | `Mat.shader` | A surface of your own, in WGSL. See [Shaders](./shaders) |
 | `Mat.wrapped` | Photos laid on a model. See [Photos of the thing itself](#photos-of-the-thing-itself) |
 | `Mat.points` | Point clouds |
-| `Mat.lineBasic` / `Mat.lineDashed` | Lines |
+| `Mat.lineBasic` / `Mat.lineDashed` | Lines in a plain colour. A line takes any other material too |
 | `Mat.sprite` | Camera-facing quads |
 | `Mat.shadow` | Catches shadows on an otherwise invisible surface |
 | `Mat.normal`, `Mat.depth` | Debugging views |
@@ -278,12 +278,12 @@ Every material takes these; a mesh takes them beside its `fill` too, but for `vi
 | `alphaTest` | `number` | Leave out what is fainter than this |
 | `wireframe` | `boolean` | Draw edges only |
 | `toneMapped` | `boolean` | Include this material in tone mapping |
-| `transparent` | `boolean` | Force blending on, for a draw-order reason. Rarely needed |
+| `transparent` | `boolean` | Force blending on, for a `fill` picture or video that is see-through in places, or for a draw-order reason |
 | `depthWrite` / `depthTest` | `boolean` | Depth buffer behaviour |
 | `polygonOffset` | `boolean` | Push this surface's depth back, with `polygonOffsetFactor` and `polygonOffsetUnits` (`1` and `1`), so a decal coplanar with it wins. In between whole numbers they are drawn in steps, within an eighth. A decal that is not exactly coplanar is lifted instead ([Thin and touching geometry](./objects#thin-and-touching-geometry)) |
 | `visible` | `boolean` | Draw at all |
 
-**Blending is derived.** The renderer turns it on for an `opacity` below 1, a colour that carries alpha, an `opacity` picture, glass, or a `blend` that adds, subtracts or multiplies. You never write `transparent: true` to make `opacity` work, and an explicit `transparent: false` cannot switch off blending that a lower alpha requires.
+**Blending is derived.** The renderer turns it on for an `opacity` below 1, a colour that carries alpha, an `opacity` picture, glass, or a `blend` that adds, subtracts or multiplies. You never write `transparent: true` to make `opacity` work, and an explicit `transparent: false` cannot switch off blending that a lower alpha requires. A picture or a video that is see-through in places does not turn it on by itself: write `transparent: true` for soft edges, or `alphaTest: 0.5` to cut it out, which also cuts its shadow.
 
 `faces: 'back'` with `depthWrite: false` is the usual recipe for a translucent shell that should not occlude what is inside it.
 

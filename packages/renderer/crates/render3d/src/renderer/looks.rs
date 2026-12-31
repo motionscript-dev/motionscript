@@ -43,7 +43,8 @@ impl Look {
             (Blend::Multiply, _) => 4,
         };
         let reads = m.glassy() || (!m.transparent && own & (user_programs::USES_COLOR | user_programs::USES_DEPTH) != 0);
-        let prepass = !reads && !m.transparent && blend == 0 && !lines && m.depth_write && m.depth_test;
+        let thin = lines || kind == DrawKind::Line;
+        let prepass = !reads && !m.transparent && blend == 0 && !thin && m.depth_write && m.depth_test;
         let mirrors = own & (user_programs::BOUNCES | user_programs::RELIGHTS) == 0;
         let smooth = mirrors && if m.surface.is_some() { own & user_programs::IS_LIT != 0 } else { m.varies() || m.roughness < SSR_ROUGHEST };
         Look {
@@ -53,9 +54,11 @@ impl Look {
             firm: prepass && !m.cuts() && own & user_programs::DISCARDS == 0,
             through: !m.depth_write && kind != DrawKind::Volume && blend < 3,
             // A ray is looked for from the depth and normals pass, which an opaque item without depth isn't in.
-            glossy: shading == 1 && !lines && (prepass || reads || m.transparent) && smooth,
+            glossy: shading == 1 && !thin && (prepass || reads || m.transparent) && smooth,
             marked: blend < 3 && (!m.tone_mapped || matches!(shading, 2 | 6)),
             sides: match (m.side, m.transparent && !lines) {
+                // A band faces whoever looks.
+                _ if kind == DrawKind::Line => &[(Side::Both, 0)],
                 (Side::Both, true) => &[(Side::Back, F_DOUBLE_SIDED), (Side::Front, F_DOUBLE_SIDED)],
                 (Side::Both, false) => &[(Side::Both, F_DOUBLE_SIDED)],
                 (Side::Back, _) => &[(Side::Back, F_FLIP_SIDED)],
@@ -217,7 +220,7 @@ impl Ahead {
             .map(|(kind, m, copies, program)| {
                 let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), within: *kind == DrawKind::Mesh && m.scatters(m.wireframe), copies: *copies, ..MESH_SHAPE };
                 let uses = program.as_ref().map_or(0, |p| p.0.source.uses);
-                (*kind, m, Look::new(m, *kind, m.wireframe || matches!(kind, DrawKind::Line(_)), shape, uses), program)
+                (*kind, m, Look::new(m, *kind, m.wireframe, shape, uses), program)
             })
             .collect();
         let on = |what: u32| self.does & what != 0;
@@ -332,10 +335,13 @@ impl Shared3D {
         ahead.user_looks.retain(|u| u.program.strong_count() > 0);
         ahead.tones.retain(|t| t.strong_count() > 0);
         let (does, tones) = read_looks(words, &mut |given, words, kind, mut m| {
+            if kind == DrawKind::Line {
+                self.bands();
+            }
             m.gather_masks(programs, false);
             let lights = Uses(given.iter().filter_map(|l| Some((l.clone(), programs.get(&l.program)?.clone()))).collect());
             // Without its program it isn't drawn either.
-            let Ok(scripts) = Scripts::of(&self.device, &m, m.wireframe || matches!(kind, DrawKind::Line(_)), programs, &lights) else { return };
+            let Ok(scripts) = Scripts::of(&self.device, &m, m.wireframe, programs, &lights) else { return };
             if let Some(program) = scripts.map(|s| s.program) {
                 if !ahead.user_looks.iter().any(|u| std::ptr::eq(u.program.as_ptr(), Rc::as_ptr(&program)) && u.words == words) {
                     ahead.user_looks.push(UserLook { words: words.to_vec(), kind, material: m, copies: words.first() == Some(&5), program: Rc::downgrade(&program) });

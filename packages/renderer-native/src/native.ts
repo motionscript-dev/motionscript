@@ -73,6 +73,8 @@ export interface VideoExportOptions {
     /** An ffmpeg encoder by name; else the best that opens on this GPU, hardware first unless `preferSoftware`. */
     encoder?: string;
     preferSoftware?: boolean;
+    /** Keep what is see-through: `vp9` in `webm` only. */
+    transparent?: boolean;
     /** NVENC encoders taking GOPs in turn: two by default on the GPU-memory route, one through ffmpeg. */
     lanes?: number;
     /** Allow NVENC to encode frames where they lie in GPU memory (NVIDIA under Vulkan, Windows and Linux); default true. */

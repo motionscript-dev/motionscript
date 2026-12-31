@@ -245,7 +245,7 @@ pub fn measure(m: &MeshData, nets: &mut Nets, frame: u64) -> Vec<Within> {
 
     // How thick: from inside faces, straight in.
     let tree = Tree { points: &points, tris: &net.tris, nodes: net.fitted(&points) };
-    let size = m.bounding_sphere().1;
+    let size = m.vertices().bounding_sphere().1;
     // Aside a little, or rays along a mesh's own edges slip between its triangles.
     let aside = Vec3::new(0.0131, 0.0077, 0.0109);
     let last = all.last_mut().unwrap();

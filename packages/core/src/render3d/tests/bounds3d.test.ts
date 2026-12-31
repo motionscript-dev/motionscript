@@ -53,5 +53,13 @@ describe("the box around many of one geometry", () => {
 
     it("is none where there are none", () => {
         expect(instancesBox3(UNIT, [])).toBeNull();
+        expect(instancesBox3(UNIT, { positions: [] })).toBeNull();
+    });
+
+    it("is the same around places given as flat arrays", () => {
+        const places = [{ position: [1, 2, 3], rotation: [30, 0, 45], scale: 2 }, { position: [-4, 0, 1], rotation: [0, 90, 0], scale: 0.5 }] as const;
+        const flat = (scales: number[]) => ({ positions: places.flatMap((p) => [...p.position]), rotations: places.flatMap((p) => [...p.rotation]), scales });
+        expect(instancesBox3(UNIT, flat([2, 0.5]))).toEqual(instancesBox3(UNIT, places));
+        expect(instancesBox3(UNIT, flat([2, 2, 2, 0.5, 0.5, 0.5]))).toEqual(instancesBox3(UNIT, places));
     });
 });

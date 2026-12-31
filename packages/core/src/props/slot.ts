@@ -41,6 +41,8 @@ export class PropSlot<T> {
     /** The theme in scope when bound, which a binding keeps: a host may read the slot outside any scope, or in another clip's. */
     private _theme: ThemeScope | null = null;
     private _running = false;
+    /** What counts the writes to its host's props, for a host's own prop. */
+    _cells: { writes: number } | null = null;
 
     /** `_host` and `_name` only label the slot for an observer — see `slotLabel`. */
     constructor(
@@ -70,6 +72,7 @@ export class PropSlot<T> {
 
     set(value: T): void {
         if (_observer !== null) _observer.write(this);
+        if (this._cells !== null) this._cells.writes++;
         this._fn = null;
         this._theme = null;
         this._value = value;
@@ -78,6 +81,7 @@ export class PropSlot<T> {
     /** A binding made with no theme in scope follows whichever scope reads it. */
     bind(fn: () => T): void {
         if (_observer !== null) _observer.write(this);
+        if (this._cells !== null) this._cells.writes++;
         this._fn = fn;
         const theme = activeTheme();
         this._theme = theme === NO_THEME ? null : theme;
@@ -87,6 +91,7 @@ export class PropSlot<T> {
     unbind(): void {
         if (!this._fn) return;
         if (_observer !== null) _observer.write(this);
+        if (this._cells !== null) this._cells.writes++;
         this._value = this.get();
         this._fn = null;
         this._theme = null;
@@ -112,6 +117,7 @@ export class PropSlot<T> {
 
     /** Releases the bound closure and the value slot. The slot is inert after this. */
     dispose(): void {
+        if (this._cells !== null) this._cells.writes++;
         this._fn = null;
         this._theme = null;
         this._value = undefined as unknown as T;

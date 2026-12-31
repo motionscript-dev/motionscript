@@ -449,7 +449,8 @@ impl Renderer3D {
 
     fn many(&self, (geom, range): Drawn, instances: u32, scattered: bool) -> bool {
         let drawn = |corners: u32| (corners / 3) as u64 * instances as u64;
-        range.1 / 3 >= if scattered { LEAST_SCATTERED } else { LEAST } && drawn(self.geoms[&geom].count) >= MANY && drawn(range.1) >= MANY / PARTS
+        let g = &self.geoms[&geom];
+        !g.line && range.1 / 3 >= if scattered { LEAST_SCATTERED } else { LEAST } && drawn(g.count) >= MANY && drawn(range.1) >= MANY / PARTS
     }
 
     /// Whether clusters pay for what has `many`. In an exact frame that hangs on the frame alone.

@@ -3,6 +3,7 @@
 
 import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, type InputVideoTrack, UrlSource, VideoSampleSink } from "mediabunny";
 import type { VideoAccess, VideoOpener } from "@motionscript/renderer";
+import { seeThroughSamples } from "./see-through";
 
 /** Addresses a video is read from in ranges rather than downloaded whole. */
 const STREAMABLE = /^https?:/i;
@@ -16,7 +17,7 @@ const STREAMABLE = /^https?:/i;
 export const browserVideos: VideoOpener = {
     async open(src, access) {
         const { input, track } = await openInput(src, access);
-        const [duration, width, height] = await Promise.all([input.computeDuration(), track.getDisplayWidth(), track.getDisplayHeight()]);
+        const [duration, width, height, seeThrough] = await Promise.all([input.computeDuration(), track.getDisplayWidth(), track.getDisplayHeight(), track.canBeTransparent()]);
         const sink = new VideoSampleSink(track);
         const packets = new EncodedPacketSink(track);
         return {
@@ -25,6 +26,7 @@ export const browserVideos: VideoOpener = {
             height,
             frames: {
                 async *samples(start) {
+                    if (seeThrough) return yield* seeThroughSamples(track, packets, start);
                     for await (const sample of sink.samples(start)) {
                         yield {
                             timestamp: sample.timestamp,

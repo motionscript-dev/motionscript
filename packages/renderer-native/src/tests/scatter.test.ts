@@ -72,20 +72,22 @@ describe.skipIf(!adapter)("scattered copies", () => {
     });
 
     it("let as much light through far off as near", async () => {
-        const small = lab(48), large = lab(1536);
-        const all: [string, ScatterThing3D, number][] = [["grass", { ...grass, geometry: Geo.grass({ height: 0.25, width: 0.04 }) }, 0.002], ["jade", { geometry: Solid.sphere({ radius: 0.06 }), fill: "#5f8a3e" }, 0.03]];
-        for (const [name, thing, radius] of all) {
+        const large = lab(1536);
+        // Balls a few pixels wide: under a pixel any mesh is shaded off its edge, scattered or not.
+        const all: [string, ScatterThing3D, number, number, number][] = [["grass", { ...grass, geometry: Geo.grass({ height: 0.25, width: 0.04 }) }, 0.002, 30, 48], ["jade", { geometry: Solid.sphere({ radius: 0.2 }), fill: "#5f8a3e" }, 0.4, 4, 192]];
+        for (const [name, thing, radius, density, size] of all) {
+            const small = lab(size);
             // What comes through alone, of a low sun behind them: nothing does that is tinted black.
             const through = async (one: ReturnType<typeof lab>) => {
-                const lit = async (color: string) => mean(await one.draw(lawn({ options: { density: 30 }, shadows: false, from: [0, 6, 20], sun: { orbit: -90, elevation: 15 }, things: { ...thing, material: { subsurface: { color, radius } } } })))[1]!;
+                const lit = async (color: string) => mean(await one.draw(lawn({ options: { density }, shadows: false, from: [0, 6, 20], sun: { orbit: -90, elevation: 15 }, things: { ...thing, material: { subsurface: { color, radius } } } })))[1]!;
                 return await lit("#ffffff") - await lit("#000000");
             };
             const [far, near] = [await through(small), await through(large)];
             expect(near, name).toBeGreaterThan(0.0003);
             expect(far / near, name).toBeGreaterThan(0.88);
             expect(far / near, name).toBeLessThan(1.12);
+            small.free();
         }
-        small.free();
         large.free();
     });
 

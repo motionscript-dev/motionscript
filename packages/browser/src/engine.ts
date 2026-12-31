@@ -61,7 +61,7 @@ export type BrowserRenderContext = EngineRenderContext & {
 };
 
 export interface BrowserEncodeOptions {
-    /** Defaults to `'mp4'`. An audio format (`'wav'`, `'mp3'`, `'m4a'`) renders no frames and ignores `scale`, `frames`, `includeAudio`, `video` and `supersample`. */
+    /** Defaults to `'mp4'`, or `'webm'` with `transparent`. An audio format (`'wav'`, `'mp3'`, `'m4a'`) renders no frames and ignores `scale`, `frames`, `includeAudio`, `video` and `supersample`. */
     format?: ExportFormat;
     video?: VideoEncoderOptions;
     audio?: AudioEncoderOptions;
@@ -102,6 +102,7 @@ class WebExporter implements Exporter {
             document: request.project,
             registry: request.registry,
             scale: request.scale,
+            transparent: request.transparent,
             manifest: request.manifest,
             includeAudio: request.includeAudio,
             frames: request.frames,
@@ -137,6 +138,7 @@ class WebExporter implements Exporter {
         const renderer = this.renderer(request);
         const drawn = await renderer.render(request.project, {
             scale: request.scale,
+            transparent: request.transparent,
             sampling: request.sampling,
             onIssue: request.onIssue,
             ...frameOption(request.frame),

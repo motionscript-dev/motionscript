@@ -227,17 +227,19 @@ describe("what a mesh was given that it can't use", () => {
         expect(box("lime")).toEqual(['`parts.top` is "lime", which is no material, and is left out. Write `{ fill: "lime" }` for a colour.']);
     });
 
-    it("has what is painted under the scene only where there is glass to see it through", () => {
+    it("has the plain colour that is painted under the scene", () => {
         const words = (material: object, under?: Scene3D["under"]) => {
             const scene = new Scene3D().draw(new Graphics3D().box({ material }));
             scene.under = under;
             return encodeScene3D(scene, { unsupported: new Set() }, new TextureTable(), new GeometryTable());
         };
         const grey = { color: "#808080", opacity: 0.5 };
-        expect(words({ coat: {} }, grey)).toEqual(words({ coat: {} }));
-        const [without, seen] = [words({ glass: {} }), words({ glass: {} }, grey)];
-        expect(seen.length).toBe(without.length + 5);
-        expect([...seen.slice(-2)]).toEqual([bits(128 / 255), bits(0.5)]);
+        for (const material of [{ coat: {} }, { glass: {} }]) {
+            const [without, seen] = [words(material), words(material, grey)];
+            expect(seen.length).toBe(without.length + 5);
+            expect([...seen.slice(-2)]).toEqual([bits(128 / 255), bits(0.5)]);
+            expect(words(material, { opacity: 1 })).toEqual(without);
+        }
     });
 
     it("is told where an array is too short, and the mesh is drawn without it", () => {
@@ -292,6 +294,26 @@ describe("what a mesh was given that it can't use", () => {
         // Dots take no light, so what is sent for them has no normals: a mesh of the same points has its own.
         expect(sent(Geo.buffer({ position }), "points")).toBe(1);
         expect(sent(Geo.buffer({ position }))).toBe(1);
+    });
+
+    it("sends a mesh whose vertices alone moved with those alone", () => {
+        const n = 500, position = new Float32Array(n * 3), normal = new Float32Array(n * 3).fill(1), uv = new Float32Array(n * 2), index = Uint32Array.from({ length: 1500 }, (_, i) => i % n), table = new GeometryTable();
+        let revision = 0;
+        const words = () => {
+            position[5]++;
+            return encodeScene3D(new Scene3D().draw(new Graphics3D().mesh(Geo.buffer({ position, normal, uv, index, revision: ++revision, bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: revision, y: 1, z: 1 } } }))), undefined, undefined, table).length;
+        };
+        // Twice whole: only what changes is worth remembering.
+        const whole = words();
+        expect(words()).toBe(whole);
+        const moved = words();
+        expect(moved).toBe(whole - 2500);
+        uv[3] = 1;
+        expect(words()).toBe(whole);
+        expect(words()).toBe(moved);
+        index[7] = 0;
+        expect(words()).toBe(whole);
+        expect(words()).toBe(moved);
     });
 
     it("sends a computed surface again when what it lists changes, or its code does", () => {

@@ -521,6 +521,7 @@ export type {
     GpuSimOptions3D,
     LineMode3D,
     LineStroke3D,
+    WeightUnit3D,
     ModelAnimation3D,
 } from '../render3d';
 

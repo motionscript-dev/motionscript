@@ -3,7 +3,7 @@
 import {
     evaluateParametric, identity4, isLitMaterial3D, isNoiseTexture3D, isPlain3D, multiply4, parseColor, partMaterial3D, resolveLitMaterial3D, solidOf, transformMatrix4,
     type BufferGeometry3D, type Color, type Geometry3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type Matrix4,
-    type ResolvedLitMaterial3D, type Scene3D, type Solid, type Texture3D,
+    type ResolvedLitMaterial3D, type Scene3D, type Solid, type Texture3D, placesOf3D,
 } from "@motionscript/core";
 import { encoded, pack, pixelsOf, placedUvs, readable, type GlbHost, type Pixels as PixelData, type Readable } from "./glb-pictures";
 
@@ -50,7 +50,7 @@ export function glbOf(scene: Scene3D, { omit, solid, pictures }: GlbOptions): Gl
         }
         const parts = new Map(Object.entries(op.parts ?? {}).map(([name, part]) => [name, partMaterial3D(op.material, part)]));
         const world = multiply4(scope.matrix, transformMatrix4(op.transform, scope.matrix));
-        const places = op.kind === "mesh" ? [world] : op.instances.map((t) => multiply4(world, transformMatrix4(t, null)));
+        const places = op.kind === "mesh" ? [world] : placesOf3D(op.instances).map((t) => multiply4(world, transformMatrix4(t, null)));
         const colors = (op.kind === "instances" && op.colors) || [];
         places.forEach((at, i) => {
             // Nowhere, or no wider than a line.

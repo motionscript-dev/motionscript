@@ -210,4 +210,14 @@ describe('lerpFill3D', () => {
         expect(lerpFill3D(gradient, 'red', 0.5)).toBe(gradient);
         expect(lerpFill3D(gradient, 'red', 1)).toBe('red');
     });
+
+    it('paints a video anew each frame, and never takes it for a picture', () => {
+        const clip = { type: 'video' as const, src: 'clip.webm' };
+        for (const fill of [clip, ['#000', clip]] as const) {
+            const { map } = resolveFill3D(fill as Fill3D);
+            expect(map).toHaveProperty('source');
+            expect((map as { static?: boolean }).static).toBe(false);
+        }
+        expect((resolveFill3D(['#000', '#fff8'] as Fill3D).map as { static?: boolean }).static).toBe(true);
+    });
 });

@@ -155,7 +155,9 @@ function inLook(op: Exclude<Scene3DOp, { kind: "push" | "pop" | "light" | "camer
         }
         case "line":
         case "points":
-            return look === "normals" ? [] : [{ ...op, material: plain3D({ ...op.material, color: look === "parts" ? partColor(index) : WIRE, toneMapped: false }) }];
+            // A line in metres is a surface.
+            if (op.kind === "line" && op.shape.weightUnit === "m") return lookMaterials(look, index).map((make) => ({ ...op, material: make(op.material) }));
+            return look === "normals" ? [] : [{ ...op, material: plain3D({ ...(op.material.type === "lit" ? { type: "lineBasic" } : op.material), color: look === "parts" ? partColor(index) : WIRE, toneMapped: false }) }];
         default:
             return [];
     }

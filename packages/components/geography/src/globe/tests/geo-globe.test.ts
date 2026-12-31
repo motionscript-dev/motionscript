@@ -9,7 +9,7 @@ import { selectGeoFeatures } from "../../region/selection"
 import { fixtureSource } from "../../region/tests/fixture-source"
 import { NODES } from "../../nodes"
 import type { GeoGlobe } from "../geo-globe"
-import { globeLineSet, globePoint, globeSegments, graticuleLineSet, landMask } from "../lines"
+import { globeLineSet, globeParts, globePoint, globeSegments, graticuleLineSet, landMask } from "../lines"
 import { drawGlobe, globeTurn } from "../scene"
 import { globeMap } from "../surface"
 
@@ -105,11 +105,20 @@ describe("a globe's drawing", () => {
             [[0, 10], [0, 50]],
         ])
         const length = (start: number, end: number) =>
-            globeSegments(set, start, end, 1).reduce((sum, [p, q]) => sum + Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]), 0)
-        expect(length(0, 1)).toBeCloseTo(set.length, 6)
-        expect(length(0, 0.5)).toBeCloseTo(set.length / 2, 6)
-        expect(length(0.25, 0.75)).toBeCloseTo(set.length / 2, 6)
-        expect(globeSegments(set, 0.6, 0.4, 1)).toEqual([])
+            globeSegments(set, start, end, 1).reduce((sum, _, i, p) => (i % 6 === 0 ? sum + Math.hypot(p[i + 3] - p[i], p[i + 4] - p[i + 1], p[i + 5] - p[i + 2]) : sum), 0)
+        expect(length(0, 1)).toBeCloseTo(set.length, 5)
+        expect(length(0, 0.5)).toBeCloseTo(set.length / 2, 5)
+        expect(length(0.25, 0.75)).toBeCloseTo(set.length / 2, 5)
+        expect(globeSegments(set, 0.6, 0.4, 1)).toHaveLength(0)
+    })
+
+    it("keeps the parts of its lines that are drawn already", () => {
+        const set = graticuleLineSet(15, landMask([]))
+        const parts = globeParts(set)
+        expect(parts.length).toBeGreaterThan(3)
+        expect(parts.flatMap((part) => part.lines)).toEqual(set.lines)
+        expect(parts.reduce((sum, part) => sum + part.length, 0)).toBeCloseTo(set.length, 3)
+        expect(globeParts(set)).toBe(parts)
     })
 
     it("goes the short way round a border that crosses the antimeridian", () => {
@@ -121,7 +130,7 @@ describe("a globe's drawing", () => {
         const ops: unknown[] = []
         const g3 = {
             mesh: (...args: unknown[]) => ops.push(args),
-            instances: (...args: unknown[]) => ops.push(args),
+            line: (...args: unknown[]) => ops.push(args),
         }
         const state = {
             fill: [],

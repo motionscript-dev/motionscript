@@ -1,7 +1,8 @@
 import { evaluateParametric, type BufferGeometry3D, type Geometry3D } from "./geometry";
+import { placesOf3D, type Instances3DInput } from "./copies";
+import type { LineShape3D } from "./line-stroke";
 import { applyMatrix4, transformMatrix4, type Matrix4 } from "./matrix4";
 import { solidOf } from "./solid/solid";
-import type { Transform3D } from "./transform";
 import type { Vector3 } from "./vector3";
 
 /**
@@ -67,6 +68,13 @@ export function transformBox3(box: Box3, m: Matrix4): Box3 {
     return { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
 }
 
+/** @internal `box`, a geometry's own, with what `op` draws around it: half the width of a line in metres. */
+export function drawnAround3(box: Box3, op: { readonly kind: string; readonly shape?: LineShape3D }): Box3 {
+    if (op.kind !== "line" || op.shape?.weightUnit !== "m") return box;
+    const half = op.shape.weight / 2, { min, max } = box;
+    return { min: { x: min.x - half, y: min.y - half, z: min.z - half }, max: { x: max.x + half, y: max.y + half, z: max.z + half } };
+}
+
 /** The local-space bounds of a geometry descriptor, or `null` when it can't be measured from the descriptor alone (see the module note). */
 export function geometryBounds3D(geometry: Geometry3D | undefined): Box3 | null {
     if (!geometry) return null;
@@ -114,14 +122,14 @@ function bufferBounds3({ position, revision }: BufferGeometry3D): Box3 | null {
 }
 
 /** Boxes of placements already gone through, by their array: of what geometry's box, and together. */
-const placed = new WeakMap<readonly Transform3D[], { readonly of: Box3; readonly box: Box3 | null }>();
+const placed = new WeakMap<Instances3DInput, { readonly of: Box3; readonly box: Box3 | null }>();
 
 /** @internal The box around a geometry whose own is `of`, at every one of `instances`. The same array is the same placements (`Graphics3D.instances`), so it is gone through once. */
-export function instancesBox3(of: Box3, instances: readonly Transform3D[]): Box3 | null {
+export function instancesBox3(of: Box3, instances: Instances3DInput): Box3 | null {
     const known = placed.get(instances);
     if (known && sameBox3(known.of, of)) return known.box;
     let box: Box3 | null = null;
-    for (const instance of instances) box = unionBox3(box, transformBox3(of, transformMatrix4(instance, null)));
+    for (const instance of placesOf3D(instances)) box = unionBox3(box, transformBox3(of, transformMatrix4(instance, null)));
     placed.set(instances, { of, box });
     return box;
 }

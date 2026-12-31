@@ -81,6 +81,16 @@ export function isGradientFill3D(fill: unknown): boolean {
     return gradient;
 }
 
+function isVideoLayer(value: unknown): boolean {
+    return typeof value === "object" && value !== null && (value as { type?: unknown }).type === "video";
+}
+
+/** Whether a fill shows another picture from frame to frame though its values stay the same. */
+function plays(fill: Fill): boolean {
+    const { list } = fill as { list?: unknown };
+    return isVideoLayer(fill) || (Array.isArray(fill) ? fill : Array.isArray(list) ? list : []).some(isVideoLayer);
+}
+
 /** A surface texture painting `source` directly. Identity comes from the source object, which `Tex.surface` already requires to be hoisted, so a source that goes out of scope stops being cached. */
 function surfaceFor(source: SurfaceSource3D, options: Fill3DOptions): Texture3D {
     return {
@@ -90,7 +100,7 @@ function surfaceFor(source: SurfaceSource3D, options: Fill3DOptions): Texture3D 
     };
 }
 
-/** A surface texture painting a fill chain into a rect that fills the buffer. Marked `static` with a derived identity: a chain describes the same pixels every frame unless one of its values moved, and without both a gradient on a cube would re-rasterize and re-upload a 512² buffer sixty times a second. A chain holding something live (a video layer, `Fills.canvas3D`) still re-rasterizes, as those carry object identity that `fillIdentity` folds in. */
+/** A surface texture painting a fill chain into a rect that fills the buffer. Marked `static` with a derived identity: a chain describes the same pixels every frame unless one of its values moved, and without both a gradient on a cube would re-rasterize and re-upload a 512² buffer sixty times a second. A video layer is painted every frame, and `Fills.canvas3D` too, as it carries object identity that `fillIdentity` folds in. */
 function rasterized(fill: Fill, options: Fill3DOptions): Texture3D {
     const width = options.width ?? DEFAULT_SIZE;
     const height = options.height ?? DEFAULT_SIZE;
@@ -98,12 +108,13 @@ function rasterized(fill: Fill, options: Fill3DOptions): Texture3D {
         source: new Graphics2D().rect({ width, height }).fill(fill),
         width,
         height,
-        static: true,
+        static: !plays(fill),
         identity: `fill:${fillIdentity(fill)}:${width}x${height}`,
     };
 }
 
 function isTextureDescriptor(value: object): boolean {
+    if (isVideoLayer(value)) return false;
     return "src" in value || "data" in value || ("source" in value && "width" in value);
 }
 

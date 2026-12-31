@@ -7,6 +7,8 @@ struct PresentU {
     tone: vec4<f32>,
     // linear rgb
     fog: vec4<f32>,
+    // The plain colour the host paints under the picture, encoded; a: how much of it there is.
+    under: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> frame: PresentU;
 @group(0) @binding(1) var samples: texture_multisampled_2d<f32>;
@@ -26,18 +28,24 @@ fn encoded(rgb: vec3<f32>, a: f32) -> vec4<f32> {
     return vec4<f32>(srgb_oetf(saturate(rgb)) * a, a);
 }
 
-fn present(c: vec4<f32>) -> vec4<f32> {
+// A sample's colour as the display shows it, linear and not premultiplied.
+fn shown(c: vec4<f32>) -> vec4<f32> {
     if (c.a <= 0.0) {
         return vec4<f32>(0.0);
     }
     let a = min(c.a, 1.0);
-    return encoded(tone_map(max(c.rgb / a, vec3<f32>(0.0))), a);
+    return vec4<f32>(saturate(tone_map(max(c.rgb / a, vec3<f32>(0.0)))), a);
+}
+
+fn present(c: vec4<f32>) -> vec4<f32> {
+    let s = shown(c);
+    return encoded(s.rgb, s.a);
 }
 
 // `m`: how much of the colour is fog, and how much was a display colour already (mesh/output.wgsl).
-fn present_marked(c: vec4<f32>, m: vec2<f32>) -> vec4<f32> {
+fn shown_marked(c: vec4<f32>, m: vec2<f32>) -> vec4<f32> {
     if (m.x + m.y <= 0.0) {
-        return present(c);
+        return shown(c);
     }
     let a = min(c.a, 1.0);
     let lit = max(a - m.x, 0.0);
@@ -46,38 +54,64 @@ fn present_marked(c: vec4<f32>, m: vec2<f32>) -> vec4<f32> {
         let own = max((c.rgb - rgb) / lit, vec3<f32>(0.0));
         rgb = rgb + mix(tone_map(own), own, saturate(m.y / lit)) * lit;
     }
-    return encoded(rgb / max(a, 1e-4), a);
+    return vec4<f32>(saturate(rgb / max(a, 1e-4)), a);
 }
 
-// Each sample is mapped before they are averaged: averaged first, an edge between bright and dark is only bright.
+// The samples of an edge, mixed as light. Each was tone mapped before: mixed first, an edge between bright and dark is only
+// bright. What is under the picture is mixed in too and taken off again, as the host blends encoded colours; over an
+// unknown one an edge is blended as the host does. A sample's own see-through colour is always the host's to blend.
+fn mixed(s: array<vec4<f32>, 4>) -> vec4<f32> {
+    let a = (s[0].a + s[1].a + s[2].a + s[3].a) / f32(SAMPLES);
+    if (a <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let own = (s[0].rgb * s[0].a + s[1].rgb * s[1].a + s[2].rgb * s[2].a + s[3].rgb * s[3].a) / (a * f32(SAMPLES));
+    let loose = srgb_oetf(own) * a;
+    if (a >= 1.0 || frame.under.a <= 0.0) {
+        return vec4<f32>(loose, a);
+    }
+    var light = vec3<f32>(0.0);
+    for (var i = 0; i < SAMPLES; i = i + 1) {
+        let c = s[i];
+        light = light + select(srgb_eotf(srgb_oetf(c.rgb) * c.a + frame.under.rgb * (1.0 - c.a)), c.rgb, c.a >= 1.0);
+    }
+    let over = max(srgb_oetf(light / f32(SAMPLES)) - frame.under.rgb * (1.0 - a), vec3<f32>(0.0));
+    return vec4<f32>(mix(loose, over, frame.under.a), a);
+}
+
 @fragment
 fn fs_samples(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy);
     let first = textureLoad(samples, p, 0);
-    var sum = present(first);
+    var s: array<vec4<f32>, 4>;
     var same = true;
-    var rest: array<vec4<f32>, 3>;
+    s[0] = shown(first);
     for (var i = 1; i < SAMPLES; i = i + 1) {
-        rest[i - 1] = textureLoad(samples, p, i);
-        same = same && all(rest[i - 1] == first);
+        s[i] = textureLoad(samples, p, i);
+        same = same && all(s[i] == first);
     }
     if (same) {
-        return sum;
+        return encoded(s[0].rgb, s[0].a);
     }
     for (var i = 1; i < SAMPLES; i = i + 1) {
-        sum = sum + present(rest[i - 1]);
+        s[i] = shown(s[i]);
     }
-    return sum / f32(SAMPLES);
+    return mixed(s);
 }
 
 @fragment
 fn fs_samples_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy);
-    var sum = vec4<f32>(0.0);
+    var s: array<vec4<f32>, 4>;
+    var same = true;
     for (var i = 0; i < SAMPLES; i = i + 1) {
-        sum = sum + present_marked(textureLoad(samples, p, i), textureLoad(marks, p, i).rg);
+        s[i] = shown_marked(textureLoad(samples, p, i), textureLoad(marks, p, i).rg);
+        same = same && all(s[i] == s[0]);
     }
-    return sum / f32(SAMPLES);
+    if (same) {
+        return encoded(s[0].rgb, s[0].a);
+    }
+    return mixed(s);
 }
 
 @fragment

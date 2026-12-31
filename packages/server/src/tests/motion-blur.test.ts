@@ -53,6 +53,13 @@ describe('motionBlur', () => {
         });
     }
 
+    it('leaves no trail of a thin thing on what is far behind it as the camera turns', async () => {
+        const posts = Array.from({ length: 5 }, (_, i) => box(`p${i}`, { x: i * 2 - 4, width: 0.4, height: 3, depth: 0.4 }));
+        const rows: Row[] = [['v', 'canvas3d', { ...view, orbit: 70 }], ...posts], turn = { v: { orbit: 130 } };
+        const [sharp, fast, exact] = [await light({}, rows, turn), await light({ motionBlur: 360 }, rows, turn), await light({ motionBlur: 360, samples: 16 }, rows, turn)];
+        expect(apart(fast.all, exact.all)).toBeLessThan(apart(sharp.all, exact.all));
+    });
+
     it('leaves what stands still as it is', async () => {
         const [rows, moves] = passing;
         const [sharp, fast] = [await light({}, rows, moves), await light({ motionBlur: 360 }, rows, moves)];

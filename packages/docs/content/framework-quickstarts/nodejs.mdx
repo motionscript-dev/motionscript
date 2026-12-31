@@ -91,6 +91,8 @@ node --experimental-strip-types render.ts
 
 `renderVideo` hands back the encoded bytes; `renderImage` hands back `{ bytes, frame, totalFrames }`. `frame` takes a number or one of `'first'` / `'mid'` / `'last'`.
 
+Both take `transparent: true`, which keeps what is see-through instead of putting black behind it: the video is then a WebM with an alpha channel, for laying over other footage, and the image a PNG with one.
+
 ## 4. Serve it
 
 One engine is warm and serves many renders. Documents are data and arrive per request, which is the whole reason the node types are bundled and the document is not:

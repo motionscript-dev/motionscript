@@ -9,6 +9,7 @@ import {
     finishWgsl,
     PLAIN_FINISH,
     themeColor,
+    type BufferGeometry3D,
     type Graphics3D,
     type FillResolved,
     type FinishResolved,
@@ -30,7 +31,7 @@ import { geoOutlines, geoWorldMap, type GeoBorders, type GeoOutlines } from "../
 import { geoLoader } from "../region/loader"
 import { geoRegistry } from "../region/registry"
 import { geoFilesFor, normalizeIso, selectGeoFeatures } from "../region/selection"
-import { globeBars, globeLineSet, globeSegments, graticuleLineSet, landMask, type GlobeLineSet } from "./lines"
+import { globeInk, globeLineSet, globeParts, globeSegments, graticuleLineSet, landMask, type GlobeLineSet } from "./lines"
 import { globeMap } from "./surface"
 import { GEO_WORLD } from "./world"
 
@@ -98,7 +99,7 @@ export interface GlobeView {
 interface Kept {
     map: { key: string; land: GeoOutlines; highlight: GeoOutlines | null; texture: SurfaceTexture3D } | null
     lineSets: { land: GeoOutlines; borders: GeoBorders; step: number; coast: GlobeLineSet; graticule: GlobeLineSet | null } | null
-    bars: Map<string, { key: string; drawn: ReturnType<typeof globeBars> }>
+    lines: Map<string, { key: string; geometry: BufferGeometry3D }>
     readonly warned: Set<string>
 }
 
@@ -106,7 +107,7 @@ const kept = new WeakMap<object, Kept>()
 
 function keptBy(state: object): Kept {
     let entry = kept.get(state)
-    if (!entry) kept.set(state, (entry = { map: null, lineSets: null, bars: new Map(), warned: new Set() }))
+    if (!entry) kept.set(state, (entry = { map: null, lineSets: null, lines: new Map(), warned: new Set() }))
     return entry
 }
 
@@ -166,7 +167,7 @@ function lineSetsOf(s: GlobeValues, land: GeoOutlines, own: Kept): NonNullable<K
     const graticule = step > 0 ? graticuleLineSet(step, traced.mask) : null
     const sets = { land, borders: s.borders, step, coast: traced.coast, graticule }
     own.lineSets = sets
-    own.bars.clear()
+    own.lines.clear()
     return sets
 }
 
@@ -181,15 +182,22 @@ function drawLines(
     own: Kept,
 ): void {
     stroke.forEach((layer, i) => {
-        const slot = `${name}:${i}`
-        const key = `${JSON.stringify(layer)}|${s.start}|${s.end}|${view.radius}|${view.unit}|${view.gap}`
-        let entry = own.bars.get(slot)
-        if (entry?.key !== key) {
-            const radius = view.radius * (1 + view.gap) + (layer.weight * view.unit) / 2
-            const drawn = globeBars(layer, globeSegments(set, s.start, s.end, radius), view.unit)
-            own.bars.set(slot, (entry = { key, drawn }))
+        const material = globeInk(layer)
+        if (!material) return
+        const radius = view.radius * (1 + view.gap) + (layer.weight * view.unit) / 2
+        const stroke = Paint3D.lineStroke(layer, view.unit)
+        const whole = s.start <= 0 && s.end >= 1
+        let from = 0
+        for (const [n, part] of (whole ? [set] : globeParts(set)).entries()) {
+            const [start, end] = [s.start, s.end].map((at) => Math.min(1, Math.max(0, (at * set.length - from) / part.length)))
+            from += part.length
+            if (!(end > start)) continue
+            const slot = `${name}:${i}:${n}`
+            const key = `${whole}|${start}|${end}|${radius}`
+            let entry = own.lines.get(slot)
+            if (entry?.key !== key) own.lines.set(slot, (entry = { key, geometry: { type: "buffer", position: globeSegments(part, start, end, radius) } }))
+            g3.line({ geometry: entry.geometry, segments: true, joined: true, stroke, material, quaternion: turn, renderOrder: 2 })
         }
-        if (entry.drawn) g3.instances(Paint3D.BAR, { instances: entry.drawn.bars, material: entry.drawn.material, quaternion: turn, renderOrder: 2 })
     })
 }
 

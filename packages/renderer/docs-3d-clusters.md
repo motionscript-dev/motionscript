@@ -126,7 +126,8 @@ The picture picks twice where a pass before the wide view draws it too.
   force times the height. A triangle also stays flat where the mesh under it bends, which adds up to its longest edge squared times that bend (`Sway`, `Bend`): each group keeps its
   longest edge for this. In a storm near copies are drawn almost whole, and where that is more than a buffer holds, all of them are.
 
-Drawn whole as before: small meshes and few copies, as above; blended, skinned or bending ones, scattered solids and grass, which have simpler versions of their own, `fn vertex` that says no `reach`, the surface of a
+Drawn whole as before: small meshes and few copies, as above; lines (`GpuGeom.line`), whose width, joins and caps are their shape; a mesh of a scene that is sent
+anew as its vertices alone (`GeometryDesc::Moved`), as one that moves would need new clusters each frame, until it has stood still for a while in a preview; blended, skinned or bending ones, scattered solids and grass, which have simpler versions of their own, `fn vertex` that says no `reach`, the surface of a
 planar mirror, a material lit facet by facet (`flat`), and outlines.
 
 ## What it gives
@@ -194,7 +195,7 @@ the next, root mean square of 255:
 The bound is broken by up to 1.8 times, as errors are asked at points and not everywhere.
 
 Tests: `crates/clusters/tests` (no cracks, the same bytes on any number of threads, levels, cones, all that is drawn is looked at and has room),
-`crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, light as it is written, motion blur, scattered copies, a crowd picked
+`crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, light as it is written, motion blur, lines and refilled meshes whole, scattered copies, a crowd picked
 on the card against one picked by the processor, the same frame twice, who waits), and
 `packages/browser/test/clusters-3d.test.ts`, which has a page's own workers make them.
 

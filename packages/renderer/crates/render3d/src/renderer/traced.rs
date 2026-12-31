@@ -261,11 +261,12 @@ impl Renderer3D {
         let eye = Eye::new(&scene, &still, extent.span, width, height);
         let none = Written::default();
         let lighting = Lighting::new(&scene, &none, &[], &still, &shadows::Stage { bodies: &[], shot: &eye, all: false, size: scene.settings.shadow_map_size, filter: shadows::Filter::Few });
-        let mut draws = self.collect(&mut enc, &scene, programs, &placed, &eye, &lighting, &none.uses, false, &mut Stats::default());
+        let mut draws = self.collect(&mut enc, &scene, programs, &placed, &eye, (width, height), &lighting, &none.uses, false, &mut Stats::default());
         let users = self.user_draws(&mut draws);
         let Draws { opaque, readers, transparent, uniforms, .. } = &mut draws;
         let mut made = Vec::new();
-        for it in opaque.iter().chain(&*readers).chain(&*transparent).filter(|it| it.solid) {
+        let found = |it: &Item| it.solid || it.line && !scene.scenery.contains(&it.made.0);
+        for it in opaque.iter().chain(&*readers).chain(&*transparent).filter(|it| found(it)) {
             made.push(it.made);
             let flags = &mut uniforms[it.uniform as usize].flags[2];
             *flags = *flags & 0xff | (made.len() as u32) << 8;
@@ -290,7 +291,7 @@ impl Renderer3D {
             let kept = wgpu::RenderPassDepthStencilAttachment { view: &deep, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }), stencil_ops: None };
             let mut pass = enc.render("r3d-pick", &[cleared(&told, None)], Some(kept));
             pass.set_bind_group(0, &f.standins, &[]);
-            for it in f.draws.items().filter(|it| it.solid) {
+            for it in f.draws.items().filter(|it| found(it)) {
                 self.draw_told(&mut pass, &f, it, Told::Material);
             }
         }

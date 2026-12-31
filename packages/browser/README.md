@@ -105,6 +105,9 @@ solids that are cut, joined or bent, and is only loaded by a scene with one.
 `session.export()` resolves to the MP4 bytes unless
 `encode: { download: true }` asks for a browser download; `encode: { format }`
 picks another format (`'webm'`, or `'wav'`, `'mp3'` or `'m4a'` for audio alone).
+`transparent: true` keeps what is see-through instead of putting black behind it:
+`session.export()` then writes a WebM (VP9 with an alpha channel) and
+`session.image()` a PNG with one. Each frame of such a video is read back.
 
 ## Render issues and GPU faults
 

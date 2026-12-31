@@ -7,7 +7,7 @@ import { cameraMatrix4, fieldOfView3D, type CameraData3D } from "@/render3d/came
 import type { Scene3D, Scene3DOp } from "@/render3d/scene3d";
 import type { Transform3D } from "@/render3d/transform";
 import {
-    geometryBounds3D, instancesBox3, transformBox3, unionBox3, centeredBox3, corners3, type Box3,
+    drawnAround3, geometryBounds3D, instancesBox3, transformBox3, unionBox3, centeredBox3, corners3, type Box3,
 } from "@/render3d/bounds3d";
 import { scatterBounds3D } from "@/render3d/scatter";
 import {
@@ -242,7 +242,7 @@ function drawnKeys(canvas: Viewport3D, among: (op: Scene3DOp) => boolean): Set<s
     return keys;
 }
 
-const FAINT: ReadonlySet<Scene3DOp["kind"]> = new Set<Scene3DOp["kind"]>(["line", "points", "particles", "volume"]);
+const FAINT: ReadonlySet<Scene3DOp["kind"]> = new Set<Scene3DOp["kind"]>(["points", "particles", "volume"]);
 
 function isFaint(op: Scene3DOp): boolean {
     return FAINT.has(op.kind) || ("material" in op && (op.material as { wireframe?: boolean } | undefined)?.wireframe === true);
@@ -490,7 +490,7 @@ function drawableBox3(op: Scene3DOp, parent: Matrix4, into?: Matrix4, around?: B
         return box ? transformBox3(box, matrix) : null;
     }
 
-    return transformBox3(local, matrix);
+    return transformBox3(drawnAround3(local, op), matrix);
 }
 
 /**

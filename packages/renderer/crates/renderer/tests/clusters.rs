@@ -435,6 +435,34 @@ fn what_moves_is_smeared_by_its_clusters() {
 }
 
 #[test]
+fn lines_and_what_is_refilled_are_drawn_whole() {
+    let Some(gpu) = gpu() else { return };
+    let none = Programs3D::new();
+    let coil = (0..12_000).flat_map(|i| { let a = i as f32 * 0.05; [a.cos(), i as f32 / 6000.0 - 1.0, a.sin()] }).collect();
+    let line = ms_render3d::lines::LineDesc { solid: true, width: 0.02, ..Default::default() };
+    let mut coiled = on_a_floor(lit(), LightKind::Directional);
+    coiled.geometry_defs[0].1 = GeometryDesc::Buffer(BufferDesc { positions: coil, stays: true, ..Default::default() });
+    coiled.draws[0].geometry = GeometryDesc::Line { source: Box::new(GeometryDesc::Ref(7)), line };
+    let mut r = gpu.renderer(Some(0.25));
+    let picture = gpu.picture(&mut r, coiled.clone(), &none);
+    assert!(r.stats.triangles > 4_000_000, "{} triangles", r.stats.triangles);
+    assert_eq!((r.stats.clustered, r.stats.clustered_shadows), (0, 0));
+    assert!(picture == gpu.picture(&mut gpu.renderer(None), coiled, &none));
+
+    // The same ball, then with its vertices elsewhere.
+    let mut r = gpu.renderer(Some(0.25));
+    let first = scene(lit(), 0.4, CameraKind::Perspective);
+    gpu.picture(&mut r, first.clone(), &none);
+    assert_eq!(r.stats.clustered, 1);
+    let lower = BufferDesc { positions: ball().positions.chunks(3).flat_map(|p| [p[0], p[1] * 0.7, p[2]]).collect(), ..ball() };
+    let refilled = |defs| Scene { geometry_defs: defs, geometry_refs: vec![9], draws: vec![Draw { geometry: GeometryDesc::Ref(9), ..first.draws[0].clone() }], ..first.clone() };
+    let picture = gpu.picture(&mut r, refilled(vec![(9, GeometryDesc::Moved { of: 7, positions: lower.positions.clone(), normals: None })]), &none);
+    assert_eq!(r.stats.clustered, 0);
+    assert_eq!(r.cluster_bytes(), 0, "the clusters of what it was are let go");
+    assert!(picture == gpu.picture(&mut gpu.renderer(None), refilled(vec![(9, GeometryDesc::Buffer(lower))]), &none));
+}
+
+#[test]
 fn a_frame_hangs_on_its_view_alone() {
     let Some(gpu) = gpu() else { return };
     let mut r = gpu.renderer(Some(0.5));

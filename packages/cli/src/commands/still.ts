@@ -55,7 +55,7 @@ export async function still(ctx: Context): Promise<Outcome> {
         const stills: Array<{ at: string; frame: number; file: string }> = [];
         for (const at of ats) {
             const frame = at.frame === 'mid' ? Math.floor((totalFrames ?? 1) / 2) : at.frame;
-            const image = await engine.renderImage({ document, frame, scale, format: 'png', sampling: samplingFlags(flags) });
+            const image = await engine.renderImage({ document, frame, scale, format: 'png', transparent: flags.transparent, sampling: samplingFlags(flags) });
             totalFrames = image.totalFrames;
             const file = path.join(outDir, stillFileName(at.label));
             fs.writeFileSync(file, image.bytes);
