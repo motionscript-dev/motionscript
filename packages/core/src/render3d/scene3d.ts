@@ -2,7 +2,7 @@ import { lightingOf, type LightingData3D } from "./lighting";
 import { DRAWABLE_KINDS, Graphics3D, type Graphics3DOp } from "./graphics3d";
 import { RenderContext3D, type Node3DRenderState } from "./render-context3d";
 import type { CameraData3D, OrthographicCameraData3D, PerspectiveCameraData3D } from "./camera";
-import { fitLight3D, LIGHT_DEFAULTS, type LightData3D } from "./light";
+import { fitLight3D, LIGHT_DEFAULTS, lightScripts3D, type LightData3D } from "./light";
 import {
     resolveIndirect3D,
     resolveShadows3D,
@@ -122,6 +122,7 @@ export class Scene3D extends RenderContext3D {
 
     override light(light: LightData3D): this {
         this._ops.push({ kind: "light", light });
+        this._reads ||= Object.keys(lightScripts3D(light)).length > 0;
         return this;
     }
 
