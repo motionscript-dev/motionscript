@@ -441,6 +441,8 @@ A step that can't be done is told with where it is, in your words: `subtract > c
 
 Usual causes: an open or flat shape in a cut (`capped: false`, a `plane`), a part that `open` or `parts` names but the solid doesn't have, letters without a `fontFamily`, and a word where a number belongs.
 
+**Two solids with a side in one plane** flicker there, as neither is in front. Where the camera sees such a place, the message names both and how far to move one. Letting one stand out a little does it, and so does making them one solid with `union`.
+
 What an ease overshoots is no mistake. A size, a `sweep` or a `thickness` past its end stays at the end, and one that comes to 0 draws nothing for that moment.
 
 ## As data
