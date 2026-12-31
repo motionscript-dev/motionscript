@@ -1075,7 +1075,15 @@ export class WgpuBackend {
      * something, and this settles once it is worth syncing and preparing again.
      */
     prepare(): Promise<void> | null {
-        const whole = this.r.prepare();
+        let whole = this.r.prepare();
+        if (!whole) {
+            const wanted = this.r.wanted_images();
+            for (const id of wanted) {
+                const img = this.doc!.images[id];
+                if (img && !img.dropped) this.r.upload_image(img.id, this.colorCorrect(img), img.mipmaps);
+            }
+            if (wanted.length > 0) whole = this.r.prepare();
+        }
         this.pipelines3d.compile();
         const compiling = [...this.drawnWith].filter((p) => p.state === "compiling");
         const effects = this.effectPrograms.lacking();

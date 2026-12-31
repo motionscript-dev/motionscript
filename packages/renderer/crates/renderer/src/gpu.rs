@@ -93,6 +93,8 @@ struct GpuImage {
     /// A new number from `Gpu::changes` whenever the pixels change (an upload, a surface render);
     /// never reused, so a binding that saw it bound this content's map.
     generation: u64,
+    /// Its pixels are gone from the GPU: only 3D reads them, from its maps.
+    spent: bool,
 }
 
 /// An image as a 3D map: straight alpha, with smaller levels averaged as its
@@ -924,6 +926,13 @@ pub struct Gpu {
     images: Vec<Option<GpuImage>>,
     /// The last image generation or program version handed out.
     changes: u64,
+    /// Images something other than one kind of map reads: they stay.
+    held: std::collections::HashSet<u32>,
+    /// Spent images that are read again: the frame lacks them until they are uploaded once more.
+    wanted: std::collections::BTreeSet<u32>,
+    /// What held images are uploaded from again here, where no host can be asked (`gpu_native.rs`).
+    #[cfg(feature = "native")]
+    pixels: std::collections::HashMap<u32, Vec<u8>>,
     /// 3D scenes drawn into image textures (by image id), on this device.
     scenes3d: std::collections::HashMap<u32, ms_render3d::Renderer3D>,
     /// Scenes changed since they were last drawn.
@@ -1003,7 +1012,7 @@ impl Drop for Gpu {
             t.tex.destroy();
         }
         self.keep.clear();
-        for img in self.images.iter().flatten() {
+        for img in self.images.iter().flatten().filter(|i| !i.spent) {
             img.tex.destroy();
         }
         for m in self.maps3d.values() {
@@ -1147,6 +1156,10 @@ impl Gpu {
             image_sampler,
             images: Vec::new(),
             changes: 0,
+            held: Default::default(),
+            wanted: Default::default(),
+            #[cfg(feature = "native")]
+            pixels: Default::default(),
             scenes3d: Default::default(),
             dirty3d: Vec::new(),
             bindings3d: Default::default(),
@@ -1725,12 +1738,15 @@ impl Gpu {
                     (b.image, b.kind, b.tex, b.seen)
                 };
                 let Some(Some(img)) = self.images.get(image as usize) else { continue };
-                let generation = img.generation;
+                let (generation, spent) = (img.generation, img.spent);
                 if generation == 0 {
                     continue;
                 }
                 let fresh = matches!(self.maps3d.get(&(image, kind)), Some(m) if m.generation == generation);
                 if !fresh {
+                    if spent && !self.hold(image) {
+                        continue;
+                    }
                     let old = self.maps3d.remove(&(image, kind)).map(|m| m.tex);
                     let tex = self.build_map3d(&mut enc, image, kind, old);
                     self.maps3d.insert((image, kind), Map3d { tex, generation });
@@ -1754,7 +1770,70 @@ impl Gpu {
         }
         if built {
             self.queue.submit([enc.finish()]);
+            self.spend();
         }
+    }
+
+    /// Takes the still pictures that are maps now off the GPU, where nothing else reads them: their maps are all that is drawn.
+    fn spend(&mut self) {
+        let ids: std::collections::BTreeSet<u32> = self.maps3d.keys().map(|k| k.0).filter(|id| !self.held.contains(id)).collect();
+        for id in ids {
+            // A surface and a video's frame, which have no smaller levels, come anew.
+            let Some(Some(img)) = self.images.get(id as usize) else { continue };
+            if img.spent || img.mips <= 1 {
+                continue;
+            }
+            let (w, h, mips, generation) = (img.w, img.h, img.mips, img.generation);
+            img.tex.destroy();
+            let tex = self.no_texture.texture().clone();
+            self.images[id as usize] = Some(GpuImage { tex, w, h, mips, group: self.no_image.clone(), generation, spent: true });
+        }
+    }
+
+    /// Image `id` is read other than as a map it has: it stays from now on. False while its pixels aren't there.
+    fn hold(&mut self, id: u32) -> bool {
+        let Some(Some(img)) = self.images.get(id as usize) else { return true };
+        if img.mips <= 1 {
+            return true;
+        }
+        let spent = img.spent;
+        self.held.insert(id);
+        if spent && !self.restore(id) {
+            self.wanted.insert(id);
+            return false;
+        }
+        #[cfg(feature = "native")]
+        self.pixels.remove(&id);
+        true
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn restore(&mut self, _id: u32) -> bool {
+        false
+    }
+
+    /// Holds what `frame` draws from.
+    pub fn hold_images(&mut self, frame: &Frame) {
+        // Natively a held image's pixels needn't be kept beside it.
+        if !cfg!(feature = "native") && self.bindings3d.is_empty() && !self.images.iter().flatten().any(|i| i.spent) {
+            return;
+        }
+        for id in frame.images() {
+            if matches!(self.images.get(id as usize), Some(Some(i)) if i.mips > 1 && (i.spent || !self.held.contains(&id))) {
+                self.hold(id);
+            }
+        }
+    }
+
+    /// Whether an image must be uploaded again before the frame is whole.
+    pub fn wants_images(&self) -> bool {
+        !self.wanted.is_empty()
+    }
+
+    /// Hands out the images to upload again.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn wanted_images(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.wanted).into_iter().collect()
     }
 
     /// Image `image` as a straight-alpha map with a full mip chain, each level
@@ -1905,9 +1984,9 @@ impl Gpu {
         if self.images.len() <= i {
             self.images.resize_with(i + 1, || None);
         }
-        let reuse = matches!(&self.images[i], Some(img) if img.w == w && img.h == h && img.mips == mips);
+        let reuse = matches!(&self.images[i], Some(img) if img.w == w && img.h == h && img.mips == mips && !img.spent);
         if !reuse {
-            if let Some(old) = self.images[i].take() {
+            if let Some(old) = self.images[i].take().filter(|old| !old.spent) {
                 old.tex.destroy();
             }
             let tex = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -1933,7 +2012,7 @@ impl Gpu {
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.image_sampler) },
                 ],
             });
-            self.images[i] = Some(GpuImage { tex, w, h, mips, group, generation: 0 });
+            self.images[i] = Some(GpuImage { tex, w, h, mips, group, generation: 0, spent: false });
         }
     }
 
@@ -2051,8 +2130,13 @@ impl Gpu {
                 b.seen = 0;
             }
         }
+        self.held.remove(&id);
+        self.wanted.remove(&id);
+        #[cfg(feature = "native")]
+        self.pixels.remove(&id);
         if let Some(slot) = self.images.get_mut(id as usize)
             && let Some(img) = slot.take()
+            && !img.spent
         {
             img.tex.destroy();
         }
@@ -2116,6 +2200,7 @@ impl Gpu {
         extra: Option<Box<dyn FnOnce(&mut wgpu::CommandEncoder)>>,
         defs: Option<&crate::fxhash::FxHashMap<(u32, u32), u64>>,
     ) {
+        self.hold_images(frame);
         self.refresh_maps3d();
         self.draw_scenes3d(false);
         let (w, h) = self.size();
@@ -2149,6 +2234,7 @@ impl Gpu {
         let Some(Some(img)) = self.images.get(id as usize) else { return };
         let (w, h) = (img.w, img.h);
         let view = img.tex.create_view(&Default::default());
+        self.hold_images(frame);
         self.render_sized(frame, geom, &view, w, h, true, [0.0; 4], None, None);
         self.touch_image(id);
     }
