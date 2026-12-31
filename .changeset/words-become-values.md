@@ -4,8 +4,6 @@
 "@motionscript/renderer": minor
 "@motionscript/renderer-native": minor
 "@motionscript/runtime": minor
-"@motionscript/charts": minor
-"@motionscript/geography": minor
 ---
 
 **Breaking:** a setting that brought settings of its own along was a word with the rest beside it. It is one value now, with a builder, and nothing at all is `null`.

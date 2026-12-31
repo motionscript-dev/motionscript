@@ -1,3 +1,4 @@
+import type { DataNeeds } from "@/data/component";
 import { sizeInputOps } from "@/attributes/layout/size";
 import type { FlowMode } from "@/layout/types";
 import type { Vector2 } from "@/attributes/layout/vector2";
@@ -29,7 +30,7 @@ const SIZE_KEYS = new Set(["width", "height"]);
 
 setKeyLookup((n) => getNodeDescriptor(n.constructor as new () => object)?.key);
 
-type AnySpec = Spec2D<string, any, any, any, any, any>;
+type AnySpec = Spec2D<string, any, any, any, any, any, any>;
 
 function slotOf(p: Placement2D): ChildPlacement | null {
     if (p.rotation === undefined && p.scale === undefined && p.opacity === undefined
@@ -51,7 +52,8 @@ export function component2d<
     const C = {},
     const A extends Allowed = null,
     const B extends Element = never,
->(spec: Spec2D<K, Merge<Box2DState, S>, S, C, A, B>): Component<K, Merge<Box2DState, S>, C, A> {
+    const D extends DataNeeds = {},
+>(spec: Spec2D<K, Merge<Box2DState, S>, S, C, A, B, D>): Component<K, Merge<Box2DState, S>, C, A> {
     const s = spec as unknown as AnySpec;
     const l = lowering(s as unknown as CoreSpec, Node2D, SIZE_KEYS);
     const { defaults } = l;
@@ -158,7 +160,13 @@ export function component2d<
                 this.renderChildren(pass);
                 return;
             }
+            const data = this._dataNow();
+            if (data === null) {
+                this.renderChildren(pass);
+                return;
+            }
             const ctx = this._ctx;
+            ctx.data = data;
             ctx.pass = pass;
             ctx.cut = frame?.nearCut ?? null;
             ctx.composite = null;
@@ -223,7 +231,10 @@ export function component2d<
         /** Run `render` drawing nothing: the outline it paints, and what it does with the children. */
         _probeRender(): Composite | null {
             if (!s.render) return (this._record = null);
+            const data = this._dataNow();
+            if (data === null) return null;
             const probe = (this._probe ??= new RenderContextImpl(this, true));
+            probe.data = data;
             this._lastShape = null;
             probe.composite = null;
             s.render(probe, this._view as never);

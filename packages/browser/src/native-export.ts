@@ -96,7 +96,7 @@ export async function exportVideoNative(params: NativeExportParams): Promise<Uin
 
     // The WASM for text and shader validation only: nothing here draws.
     const renderer = await loadRenderer(wasmOf(params), { gpu: false });
-    const assetCatalog = new ManifestAssetCatalog(manifest);
+    const assetCatalog = new ManifestAssetCatalog(manifest, registry.data);
     const storageAdapter = renderer.createStorageAdapter({ catalog: assetCatalog, viewport, fps });
     const renderContext = createNativeExportContext(storageAdapter, {
         viewport,

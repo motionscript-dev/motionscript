@@ -5,6 +5,7 @@ import { keepIssue, lackingText } from './drawn.js';
 import { CliError, errorJson } from './output.js';
 import { openEngine, readDocument, resolveProject, type EngineOptions, type OpenedEngine, type Project } from './project.js';
 import { withSourceTheme } from './themes.js';
+import { addsType } from './kit-parts.js';
 
 export interface EngineSession {
     project: Project;
@@ -60,6 +61,6 @@ async function unknownNodes({ engine, components }: OpenedEngine, document: unkn
         const node = path.split(/[.[\]]+/).slice(0, -1).reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], document) as { id?: string } | undefined;
         const component = components.found.find((c) => c.key === type);
         const why = component ? components.issues.filter((i) => i.severity === 'error' && i.path.startsWith(`${component.origin}/`)).map((i) => ` ${i.path}: ${i.message}`) : [];
-        return [{ kind: 'missing', feature: `node:${type}`, ...(node?.id && { nodeId: node.id }), lacks: 'object', message: why.length > 0 ? `The component "${type}" does not load.${why.join('')}` : `There is no node type "${type}": \`motionscript nodes\` lists them.` }];
+        return [{ kind: 'missing', feature: `node:${type}`, ...(node?.id && { nodeId: node.id }), lacks: 'object', message: why.length > 0 ? `The component "${type}" does not load.${why.join('')}` : addsType(type) ? `"${type}" is a part of our Library kits and is not in this project: \`${addsType(type)}\`.` : `There is no node type "${type}": \`motionscript nodes\` lists them.` }];
     });
 }

@@ -3,7 +3,6 @@
 "@motionscript/sdk": minor
 "@motionscript/renderer": minor
 "@motionscript/renderer-native": minor
-"@motionscript/geography": patch
 "@motionscript/math": patch
 ---
 

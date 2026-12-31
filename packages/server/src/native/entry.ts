@@ -4,16 +4,18 @@ import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type * as esbuild from 'esbuild';
-import type { ProjectDocument } from '@motionscript/core';
+import type { DataAnswers, ProjectDocument } from '@motionscript/core';
 import { EngineError } from '../errors.js';
 
-/** What a project entry may export (or a host passes as `project`). Only these three are read. */
+/** What a project entry may export (or a host passes as `project`). Only these are read. */
 export interface ProjectModule {
     /** What a request that brings no document renders. */
     default?: ProjectDocument;
     /** Components as an array or a record naming each key. */
     nodes?: Record<string, unknown> | readonly unknown[];
     shaders?: Record<string, unknown>;
+    /** Where a kit's hosted data comes from here, by collection. */
+    data?: DataAnswers;
 }
 
 const BUILTINS = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);

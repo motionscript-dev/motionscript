@@ -57,7 +57,7 @@ export async function exportVideoInProcess(video: InProcessVideo, request: Video
     const codec = codecFor(container, request.codec, transparent);
     const { output, oversample, renderScale } = exportGeometry(viewport, scale, supersample);
     const render = { width: output.width * oversample, height: output.height * oversample };
-    const catalog = new ManifestAssetCatalog(request.manifest ?? EMPTY_MANIFEST);
+    const catalog = new ManifestAssetCatalog(request.manifest ?? EMPTY_MANIFEST, registry.data);
     const storage = video.host.createStorageAdapter({ catalog, viewport, fps });
     const context = video.host.createRenderContext(storage, render);
     context.frameBackground = transparent ? 'transparent' : 'black';

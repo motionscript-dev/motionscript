@@ -20,7 +20,7 @@ A compiled formula is a thunk bound to the prop's `PropSlot` and recomputed on e
 
 ## The language
 
-One scanner, one grammar and one AST (`ExpressionNode`), parameterized by an `ExpressionDialect`: the function table, the constant table, how a reference is spelled (`"bracket"` `[id]` or `"bare"`), and the unknown-name message. The document's dialect is `DOCUMENT_DIALECT` (`parse.ts`); `@motionscript/math` defines another (bare references, radians) over the same grammar, which is how `sin` is degrees here and radians in a plot. Each language keeps its own back end; `compile.ts` turns a document AST into a prop binding. Everything is reached through `expressionOps` (`ops.ts`): `isSource`, `unescape`, `parse`, `tryParse`, `compile`, `bind`, `bindProps`, `collect`, `renameRefs`, `functions`, `constants`, `dialect`.
+One scanner, one grammar and one AST (`ExpressionNode`), parameterized by an `ExpressionDialect`: the function table, the constant table, how a reference is spelled (`"bracket"` `[id]` or `"bare"`), and the unknown-name message. The document's dialect is `DOCUMENT_DIALECT` (`parse.ts`); the math kit defines another (bare references, radians) over the same grammar, which is how `sin` is degrees here and radians in a plot. Each language keeps its own back end; `compile.ts` turns a document AST into a prop binding. Everything is reached through `expressionOps` (`ops.ts`): `isSource`, `unescape`, `parse`, `tryParse`, `compile`, `bind`, `bindProps`, `collect`, `renameRefs`, `functions`, `constants`, `dialect`.
 
 ```
 additive       = multiplicative { ("+" | "-") multiplicative }

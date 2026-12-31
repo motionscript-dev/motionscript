@@ -1,14 +1,19 @@
 # CLAUDE.md — `packages/components`
 
-Five published kits (`biology`, `charts`, `code`, `geography`, `math`): components plus
-helpers, installed as a
-dependency, or copied into a project from the same source (the files each
-`registry.json` item lists).
+Two published packages, `code` (`Code`) and `math` (`Latex`, `Formulas`): components plus
+helpers, installed as a dependency, or copied into a project from the same source
+(the files each `registry.json` item lists). "Kit" below is one of these packages.
+
+Charts, graphs, maps and molecules are not here. They are Library kits, source that
+`motionscript add` copies into a project ([Library kits](../cli/README.md#library-kits)),
+and `motionscript kit check` holds them to rules of their own. Such a kit imports
+`@motionscript/math/v1` for its formulas, so a name leaving that path breaks copies
+in people's projects.
 
 ## Imports
 
 - **A kit imports `@motionscript/sdk` and `@motionscript/sdk/component`, never
-  `@motionscript/core`.** Each `eslint.config.js` (five identical files) bans
+  `@motionscript/core`.** Each `eslint.config.js` (two identical files) bans
   `^@motionscript/core(/.*)?$` with `no-restricted-imports`. When the SDK lacks a
   name, add it to `packages/core/src/sdk/index.ts` if an author would reach for
   it and rebuild core; otherwise the kit is wrong. Do not import core to get round it.
@@ -39,16 +44,14 @@ dependency, or copied into a project from the same source (the files each
   document names its types by string, so list the components. See `packages/core/docs/why.md#one-registry-per-engine-a-decorator-declares-it-does-not-register`.
 - **The root barrel is the public surface, named one by one** (`export { X } from`,
   never `export *`): the components, `NODES`, and only the helpers and types a
-  host's setup or an author's code needs (code's `lines`, geography's
-  `geoRegistry`, biology's `bioRegistry`, math's `loadMathJax`). Everything else goes to **`./kit`**
+  host's setup or an author's code needs (code's `lines`, math's `loadMathJax`
+  and `Formulas`). Everything else goes to **`./kit`**
   (`src/unstable.ts`, every kit), which is all of the package and may change in
   any release. A new export goes to `./kit` unless an author needs it. Each
   kit's `tests/surface.test.ts` (code's `tests/barrel.test.ts`) pins the root.
 - **What several components share** is a module behind the kit barrel
-  (`src/engine.ts`; geography's is `unstable.ts` itself): `state`, `commands`
-  and helpers to spread in and call, never a base to extend. A folder `src/kit/`
-  sits beside it in charts and math, so never add a `src/kit.ts` there: it would
-  capture `./kit` imports.
+  (code's `src/engine.ts`; math's is `unstable.ts` itself): `state`, `commands`
+  and helpers to spread in and call, never a base to extend.
 - **Retiring a root name** keeps it working for one release line: wrap a function
   in the SDK's `deprecate(fn, { name, use, removeIn })`, and give the export a
   `/** @deprecated Use … Remove in X.Y.Z. */` comment naming the same release (a
@@ -107,9 +110,7 @@ dependency, or copied into a project from the same source (the files each
   An own entry carries its default (`Types.fill('white/10')`); an entry spread
   from a module or built in takes a new one in `defaults`
   (`defaults: { fill: 'white/10' }`), which is also how a mesh spreading
-  `Material.state` gets a fill other than white (math's `surfacePlot3d` and
-  `curvePlot3d` start in the plot colour; math's `nodes.test.ts` builds every
-  node both ways). A `defaults` function of
+  `Material.state` gets a fill other than white. A `defaults` function of
   `(state, given)` is a binding the node writes only for an entry it was not
   given; `describe` reports the entry's plain default instead, and a host that
   writes every reported default gives the entry, so the binding does not run
@@ -128,13 +129,12 @@ dependency, or copied into a project from the same source (the files each
   for captions and axis text, `figure` for numbers) so a theme's text style
   fills what the kit leaves unset. Leave literal a contrast ink worked out from
   the paint under it, and a preset (a chosen look, which overrides the theme).
-  Charts' `README.md` lists its mapping.
 
 - **A list entry's `resolve` keeps every entry as written**, a blank or a repeat
   included, and the drawing skips what is incomplete. A host's panel shows the
   resolved value over what it stored, so a resolve that drops a blank entry makes
   an editor's "Add" look dead and a typed repeat delete its row (math's
-  `latex` part fills, `tests/structures.test.ts`).
+  `latex` part fills).
 
 - **A line is a stroke, an area is a fill; never re-spell them.** A rule, an
   outline, a grid line or a spoke is one `Types.stroke(…)` entry (weight,
@@ -161,10 +161,10 @@ dependency, or copied into a project from the same source (the files each
 - **A specialised node takes only the paints it draws.** Spread only the
   modules it draws with, or take part of one
   (`const { overlay: _o, ...paint } = Paint.state`, and the same for
-  `Paint.commands`; math's `kit/component.ts` exports `PAINT`), so a host never
+  `Paint.commands`), so a host never
   offers a control that draws nothing. There is nothing to withdraw: what is not
-  spread is not there. Math's `tests/nodes.test.ts` pins each node's paints in
-  `PAINTS`.
+  spread is not there. Math's `tests/nodes.test.ts` pins the
+  formula's paints.
 
 ## Evolving a published component
 

@@ -25,7 +25,10 @@ missing it says so and exits with 0. `motionscript --help` lists every command a
 | `init [dir]` | `video.json` (a one-scene project document), `public/`, `.gitignore`. `--size 1920x1080\|landscape\|short\|square`, `--fps`, `--duration`, `--name`, `--force`. `--code` makes a package whose `src/project.ts` can add node types of its own, and installs it. `init --component "<Name>"` starts `components/<slug>/node.tsx` in a document project; with `--3d` it is a 3D one, a solid with its materials, and `<slug>.json` beside `video.json` is a scene with a stage and lights to see it in. `--theme <id\|auto\|path>` starts it in a theme (see Themes): a built-in id, `auto` (the least recently used built-in among those `--tag` matches) or a path to a `.theme.json`. The theme's file assets (logos, stings, textures named by a path beside the `.theme.json`) are copied into `public/themes/<id>/`. Its fonts are copied into `public/fonts/` from the machine's font cache (`$MOTIONSCRIPT_HOME/fonts/`), fetched into it first; `--no-install` uses only what is cached, and each font's fallback stands in for the rest. |
 | `doctor` | Node, the renderer build, the GPU adapter, ffmpeg and ffprobe, the audio mixer, each with the fix for this OS; the project here; the registered editors. Exit 1 when stills cannot render. `--json` is a summary: `{ version, ok, stills, video, node, gpu, ffmpeg, problems: [{ what, fix }], editors: [{ id, name, installed, running, ready, workspace }] }` (`workspace` is `{ id, name }` or `null`); `--verbose` adds every probe's full report, the project and the editor files. |
 | `nodes [type]` | Every node type a document may name, with its commands (a component's with `origin: "components/<slug>"`); with a type, its props (the starting state) and each command's arguments. Under `--json` a type lists only what it adds to its `base` (`node2d`, `node3d` or `audio`: the position, transform, layout and timing props and commands every node of that kind shares), plus any shared prop it describes differently; a chart style's presets are listed by name. `nodes --json` and `nodes base --json` give each base once. `--all` gives the whole of each type, as the plain output does. |
-| `kits [words\|part]` | The Library kits: finished components and files Motionscript hosts for anyone to use, with no account. Without an argument, each kit and its parts. With words, the parts that answer them, one list per argument (`kits "truss bridge" "river"`), each with its look, what it is and is not good for, its commands, a picture on disk and, where this folder has it, `alreadyHere`; `appOnly` names looks, brushes, grades and the like, which only the app has a place for. With a part's id (`architecture/trussBridge`), what `nodes <type>` says of a node type, and for a 3D one the `camera` that shows it whole, without touching the project. `kits add <part>…` copies parts in: a component to `components/<slug>/`, a file to `public/kits/<kit>/`. Nothing is written when any of them clashes; a copy already here is left as it is (`older: true` when the kit has a newer version) and `--force` replaces it. See Library kits. |
+| `kits [words\|part]` | The Library kits: finished components, materials, looks and files Motionscript hosts for anyone to use, with no account. Without an argument, each kit and its parts. With words, the parts that answer them, one list per argument (`kits "truss bridge" "river"`), each with its look, what it is and is not good for, its commands, a picture on disk and, where this project has it, `alreadyHere`. With a part's id, its props and commands, or its value and what that is used as. |
+| `add <part\|kit\|address>…` | Copies kit parts into this project: ours by id (`architecture/trussBridge`, or `architecture` for all of it), anyone's from a public repository (`github:owner/repo/part#tag`) or a website (`https://…/kit.json#part`). See Library kits. `--yes` answers the question a kit that is not ours asks. |
+| `update [kit\|address]…` | The newest version of what `add` copied. It shows every file's change first; `--yes` replaces what nobody edited here, and an edited file is kept unless `--force`. |
+| `kit check [dir]` | Checks a kit you made against the rules ours are held to and draws every part to `out/kit/`. `--pack` lists its files in `kit.json`, which a kit on a website needs. |
 | `check [file]` | Problems in the theme the document was compiled from (its `themeSource`: the project's `themes/<id>.theme.json`, else the built-in), a theme revision newer than the one compiled, a theme asset missing from `public/themes/<id>/`, and the theme's rules (see Themes), as warnings. Node types and commands the engine cannot build, structural errors, files missing from `public/` (one that only a component names too, by its file and line), undeclared fonts and missing italics, `path` data drawn at pixel scale, map nodes with no map data, `to`/`set` where a named command says it better, alignments that are not one of the nine names, `moveTo` paths in unit-box units, 3D values that no longer exist or are misspelled (left out, with what to write instead, as warnings), and each component's compile errors (by file and line) and design-rule warnings, including a `render` that never draws. Then where nodes land once each command settles and halfway through each track, as warnings: a node more than 2% off the frame (not a ground or whatever else of a 3D stage goes on past the picture), text outside the 5% title-safe margin, text on top of text or across the edge of a large node, text spilling out of its own box, and a track where nothing moves for more than 2.5 s: no command running (each loop pass counted, an unlimited loop to the clip's end) and no video playing, the last track's final 1.5 s left to its end card; and what those frames could not draw as written: a solid with a wrong step (named as it was built, with the field), a `parts` name nothing has, a shader that does not compile, an object that is missing being an error (`--no-layout` skips this). `--motion` also renders the timeline at 160 px wide, ten samples a second, and warns where the picture itself holds for more than 2.5 s, which the commands miss when a drift runs under the whole clip: a sample counts as still when some frame 0.7 to 1.3 s before it looks the same (no 8 px tile's mean luma moved by 18 or more), so a slow drift or a pulse reads as still and a 0.4 s entrance does not. It adds a few seconds (about 4.5 s for a 30 s clip on a fast GPU), so it is off by default. Exit 1 on an error. |
 | `still [file]` | PNGs of frames: `--at first,mid,last,90,2.5s` (a whole number is a frame, a decimal or `s` a time), `--scale` (default 0.5), `--out` (default `out/stills`). `--transparent` keeps what is see-through instead of putting black behind it. `--theme a,b,c` (ids or paths) renders the frame (`--at`, default `mid`) under each theme into `out/theme-frames/<id>.png`, each set in its own families from the font cache (fetched into it unless `--no-install`, never into `public/`). |
 | `filmstrip [file]` | Contact sheets of the timeline, each frame labelled with its number and time: every `--every` seconds (default 0.5), each track's first and last frame, and the frame each command settles on. `--from`/`--to` (`2.5s` or `90f`), `--scale` (default 0.2), `--cols` (default 4, six rows a sheet), `--out` (default `out/filmstrip`). `--json` gives `{ sheets: [{ file, cells: [{ frame, time, track, reason, x, y, w, h }] }] }`. |
@@ -104,11 +107,12 @@ themes used last.
 ## Projects
 
 - **A document project** (what `init` makes) is a folder with a document and a
-  `public/` folder. It renders on this package's own engine with every kit
-  (`biology`, `charts`, `code`, `geography`, `math`). Nothing is installed in the folder.
+  `public/` folder. It renders on this package's own engine, which has
+  code blocks and formulas (`code`, `latex`) built in. Everything else is a kit's part, copied in with `add`.
+  Nothing is installed in the folder.
 - **A code project** (`init --code`) is a package depending on
   `@motionscript/server`; its `src/project.ts` exports the node types its
-  documents name, kits and its own. It renders on the project's engine, never
+  documents name: packages', kits' and its own. It renders on the project's engine, never
   this package's: a node class from a second copy of core is not an instance of
   the first copy's classes and draws as an empty placeholder. Rendering a code
   project runs its code, so read a project you were sent before rendering it.
@@ -127,10 +131,10 @@ Every command compiles them with esbuild (cached in
 A component keeps its own pictures, video, sound and models in `assets/` beside
 `node.tsx` and imports them (`import logo from "./assets/logo.png"`): the import is
 a string to give a media prop or a fill's `src`, and the file is declared for you.
-A component imports the engine from `@motionscript/sdk/v1` and a kit from its
-`/v1` (`@motionscript/charts/v1`), which link to the very modules the command
-loaded, so a component wrapping a chart draws the kit's own chart. `check`
-reports each one that does not compile or link, a key a kit already has, and
+A component imports the engine from `@motionscript/sdk/v1`, and formulas or code
+blocks from `@motionscript/math/v1` or `@motionscript/code/v1`, which link to the
+very modules the command loaded. `check`
+reports each one that does not compile or link, a key a built-in node already has, and
 warns where it breaks the design rules: an import that is not versioned (`/v1`) or relative,
 a command named `to`/`set` or after one every shape takes, a switch or colour or
 line-weight prop where a fill or stroke belongs, more than eight props, and a
@@ -147,15 +151,18 @@ An italic is a style, not a family: text names `fontFamily: "Lora"` and
 declared. An undeclared image draws nothing and an undeclared font falls back
 without an error, which is why `check` names both.
 
-**Maps**: the geography kit's nodes read their outlines from the data
-`@motionscript/geography` ships, or from `public/geo/v1/` when a project has its
-own. Without either they draw nothing, and `check` says so.
+**Maps** read their outlines from the hosted files, kept in
+`~/.motionscript/cache/data/` once fetched, or from the project's own in
+`public/data/geography/regions/` (`countries/FR.json`, ours or GeoJSON). `check`
+names a region that is in neither.
 
 **Molecules**: the biology kit's `macroMolecule` and `smallMolecule` name one by
 its Protein Data Bank code or a common name (`2DN2`, `hemoglobin`, `caffeine`),
-from the ones `@motionscript/biology` ships. For any other, put its file in
-`public/bio/` (`.cif`, `.pdb`, `.sdf`) and name it by the file's name; it wins
-over a shipped one of that name. `check` names each one it cannot find.
+from the hosted files, kept in `~/.motionscript/cache/data/` once fetched. For any
+other, put its file in `public/data/biology/structures/` (`.cif`, `.pdb`) or
+`public/data/biology/compounds/` (`.sdf`) and name it by the file's name; it wins
+over a hosted one of that name. `check` names each one it cannot find, and who the
+data is from.
 
 **Text** with no `fontFamily` is set in Inter; Inter (400, 500, 700) and
 JetBrains Mono (400, 700) ship with this package under the SIL Open Font
@@ -163,10 +170,42 @@ License (`fonts/*/OFL.txt`).
 
 ## Library kits
 
-`kits add` makes a copy, and from then on the component is the project's own: change its code, and
-`check`, `still`, `review` and `open` treat it as any other, except that the design rules are not
-applied to it. Its `node.json` keeps where it is from, `"kit": "<kit>/<part>@<version>"`; the app
-reads that on `open` and writes it on `pull`, so both know it is the same part.
+`motionscript add` makes a copy, and from then on the code is the project's own: change it freely.
+
+| | In a folder with a `video.json` | In a code project |
+| --- | --- | --- |
+| A component | `components/<kit>/<part>/`, a node type like any other | `motionscript/<kit>/<part>/` (in `src/` when there is one) |
+| Code a kit's parts share | `components/<kit>/shared/`, one copy | `motionscript/<kit>/shared/`, one copy |
+| A material, look, brush, curve… | `components/<kit>/<part>.json`, to put into the document | `motionscript/<kit>/<part>.ts` |
+| A picture, sound or model | `public/kits/<kit>/` | the same |
+| To use it | name the node type | `import { nodes, TrussBridge } from './motionscript'` |
+
+`kits.json` beside the copies says what each is from, which version, and how each file was when it was
+written, which is how `update` knows an edited file. Commit it. The parts of one kit are always on one
+version of the code they share. The design rules `check` holds your own components to are not applied to
+a copy; its `node.json` keeps where it is from, `"kit": "<kit>/<part>@<version>"`, which the app reads on
+`open` and writes on `pull`.
+
+**Kits that are not ours** are not checked by Motionscript, and their components run code. `add` lists the
+files, the packages they import and anything that reaches for the network, and asks. The answer holds for
+that exact commit (or, for a website, those exact files). With nobody at the terminal it stops with
+`NOT_CHECKED`; `--yes` is for when a person has agreed.
+
+**Making one** takes a folder and no account:
+
+```
+kit.json            { "id": "realism", "name": "Realism", "line": "Worn, real things.", "items": ["brick"] }
+brick/part.json     { "name": "Brick", "line": "One brick." }
+brick/node.tsx      or shader.json with shader.wgsl, look.json, brush.json, path.json, easing.json
+brick/still.json    how its picture is set, if not as it comes: { "props": {}, "view": {} }, with "parent" and
+                    "beside" for a part that needs others: a curve in its axes; a surface, a sky or a 3D look may
+                    give "nodes" to be seen on, those with "wears" in the surface
+shared/             code its parts import as ../shared/<file>
+```
+
+`motionscript kit check` says what to fix and draws every part. Then push it to a public repository.
+
+### How ours are trusted
 
 A component runs with this process's full access, so nothing is used unchecked: the index has to be
 signed with a key in `src/kit-keys.ts`, and every item and file has to have the hash the index gives,

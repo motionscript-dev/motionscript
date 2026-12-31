@@ -35,8 +35,8 @@ export type { ExportLane, LaneReport, LaneSession, SegmentSpec } from "./paralle
 
 export { DYNAMIC_NODE_TRANSFORM, dynamicNodeConfig } from "./dynamic-nodes";
 export {
-    BUNDLED_MARK, NODE_ASSET_EXTENSIONS, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, blankComments, bundleNodeFiles, componentKeyOf, nodeExportOf, resolveNodeImport,
-    type NodeBundler, type NodeExport,
+    BUNDLED_MARK, NODE_ASSET_EXTENSIONS, NODE_ENTRY, NODE_SOURCE_EXTENSIONS, SHARED_DIR, blankComments, bundleNodeFiles, componentKeyOf, nodeExportOf, resolveNodeImport, sharedImport,
+    type NodeBundler, type NodeExport, type SharedCode,
 } from "./node-bundle";
 
 // A 3D stage of a live frame drawn again from any side, and the pictures a model is judged by: a review sheet, and a comparison with a photo.

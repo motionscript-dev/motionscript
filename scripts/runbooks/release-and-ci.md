@@ -263,11 +263,6 @@ The steps:
   local build makes only this machine's. `pnpm --filter
   @motionscript/renderer-native notices` regenerates the addon's notices, in the
   package and in every platform package.
-- **`geography` generates its data on pack.** Its `prepack` generates `data/`
-  when absent, from the sources pinned (tag and sha256) in
-  `sources.lock.json`, then verifies it.
-- **`biology` commits its data**, since the Protein Data Bank corrects files in
-  place and an old one cannot be fetched again. Its `prepack` only verifies it.
 
 ## Releasing, step by step
 

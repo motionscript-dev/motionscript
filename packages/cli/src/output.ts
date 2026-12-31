@@ -25,11 +25,24 @@ export interface Io {
     out(text: string): void;
     /** Progress and warnings: never part of `--json` output. */
     err(text: string): void;
+    /** Asks the person at the terminal; not there when nobody is. */
+    ask?(question: string): Promise<boolean>;
+}
+
+async function askHere(question: string): Promise<boolean> {
+    const { createInterface } = await import('node:readline/promises');
+    const reader = createInterface({ input: process.stdin, output: process.stderr });
+    try {
+        return /^y(?:es)?$/i.test((await reader.question(`${question} [y/N] `)).trim());
+    } finally {
+        reader.close();
+    }
 }
 
 export const processIo: Io = {
     out: (text) => process.stdout.write(text.endsWith('\n') ? text : `${text}\n`),
     err: (text) => process.stderr.write(text.endsWith('\n') ? text : `${text}\n`),
+    ...(process.stdin.isTTY && process.stderr.isTTY && { ask: askHere }),
 };
 
 export function errorJson(error: unknown): { error: { code: string; message: string; fix?: string; [field: string]: unknown } } {

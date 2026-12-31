@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { compileTheme, describeRule, isAssetUrl, mergeTheme, themeAssetFiles, ThemeError, type Theme, type ThemePlate, type ThemeSource, type ThemeTokens } from '@motionscript/sdk/theme';
+import { partsNamedIn } from './kit-parts.js';
 import { CliError } from './output.js';
 import { motionscriptHome, THEMES_DIR } from './paths.js';
 
@@ -55,6 +56,8 @@ export interface PlateFiles extends ThemePlate {
     document?: string;
     /** A picture of its last frame. */
     picture?: string;
+    /** The parts of our Library kits it is drawn with, `charts/barChart`, which a project adds before it uses the plate. */
+    parts?: string[];
 }
 
 const PICTURE = /\.(jpe?g|png|webp)$/i;
@@ -71,7 +74,8 @@ export function themeFiles(theme: Theme, dir: string): { sheet?: string; plates:
     const plates = (theme.plates ?? []).map((plate) => {
         const document = path.join(folder, `${plate.id}.json`);
         const picture = pictureOf(folder, plate.id);
-        return { ...plate, ...(fs.existsSync(document) && { document }), ...(picture && { picture }) };
+        const parts = fs.existsSync(document) ? partsNamedIn(fs.readFileSync(document, 'utf8')) : [];
+        return { ...plate, ...(fs.existsSync(document) && { document }), ...(picture && { picture }), ...(parts.length && { parts }) };
     });
     const sheet = pictureOf(folder, 'sheet');
     return { ...(sheet && { sheet }), plates };
@@ -290,6 +294,12 @@ export function themeGuide(theme: Theme, tokens: ThemeTokens, source: ThemeSourc
         add('| plate | what it is | document | picture |', '| --- | --- | --- | --- |');
         for (const plate of files.plates) add(`| \`${plate.id}\` | ${cell(plate.usage ?? plate.name)} | ${plate.document ? `\`${plate.document}\`` : ''} | ${plate.picture ? `\`${plate.picture}\`` : ''} |`);
         add('');
+        const drawn = files.plates.filter((plate) => plate.parts);
+        if (drawn.length) {
+            add('Some are drawn with parts of our Library kits. Add those before you copy from one:', '');
+            for (const plate of drawn) add(`- \`${plate.id}\`: \`motionscript add ${plate.parts!.join(' ')}\``);
+            add('');
+        }
     }
 
     if (theme.styles?.length) {
