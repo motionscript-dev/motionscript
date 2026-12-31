@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Scene3D, Solid, type LayerMaterial3D, type LitMaterial3D, type MaterialLayer3D } from "@motionscript/core";
+import { Graphics3D, Scene3D, Solid, type DataTexture3D, type LayerMaterial3D, type LitMaterial3D, type MaterialLayer3D } from "@motionscript/core";
 import { adapter, lab, most, picture } from "./lab.js";
 
 /** What lies over a material: with a colour all that it is, without one only what it states. */
@@ -105,6 +105,41 @@ describe.runIf(adapter)("layers of whole materials", () => {
         const one = lab(192);
         const scans = Array.from({ length: 8 }, (_, i): MaterialLayer3D => ({ strength: i === 0 ? 1 : 0.5, material: { maps: { color: picture(16, () => [30 * i, 200, 40]), normal: PICTURES.normal, orm: PICTURES.orm, size: 0.3 + i / 10 } } }));
         expect(apart(await one.draw(seen(SHAPES.box(scans[0]!.material))), await one.draw(seen(SHAPES.box(under(scans)))))).toBeLessThanOrEqual(3);
+        one.free();
+    });
+
+    /** Bars two texels wide, `turn` texels along. */
+    const bars = (width: number, turn = 0, revision = 0): DataTexture3D => ({ width, height: 4, wrapS: "repeat", wrapT: "repeat", revision, data: Uint8Array.from({ length: width * 16 }, (_, i) => (i % 4 === 3 || ((i >> 2) + turn) % 4 < 2 ? 255 : 0)) });
+    const board = (material: LitMaterial3D) => new Scene3D().orthographic({ position: [0, 0, 5], target: [0, 0, 0], frustumHeight: 1 }).tone({ mapping: null }).light({ type: "ambient", intensity: 1 })
+        .draw(new Graphics3D().plane({ width: 1, height: 1, material }));
+    /** `share` of the picture's width across the board. */
+    const close = (color: DataTexture3D, share: number): LayerMaterial3D => ({ maps: { color, repeat: [share, 1] }, roughness: 1 });
+
+    it("show their pictures as finely as a mesh does, however many there are", { timeout: 60_000 }, async () => {
+        const one = lab(192), before = one.stats().packed3dMiB!;
+        for (const [width, layers] of [[8192, 1], [4096, 1], [2048, 8]] as const) {
+            const top = close(bars(width), 64 / width), alone = await one.draw(board(top));
+            // The others are too small to be told apart from a colour, and lie under it.
+            const under = Array.from({ length: layers - 1 }, (_, i): MaterialLayer3D => ({ material: { maps: { color: picture(4, () => [i * 20, 0, 0]) } } }));
+            const over = await one.draw(board({ fill: "#0000ff", layers: [{ material: top }, ...under] }));
+            expect(apart(alone, over), `${layers} of ${width}`).toBeLessThanOrEqual(3);
+            expect(most(alone, new Uint8Array(alone.length)), `${layers} of ${width}`).toBeGreaterThan(200);
+        }
+        expect(one.stats().packed3dMiB! - before).toBeGreaterThan(8 * 2048 * 4 * 4 / 2 ** 20);
+        one.free();
+    });
+
+    it("follow a picture that changes, in what it holds and in its size", { timeout: 60_000 }, async () => {
+        const one = lab(192), still = picture(16, () => [200, 40, 40]), moving = bars(64);
+        const both = () => board({ fill: "#0000ff", layers: [{ strength: 0.5, material: close(moving, 1) }, { material: close(still, 1) }] });
+        const first = (await one.draw(both())).slice();
+        for (const next of [bars(64, 1, 1), bars(128, 0, 2), bars(32, 0, 3)]) {
+            Object.assign(moving, next);
+            const fresh = lab(192), drawn = await one.draw(both());
+            expect(most(drawn, first)).toBeGreaterThan(40);
+            expect(most(drawn, await fresh.draw(both()))).toBe(0);
+            fresh.free();
+        }
         one.free();
     });
 });

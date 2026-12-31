@@ -306,9 +306,11 @@ Every scene then goes through the same passes, in linear light until the last.
   coat's roughness, a glass's tint) by the share of the amount the layer brings (`share_of`), so a layer without a coat
   leaves none of its roughness behind. A brushed direction has no front, so its angle is mixed doubled. A layer with a colour
   replaces the bumps under it, one without adds its own. Without `RICH` a layer is 8 vec4s and `made` stays the draw's.
-  The layers' pictures are slices of one `Rgba8Unorm` array, two a layer (colour with what is cut out of it; normal, roughness and
-  metalness), read as sRGB and as they are through two views, at most 2048 texels wide and 1024 past four slices.
-  It is keyed by its pictures, redrawn when one is replaced, and freed 120 frames after its last draw. Slices
+  The layers' pictures are slices of two `Rgba8Unorm` arrays: a layer's colour with what is cut out of it, read as sRGB, and its
+  normal, roughness and metalness, read as they are. An array is as large as the largest picture in it, and every slice takes that
+  much: 5 MB at 1024 texels a side, 21 at 2048, 89 at 4096, 358 at 8192. One that would take more than 512 MB (`MOST`: more than
+  five of 4096) is halved until it doesn't. `stats().packed3dMiB` counts them.
+  An array is keyed by its pictures, a slice redrawn when one of its own changes, and freed 120 frames after its last draw. Slices
   repeat, and the shader holds one that ends. All gradients are taken before the first branch.
 - **One brightness scale** (`scene.rs`, where the lights are decoded). Core's `intensity` 1 lights a white card that faces
   the light to white where it is measured, and `Light.color` is that times what makes the shader's `radiance·N·L/π` come
@@ -485,7 +487,7 @@ fragment reads thirteen textures of the sixteen a stage may: **three are free**.
   go on differently past their edges the pack repeats and the shader holds or mirrors each channel by itself
   (`read_apart`). A pack is keyed by its pictures and drawn again when one of them changes. One a frame didn't read goes
   at the end of it, unless the frame names all of its pictures: of those, the last read stay, up to 64 MiB (`KEPT`;
-  `stats().packed3dMiB`). So an animated picture beside a still one holds one pack, not one per frame.
+  `stats().packed3dMiB`, with the pictures of layers). So an animated picture beside a still one holds one pack, not one per frame.
 - **Compression** (`crates/renderer/src/bc7.rs`, `shaders/bc7.wgsl`). A still colour picture of 2²⁰ texels or more whose
   sides are multiples of four becomes BC7, all its levels, a quarter of the bytes, in a compute pass as its map is made. Not on a
   software adapter, nor on a card without BC (phones), nor for normals and measurements, where it can be seen.
