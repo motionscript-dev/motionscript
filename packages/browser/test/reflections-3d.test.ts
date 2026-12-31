@@ -87,9 +87,10 @@ function leaning(px: Uint8ClampedArray, channel: 0 | 1 | 2, rows = [Math.floor(V
     return n;
 }
 
+/** Of the lower half, the floor's: above it the edge between the red ball and the green box is yellow too. */
 const yellow = (px: Uint8ClampedArray) => {
     let n = 0;
-    for (let i = 0; i < px.length; i += 4) if (px[i] > 120 && px[i + 1] > 120 && px[i + 2] < 60) n++;
+    for (let i = px.length / 2; i < px.length; i += 4) if (px[i] > 120 && px[i + 1] > 120 && px[i + 2] < 60) n++;
     return n;
 };
 
