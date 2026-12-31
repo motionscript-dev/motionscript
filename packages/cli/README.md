@@ -198,7 +198,8 @@ kit.json            { "id": "realism", "name": "Realism", "line": "Worn, real th
 brick/part.json     { "name": "Brick", "line": "One brick." }
 brick/node.tsx      or shader.json with shader.wgsl, look.json, brush.json, path.json, easing.json
 brick/still.json    how its picture is set, if not as it comes: { "props": {}, "view": {} }, with "parent" and
-                    "beside" for a part that needs others: a curve in its axes
+                    "beside" for a part that needs others: a curve in its axes; a surface, a sky or a 3D look may
+                    give "nodes" to be seen on, those with "wears" in the surface
 shared/             code its parts import as ../shared/<file>
 ```
 

@@ -23,6 +23,8 @@ interface Scene {
     parent?: { type: string; props?: Record<string, unknown> };
     /** What stands next to it, by the ids its props name. */
     beside?: Array<{ id: string; type: string; props?: Record<string, unknown> }>;
+    /** What a surface, a sky or a 3D look is seen on in place of one box; a surface is worn by those with `wears`. */
+    nodes?: Array<{ type: string; props?: Record<string, unknown>; wears?: boolean }>;
 }
 
 /** `kit check [dir]`: whether a kit can be given away: the rules ours are held to, and a picture of every part. */
@@ -143,7 +145,7 @@ const page = (nodes: Node[]) => ({
 const VIEW = { orbit: 35, elevation: 22, distance: 5, fov: 32 };
 
 /** The nodes that show a part, or `null` for one nothing is seen of. */
-function scene(part: SourcePart, { fill, props = {}, view, parent, beside = [] }: Scene): Node[] | null {
+export function scene(part: SourcePart, { fill, props = {}, view, parent, beside = [], nodes: own }: Scene): Node[] | null {
     const flat = (...nodes: Node[]) => [node('', 'canvas2d', 0, { width: WIDTH, height: HEIGHT, fill: fill ?? PAPER }), ...nodes];
     const stage = (of: Record<string, unknown>, ...nodes: Node[]) => [node('', 'canvas2d', 0, { width: WIDTH, height: HEIGHT, fill: fill ?? '#2a2c30' }), node('view', 'canvas3d', 1, { width: WIDTH, height: HEIGHT, ...VIEW, ...of }), ...nodes.map((each) => ({ ...each, parentId: each.parentId ?? 'view' }))];
     if (part.kind === 'component') {
@@ -159,14 +161,16 @@ function scene(part: SourcePart, { fill, props = {}, view, parent, beside = [] }
     const value = valueOf(part)?.value as Record<string, unknown> | undefined;
     if (!value) return null;
     const box = (more: Record<string, unknown>) => node('it', 'box3d', 0, { width: 2, height: 2, depth: 2, ...more, ...props });
+    const seen = (wearing: Record<string, unknown>, otherwise: Record<string, unknown>) => own?.map(({ wears, type, props: its }, i) => node(`n${i}`, type, i, { ...its, ...(wears && wearing) })) ?? [box(otherwise)];
     switch (part.kind) {
         case 'shader': {
             const scope = String(part.payload?.scope);
-            if (scope === 'surface') return stage(view ?? {}, box({ surface: value }));
+            if (scope === 'surface') return stage(view ?? {}, ...seen({ surface: value }, { surface: value }));
+            if (scope === 'sky') return stage({ ...view, environment: { background: true, ...(view?.environment as object | undefined), ...value } }, ...seen({}, { fill: '#e8e8e8', metalness: 1, roughness: 0.1 }));
             if (scope === 'fill') return flat(node('it', 'rect', 1, { width: 400, height: 280, fill: value, ...props }));
             return scope === 'effect' ? flat(node('it', 'rect', 1, { width: 300, height: 200, fill: '#1F4E9C', effects: [value], ...props })) : null;
         }
-        case 'look': return String(part.payload?.family) === 'material3d' ? stage(view ?? {}, box(value)) : stage({ ...value, ...view }, box({ fill: '#c9c7c2' }));
+        case 'look': return String(part.payload?.family) === 'material3d' ? stage(view ?? {}, box(value)) : stage(own ? { ...view, ...value } : { ...value, ...view }, ...seen({}, { fill: '#c9c7c2' }));
         case 'brush': return flat(node('it', 'path', 1, { width: 400, height: 280, data: 'M-0.36 0.16C-0.2 -0.34 -0.06 -0.34 0.02 0.02C0.1 0.36 0.24 0.3 0.36 -0.18', fill: null, stroke: { fill: '#1A2230', ...value }, ...props }));
         case 'path': return flat(node('it', 'path', 1, { width: 250, height: 250, ...value, ...props }));
         case 'layers': return Array.isArray(value.nodes) ? flat(...(value.nodes as Node[])) : null;
