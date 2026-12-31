@@ -40,3 +40,16 @@ it("saves in a model file what its large meshes are drawn by, once, and leaves a
     expect(saved.length / large.length).toBeLessThan(2.4);
     expect(await prepareModel3D(saved)).toBe(saved);
 });
+
+it("does the same in a worker of the host's own", { timeout: 60_000 }, async () => {
+    const file = wave(201);
+    const worker = new Worker(new URL("./prepared-model.worker.fixtures.ts", import.meta.url), { type: "module" });
+    const saved = await new Promise<Uint8Array>((done, failed) => {
+        worker.onmessage = (e: MessageEvent<Uint8Array | string>) => (typeof e.data === "string" ? failed(new Error(e.data)) : done(e.data));
+        worker.onerror = (e) => failed(new Error(e.message));
+        worker.postMessage(file);
+    }).finally(() => worker.terminate());
+    const here = await prepareModel3D(file);
+    expect(saved.length).toBe(here.length);
+    expect(saved.every((byte, i) => byte === here[i])).toBe(true);
+});

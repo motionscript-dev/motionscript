@@ -43,7 +43,9 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   model.
 - **Models**: `prepareModel3D(file)` saves in a `.glb` what its large meshes are drawn
   by (levels of detail, made in workers), so that it is ready as soon as it is loaded.
-  Call it once when a file is imported. Drawing by them is
+  Call it once when a file is imported, in the page or in a module worker of your own: 2 million
+  triangles take about 3 s and 8 million about 8, and the page's own thread stands still for
+  up to a second of it. Drawing by them is
   still off (the renderer's `docs-3d-clusters.md`).
 - **Concat**: `concatVideoSegments` joins separately encoded MP4 (or WebM)
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
