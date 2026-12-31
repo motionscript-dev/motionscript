@@ -53,6 +53,7 @@ pub(crate) struct CoreRenderer {
     surfaces_drawn: u32,
     accum: accum::Accum,
     keep: bool,
+    oversample: u32,
 }
 
 /// An offscreen frame on its way to the CPU: map `buffer`, then [`Readback::pack`].
@@ -98,6 +99,7 @@ impl CoreRenderer {
             surfaces_drawn: 0,
             accum: Default::default(),
             keep: false,
+            oversample: 1,
         }
     }
 
@@ -218,6 +220,11 @@ impl CoreRenderer {
     pub fn set_options(&mut self, linear: bool, dither: bool) {
         self.gpu.linear = linear;
         self.gpu.dither = dither;
+    }
+
+    /// How many of the frame's pixels across are averaged into one of what is written (`average3d.rs`).
+    pub fn set_oversample(&mut self, n: u32) {
+        self.oversample = n.max(1);
     }
 
     /// Whether `encode` keeps pictures between frames (`keep.rs`).
@@ -346,6 +353,7 @@ impl CoreRenderer {
         } else {
             self.last_build_ms = 0.0;
         }
+        self.gpu.place_scenes3d(self.oversample, &self.scene.paints.paints, &self.frame);
     }
 
     fn clear_color(&self) -> [f32; 4] {

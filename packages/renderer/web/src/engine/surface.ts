@@ -469,6 +469,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         if (this.dropped || !backend || !this.canvas || !doc || this.halted) return;
         this.syncViewport(backend, doc);
         try {
+            backend.setOversample(this.oversample);
             backend.sync(doc);
             const wait = this.averaging || !this.store.complete ? backend.prepare() : backend.render();
             if (wait) this.waiting = this.after(wait);

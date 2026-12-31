@@ -71,6 +71,11 @@ impl NativeRenderer {
         self.core.resize(width, height);
     }
 
+    /// How many of the frame's pixels across are averaged into one of what is written.
+    pub fn set_oversample(&mut self, n: u32) {
+        self.core.set_oversample(n);
+    }
+
     pub fn register_font(&mut self, bytes: &[u8], family: &str) -> i32 {
         self.core.register_font(bytes, family)
     }

@@ -32,6 +32,7 @@ export interface NativeRendererHandle {
     measureText(text: string, size: number, family: string, weight: number, letterSpacing: number, slant: number): number[];
     textBlockLayout(id: number): number[];
     setOptions(linear: boolean, dither: boolean): void;
+    setOversample(n: number): void;
     shaderAdd(id: number, kind: number, source: string): string;
     shaderBuild(id: number): void;
     shaderRemove(id: number): void;
