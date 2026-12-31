@@ -152,6 +152,17 @@ pub(super) fn engine_bytes(e: &EngineU) -> &[u8] {
     bytemuck::bytes_of(e)
 }
 
+/// Whether any script of `scene`, whose materials have their masks, sends rays.
+pub(super) fn sends_rays(scene: &Scene, programs: &Programs3D) -> bool {
+    let sends = |s: &ShaderUse| programs.get(&s.program).is_some_and(|p| p.uses(TRACES));
+    // A host's programs outlive a scene, but few send any.
+    programs.values().any(|p| p.uses(TRACES))
+        && (scene.lights.iter().flat_map(|l| l.script.iter().chain(&l.shade)).any(sends)
+            || scene.settings.air.iter().any(|a| sends(&a.shader))
+            || scene.settings.post.iter().any(|p| matches!(p, PostDesc::Shader(s) if sends(s)))
+            || scene.draws.iter().flat_map(|d| &d.materials).any(|m| m.surface.iter().map(|s| &s.shader).chain(&m.lighting).chain(&m.masks).any(sends)))
+}
+
 impl Renderer3D {
     /// Everything the scripts of `program` bind, `uses` them in its order with where the parameters of all but the first lie; `None`
     /// when something one reads isn't there.
@@ -207,6 +218,9 @@ impl Renderer3D {
         entries.extend(program.parts.iter().zip(&uses[1..]).map(|(part, (_, at))| wgpu::BindGroupEntry { binding: part.params, resource: uniform_at(*at as u64, part.size) }));
         if matches!(program.source.kind, KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT | KIND_MASK) {
             entries.push(wgpu::BindGroupEntry { binding: 30, resource: order.as_entire_binding() });
+        }
+        if program.uses(TRACES) {
+            entries.push(wgpu::BindGroupEntry { binding: RAYS_AT, resource: self.sent_through.as_ref().unwrap_or(&self.no_world).as_entire_binding() });
         }
         for (binding, slot) in &slots {
             entries.push(wgpu::BindGroupEntry {

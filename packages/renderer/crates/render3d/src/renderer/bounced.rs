@@ -213,10 +213,11 @@ enum Over {
 }
 
 impl Renderer3D {
-    /// Writes what rays go through, where the scene asks for any. False where it doesn't, or this GPU can't: then light is found as
+    /// Writes what rays go through, where the scene asks for any, or its `scripts` send their own. False where it doesn't, or this GPU can't: then light is found as
     /// it is without, and `issues` says so.
-    pub(super) fn raised(&mut self, rays: &mut Rays, settings: &Settings, draws: &mut Draws, scene: &Scene, placed: &[draws::Placed]) -> bool {
-        if !settings.lit_by_rays() && settings.mirrored_by_rays().is_none() {
+    pub(super) fn raised(&mut self, rays: &mut Rays, settings: &Settings, draws: &mut Draws, scene: &Scene, placed: &[draws::Placed], scripts: bool) -> bool {
+        let asked = settings.lit_by_rays() || settings.mirrored_by_rays().is_some();
+        if !asked && !scripts {
             // Nothing is kept for a scene that has none.
             rays.destroy();
             return false;
@@ -224,12 +225,17 @@ impl Renderer3D {
         let limits = self.device.limits();
         let why = if limits.max_storage_buffers_per_shader_stage < 8 || limits.max_compute_workgroups_per_dimension == 0 {
             "this GPU can't send rays"
-        } else if self.raise_world(&mut rays.world, draws, scene, placed) {
+        } else if self.raise_world(&mut rays.world, draws, scene, placed, scripts) {
             return true;
         } else {
             "the scene is too large for this GPU's memory for them"
         };
-        self.issues.push(format!("`rays`: {why}, so light and reflections are found without them and the picture is another one"));
+        if asked {
+            self.issues.push(format!("`rays`: {why}, so light and reflections are found without them and the picture is another one"));
+        }
+        if scripts {
+            self.issues.push(format!("`trace`: {why}, so it meets nothing and the picture is another one"));
+        }
         rays.destroy();
         false
     }

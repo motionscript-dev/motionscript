@@ -98,6 +98,11 @@ impl Renderer3D {
         Some(s)
     }
 
+    /// The colour of each copy of `d`, where they have one: its own, or its list's.
+    pub(super) fn colors_of<'a>(&'a self, d: &'a Draw) -> &'a [Vec3] {
+        d.list.and_then(|id| self.lists.get(&id)).map_or(&d.instance_colors, |l| &l.desc.colors)
+    }
+
     /// Has what the shader reads of list `id` on the GPU, as it stands.
     pub(super) fn upload_list(&mut self, id: u32) {
         let Some(l) = self.lists.get_mut(&id) else { return };

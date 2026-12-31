@@ -311,7 +311,7 @@ pub fn compile(kind: u32, packed: &str) -> Result<Compiled, Vec<Diagnostic>> {
         out
     })?;
     let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities(&requires));
-    validator.validate(&module).map_err(|e| {
+    let info = validator.validate(&module).map_err(|e| {
         let message = wrong_call(&module, e.as_inner()).unwrap_or_else(|| chain(e.as_inner()));
         let mut out: Vec<Diagnostic> = e.spans().map(|(span, label)| at(&wgsl, user_at, *span, message_with(&message, label))).collect();
         // The innermost span in the author's code is the one to show first, and they come from the function inwards.
@@ -323,6 +323,10 @@ pub fn compile(kind: u32, packed: &str) -> Result<Compiled, Vec<Diagnostic>> {
         out.truncate(1);
         out
     })?;
+    let world = module.global_variables.iter().find(|(_, v)| assembly.uses & ms_render3d::programs::TRACES != 0 && v.name.as_deref() == Some("ms_ray_world"));
+    if world.is_some_and(|(h, _)| module.entry_points.iter().enumerate().any(|(i, e)| e.stage == naga::ShaderStage::Vertex && !info.get_entry_point(i)[h].is_empty())) {
+        return Err(vec![outside("`trace` is not known yet where a vertex is moved: what rays go through is made of the moved ones. Call it where the surface is shaded".into())]);
+    }
     let unbindable = author_bindings(&module, &wgsl, user_at);
     if !unbindable.is_empty() {
         return Err(unbindable);
@@ -570,7 +574,7 @@ pub(crate) fn declared_names(source: &str) -> Vec<String> {
 }
 
 /// The identifier tokens of WGSL `src` (comments skipped), with byte offsets.
-fn tokens(src: &str) -> Vec<(usize, &str)> {
+pub(crate) fn tokens(src: &str) -> Vec<(usize, &str)> {
     let b = src.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;

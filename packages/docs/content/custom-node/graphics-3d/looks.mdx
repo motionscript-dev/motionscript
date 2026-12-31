@@ -119,7 +119,7 @@ Canvas3D({ lights: [{ type: 'sun', shadow: Light.shader(INK, { uniforms: { ink: 
 
 `ShadowIn` has `lit`, `world`, `direction`, `distance`, `local`, `screen`, `pixel` and `time`. What you return is multiplied into the light, so it is the colour of what is left of it.
 
-A light's script lights everything a light does: realistic, toon and written surfaces, and the air. A light is worked out before what it lights, so it can't ask for the other lights or the picture behind.
+A light's script lights everything a light does: realistic, toon and written surfaces, and the air. A light is worked out before what it lights, so it can't ask for the other lights or the picture behind. It can send [rays](./shaders#rays): `if (trace(in.world, l.direction).hit) { l.color *= 0.0; }` in a parallel light is a shadow with an exact edge.
 
 ## Masks
 

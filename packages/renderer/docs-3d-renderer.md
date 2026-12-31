@@ -1033,6 +1033,7 @@ programs and simulations. The author writes functions; the renderer owns every b
 | Compile, per kind: API header, declared inputs, the mesh module with its hooks, library, the author's code last | `crates/renderer/src/user_shader3d.rs`, over `user_shader.rs` (naga, diagnostics, loop guard) |
 | The mesh module's hooks | `crates/render3d/src/hooks.rs`: text edits that must each land, whichever line ending the checkout gave the file (tested). The shipped module carries none of them, so a scene without user shaders is drawn as built-in scenes always are |
 | What authors call: `new_surface`, `main_light`, `scene_color`, `scene_depth`, `reflection`, `sky_light`, `light_at`… | `crates/renderer/src/shaders/surface_api.part.txt` |
+| `trace`, added only where called and not declared: see [Scripts that send rays](#scripts-that-send-rays) | `TRACE` in `crates/renderer/src/user_shader3d.rs` |
 | The library (`noise`, `fbm`, `curl`, `fresnel`, `palette`…), added only where called and not declared, for 2D shaders too. Its hash is guarded so that every card rounds alike, and `noise`, `fbm`, `noise3` and `fbm3` equal core's `util/noise.ts` (e2e scene `noise-agrees`): change both or neither | `crates/renderer/src/shaders/lib.wgsl` |
 | Programs: layouts, resources, compute and raw passes, simulation replay and checkpoints | `crates/render3d/src/programs.rs` |
 | The frame: groups, pipelines, sky map, mirror, capture, post | `crates/render3d/src/renderer.rs`, `renderer/user.rs`, `passes.rs` |
@@ -1040,7 +1041,7 @@ programs and simulations. The author writes functions; the renderer owns every b
 
 **Bind groups.** 0 the frame (and what passes read of it: 5 `layers`, 6 its sampler, 7 the view distance, 8 the sky's map,
 9 its sampler), 1 the draw, 2 maps, 3 the author's `Params` (0), the engine block (1), their inputs (2…) and sorted order
-(30). Built-in materials bind seven pictures in group 2 (see
+(30), with 31 for [the world its rays go through](#scripts-that-send-rays). Built-in materials bind seven pictures in group 2 (see
 [A material's pictures](#a-materials-pictures)); user modules leave the last five out (`// @maps` in
 the mesh module), so an author's eight textures fit. `VsOut` uses locations 0-13 (12-13 the mesh-space position and
 normal noise and projections read), user modules 7-11 too. A generated texture, buffer or kernel has one group.
@@ -1050,6 +1051,24 @@ prefiltered levels, the particle sort, and shadows (a user vertex function throu
 `scene_depth`, `reflection` and the rest are read off the source and become passes in the `Plan`, so a scene pays for
 what it names. A `surface` and a `shade` draw into the same passes as built-in materials, the depth and normal pass
 included (`fs_prepass`'s hook takes the normal and the holes from the author's function).
+
+### Scripts that send rays
+
+A script that calls `trace` has the bit `TRACES`, and its module reads `ray_world` from its own group (3, binding 31) in place of the frame's. So no other
+pipeline, layout or pass knows of it, and [the world](#the-world-rays-go-through) is raised only for a scene that has such a script in it or asks for `rays`.
+
+- **The world comes first.** `stand_world` runs before the shadow maps and the mirror, the first passes that may ask a script.
+- **What a ray is told of colour** (`ray_look`) is two vec4s a thing, after the things and their glass: its colour times its instance's, and its emission. They are
+  there only where a script sends rays. More can't be known in the middle of another script: what shades the thing met is its own material's
+  pipeline, which is why reflections and bounced light run theirs in passes of their own.
+- **Where it starts.** A ray goes on through what it meets while its origin lies in the plane of that, to the digits a place has, so an author needs no offset. Asked on
+  a surface (`ray_side`, `ray_pixel`), it starts a hair to the side it goes to, and within two pixels it passes what it meets from the wrong side: a pixel on the
+  edge of a triangle is asked beside it, above or under the next one.
+- **From both sides.** A closed thing is met from inside as well, which other rays don't do, so that a script can ask how thick it is.
+- **While the world is being made** (`fs_cells`, which asks a script what it cuts out) `trace` meets nothing, and a `fn vertex` that calls it is refused.
+- **Without a world**, on a GPU that has no room for it, it meets nothing and an issue says so.
+- **It takes one of the eight buffers a stage may read.** The renderer has four of them, and two more in the passes that shade what rays met. A program whose own don't fit
+  (`Program3D::has_room`) is refused there with a reason: making its layout would end the device.
 
 **A kernel runs over its resource, no further.** A dispatch is whole workgroups, and WGSL puts an index past an array's
 end on its last element, where the extra invocations would race: 60 000 agents over workgroups of 64 is 60 032, and the

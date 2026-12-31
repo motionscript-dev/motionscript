@@ -95,6 +95,7 @@ These functions are there to call:
 | `to_world(local)`, `to_local(world)` | A point of the mesh's space in the world, and back. An instance's own transform is not in them |
 | `scene_color(uv)`, `scene_depth(uv)` | The opaque scene behind, and how far away it is |
 | `reflection(uv)` | What a mirror sees, with `mirror: true`. Alpha is how much is covered |
+| `trace(origin, dir)` | What stands in a direction, wherever the camera looks: see [Rays](#rays) |
 | `to_linear(c)`, `to_srgb(c)` | Colour conversion. Colour entries arrive in sRGB; shade in linear |
 | `hash`, `noise`, `fbm`, `hash3`, `noise3`, `fbm3`, `voronoi`, `curl`, `fresnel`, `rotate`, `palette`, `sd_sphere`, `sd_box`, `smin` | A small library. A function of yours with the same name wins |
 
@@ -116,6 +117,37 @@ Its colour, pictures and heights are yours to say, so it has no `fill`, `maps` o
 What a `fn surface` does with light is the scene's `lighting`, or the material's own, where that is [a shader too](./looks).
 
 Two more options go with them. `mirror: true` draws the scene reflected in the mesh's own plane, one plane per scene, for you to read with `reflection(uv)`; a `mirror` with an `amount` is a lit material's, which reads it for you. `reach` is how far `vertex` may move a point, which keeps a displaced mesh from being culled and its shadow whole. The [common material fields](./materials#common-fields) work as they do on any material.
+
+## Rays
+
+`trace(origin, dir)` follows a straight line through the scene from a point and says what it meets first, whether the camera sees it or not:
+
+```wgsl
+fn surface(in: SurfaceIn) -> Surface {
+  var s = new_surface(in);
+  // Dust, but not under anything.
+  let above = trace(in.world, vec3f(0.0, 1.0, 0.0));
+  if (!above.hit) { s.color = mix(s.color, vec3f(0.7, 0.66, 0.6), 0.8); }
+  return s;
+}
+```
+
+| It gives | |
+|---|---|
+| `hit` | Whether there is anything |
+| `distance`, `position` | How far, and where. `1e9` away with nothing hit |
+| `normal` | Of the surface there, to the side the ray came from |
+| `front` | `false` where the ray met it from inside |
+| `color`, `emission` | The colour and the glow the thing was given, without its pictures, layers or script |
+
+`dir` may have any length. A ray leaves the surface it starts on by itself, so `in.world` needs no nudge. To light what it met, ask there: `r.color * light_at(r.position) + r.emission` is near what the camera would see.
+
+It is there for a surface, a volume, volumetric fog, a post pass, a [lighting, a light and a mask](./looks): how thick wax is (`trace(in.world, -in.normal).distance`), a light whose shadow is sharp however near you look, moss where rain doesn't reach. It is not known in a `fn vertex`, since rays go through what those have moved, nor in a sky.
+
+- **Rays meet** solid things as they are drawn: moved by a `vertex`, cut by `discard` or `alphaTest`, each copy of an instance. They go through what light goes through, and don't know skinned and morphed models, scattered copies, particles, lines and `gpu` meshes.
+- **Each ray costs.** One a pixel is little; sixteen are sixteen times that, and twice as many again on a mesh whose triangles are only a few pixels wide. A GPU built into a processor may give up on a frame with many rays a pixel, so keep to a few if yours has to draw there. A script that calls none pays nothing.
+- **They take the room of a buffer.** A material's scripts read up to four `buffers`, three where one of them traces. Where the scene asks for `rays` of its own, a thing whose scripts read more than two (one, where they trace) is drawn, but no reflection shows it. An issue says so.
+- **Spread them by the place, not the frame.** `hash3` of `in.world`, or a fixed set of directions, gives the same picture each time. Add `time` and a still scene flickers.
 
 ## Skies
 

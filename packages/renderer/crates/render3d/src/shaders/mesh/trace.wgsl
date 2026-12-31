@@ -22,6 +22,12 @@ const RAY_FLAT: u32 = 64u;
 
 // Triangles are met from the side they aren't drawn from as well.
 var<private> ray_sees_both: bool = false;
+// An author's rays meet nothing: what they would go through is being made.
+var<private> ray_blind: bool = false;
+// Where they are asked on a surface: the place, outward from it, and how far a pixel goes along it.
+var<private> ray_place: vec3<f32> = vec3<f32>(0.0);
+var<private> ray_side: vec3<f32> = vec3<f32>(0.0);
+var<private> ray_pixel: f32 = 0.0;
 
 struct Met {
     // In lengths of the ray's direction.
@@ -47,6 +53,27 @@ fn ray_more(copy: u32) -> vec4<u32> {
 fn ray_glass(copy: u32) -> vec4<f32> {
     let heads = bitcast<vec4<u32>>(ray_world[0]);
     return ray_world[1u + heads.y * COPY_WORDS + copy - heads.w];
+}
+
+// Of what is solid, where scripts send rays: the colour it was given and the light it gives off.
+fn ray_look(copy: u32, triangle: u32, p: vec3<f32>) -> array<vec3<f32>, 2> {
+    let heads = bitcast<vec4<u32>>(ray_world[0]);
+    let at = 1u + heads.y * COPY_WORDS + heads.y - heads.w + copy * 2u;
+    var color = ray_world[at];
+    if (color.w > 0.0) {
+        let ids = ray_ids(copy);
+        let i = ids.y + triangle * 3u;
+        let r0 = ray_world[i];
+        let r1 = ray_world[i + 1u];
+        let r2 = ray_world[i + 2u];
+        let face = cross(r1.xyz - r0.xyz, r2.xyz - r0.xyz);
+        let s = into_copy(copy, vec4<f32>(p, 1.0)) - r0.xyz;
+        let over = 1.0 / max(dot(face, face), 1e-37);
+        let v = saturate(dot(cross(s, r2.xyz - r0.xyz), face) * over);
+        let w = saturate(dot(cross(r1.xyz - r0.xyz, s), face) * over);
+        color *= ray_world[ids.w + bitcast<u32>(r0.w)] * (1.0 - v - w) + ray_world[ids.w + bitcast<u32>(r1.w)] * v + ray_world[ids.w + bitcast<u32>(r2.w)] * w;
+    }
+    return array<vec3<f32>, 2>(color.rgb, ray_world[at + 1u].rgb);
 }
 
 fn copy_instance(copy: u32) -> u32 {
@@ -213,7 +240,7 @@ struct Surface {
     // the same, as it is shaded
     round: vec3<f32>,
     // from behind
-    behind: bool,
+    rear: bool,
 };
 
 // The surface of `triangle` at `p`, seen along `way`.

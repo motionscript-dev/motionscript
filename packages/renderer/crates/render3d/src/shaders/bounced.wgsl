@@ -611,7 +611,7 @@ fn buried(p: vec3<f32>, s: Surface, off: f32) -> bool {
     if (met.copy == RAY_NOTHING || (ray_drawn(met.copy).z & RAY_CLOSED) == 0u) {
         return false;
     }
-    return surface_at(met.copy, met.triangle, p + s.face * (off + met.t), s.face).behind;
+    return surface_at(met.copy, met.triangle, p + s.face * (off + met.t), s.face).rear;
 }
 
 @compute @workgroup_size(64)
@@ -688,7 +688,7 @@ fn beside(a: vec3<f32>, a_face: vec3<f32>, b: vec3<f32>, b_face: vec3<f32>, off:
     let start = a + a_face * off;
     let way = b + b_face * off - start;
     let met = meet(start, way, 1.0);
-    return met.copy == RAY_NOTHING || surface_at(met.copy, met.triangle, start + way * met.t, way).behind;
+    return met.copy == RAY_NOTHING || surface_at(met.copy, met.triangle, start + way * met.t, way).rear;
 }
 
 // A coloured spot: four places on it for `fs_hit_matt`, on the side of what may stand on it that a ray came to.
@@ -839,7 +839,7 @@ fn ended(s: Spot, turn: mat3x3<f32>, across: mat2x3<f32>, ray: u32, rays: u32, l
     let there = surface_at(met.copy, met.triangle, p, way);
     // Along a wall it stays as it is, however near.
     nears[l] = nears[l] + (abs(there.face * across) + 0.1 * length(across[0])) / max(met.t, s.off);
-    if (there.behind && (ray_drawn(met.copy).z & RAY_CLOSED) != 0u) {
+    if (there.rear && (ray_drawn(met.copy).z & RAY_CLOSED) != 0u) {
         darks[l] = darks[l] + 1u;
         return DARK;
     }

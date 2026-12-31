@@ -286,6 +286,9 @@ impl Shared3D {
                 if let Stage::Draw(key) = stage {
                     p.fits(&self.device, FRAME_TEXTURES + (key.slots() & !(1 << S_HEIGHT)).count_ones())?;
                 }
+                if !matches!(stage, Stage::Sky | Stage::End(_)) {
+                    p.has_room(&self.device, matches!(stage, Stage::Draw(key) if key.into.hit()))?;
+                }
                 match *stage {
                     Stage::Draw(key) => self.make_user_pipeline(p, key),
                     Stage::Shadow(shape) => self.make_user_shadow(p, shape),

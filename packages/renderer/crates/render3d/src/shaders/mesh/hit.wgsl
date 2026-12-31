@@ -128,6 +128,7 @@ fn vs_cells(@location(0) square: vec4<u32>, @builtin(vertex_index) i: u32) -> Ce
 
 @fragment
 fn fs_cells(in: Cell) -> @location(0) vec4<f32> {
+    ray_blind = true;
     ray_from = frame.camera.xyz;
     let ids = ray_ids(in.whose.y);
     let at = ids.y + in.whose.x * 3u;

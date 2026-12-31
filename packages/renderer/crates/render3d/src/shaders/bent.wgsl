@@ -184,14 +184,14 @@ fn bend(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) l
         for (var j = 0u; j < deep; j = j + 1u) {
             known = known || media[j] == met.copy;
         }
-        if (!s.behind) {
+        if (!s.rear) {
             other = met.copy;
         } else if (deep > 1u) {
             other = media[deep - 2u];
         }
         // Where two lie in one another only the inner one's surfaces bend light.
-        if (select(known || deep == DEEPEST, it != met.copy, s.behind)) {
-            if (s.behind && known) {
+        if (select(known || deep == DEEPEST, it != met.copy, s.rear)) {
+            if (s.rear && known) {
                 var to = 0u;
                 for (var j = 0u; j < deep; j = j + 1u) {
                     if (media[j] != met.copy) {
@@ -216,7 +216,7 @@ fn bend(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) l
         }
         way = on_side(bent, -s.face);
         start = past(q, -s.face);
-        if (s.behind) {
+        if (s.rear) {
             deep = deep - 1u;
         } else {
             media[deep] = met.copy;

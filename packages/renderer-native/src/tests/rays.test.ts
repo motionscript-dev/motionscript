@@ -70,6 +70,15 @@ describe.skipIf(!adapter)("reflections by rays", () => {
             .box({ width: 2, height: 4, depth: 0.1, position: [-1, 0, 1], material: glow("#00ff00") })
             .box({ width: 2, height: 4, depth: 0.1, position: [1, 0, 1], material: glow("#ff0000") }));
 
+    it("a mirror shows copies in the colours they were given", async () => {
+        const px = await one.draw(new Scene3D().perspective({ position: [0, 0, 0], target: [0, 0, -2], fov: 60 }).tone({ mapping: null }).indirect(false).environment(grey(0.5)).post([Post.ssr({ rays: true })]).draw(new Graphics3D()
+            .box({ width: 6, height: 6, depth: 0.1, position: [0, 0, -2.05], material: Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0 }) })
+            .instances(Solid.box({ width: 2, height: 4, depth: 0.1 }), { instances: [{ position: [-1, 0, 1] }, { position: [1, 0, 1] }], colors: ["#00ff00", "#ff0000"], material: matt("#ffffff") } as never)));
+        const [left, right] = [at(px, 0.35, 0.5), at(px, 0.65, 0.5)];
+        expect(left[1]).toBeGreaterThan(left[0] * 5 + 0.1);
+        expect(right[0]).toBeGreaterThan(right[1] * 5 + 0.1);
+    });
+
     it("a mirror shows what is behind the camera", async () => {
         const px = await one.draw(mirrored());
         expect(one.issues()).toEqual([]);

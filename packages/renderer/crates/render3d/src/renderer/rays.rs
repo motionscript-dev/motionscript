@@ -89,6 +89,13 @@ impl RayMesh {
     }
 }
 
+/// What rays go through where there is nothing.
+pub(super) fn empty_world(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Buffer {
+    let mut words = vec![ids([1, 0, u32::MAX, 0])];
+    words.extend_from_slice(bytemuck::cast_slice::<Node, V4>(&Tree::build(&[], 1).nodes));
+    init_buffer(device, queue, "r3d-no-world", bytemuck::cast_slice(&words), wgpu::BufferUsages::STORAGE)
+}
+
 /// One copy of something rays meet.
 struct Copy {
     mesh: MeshKey,
@@ -183,7 +190,8 @@ impl World {
 impl Renderer3D {
     /// Writes what rays go through this frame, and says what the GPU has yet to write of it (`stand_world`). False where it has no
     /// room for it.
-    pub(super) fn raise_world(&mut self, world: &mut World, draws: &mut Draws, scene: &Scene, placed: &[Placed]) -> bool {
+    /// `looks`: with what a script's rays are told of what they meet (`ray_look`).
+    pub(super) fn raise_world(&mut self, world: &mut World, draws: &mut Draws, scene: &Scene, placed: &[Placed], looks: bool) -> bool {
         let mut copies: Vec<Copy> = Vec::new();
         let mut fresh = Vec::new();
         let mut all: Vec<Raised> = Vec::new();
@@ -213,6 +221,7 @@ impl Renderer3D {
             let culled = culled | if glass.is_some() { BENDS } else { 0 } | if through && u.unit[3] == 0.0 { FLAT } else { 0 };
             let from = copies.len();
             let mut which = Vec::with_capacity(placed[at].instances.len());
+            let colors = self.colors_of(d);
             for (k, m) in placed[at].instances.iter().enumerate() {
                 let determinant = Mat3::from_mat4(*m).determinant();
                 // Squeezed flat, it has no space of its own for a ray to go through.
@@ -221,7 +230,7 @@ impl Renderer3D {
                 if !stands {
                     continue;
                 }
-                let color = d.instance_colors.get(k).copied().unwrap_or(Vec3::ONE);
+                let color = colors.get(k).copied().unwrap_or(Vec3::ONE);
                 let flags = culled | if (determinant < 0.0) != it.pipe.cw { MIRRORED } else { 0 };
                 copies.push(Copy { mesh: key, model: *m, instance: lists::instance(k, m, color), item: it.uniform, ii: it.first_instance + k as u32, flags, own: None, more: [0; 4], glass: glass.unwrap_or_default() });
             }
@@ -253,7 +262,7 @@ impl Renderer3D {
         worked.works.clear();
         worked.tops.clear();
         worked.texels = 0;
-        let mut at = (1 + copies.len() * COPY_WORDS + copies.len() - solid) as u32;
+        let mut at = (1 + copies.len() * COPY_WORDS + copies.len() - solid + if looks { solid * 2 } else { 0 }) as u32;
         let roots = trees.each_ref().map(|t| { let from = at; at += t.nodes.len() as u32 * 4; from });
         let mut lists: Vec<Vec<u32>> = Vec::new();
         let mut listed = |list: Vec<u32>, at: &mut u32| { let from = *at; *at += vec4s(list.len()); lists.push(list); from };
@@ -332,6 +341,13 @@ impl Renderer3D {
             words.extend_from_slice(bytemuck::cast_slice::<InstanceU, V4>(&[c.instance]));
         }
         words.extend(order[solid..].iter().map(|i| copies[*i].glass));
+        if looks {
+            words.extend(order[..solid].iter().flat_map(|i| {
+                let (c, u) = (&copies[*i], &draws.uniforms[copies[*i].item as usize]);
+                let [r, g, b] = std::array::from_fn(|k| u.color[k] * c.instance.color[k]);
+                [[r, g, b, (u.flags[0] & F_VERTEX_COLORS) as f32], u.emissive]
+            }));
+        }
         for (tree, before) in trees.iter().zip([0, solid as u32]) {
             words.extend(tree.nodes.iter().flat_map(|n| {
                 let moved = |child: u32| if child & LEAF != 0 { child + before } else { child };

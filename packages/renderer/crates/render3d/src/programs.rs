@@ -31,6 +31,10 @@ pub const SHADES: u32 = 2048;
 pub const READS_LIGHTS: u32 = 4096;
 /// Where a layer of a material lies.
 pub const MASKS: u32 = 8192;
+/// It sends rays of its own through the scene.
+pub const TRACES: u32 = 16384;
+/// Where a program that does binds what they go through; where rays shade what they met it is with the frame's (mesh/hit.wgsl).
+pub const RAYS_AT: u32 = 31;
 
 pub const KIND_SURFACE: u32 = 2;
 pub const KIND_SKY: u32 = 3;
@@ -231,7 +235,11 @@ impl Program3D {
         made
     }
 
-    fn of(device: &wgpu::Device, source: ProgramSource, parts: Vec<Part>) -> Program3D {
+    fn of(device: &wgpu::Device, mut source: ProgramSource, parts: Vec<Part>) -> Program3D {
+        let traces = source.uses & TRACES != 0;
+        if traces {
+            source.wgsl = source.wgsl.replacen("@group(0) @binding(12) var<storage, read> ms_ray_world:", &format!("@group(3) @binding({RAYS_AT}) var<storage, read> ms_ray_world:"), 1);
+        }
         let compute = matches!(source.kind, KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL);
         let visibility = if compute { wgpu::ShaderStages::COMPUTE } else { wgpu::ShaderStages::VERTEX_FRAGMENT };
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
@@ -255,6 +263,9 @@ impl Program3D {
             // Instances in sorted order (`g3.particles`).
             KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT | KIND_MASK => entries.push(storage(30, true)),
             _ => {}
+        }
+        if traces {
+            entries.push(wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::FRAGMENT, ..storage(RAYS_AT, true) });
         }
         for part in &parts {
             entries.push(entry(part.params, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }));
@@ -321,6 +332,20 @@ impl Program3D {
             return Ok(());
         }
         Err(format!("the shaders of a material read {own} textures, and beside its own pictures and the frame's there is room for {} here: read fewer, or put some together in one", most.saturating_sub(others)))
+    }
+
+    /// The same of its buffers, `hit`: where rays shade what they met.
+    pub(crate) fn has_room(&self, device: &wgpu::Device, hit: bool) -> Result<(), String> {
+        let all = self.source.bindings.iter().chain(self.parts.iter().flat_map(|p| &p.bindings));
+        let own = all.filter(|b| b.kind == BindingKind::Buffer).count() as u32;
+        // The draw's three and the order of its copies; the world and the hits.
+        let ours = 4 + if hit { 2 } else { 0 } + self.uses(TRACES) as u32;
+        let room = device.limits().max_storage_buffers_per_shader_stage.saturating_sub(ours);
+        if own <= room {
+            return Ok(());
+        }
+        let left = if hit { ", so rays that show or light what they meet don't know it" } else { "" };
+        Err(format!("the shaders of a material read {own} buffers, and beside the renderer's own there is room for {room} here{left}: read fewer, or put some together in one"))
     }
 
     /// The pipeline kept under `key`, made on first use.
