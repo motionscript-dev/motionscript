@@ -62,8 +62,8 @@ function work(mostMemory: number): void {
     const post = (m: unknown, t: Transferable[] = []) => (postMessage as (m: unknown, t: Transferable[]) => void)(m, t);
     const on = () => (x ??= new WebAssembly.Instance(module, {}).exports as unknown as Exports);
     const put = (words: Words) => {
-        const m = on(), b = m.cluster_blob(words.length);
-        new Uint32Array(m.memory.buffer, m.cluster_blob_at(b), words.length).set(words);
+        const m = on(), b = m.cluster_blob(words.length), at = m.cluster_blob_at(b);
+        new Uint32Array(m.memory.buffer, at, words.length).set(words);
         return b;
     };
     const take = (b: number) => {
@@ -147,7 +147,8 @@ function work(mostMemory: number): void {
         try {
             const m = on(), blobs = data.mesh.map(put), s = m.cluster_start(blobs[0], blobs[1], blobs[2], blobs[3]);
             do await round(s, m.cluster_tiles(s)); while (m.cluster_next(s));
-            const [at, words] = new Uint32Array(m.memory.buffer, m.cluster_result(s), 2);
+            // Its memory may grow, so it is looked at after.
+            const made = m.cluster_result(s), [at, words] = new Uint32Array(m.memory.buffer, made, 2);
             const list = new Uint32Array(m.memory.buffer, at, words).slice();
             m.cluster_finish(s);
             blobs.forEach((b) => m.cluster_blob_free(b));
@@ -189,8 +190,9 @@ export class ClusterWorkers {
                 };
                 worker.postMessage({ mesh: lists }, lists.map((l) => l.buffer));
             });
-        }).catch(() => {
+        }).catch((e: unknown) => {
             this.stop();
+            console.warn("[Scene3D] A large mesh is drawn whole, as its clusters can't be built:", e);
             return null;
         }).finally(() => {
             if (--this.waiting === 0) this.idle = setTimeout(() => this.stop(), IDLE_MS);

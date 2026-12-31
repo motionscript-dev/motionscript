@@ -518,7 +518,8 @@ impl CoreRenderer {
     ///  CPU ms, 3D map refresh ms, surfaces redrawn, surfaces, band sets built
     ///  this frame, 3D pipelines, 3D pictures held, MiB of those
     ///  packed from others, MiB of 3D targets, 3D copies, MiB of those, MiB
-    ///  of the 2D pictures kept between frames, 3D draws]
+    ///  of the 2D pictures kept between frames, 3D draws, 3D meshes drawn by
+    ///  their clusters, MiB of those]
     pub fn stats(&self) -> Vec<f64> {
         vec![
             self.last_build_ms,
@@ -550,6 +551,8 @@ impl CoreRenderer {
             self.gpu.scenes3d().map(|s| s.copy_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
             self.gpu.keep.bytes() as f64 / (1024.0 * 1024.0),
             self.gpu.scenes3d().map(|s| s.stats.draws as f64).sum(),
+            self.gpu.scenes3d().map(|s| s.stats.clustered as f64).sum(),
+            self.gpu.scenes3d().map(|s| s.cluster_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
         ]
     }
 }

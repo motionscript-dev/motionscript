@@ -97,6 +97,12 @@ struct Work {
 }
 
 impl Clustered {
+    /// On the card: the clusters, and what frames pick them with.
+    pub(super) fn bytes(&self) -> u64 {
+        let made = self.meshes.values().flat_map(|m| [&m.mesh, &m.corners]);
+        made.chain(self.work.iter().flat_map(|w| [&w.tally, &w.slots, &w.indices, &w.args])).map(wgpu::Buffer::size).sum()
+    }
+
     pub(super) fn destroy(&mut self) {
         self.meshes.drain().for_each(|(_, m)| m.destroy());
         for w in self.work.drain(..) {
@@ -141,6 +147,10 @@ impl Cut {
 pub(super) struct Cuts(HashMap<u32, Cut>);
 
 impl Cuts {
+    pub(super) fn count(&self) -> u32 {
+        self.0.len() as u32
+    }
+
     pub(super) fn of(&self, it: &Item, view: View) -> Option<&Cut> {
         self.0.get(&it.uniform).filter(|_| view == View::Picture)
     }
@@ -243,11 +253,11 @@ impl Renderer3D {
     }
 
     /// Records which clusters the picture's items are drawn with, and asks for those there are none of.
-    pub(super) fn cut_clusters(&mut self, encoder: &mut Recorder, draws: &Draws, users: &[Option<UserDraw>], placed: &[Placed], eye: &Eye, height: u32) -> Cuts {
+    pub(super) fn cut_clusters(&mut self, encoder: &mut Recorder, f: &Frame, plan: &Plan, placed: &[Placed], eye: &Eye, height: u32) -> Cuts {
         let mut cuts = Cuts::default();
         (self.clusters.awaited, self.clusters.asks) = (false, false);
         let Some(pixels) = self.shared.cluster_pixels else { return cuts };
-        let mut items: Vec<&Item> = draws.items().filter(|it| self.many(it) && self.fits_clusters(it, users)).collect();
+        let mut items: Vec<&Item> = f.draws.items().filter(|it| self.many(it) && self.fits_clusters(it, f.users)).collect();
         self.clusters.asks = !items.is_empty();
         items.retain(|it| self.worth_clusters(it));
         for it in &items {
@@ -258,10 +268,12 @@ impl Renderer3D {
         self.clusters.built.clear();
         let mut work = std::mem::take(&mut self.clusters.work);
         let shared = self.shared.clone();
+        // Their pipelines are asked for beside them. A preview doesn't wait for those either.
+        items.retain(|it| self.clustered_ready(f, plan, it) || shared.exact.get());
         for it in items.into_iter().filter(|it| self.clusters.meshes.contains_key(&it.geom)) {
             let Some(at) = it.placed else { continue };
             let at_work = cuts.0.len();
-            if let Some((cut, w)) = self.cut(encoder, draws, it, &placed[at], eye, height as f32, pixels, shared.cluster_passes(), work.get(at_work)) {
+            if let Some((cut, w)) = self.cut(encoder, f.draws, it, &placed[at], eye, height as f32, pixels, shared.cluster_passes(), work.get(at_work)) {
                 cuts.0.insert(it.uniform, cut);
                 if at_work < work.len() { work[at_work] = w } else { work.push(w) }
             }
@@ -308,6 +320,10 @@ impl Renderer3D {
     /// Whether the last frame was exact and drew a mesh whole that is to be drawn by its clusters: it is no frame to show.
     pub fn awaits_clusters(&self) -> bool {
         self.clusters.awaited
+    }
+
+    pub fn cluster_bytes(&self) -> u64 {
+        self.clusters.bytes()
     }
 
     /// Whether the last frame could look otherwise once it is exact, or no longer.

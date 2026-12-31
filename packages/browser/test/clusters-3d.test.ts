@@ -46,3 +46,34 @@ it("a still waits for the clusters that workers make, and is the same whether th
     expect(red(whole)).toBeGreaterThan(1000);
     expect(Math.abs(red(first) / red(whole) - 1)).toBeLessThan(0.1);
 });
+
+it("workers that share a large mesh make of it what one alone does", { timeout: 120_000 }, async () => {
+    const source = (file: string) => import(/* @vite-ignore */ new URL(`../../renderer/web/src/r3d/${file}`, import.meta.url).href);
+    const { ClusterWorkers } = await source("clusters.ts") as {
+        ClusterWorkers: new (module: () => Promise<WebAssembly.Module>) => { build(mesh: unknown): Promise<Uint32Array | null>; stop(): void };
+    };
+    const module = WebAssembly.compileStreaming(fetch(new URL("../../renderer/dist/ms_model.wasm", import.meta.url)));
+    // Hills of 460,800 triangles: four tiles.
+    const side = 481, positions = new Float32Array(side * side * 3), normals = new Float32Array(side * side * 3), indices: number[] = [];
+    for (let j = 0, i = 0; j < side; j++) for (let k = 0; k < side; k++, i += 3) {
+        positions.set([k / 48, Math.sin(k / 30) * Math.cos(j / 41), j / 48], i);
+        normals.set([0, 1, 0], i);
+        const v = j * side + k;
+        if (j + 1 < side && k + 1 < side) indices.push(v, v + side, v + 1, v + 1, v + side, v + side + 1);
+    }
+    const mesh = { key: "hills", lists: () => [positions.slice(), normals.slice(), new Float32Array(side * side * 2), new Uint32Array(indices)] };
+    const cores = Object.getOwnPropertyDescriptor(Navigator.prototype, "hardwareConcurrency")!;
+    const made: (Uint32Array | null)[] = [];
+    try {
+        for (const n of [2, 6]) {
+            Object.defineProperty(Navigator.prototype, "hardwareConcurrency", { ...cores, get: () => n });
+            const workers = new ClusterWorkers(() => module);
+            made.push(await workers.build(mesh));
+            workers.stop();
+        }
+    } finally {
+        Object.defineProperty(Navigator.prototype, "hardwareConcurrency", cores);
+    }
+    expect(made[0]!.length).toBeGreaterThan(indices.length / 3);
+    expect(made[1]).toEqual(made[0]);
+});

@@ -258,6 +258,30 @@ impl Renderer3D {
         self.scene_pass(encoder, f, begin, &groups.all, &items, how, |it| mirrors(it) || traces(it));
     }
 
+    /// Whether all that draws `it` by clusters in the picture is compiled, which is asked for where it isn't.
+    pub(super) fn clustered_ready(&self, f: &Frame, plan: &Plan, it: &Item) -> bool {
+        let mirrored = plan.mirror.is_some_and(|m| m.shows_in(it));
+        let into = if plan.marks { Into::Marked } else { Into::Scene };
+        let again = plan.capture.is_some() && plan.ssr.is_some() && it.glossy;
+        let passes = [(into, mirrored, true), (into, true, again), (Into::Prepass, false, plan.prepass && it.prepass), (Into::Through, false, it.through)];
+        let mut ready = true;
+        for (into, reflections, _) in passes.into_iter().filter(|p| p.2) {
+            let key = f.key(it, How { into, flip: false }, reflections).clustered(true);
+            let program = match it.user.and_then(|u| f.users[u].as_ref()) {
+                Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Draw(key)),
+                None => compiled::Program::Draw(key),
+            };
+            match self.shared.known(&program) {
+                Some(made) => ready &= made.is_ok(),
+                None => {
+                    self.shared.want(program);
+                    ready = false;
+                }
+            }
+        }
+        ready
+    }
+
     /// The depth of what the scene's first pass covers without holes, so that pass shades only what is in front. Says whether it did.
     /// It draws the same vertices with the same samples, so the picture is the same; no frame waits for its pipelines, and what has
     /// none yet leaves its depth as it is shaded.

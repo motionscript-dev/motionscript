@@ -139,6 +139,8 @@ pub struct Stats {
     pub shadow_maps: u32,
     /// Scattered copies drawn in the picture.
     pub copies: u32,
+    /// Meshes the picture draws by their clusters.
+    pub clustered: u32,
     pub geometries: u32,
     pub pipelines: u32,
 }
@@ -565,8 +567,9 @@ impl Renderer3D {
         let sh = self.shared.clone();
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
         let first = self.shared.depth_first && self.depth_first(&draws, &placed, &eye, plan.shadows, (width, height));
-        let cuts = self.cut_clusters(encoder, &draws, &users, &placed, &eye, height);
-        let f = Frame { draws: &draws, users: &users, cuts, standins, shadows: plan.shadows, areas: plan.areas, first };
+        let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: plan.shadows, areas: plan.areas, first };
+        f.cuts = self.cut_clusters(encoder, &f, &plan, &placed, &eye, height);
+        stats.clustered = f.cuts.count();
 
         self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {
