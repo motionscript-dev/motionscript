@@ -139,6 +139,8 @@ extension.
   shadow averages 16 draws of that shadow; `samples: 1` draws once, with a less exact one.
 - `engine.renderImages({ document?, frames, scale?, transparent?, format?, sampling? })` returns one
   image per frame index, in order, drawn from one session.
+- `engine.data.forget(collection, id)` lets go of an item of hosted data the app has
+  replaced, so the next render reads it again.
 - `engine.timeline({ document? })` returns `{ fps, width, height, totalFrames,
   tracks, issues }`, each track `{ id, kind, start, end }` in frames (`end`
   excluded) and each issue `{ trackId, message, nodeId?, commandId? }` a value or

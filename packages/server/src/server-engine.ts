@@ -234,6 +234,11 @@ export class MotionScriptServerEngine {
     private readonly renders = new Set<Promise<unknown>>();
     private ending: Promise<void> | null = null;
 
+    /** The hosted data this engine has read. `forget` lets go of an item the app has replaced: the next render reads it again. */
+    readonly data = {
+        forget: (collection: string, id: string): void => this.ready?.engine.data.forget(collection, id),
+    };
+
     constructor(private readonly options: ServerEngineOptions = {}) { }
 
     get started(): boolean {
