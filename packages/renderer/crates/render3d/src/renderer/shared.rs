@@ -37,6 +37,7 @@ pub struct Shared3D {
     /// Trilinear, clamped: the layers' sampler.
     pub(super) mip_sampler: wgpu::Sampler,
     pub(super) sky_sampler: wgpu::Sampler,
+    pub(super) bounced: std::cell::OnceCell<bounced::BouncedPasses>,
     pub(super) deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) felt: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) indirect: std::cell::OnceCell<IndirectPasses>,
@@ -328,6 +329,7 @@ impl Shared3D {
             sampler: linear("r3d-linear", false),
             shadow_sampler,
             mip_sampler: linear("r3d-trilinear", true),
+            bounced: Default::default(),
             deform: Default::default(),
             felt: Default::default(),
             atlas: Default::default(),

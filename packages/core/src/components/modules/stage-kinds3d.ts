@@ -61,7 +61,7 @@ export const STAGE_FIELD_FITS: Fits3D = {
 };
 
 /** What each field of a stage's indirect light has to be. */
-export const INDIRECT_FITS: Fits3D = { strength: AMOUNT, reach: AMOUNT, bounce: AMOUNT, ownReach: AMOUNT };
+export const INDIRECT_FITS: Fits3D = { strength: AMOUNT, reach: AMOUNT, bounce: AMOUNT, ownReach: AMOUNT, rays: FLAG };
 
 /** What each field of a studio's panel has to be. */
 export const PANEL_FITS: Fits3D = {

@@ -40,7 +40,9 @@ function lerpIndirect(from: Indirect3D = true, to: Indirect3D = true, t: number)
     // Where there is none of it, only its strength moves.
     if (a.strength === 0) return { ...b, strength };
     if (b.strength === 0) return { ...a, strength };
-    const out: MovingIndirect3D = { strength, bounce: mix(a.bounce ?? 1, b.bounce ?? 1) };
+    // Found one way or the other: that changes halfway.
+    const rays = (t < 0.5 ? a : b).rays;
+    const out: MovingIndirect3D = { strength, bounce: mix(a.bounce ?? 1, b.bounce ?? 1), ...(rays !== undefined && { rays }) };
     const own = (v: MovingIndirect3D) => v.ownReach ?? (v.reach === undefined ? 1 : 0);
     if (own(a) === 1 && own(b) === 1) return out;
     return { ...out, reach: mix(a.reach ?? 0, b.reach ?? 0), ...(own(a) + own(b) > 0 && { ownReach: mix(own(a), own(b)) }) };

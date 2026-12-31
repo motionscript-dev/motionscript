@@ -19,15 +19,15 @@ pub(super) struct Frame<'a> {
 
 /// How a pass draws an item, beside what the item says itself.
 #[derive(Clone, Copy)]
-struct How {
-    into: Into,
+pub(super) struct How {
+    pub(super) into: Into,
     /// Seen in a mirror, where triangles wind the other way.
-    flip: bool,
+    pub(super) flip: bool,
 }
 
 impl Frame<'_> {
     /// The pipeline `it` is drawn with; `reflections`: it mirrors some of the scene there.
-    fn key(&self, it: &Item, how: How, reflections: bool) -> PipeKey {
+    pub(super) fn key(&self, it: &Item, how: How, reflections: bool) -> PipeKey {
         let key = PipeKey {
             into: how.into,
             cw: it.pipe.cw != how.flip,
@@ -183,8 +183,9 @@ impl Renderer3D {
     }
 
     /// The wide view: what is there, and for indirect light how far back it goes, and with a bounce (`indirect`) the light it sends.
-    pub(super) fn draw_wide(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, indirect: Option<bool>) {
-        let lit = indirect == Some(true);
+    /// For rays (`traced`) no more than the first.
+    pub(super) fn draw_wide(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, indirect: Option<bool>, traced: bool) {
+        let lit = indirect == Some(true) && !traced;
         let t = self.wide.as_ref().unwrap();
         let far = wgpu::Color { r: 0.0, g: 0.0, b: WIDE_FAR, a: 0.0 };
         let depth = wgpu::RenderPassDepthStencilAttachment {
@@ -200,6 +201,9 @@ impl Renderer3D {
             self.draw_item(&mut pass, f, it, how, false);
         }
         drop(pass);
+        if traced {
+            return;
+        }
         if indirect.is_none() {
             // Nothing hides anything from its surroundings.
             encoder.render("r3d-open", &[cleared(&t.layers[2], wgpu::Color::BLACK)], None);
@@ -295,7 +299,7 @@ impl Renderer3D {
     }
 
     /// Binds what `it` is made of, for the pipeline of `key` with an author's shader (`user`) or without.
-    fn bind_look(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, user: Option<usize>, key: PipeKey) {
+    pub(super) fn bind_look(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, user: Option<usize>, key: PipeKey) {
         match user.and_then(|u| f.users[u].as_ref()) {
             Some(d) => {
                 pass.set_bind_group(3, &d.group, &[d.params, d.engine]);

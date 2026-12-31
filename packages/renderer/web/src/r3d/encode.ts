@@ -844,8 +844,8 @@ export function encodeScene3D(
     if (ground !== null) {
         w.f(ground !== "auto" ? ground : undefined);
     }
-    // v17: indirect light. v19: its reach, and how much of the renderer's own comes on top.
-    w.u(indirect ? 1 : 0);
+    // v17: indirect light. v19: its reach, and how much of the renderer's own comes on top. 2: found by rays.
+    w.u(indirect ? (indirect.rays ? 2 : 1) : 0);
     if (indirect) {
         const { reach, ownReach = reach === undefined ? 1 : 0, strength, bounce } = indirect;
         for (const v of [reach ?? 0, ownReach, strength, bounce]) w.f(v);

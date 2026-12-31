@@ -182,6 +182,8 @@ pub struct IndirectDesc {
     pub strength: f32,
     /// How much of the light that falls on them comes back, 0 for none.
     pub bounce: f32,
+    /// Found by rays through the whole scene, however far off, and not in what the picture shows of it.
+    pub rays: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1187,8 +1189,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     }
     s.ground = if r.u()? != 0 { Some(r.f()?) } else { None };
     // v17: indirect light from what stands near.
-    if r.u()? != 0 {
-        s.indirect = Some(IndirectDesc { reach: r.f()?, own_reach: r.f()?, strength: or(r.f()?, 1.0), bounce: or(r.f()?, 1.0) });
+    let kind = r.u()?;
+    if kind != 0 {
+        s.indirect = Some(IndirectDesc { reach: r.f()?, own_reach: r.f()?, strength: or(r.f()?, 1.0), bounce: or(r.f()?, 1.0), rays: kind == 2 });
     }
     // v5: volumetric fog, post.
     if r.u()? != 0 {

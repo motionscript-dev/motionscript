@@ -193,6 +193,16 @@ pub type Programs3D = HashMap<u32, Rc<Program3D>>;
 
 /// A module of the materials'. Natively wgpu counts the turns of every loop, lest one never ends: over a third of what FXC takes to
 /// compile a surface in the light of a soft box.
+/// Naga's own complaint where `wgsl` isn't sound: a compute pass' text is otherwise only read when its pipeline is made.
+#[cfg(test)]
+pub(crate) fn validated(wgsl: &str) {
+    let module = wgpu::naga::front::wgsl::parse_str(wgsl).unwrap_or_else(|e| panic!("{}", e.emit_to_string(wgsl)));
+    let mut validator = wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::empty());
+    validator.validate(&module).unwrap_or_else(|e| panic!("{}", e.emit_to_string(wgsl)));
+}
+
+/// A module of the materials'. Natively wgpu counts the turns of every loop, lest one never ends: over a third of what FXC takes to
+/// compile a surface in the light of a soft box.
 pub(crate) fn module_of(device: &wgpu::Device, label: &str, wgsl: std::borrow::Cow<'_, str>) -> wgpu::ShaderModule {
     let checks = wgpu::ShaderRuntimeChecks { force_loop_bounding: false, ..wgpu::ShaderRuntimeChecks::checked() };
     // SAFETY: every loop ends. The renderer's own do, and an author's are on a budget (`guard_loops` in `user_shader.rs`).

@@ -274,6 +274,12 @@ impl PipeKey {
         PipeKey { into, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, stacked: self.stacked && lit, rich: self.rich && lit, worn: self.worn && lit, masked: self.masked && lit, scatter: self.scatter && lit, ..self.unlit() }
     }
 
+    /// The one that shades it where rays met it, `matt` or as it looks.
+    pub(super) fn hit(self, matt: bool) -> PipeKey {
+        let key = if matt { self.wide(true) } else { self };
+        PipeKey { into: if matt { Into::HitMatt } else { Into::Hit }, cull: 0, cw: false, blend: 0, bias: (0, 0), reflections: false, worn: false, moved: false, shape: MESH_SHAPE, ..key }
+    }
+
     /// What draws the side of it that is turned away from the wide view.
     pub(super) fn far_sides(self) -> PipeKey {
         PipeKey { into: Into::FarSides, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, stacked: false, rich: false, worn: false, masked: false, bias: (0, 0), ..self.unlit() }
@@ -309,7 +315,7 @@ impl Shared3D {
             Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
             Into::Through => ("fs_through", Vec::new()),
             Into::Hit => ("fs_hit", vec![target(HDR_FORMAT, None)]),
-            Into::HitMatt => ("fs_hit_matt", vec![target(HDR_FORMAT, None)]),
+            Into::HitMatt => ("fs_hit_matt", vec![target(HDR_FORMAT, None), target(bounced::COLOR_FORMAT, None)]),
         };
         let told = key.switches().told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));

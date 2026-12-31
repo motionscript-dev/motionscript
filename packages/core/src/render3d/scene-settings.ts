@@ -114,6 +114,11 @@ export interface IndirectSettings3D {
     reach?: number;
     /** How much of the light on what stands near comes back off it: 0 none, which is cheaper, 1 as it would be. Default 1. */
     bounce?: number;
+    /**
+     * Whether rays look for it in the whole scene: what is behind the camera or around a corner lights it too, however far
+     * off (`reach` is not used), and a room is lit by its window alone. Off, only what the picture shows counts. Default false.
+     */
+    rays?: boolean;
 }
 
 /** The same on its way between a reach that is written and the renderer's own, which only it can put in metres. */

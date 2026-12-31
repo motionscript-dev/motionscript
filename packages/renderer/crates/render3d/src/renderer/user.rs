@@ -229,26 +229,31 @@ impl Renderer3D {
 
     /// A frame group: its uniforms, and the images its passes read.
     pub(super) fn frame_group_for(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, layers: &wgpu::TextureView, depth: &wgpu::TextureView, sky: &wgpu::TextureView, wide: &wgpu::TextureView) -> wgpu::BindGroup {
+        self.frame_group_of(buf, shadow, layers, depth, sky, wide, None)
+    }
+
+    /// The same with what rays met: the world they go through, and their hits.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn frame_group_of(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, layers: &wgpu::TextureView, depth: &wgpu::TextureView, sky: &wgpu::TextureView, wide: &wgpu::TextureView, rays: Option<[&wgpu::Buffer; 2]>) -> wgpu::BindGroup {
         let sh = &self.shared;
         let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
-        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("r3d-frame"),
-            layout: &sh.frame_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() },
-                view(1, &sh.dfg_view),
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
-                view(3, shadow),
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.shadow_sampler) },
-                view(5, layers),
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&sh.mip_sampler) },
-                view(7, depth),
-                view(8, sky),
-                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.sky_sampler) },
-                view(10, wide),
-                wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::Sampler(&sh.depth_sampler) },
-            ],
-        })
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() },
+            view(1, &sh.dfg_view),
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
+            view(3, shadow),
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.shadow_sampler) },
+            view(5, layers),
+            wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&sh.mip_sampler) },
+            view(7, depth),
+            view(8, sky),
+            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.sky_sampler) },
+            view(10, wide),
+            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::Sampler(&sh.depth_sampler) },
+        ];
+        entries.extend(rays.iter().flatten().zip(12..).map(|(b, binding)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }));
+        let layout = if rays.is_some() { &sh.hit_frame_layout } else { &sh.frame_layout };
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-frame"), layout, entries: &entries })
     }
 
 }

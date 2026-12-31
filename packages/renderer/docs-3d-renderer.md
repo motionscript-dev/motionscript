@@ -21,7 +21,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 | Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | plain shapes, made by the modeler's own generators (`ms-model` without its `boolean` feature, so that a shape is the same mesh alone and as a step of a solid), placed and with their faces named; `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
 | Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `sight` (which copies each view sees), `indirect`, `panels` (soft boxes' shadows), `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `covers`, `textures`, `uniforms`, `user` |
-| Rays | `src/tree.rs`, `renderer/rays.rs` | the trees rays go through, and what they meet ([Where a ray meets it](docs-3d-programs.md#where-a-ray-meets-it)) |
+| Rays | `src/tree.rs`, `renderer/rays.rs`, `renderer/bounced.rs`, `src/shaders/bounced.wgsl`, `src/shaders/tiles.wgsl` | the trees rays go through, what they meet, and the light they bring ([Where a ray meets it](docs-3d-programs.md#where-a-ray-meets-it)) |
 | Small passes | `src/passes.rs`, `src/scratch.rs` | fullscreen passes (present, resolve, blur) and the one buffer their uniforms go through |
 | Shaders | `src/shaders/mesh/*.wgsl` (one module, joined in `hooks.rs`), `present.part.txt` (joined after `mesh/tone.wgsl`), `environment.wgsl`, `indirect.wgsl`, `post.wgsl`, `shadow.wgsl`, `reduce.wgsl`, `mip.wgsl` | every material in one module, a file per question: `light` (what each light sends), `shadow`, `panel` (a soft box's), `area`, `environment`, `reflection`, `indirect` (what the indirect layer says), `capture`, `surface`, `shade`, `output` (fog and what leaves the shader), `tone`. The DFG LUT is a 16x16 table (`src/dfg.rs`), in one texture with the soft boxes' |
 | Test entry | `src/wasm.rs` (feature `wasm`) | `R3d.create(canvas, w, h)`, `set_scene(Uint32Array)`, `resize`, `render`, `read_pixels`, `wait_gpu`, `stats`, `skipped`. Owns the device and the canvas; the renderer never does |
@@ -64,6 +64,7 @@ Every scene then goes through the same passes, in linear light until the last.
 | Mirror | a surface mirrors | layer `mirror` and its mips |
 | Distances | `ssr`, `scene_depth`, soft particles, a lens blur | view distance; one sample |
 | Wide view, gather, even twice | `indirect` | the three layers of `wide`, at half size or less, and `r3d-far-sides`: see [Indirect light](#indirect-light) |
+| Spots: look, send, colour, light, gather | `indirect` by `rays`, in place of the gather | the same layers: see [Bounced light by rays](#bounced-light-by-rays) |
 | Depth first | much of what is opaque hides more of it, on a GPU that doesn't draw in tiles | the opaque scene's depth, 4 samples |
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
 | Capture | glass, `ssr`, `scene_color` | layer `capture`, the resolve of the pass before, and its mips |
@@ -145,6 +146,35 @@ Every scene then goes through the same passes, in linear light until the last.
 
 `MS_GPU_TIMERS=1` times each pass (`record.rs`, `scene3d_times`), and
 `packages/e2e/scripts/bench-3d.ts` prints them per scene.
+
+### Bounced light by rays
+
+`renderer/bounced.rs`, `shaders/bounced.wgsl`, for a scene that says `indirect: { rays: true }`; the world they go through is `renderer/rays.rs`. It
+takes the place of the gather below and writes the same layers of the wide view, so whatever is lit there is lit by this.
+
+Light is kept at **spots** that are fixed to the surfaces. Each lies in a cell of a lattice in the space of the thing it is on, and a table finds it by its
+cell. The camera only says how large the cells are, so passing by moves none, and nothing is kept from frame to frame: a frame is the same to the last
+bit however it was reached.
+
+| Spots | What they are for | Size |
+|---|---|---|
+| `SEEN` | what the picture shows; 256 rays each, one of 16 shares by their cell, so that 4 by 4 neighbours have sent 4096 | 12 to 24 pixels at 1080p |
+| `COLOURED` | where any ray ends: four places, whose light and colour each thing's own scripts say (`fs_hit_matt`) | the same |
+| `COARSE` | what lights the coloured ones: 64 rays each, followed 8 times over | four times that |
+
+1. `look` follows one ray to each texel of the wide view, and puts down the spots around it. `spread` adds their neighbours, so that the end of the picture changes none.
+2. `stand` finds where in its cell a spot's surface is, by a ray through that thing alone. So it lies there whoever asked for it first.
+3. `send` writes where each ray ends, and puts down a coloured spot there. `stand_coloured` and `join` keep a spot from the far side of a wall.
+4. The coloured ones are drawn, a square of 2 by 2 pixels each; `bounce` hands light on between the coarse ones; `gather` adds up what the seen ones get, and
+   `blend` evens the 16 shares out over 5 by 5 of them, less where what is near grows or shrinks from one to the next, and never past a wall.
+5. `show` reads the four spots around each texel. The sky's own light goes to layer 1, and `sky_seen` puts it in place of the environment's nine colours.
+   Under a studio those stay, since its panels' shadows are taken off them.
+
+- **No room for all spots** (thousands of small things): a share of them is left out, told by their cells alone, and all are put down again (`fit`). So it stays the
+  same picture; it costs the rays once more.
+- **What rays don't know** (`Item::met`) is lit by its place in the wide view and lights nothing itself.
+- **A GPU that can't** says so in an issue and finds light in the picture, as without. A slow one draws the same picture slowly.
+- An RTX 5070 Ti takes 3.6 ms for a room at 1440 x 1440, as many pixels as 1080p, and the Radeon in a Ryzen 9700X 0.4 s at 960 x 960.
 
 ### Indirect light
 
@@ -521,7 +551,7 @@ settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral),
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
             u background, f blur, u n (at most 2) + environment*n (v9)
             u ground, [f its height, NaN under all there is] (v14)
-            u indirect, [f reach, f ownReach (how much of the renderer's own comes on top: a fifth of the picture's height where the camera looks), f strength, f bounce] (v18)
+            u indirect (2: by rays), [f reach, f ownReach (how much of the renderer's own comes on top: a fifth of the picture's height where the camera looks), f strength, f bounce] (v18)
 environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, f shadow: how much of a studio's own is left (v16), then
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it

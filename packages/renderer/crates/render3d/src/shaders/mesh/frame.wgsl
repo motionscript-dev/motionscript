@@ -82,6 +82,8 @@ struct FrameU {
     wide: vec4<f32>,
     // from its texels to view space at a distance of one: scale, offset
     wide_rays: vec4<f32>,
+    // x: `wide_tex`'s second layer is what the sky lights, by rays (`bounced.wgsl`); y: while hits are drawn, how wide their squares are
+    rays: vec4<f32>,
     // world to panorama directions, columns
     env_turn: array<vec4<f32>, 3>,
     // its light on matt surfaces (`environment.wgsl`'s `basis`)

@@ -7,6 +7,12 @@ const COPY_WORDS: u32 = 13u;
 const RAY_NOTHING: u32 = 0xffffffffu;
 const RAY_LEAF: u32 = 0x80000000u;
 
+// Of `ray_drawn(copy).z`: its triangles wind the other way; they are only drawn from one side; it has an inside.
+const RAY_MIRRORED: u32 = 1u;
+const RAY_NO_FRONT: u32 = 2u;
+const RAY_NO_BACK: u32 = 4u;
+const RAY_CLOSED: u32 = 8u;
+
 struct Met {
     // In lengths of the ray's direction.
     t: f32,
@@ -34,6 +40,11 @@ fn turned_over(way: vec3<f32>) -> vec3<f32> {
 
 // The nearest thing the ray meets before `most`.
 fn meet(origin: vec3<f32>, way: vec3<f32>, most: f32) -> Met {
+    return meet_of(origin, way, most, RAY_NOTHING);
+}
+
+// The same of one thing alone, or with `RAY_NOTHING` of all.
+fn meet_of(origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) -> Met {
     var best = Met(most, 0u, RAY_NOTHING);
     let top = bitcast<u32>(ray_world[0].x);
     let world_over = turned_over(way);
@@ -44,9 +55,14 @@ fn meet(origin: vec3<f32>, way: vec3<f32>, most: f32) -> Met {
     var triangles = 0u;
     var copy = RAY_NOTHING;
     var leave = 0u;
+    // Which way the triangles it doesn't meet wind: those with a determinant times this above 0.
+    var unseen = 0.0;
     var stack: array<u32, 64>;
     var height = 0u;
     var at = 0u;
+    if (only != RAY_NOTHING) {
+        at = RAY_LEAF | only;
+    }
     loop {
         if ((at & RAY_LEAF) == 0u) {
             let i = nodes + at * 4u;
@@ -86,6 +102,7 @@ fn meet(origin: vec3<f32>, way: vec3<f32>, most: f32) -> Met {
             over = turned_over(d);
             nodes = ids.x;
             triangles = ids.y;
+            unseen = unseen_of(ray_drawn(copy).z);
             leave = height;
             at = 0u;
             continue;
@@ -105,7 +122,7 @@ fn meet(origin: vec3<f32>, way: vec3<f32>, most: f32) -> Met {
                 let u = dot(s, p) * by;
                 let v = dot(d, q) * by;
                 let t = dot(e2, q) * by;
-                if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0 && t < best.t) {
+                if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0 && t < best.t && det * unseen <= 0.0) {
                     best = Met(t, first + k, copy);
                 }
             }
@@ -124,6 +141,11 @@ fn meet(origin: vec3<f32>, way: vec3<f32>, most: f32) -> Met {
         at = stack[height];
     }
     return best;
+}
+
+fn unseen_of(flags: u32) -> f32 {
+    let front = select(0.0, 1.0, (flags & RAY_NO_FRONT) != 0u) - select(0.0, 1.0, (flags & RAY_NO_BACK) != 0u);
+    return select(front, -front, (flags & RAY_MIRRORED) != 0u);
 }
 
 fn max3_of(v: vec3<f32>) -> f32 {

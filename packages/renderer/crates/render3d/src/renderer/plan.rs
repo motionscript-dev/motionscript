@@ -7,6 +7,8 @@ pub(super) struct Plan<'a> {
     /// The opaque scene at half size, for indirect light and the soft boxes' pictures.
     pub(super) wide: Option<WideView>,
     pub(super) indirect: Option<Indirect>,
+    /// It is found by rays (`bounced.rs`).
+    pub(super) traced: bool,
     /// The soft boxes' shadows have pictures of their own (`panels.rs`).
     pub(super) panels: bool,
     /// Screen-space reflections: reach, thickness, strength.
@@ -35,7 +37,7 @@ pub(super) struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, programs: &Programs3D, sampled: bool, (areas, panels): (bool, bool), span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
+    pub(super) fn new(settings: &'a Settings, draws: &Draws, mirror: Option<Mirror>, traced: bool, programs: &Programs3D, sampled: bool, (areas, panels): (bool, bool), span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
         let indirect = settings.indirect.as_ref().and_then(|asked| Indirect::new(asked, eye, looks));
         let ssr = settings.post.iter().find_map(|p| match p {
             PostDesc::Ssr { strength, reach, thickness } if *strength > 0.0 => {
@@ -72,6 +74,7 @@ impl<'a> Plan<'a> {
         let (mirrored, capture) = (layer(mirror.is_some()), layer(captures));
         Plan {
             wide: (indirect.is_some() || panels).then(|| WideView::new(w, h)),
+            traced: traced && indirect.is_some(),
             indirect,
             panels,
             ssr,
@@ -96,8 +99,8 @@ impl<'a> Plan<'a> {
         [
             (self.marks, does::MARKS),
             (!self.marks, does::PLAIN),
-            (self.indirect.is_some(), does::INDIRECT),
-            (self.indirect.is_some_and(|i| i.bounce > 0.0), does::BOUNCE),
+            (self.indirect.is_some() && !self.traced, does::INDIRECT),
+            (self.indirect.is_some_and(|i| i.bounce > 0.0) && !self.traced, does::BOUNCE),
             (self.ssr.is_some(), does::REFLECTIONS),
             (background, does::BACKGROUND),
             (self.shadows, does::SHADOWS),

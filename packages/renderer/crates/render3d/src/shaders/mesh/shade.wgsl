@@ -333,7 +333,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let bounce = indirect.bounce * occlusion;
         if (TOON) {
             // The environment has no direction to make bands of, but for a studio's panels.
-            outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + toon_surroundings(n, environment, visibility, shadows_on) + bounce) * diffuse.rgb + direct_specular + base_emission;
+            outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + toon_surroundings(n, environment, visibility, indirect.visibility, shadows_on) + bounce) * diffuse.rgb + direct_specular + base_emission;
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), 1.0);
         }
 
@@ -363,6 +363,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             let left = max(around - studio_shade(n, shadows_on), around * 0.1);
             dimmed = luminance(left) / max(luminance(around), 1e-6);
             around = left;
+        }
+        if (sky_traced()) {
+            around = sky_seen(indirect.visibility);
         }
         let ibl_irradiance = PI * around * environment;
         // A rough surface mirrors all that lights it, a smooth one what it faces, whoever stands in the light.
@@ -530,11 +533,14 @@ fn under_sheen_of(color: vec3<f32>) -> vec3<f32> {
 }
 
 // A studio's light on a toon surface: its strongest panel in two bands, and the rest from everywhere alike.
-fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, shadows_on: bool) -> vec3<f32> {
+fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, open: f32, shadows_on: bool) -> vec3<f32> {
     if (frame.env.w < 0.5) {
         return vec3<f32>(0.0);
     }
     let even = frame.env_light[0].rgb * frame.env.rgb;
+    if (sky_traced()) {
+        return sky_seen(open) * environment * visibility;
+    }
     if (frame.places.w < 1.0) {
         return even * environment * visibility;
     }

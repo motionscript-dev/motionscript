@@ -75,6 +75,17 @@ fn indirect_light() -> Indirect {
     return Indirect(c.rgb, c.a);
 }
 
+// Whether rays found what the sky sends each surface past all that stands in its way.
+fn sky_traced() -> bool {
+    return frame.rays.x > 0.5;
+}
+
+// That light, as a white matt surface sends it back, where `find_wide` was told: over how much of the environment it sees, which
+// it is multiplied by again.
+fn sky_seen(visibility: f32) -> vec3<f32> {
+    return textureSampleLevel(wide_tex, lin_sampler, wide_at, 1, 0.0).rgb / max(visibility, 1e-3);
+}
+
 // What a surface reflects of its surroundings: the scene where `reflection` (premultiplied) found it, and the
 // environment `env` in the rest, as far as nothing hides it (`visibility`). What hides it is lit as `bounce` says. Every
 // source of indirect specular light joins here, added up, so none can take away light another never gave.

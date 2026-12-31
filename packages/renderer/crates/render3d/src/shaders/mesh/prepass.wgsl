@@ -54,8 +54,27 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     return sent_light(in, in_picture(in), front);
 }
 
+// The light a surface sends to anywhere: what comes straight from lights, from all around it, and its own.
+struct Sent {
+    direct: vec3<f32>,
+    around: vec3<f32>,
+    own: vec3<f32>,
+    color: vec3<f32>,
+    facing: vec3<f32>,
+};
+
 // `pictured`: it as one of the picture's pixels.
 fn sent_light(in: VsOut, pictured: VsOut, front: bool) -> Wide {
+    let all = sends(in, pictured, front);
+    let sent = all.direct + all.around + all.own;
+    let shares = vec2<f32>(luminance(all.around), luminance(all.own)) / max(luminance(sent), 1e-6);
+    return Wide(
+        packed_shape(normalize((frame.view * vec4<f32>(all.facing, 0.0)).xyz), in.depth_and_off.x),
+        vec4<f32>(clamp(sent, vec3<f32>(0.0), vec3<f32>(WIDE_BRIGHTEST)), packed_kinds(max(all.color.r, max(all.color.g, all.color.b)), saturate(shares))),
+    );
+}
+
+fn sends(in: VsOut, pictured: VsOut, front: bool) -> Sent {
     let seen = unlit(pictured, front);
     let n = seen.facing;
     let kind = draw.flags.x;
@@ -104,12 +123,7 @@ fn sent_light(in: VsOut, pictured: VsOut, front: bool) -> Wide {
         let light = matt_light(in.world_pos, n, true);
         around = mix(vec3<f32>(0.5), frame.under.rgb, frame.under.a) * (luminance(light.direct + light.around) / max(light.open, 1e-6));
     }
-    let sent = direct + around + own;
-    let shares = vec2<f32>(luminance(around), luminance(own)) / max(luminance(sent), 1e-6);
-    return Wide(
-        packed_shape(normalize((frame.view * vec4<f32>(n, 0.0)).xyz), in.depth_and_off.x),
-        vec4<f32>(clamp(sent, vec3<f32>(0.0), vec3<f32>(WIDE_BRIGHTEST)), packed_kinds(max(color.r, max(color.g, color.b)), saturate(shares))),
-    );
+    return Sent(direct, around, own, color, n);
 }
 
 // How bright a surface's colour is, and how much of what it sends comes from all around it and is light of its own: 64 by 21

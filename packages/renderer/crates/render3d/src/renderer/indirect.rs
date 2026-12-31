@@ -33,7 +33,7 @@ const MARGIN: f32 = 0.08;
 pub(super) struct Indirect {
     reach: f32,
     thickness: f32,
-    strength: f32,
+    pub(super) strength: f32,
     pub(super) bounce: f32,
 }
 

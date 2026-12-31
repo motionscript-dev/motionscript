@@ -61,9 +61,9 @@ fn is_mesh_part(path: &Path) -> bool {
     path.parent().is_some_and(|d| d.ends_with("shaders/mesh"))
 }
 
-/// Only valid joined (`hooks::FELT_WGSL`).
-fn is_felt(path: &Path) -> bool {
-    path.ends_with("shaders/felt.wgsl")
+/// Only valid joined (`hooks::FELT_WGSL`; `mesh/trace.wgsl`, which render3d's own tests join).
+fn is_joined(path: &Path) -> bool {
+    ["shaders/felt.wgsl", "shaders/bounced.wgsl"].iter().any(|p| path.ends_with(p))
 }
 
 fn is_effect_part(path: &Path) -> bool {
@@ -133,7 +133,7 @@ fn standalone_and_inline_modules_validate() {
     for path in sources() {
         let label = path.strip_prefix(crates_dir()).unwrap_or(&path).display().to_string();
         match path.extension().and_then(|e| e.to_str()) {
-            Some("wgsl") if !is_effect_part(&path) && !is_effect_params(&path) && !is_brush(&path) && !is_mesh_part(&path) && !is_felt(&path) => {
+            Some("wgsl") if !is_effect_part(&path) && !is_effect_params(&path) && !is_brush(&path) && !is_mesh_part(&path) && !is_joined(&path) => {
                 seen += 1;
                 if let Err(e) = validate(&label, &fs::read_to_string(&path).unwrap()) {
                     failures.push(e);

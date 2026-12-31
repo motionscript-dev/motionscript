@@ -119,12 +119,13 @@ with a coat between two soft boxes, 640x360, the whole command (`motionscript st
 
 A ray sees a thing by its own scripts: surface, masks and lighting. A compute pass follows the rays (`tree.rs` makes the trees on the CPU,
 `mesh/trace.wgsl` goes through them) and writes for each pixel which triangle of which copy was met; `Into::Hit` and `Into::HitMatt` are
-the pipelines that shade those (`mesh/hit.wgsl`, `HIT`). No pass asks for them yet.
+the pipelines that shade those (`mesh/hit.wgsl`, `HIT`).
 
 - **A thing is drawn once**, over the 8 by 8 tiles it was met in, and its fragment gives up where the pixel met another. So the cost is in
   pixels and hardly in materials: 1.41 ms for a mirror over all of 1080p with one material, 1.42 with 20, 1.48 with 64 (RTX 5070 Ti).
 - **Rays that scatter** meet all things in every tile, and that costs ten times as much (15 ms). What only wants the light a place sends
-  reads it from texels kept on the triangles, which the same scripts fill as if matt (`fs_hit_matt`): 0.1 to 0.3 ms.
+  reads it from spots on the surfaces, whose light and colour the same scripts say as if matt (`fs_hit_matt`): see
+  [Bounced light by rays](docs-3d-renderer.md#bounced-light-by-rays).
 - **The view a script is told** is the ray's (`seen_from`, `seen_along`), not the camera's.
 - **The bindings** 12 and 13 of the frame are in these pipelines' own layout, so that every other keeps the storage buffers it had.
 

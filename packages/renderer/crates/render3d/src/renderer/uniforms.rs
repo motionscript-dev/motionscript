@@ -60,6 +60,8 @@ pub(super) struct FrameU {
     /// Where the wide view lies (`Indirect::frames`).
     pub(super) wide: [f32; 4],
     pub(super) wide_rays: [f32; 4],
+    /// Whether rays found the sky's light; a hit pass' squares, in pixels.
+    pub(super) rays: [f32; 4],
     pub(super) env_turn: [[f32; 4]; 3],
     /// Filled on the GPU (`Surroundings::light`).
     pub(super) env_light: [[f32; 4]; 9],
@@ -90,6 +92,7 @@ impl FrameU {
             under: settings.under.map_or([0.0; 4], |c| v4(Vec3::from_array(c.truncate().to_array().map(srgb_to_linear)) / exposed, c.w)),
             wide: [-1.0, 0.0, 1.0, 1.0],
             wide_rays: [0.0; 4],
+            rays: [0.0; 4],
             env_turn: turned(around.map_or(Mat3::IDENTITY, |a| a.rotation), 0.0),
             env_light: [[0.0; 4]; 9],
             lights: lighting.lights,

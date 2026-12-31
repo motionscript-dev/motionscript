@@ -168,8 +168,8 @@ impl Renderer3D {
         self.prepass = Some(Prepass { w, h, distance: view(&distance), depth: view(&depth), textures: [distance, depth] });
     }
 
-    pub(super) fn ensure_wide(&mut self, size: (u32, u32), layers: u32) {
-        if self.wide.as_ref().is_some_and(|t| t.size == size && t.layers.len() as u32 >= layers) {
+    pub(super) fn ensure_wide(&mut self, size: (u32, u32), layers: u32, traced: bool) {
+        if self.wide.as_ref().is_some_and(|t| t.size == size && t.layers.len() as u32 >= layers && (!traced || t.textures[0].usage().contains(wgpu::TextureUsages::STORAGE_BINDING))) {
             return;
         }
         self.wide.take().iter().for_each(Wide::destroy);
@@ -180,7 +180,7 @@ impl Renderer3D {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: HDR_FORMAT,
-            usage: READ,
+            usage: if traced { READ | wgpu::TextureUsages::STORAGE_BINDING } else { READ },
             view_formats: &[],
         });
         let depth = self.image("r3d-wide-depth", size, 1, DEPTH_FORMAT, DRAWN);

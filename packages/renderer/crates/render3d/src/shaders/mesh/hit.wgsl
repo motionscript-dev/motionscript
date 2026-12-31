@@ -25,10 +25,10 @@ fn seen_along() -> bool {
     return frame.camera.w > 0.5;
 }
 
-// Eight pixels square, by its corner: x, and above bit 16 y, in eights.
+// A square of `frame.rays.y` pixels, by its corner: x, and above bit 16 y, in such squares.
 @vertex
 fn vs_hit(@location(0) corner: u32) -> @builtin(position) vec4<f32> {
-    let at = vec2<f32>(vec2<u32>(corner & 0xffffu, corner >> 16u) * 8u) * frame.viewport.zw * 2.0 - 1.0;
+    let at = vec2<f32>(vec2<u32>(corner & 0xffffu, corner >> 16u)) * frame.rays.y * frame.viewport.zw * 2.0 - 1.0;
     return vec4<f32>(at.x, -at.y, 0.0, 1.0);
 }
 
@@ -143,13 +143,19 @@ fn fs_hit(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     return light;
 }
 
-// The light it sends to anywhere, as if it were matt.
+struct Matt {
+    // What it sends to anywhere, as if it were matt, of its own light and of what comes straight from lights.
+    @location(0) light: vec4<f32>,
+    // How much it sends back of the rest.
+    @location(1) color: vec4<f32>,
+};
+
 @fragment
-fn fs_hit_matt(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_hit_matt(@builtin(position) at: vec4<f32>) -> Matt {
     let here = hit_here(at);
-    let light = sent_light(here, here, hit_front);
+    let sent = sends(here, here, hit_front);
     if (hit_missed(at)) {
         discard;
     }
-    return vec4<f32>(light.light.rgb, 1.0);
+    return Matt(vec4<f32>(clamp(sent.direct + sent.own, vec3<f32>(0.0), vec3<f32>(WIDE_BRIGHTEST)), 1.0), vec4<f32>(select(vec3<f32>(0.0), sent.color, draw.flags.x == 1u || draw.flags.x == 5u), 1.0));
 }
