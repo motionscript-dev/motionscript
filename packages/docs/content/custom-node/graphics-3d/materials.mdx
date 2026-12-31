@@ -515,7 +515,7 @@ Things to know:
 
 ### More about layers
 
-A layer's numbers and colours tween, so `materialTo({ layers })` with the same layers at other strengths fades them; a layer only one side of the tween has fades in or out. A `toon` or `unlit` surface has none. A layer the renderer can't draw (an unknown mask, a `material` that states nothing, a ninth layer) is left out and the scene reports why; `checkMaterialLayers3D(layers)` gives the same reasons without drawing.
+A layer's numbers and colours tween, so `materialTo({ layers })` with the same layers at other strengths fades them; a layer only one side of the tween has fades in or out. A `toon` or `unlit` surface has none. A layer the renderer can't draw (an unknown mask, a `material` that states nothing, a layer past the 64th) is left out and the scene reports why; `checkMaterialLayers3D(layers)` gives the same reasons without drawing.
 
 ## Shaders
 

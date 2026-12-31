@@ -6,7 +6,7 @@ sidebar_position: 3
 
 Camera, lights and the scene-wide settings. These decide how a scene reads before you add a single object.
 
-None of them is a node. They are props of the [`Canvas3D`](./canvas3d) itself, the stage the objects stand on: its camera (`orbit`, `elevation`, `distance`, `target`) and lens (`lens`, `fStop`, `focus`), its `lights`, its surroundings (`environment`), what it stands on (`ground`) and its air (`fog`). Commands move them by the viewport's id: `orbitTo`, `lookTo`, `lensTo`, `focusTo`, `lightTo`, `fogTo`, `environmentTo`, `exposureTo` and `postTo`. (Before 0.5.0 these were the `Camera3D`, light, `Fog3D` and `Environment3D` nodes.)
+None of them is a node. They are props of the [`Canvas3D`](./canvas3d) itself, the stage the objects stand on: its camera (`orbit`, `elevation`, `distance`, `target`) and lens (`lens`, `fStop`, `focus`), its `lights`, its surroundings (`environment`), what it stands on (`ground`) and its air (`fog`). Commands move them by the viewport's id: `orbitTo`, `lookTo`, `lensTo`, `focusTo`, `lightTo`, `fogTo`, `environmentTo`, `exposureTo`, `indirectTo` and `postTo`.
 
 Everything else a scene needs is a prop on the viewport too: the background (its own `fill`), shadows, tone mapping, exposure and post-processing. There are no `Background3D`, `Shadows3D`, `ToneMapping3D` or `PostEffects3D` nodes.
 
