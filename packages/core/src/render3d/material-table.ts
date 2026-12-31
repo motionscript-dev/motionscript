@@ -254,7 +254,7 @@ export const SURFACE_OVER: Readonly<Record<SurfaceOver3D, true>> = { coat: true,
 
 type OtherKind = Exclude<NonNullable<Material3D["type"]>, "lit">;
 type KeysOf<K extends OtherKind> = Exclude<keyof Extract<Material3D, { type: K }>, keyof MaterialCommon3D | "type">;
-const OF_KIND: { readonly [K in OtherKind]: Readonly<Record<KeysOf<K>, true>> } = {
+export const OF_KIND: { readonly [K in OtherKind]: Readonly<Record<KeysOf<K>, true>> } = {
     normal: { flat: true },
     depth: {},
     points: { color: true, size: true, sizeAttenuation: true, map: true },

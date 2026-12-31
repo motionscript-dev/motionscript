@@ -186,15 +186,16 @@ const FITS: Fits3D = {
     only: { takes: (v) => Array.isArray(v) && v.every((name) => typeof name === "string"), says: 'a list of nodes by their `key` or `id`, `["hero"]`' },
 };
 
-const fitsOf = (type: LightType3D): Fits3D => (type === "shader" ? WRITTEN_FITS : FITS);
+/** What each field of a light has to be. */
+export const lightFits3D = (type: LightType3D): Fits3D => (type === "shader" ? WRITTEN_FITS : FITS);
 /** A light that has an author's lights every way with an angle of 180. */
 const WRITTEN_FITS: Fits3D = { ...FITS, angle: numberFit({ above: 0, most: 180 }, "half the angle of the cone, in degrees, 180 for every way") };
 
 /** `light` with its defaults for what is written wrong, which {@link lightIssues3D} says. */
 export function fitLight3D<L extends LightData3D>(light: L): L {
     const { shadow } = light as { shadow?: unknown };
-    if (!isScript(shadow)) return fitting3D(fitsOf(light.type), light);
-    return { ...fitting3D(fitsOf(light.type), { ...light, shadow: true }), shadow };
+    if (!isScript(shadow)) return fitting3D(lightFits3D(light.type), light);
+    return { ...fitting3D(lightFits3D(light.type), { ...light, shadow: true }), shadow };
 }
 
 const isScript = (value: unknown): value is StageShader3D => typeof value === "object" && value !== null && (value as { type?: unknown }).type === "shader";
@@ -216,6 +217,12 @@ const MOVED_FIELDS: Readonly<Record<string, string>> = {
     params: "nothing ever read it",
 };
 
+/** What a light of `type` takes besides it, and besides its script. */
+export function lightFields3D(type: LightType3D): string[] {
+    const { type: _type, ...own } = LIGHT_DEFAULTS[type];
+    return [...Object.keys(own), ...(type === "shader" ? ["orbit", "elevation"] : []), ...(type === "sky" ? [] : ["temperature"]), "only"];
+}
+
 /** What is wrong with how `light` is written, each with what to write instead; a value `computed` is true for is not known yet. */
 export function lightIssues3D(light: unknown, computed: (value: unknown) => boolean = () => false): string[] {
     if (typeof light !== "object" || light === null || Array.isArray(light)) return [`A light is an object with a \`type\`: ${LIGHT_TYPES.join(", ")}.`];
@@ -226,8 +233,7 @@ export function lightIssues3D(light: unknown, computed: (value: unknown) => bool
             ? `A light of type "${type}" is a \`${now}\` now, and 1 is a well lit subject on its scale: \`{ type: "${now}", … }\`${now === "sun" ? ", aimed with `orbit` and `elevation`" : ""}.`
             : `There is no light of type ${JSON.stringify(type)}. It can be ${LIGHT_TYPES.join(", ")}.`];
     }
-    const written = type === "shader" ? ["orbit", "elevation"] : [];
-    const takes = [...Object.keys(LIGHT_DEFAULTS[type as LightType3D]), ...written, ...(type === "sky" ? [] : ["temperature"]), "only"];
+    const takes = ["type", ...lightFields3D(type as LightType3D)];
     const out: string[] = [];
     const wrong = type === "shader" && !isComputed3D((light as { source?: unknown }).source, computed) ? script3D("Light.shader", light as StageShader3D) : undefined;
     if (typeof wrong === "string") out.push(wrong);
@@ -245,7 +251,7 @@ export function lightIssues3D(light: unknown, computed: (value: unknown) => bool
         } else if (key === "shadow" && typeof value === "object" && value !== null) {
             out.push("A light's `shadow` is true, false or a `Light.shader(SOURCE)` with a `fn shadow`, not options: `size` says how soft it is, and the rest is worked out.");
         } else if (!isComputed3D(value, computed)) {
-            const wants = misfit3D(fitsOf(type as LightType3D)[key], value);
+            const wants = misfit3D(lightFits3D(type as LightType3D)[key], value);
             const stays = key === "temperature" || key === "only" ? undefined : (LIGHT_DEFAULTS[type as LightType3D] as unknown as Record<string, unknown>)[key];
             if (wants) out.push(`A \`${type}\` light's \`${key}\` is ${wants}, not ${shown3D(value)}. ${stays === undefined ? "It is left out" : `It stays ${shown3D(stays)}`}.`);
         }

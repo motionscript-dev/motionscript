@@ -24,6 +24,8 @@ export { isStageFog, STAGE_FOG_DEFAULTS, STAGE_FOG_TYPES } from './components/mo
 export type { StageFog3D, StageFogResolved3D, StageFogType3D } from './components/modules/fog3d';
 export { STAGE_POST_DEFAULTS, STAGE_POST_TYPES } from './components/modules/post3d';
 export type { PostType3D } from './components/modules/post3d';
+export { valueKinds3D } from './components/modules/value-kinds3d';
+export type { ValueKind3D } from './components/modules/value-kinds3d';
 export type { StageShader3D } from './components/modules/shader3d';
 export { STAGGER_ORDERS, staggerProgress, staggerRanks, staggerSchedule } from './components/modules/stagger';
 export type { StaggerOrder, StaggerWindow } from './components/modules/stagger';

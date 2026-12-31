@@ -228,6 +228,14 @@ describe('motionscript', () => {
         expect(rect?.commands).not.toContain('moveTo');
     });
 
+    it("tells how a 3D node's values are written", async () => {
+        const stage = await run(['nodes', 'canvas3d']);
+        const { values } = stage.json as { values: Record<string, { types: Record<string, string[]>; fields: Record<string, string> }> };
+        expect(values.lighting3d.types.shader).toEqual(['source', 'uniforms', 'textures', 'buffers']);
+        expect(values.post3d.fields.source).toContain('fn post');
+        expect((await run(['nodes', 'rect'])).json).not.toHaveProperty('values');
+    });
+
     it('writes --json output on one line', async () => {
         let out = '';
         await main(['nodes', 'rect', '--json'], { out: (t) => (out += t), err: () => undefined }, { ...process.env, MOTIONSCRIPT_HOME: home });
