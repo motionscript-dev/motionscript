@@ -1,6 +1,8 @@
 import { transformBox3, unionBox3, type Box3 } from "../bounds3d";
 import { around, BOXES, grown, moved, num, outline, overlap, placement, radii, reach, type Axis } from "./bounds";
 import type { SolidStepOptions } from "./steps";
+import { applyMatrix4 } from "../matrix4";
+import { resolveVector3, type Vector3Input } from "../vector3";
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -69,14 +71,14 @@ export function sculptBoxes(f: Fields): SculptBoxes {
             continue;
         }
         const wide = Math.max(0, ...radii(e.radius ?? 0)) * farthest(e);
-        const out = e.op === "inflate" || e.op === "stamp" ? num(e.amount ?? e.depth) : e.op === "groove" || e.op === "crease" ? -num(e.depth)
+        const out = e.op === "inflate" ? num(e.amount) : e.op === "stamp" ? num(e.depth) * (Array.isArray(e.places) ? Math.max(0, ...(e.places as Fields[]).map(farthest)) : 1) : e.op === "groove" || e.op === "crease" ? -num(e.depth)
             : e.op === "noise" ? Math.abs(num(e.amount)) : e.op === "pinch" ? Math.abs(num(e.amount)) * wide * 0.5
             : e.op === "pull" ? Math.hypot(...(e.by as number[])) : 0;
         if (out > 0) grow(out);
         if (typeof e.part === "string") {
             const at = e.op === "stamp" ? centred([num(e.width) / 2, num(e.height) / 2, Math.abs(num(e.depth))])
                 : Array.isArray(e.points) ? grown(around(e.points as number[][], true), wide) : e.radius === undefined ? null : centred(spread(e.radius));
-            name(e.part, at ? overlap(both(laid(at, e, whole), e), whole) : whole);
+            name(e.part, at ? overlap(both(Array.isArray(e.places) ? copies(at, e, whole) : laid(at, e, whole), e), whole) : whole);
         }
     }
     // Where forms meet, what fills the corner may stand out a little.
@@ -89,6 +91,17 @@ const centred = ([x, y, z]: number[]): Box3 => ({ min: { x: -x, y: -y, z: -z }, 
 
 function mirrored(b: Box3, axis: Axis): Box3 {
     return { min: { ...b.min, [axis]: -b.max[axis] }, max: { ...b.max, [axis]: -b.min[axis] } };
+}
+
+/** The same for a stamp with `places`. */
+function copies(own: Box3, e: Fields, on: Box3 | null): Box3 | null {
+    let all: Box3 | null = null;
+    for (const p of e.places as readonly Fields[]) {
+        const at = applyMatrix4(placement(e as SolidStepOptions), resolveVector3(p.position as Vector3Input | undefined));
+        const by = farthest(e) * farthest(p), far = reach(own) * by;
+        all = unionBox3(all, e.onto === undefined ? moved(centred([far, far, far]), at) : laid(own, { op: e.op, onto: e.onto, position: [at.x, at.y, at.z], scale: by }, on));
+    }
+    return all;
 }
 
 /** Where an edit's own box comes to, on what is there by then. */

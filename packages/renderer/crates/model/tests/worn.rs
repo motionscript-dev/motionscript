@@ -192,3 +192,77 @@ fn edits_on_top_agree_on_where_that_is() {
     }
     assert!(raised > 100 && bare * 50 < raised, "{bare} of {raised}");
 }
+
+/// On the front of a slab, whose face is at z = 0.
+fn stamped(edits: &str) -> Built {
+    let text = format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt","detail":0.04,"edits":[{{"op":"box","width":2,"height":2,"depth":0.4,"position":[0,0,-0.2]}},{edits}]}}}}}}"#);
+    let b = build(&text).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+    assert_eq!(open_edges(&b.mesh.positions, &b.mesh.indices), 0, "{edits}");
+    b
+}
+
+fn stamp(more: &str) -> String {
+    format!(r#"{{"op":"stamp","onto":"front","width":0.8,"height":0.8,"depth":0.1,"soft":0.3,"picture":["9"],{more}}}"#)
+}
+
+/// How far some corners of one are from the other.
+fn apart(a: &Built, b: &Built) -> f64 {
+    let t = tris(&a.mesh);
+    tris(&b.mesh).iter().step_by(41).map(|c| distance(&t, c[0])).fold(0.0, f64::max)
+}
+
+fn highest(b: &Built) -> f32 {
+    b.mesh.positions.iter().map(|p| p[2]).fold(f32::MIN, f32::max)
+}
+
+#[test]
+fn copies_of_a_stamp_do_not_add_up() {
+    let (left, right) = (r#""position":[-0.15,0,0]"#, r#""position":[0.15,0,0]"#);
+    let one = highest(&stamped(&stamp(left)));
+    let both = highest(&stamped(&format!("{},{}", stamp(left), stamp(right))));
+    let places = stamped(&stamp(&format!(r#""places":[{{{left}}},{{{right}}}]"#)));
+    assert!((one - 0.1).abs() < 0.01 && both > 0.18, "{one} {both}");
+    assert!((highest(&places) - one).abs() < 0.005, "{}", highest(&places));
+    // Both are there, and the bare slab beside them.
+    let t = tris(&places.mesh);
+    for (p, on) in [([-0.35, 0.0, 0.1], true), ([0.35, 0.0, 0.1], true), ([0.0, 0.0, 0.1], true), ([0.8, 0.8, 0.0], true), ([0.8, 0.8, 0.1], false)] {
+        assert_eq!(distance(&t, p) < 0.01, on, "{p:?}");
+    }
+    // The other way round it is the same shape.
+    let turned = stamped(&stamp(&format!(r#""places":[{{{right}}},{{{left}}}]"#)));
+    assert!(apart(&turned, &places) < 1e-3);
+    // Pressed in, the deepest counts.
+    let deep = stamped(&stamp(&format!(r#""places":[{{{left}}},{{{right}}}]"#)).replace(r#""depth":0.1"#, r#""depth":-0.1"#));
+    let floor = distance(&tris(&deep.mesh), [0.0, 0.0, -0.1]);
+    assert!(floor < 0.01, "{floor}");
+}
+
+#[test]
+fn copies_have_a_place_of_their_own_in_that_of_the_edit() {
+    let same = |a: &str, b: &str| {
+        let far = apart(&stamped(&stamp(a)), &stamped(&stamp(b)));
+        assert!(far < 2e-3, "{far}");
+    };
+    same(r#""position":[0.2,0.1,0],"places":[{"position":[0.1,0,0]}]"#, r#""position":[0.3,0.1,0]"#);
+    let half = highest(&stamped(&stamp(r#""places":[{"scale":0.5}]"#)));
+    assert!((half - 0.05).abs() < 0.006, "{half}");
+    // The small one doesn't take from the large one.
+    let mixed = highest(&stamped(&stamp(r#""places":[{"position":[0.4,0,0],"scale":0.5},{"position":[-0.4,0,0]}]"#)));
+    assert!((mixed - 0.1).abs() < 0.01, "{mixed}");
+    assert!(highest(&stamped(&stamp(r#""places":[]"#))).abs() < 1e-6);
+    let text = |places: &str| format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt","edits":[{{"op":"sphere","radius":1}},{}]}}}}}}"#, stamp(&format!(r#""places":{places}"#)));
+    assert!(told(&text("3")).contains("`places` must be a list"));
+    assert!(told(&text(r#"[{},{"at":[0,0,0]}]"#)).contains("place 2"));
+}
+
+#[test]
+fn a_copy_that_moved_is_not_taken_from_the_cache() {
+    let text = |x: f64| {
+        let mut places: Vec<String> = (0..400).map(|i| format!(r#"{{"position":[{},{},0]}}"#, (i % 20) as f64 * 0.09 - 0.85, (i / 20) as f64 * 0.09 - 0.85)).collect();
+        places[210] = format!(r#"{{"position":[{x},0.05,0]}}"#);
+        format!(r#"{{"v":1,"root":"s","nodes":{{"s":{{"op":"sculpt","detail":0.02,"edits":[{{"op":"box","width":2,"height":2,"depth":0.4}},{{"op":"stamp","onto":"front","width":0.12,"height":0.12,"depth":0.02,"picture":["19","29"],"places":[{}]}}]}}}}}}"#, places.join(","))
+    };
+    let mut cache = Cache::new(256 << 20);
+    build_with(&text(0.05), &mut cache).unwrap();
+    assert_eq!(build_with(&text(0.06), &mut cache).unwrap().mesh.hash(), build(&text(0.06)).unwrap().mesh.hash());
+}
