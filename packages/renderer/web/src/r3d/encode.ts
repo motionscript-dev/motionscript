@@ -31,7 +31,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 36;
+export const VERSION = 37;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -891,6 +891,7 @@ export function encodeScene3D(
     if (scene.issues.length > 0) (report.issues ??= []).push(...scene.issues);
     w.u(MAGIC);
     w.u(VERSION);
+    w.f(host?.pixelRatio ?? 1);
 
     const tone = scene.toneSettings(), curve = toneOf(tone?.mapping);
     w.u(curve === null ? NO_TONE : TONE[curve?.type ?? "neutral"]);

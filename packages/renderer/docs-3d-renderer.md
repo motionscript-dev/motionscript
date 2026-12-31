@@ -115,6 +115,9 @@ Every scene then goes through the same passes, in linear light until the last.
   resolve weighs each sample by `1 / (1 + brightest channel)` instead. A frame
   drawn larger and averaged down averages its 3D as light too
   (`docs-export.md`, Supersampling).
+- **A pixel in a script** is one of the picture's, however large it is drawn: `in.pixel` and `viewport()` are the drawn ones over
+  `frame.pixel.x`, which the host's stream says and by which it has multiplied a line's `weight`. What the renderer itself looks up or
+  shifts by a pixel (shadows, noise, the wide view) goes by the drawn one.
 - **Colours that are already display colours** (`toneMapped: false`, normal and
   depth materials, fog, whose colour is matched to the page behind) skip the
   curve, with or without effects. Present needs to know how much of a pixel
@@ -547,7 +550,7 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 35
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 37, f how many drawn pixels one of the picture's is wide (v37)
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
@@ -654,7 +657,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 a mesh's second uvs, and which pictures lie by them. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 a mesh's second uvs, and which pictures lie by them; version 37 how many drawn pixels one of the picture's is wide. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)

@@ -13,7 +13,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 36;
+pub const VERSION: u32 = 37;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -600,6 +600,8 @@ pub enum ToneMapping {
 
 #[derive(Clone, Debug)]
 pub struct Settings {
+    /// How many drawn pixels one of the picture's is wide: what scripts and lines count in.
+    pub pixel: f32,
     pub tone: ToneMapping,
     /// An author's curve in its place, wherever its program is there.
     pub toned: Option<ShaderUse>,
@@ -630,6 +632,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            pixel: 1.0,
             tone: ToneMapping::Neutral,
             toned: None,
             exposure: 1.0,
@@ -1386,6 +1389,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     }
     let mut scene = Scene::default();
     let s = &mut scene.settings;
+    s.pixel = or(r.f()?, 1.0).max(1e-3);
     let tone = r.u()?;
     s.tone = match tone {
         0 => ToneMapping::None,

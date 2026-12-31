@@ -87,7 +87,7 @@ fn camera_position() -> vec3f {
 }
 
 fn viewport() -> vec2f {
-    return ms_frame.viewport.xy;
+    return ms_frame.viewport.xy * ms_frame.pixel.y;
 }
 
 // Where a world point lands on screen, 0 to 1 with y down.
@@ -149,7 +149,7 @@ fn main_light(in: SurfaceIn) -> Light {
     if (i < 0) {
         return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     }
-    return ms_light(u32(i), in.world, in.normal, in.pixel, false);
+    return ms_light(u32(i), in.world, in.normal, in.pixel * ms_frame.pixel.x, false);
 }
 
 // The light with no direction to it: the even light, and the surroundings' over all directions.

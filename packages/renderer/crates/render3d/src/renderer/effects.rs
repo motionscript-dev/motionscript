@@ -25,7 +25,7 @@ impl Renderer3D {
         let toned = scene.settings.toned.as_ref().and_then(|s| Some((s, programs.get(&s.program)?)));
         let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [frame.tone, frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
-            return self.present(enc, target, Shows::Samples, &present, toned, frame.viewport);
+            return self.present(enc, target, Shows::Samples, &present, toned, frame);
         };
         // The frame's samples as one linear picture, for its effects.
         self.end(enc, passes::RESOLVE, &p.views[0], &Present { marks: None, ..present }, None);
@@ -105,10 +105,10 @@ impl Renderer3D {
         match (ghosts, plan.motion.and(self.moved.as_ref())) {
             (Some(ghosts), Some(moved)) => {
                 let apart = Present { moving: Some(&moved.moving), ..whole };
-                self.present(enc, target, Shows::Rest, &apart, toned, frame.viewport);
-                self.present(enc, ghosts, Shows::Ghosts, &apart, toned, frame.viewport);
+                self.present(enc, target, Shows::Rest, &apart, toned, frame);
+                self.present(enc, ghosts, Shows::Ghosts, &apart, toned, frame);
             }
-            _ => self.present(enc, target, Shows::Picture, &whole, toned, frame.viewport),
+            _ => self.present(enc, target, Shows::Picture, &whole, toned, frame),
         }
     }
 
@@ -133,11 +133,11 @@ impl Renderer3D {
     }
 
     /// The frame on its canvas: tone mapped, encoded, premultiplied. `toned`: by an author's curve.
-    fn present(&self, enc: &mut Recorder, target: &wgpu::TextureView, shows: Shows, from: &Present, toned: Option<(&ShaderUse, &Rc<crate::programs::Program3D>)>, [width, height, ..]: [f32; 4]) {
+    fn present(&self, enc: &mut Recorder, target: &wgpu::TextureView, shows: Shows, from: &Present, toned: Option<(&ShaderUse, &Rc<crate::programs::Program3D>)>, frame: &FrameU) {
         let over = passes::end(shows, from.marks.is_some(), self.format);
         let own = toned.and_then(|(shader, program)| {
             let none = Uses::default();
-            let (buf, at, uses) = self.full_uniforms(program, shader, &none, bytemuck::cast_slice(&[width, height, shader.time, 0.0]));
+            let (buf, at, uses) = self.full_uniforms(program, shader, &none, bytemuck::cast_slice(&[frame.viewport[0], frame.viewport[1], shader.time, frame.pixel[1]]));
             let given = self.user_group(program, &uses, &buf, 16, &self.no_order)?;
             Some((self.user_pipe(program, Stage::End(over))?, (given, at)))
         });

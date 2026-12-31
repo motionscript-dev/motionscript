@@ -66,6 +66,9 @@ struct FrameU {
     tone: vec4<f32>,
     // width, height, 1/width, 1/height
     viewport: vec4<f32>,
+    // how many of those one pixel of the picture is wide (more where it is drawn larger, as for an export), and one over that:
+    // scripts count in the picture's
+    pixel: vec4<f32>,
     // which of `wide_tex` holds how much of the soft boxes is seen, and in the next how sharply it ends (x; `panels.wgsl`), and where
     // `layers` holds the mirror's picture (y) and the opaque scene (z), -1 when this frame has none;
     // w: how many of a studio's panels follow the lights

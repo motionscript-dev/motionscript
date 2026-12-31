@@ -87,7 +87,7 @@ impl W {
 #[test]
 fn decodes_a_scene_stream() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     // tone aces, exposure, shadows on/medium, no fog
     w.u(4).f(f32::NAN).u(1).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN);
     // one environment, not a background: a studio at 0.5 with a white floor and one panel; neither air nor effects
@@ -132,7 +132,7 @@ fn decodes_a_scene_stream() {
 #[test]
 fn decodes_what_moved() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).nothing();
     let blur = scene::MotionBlur { amount: 0.5, x: 1.0, y: 1.0, phase: 0.0 };
     w.u(1).f(0.5).f(1.0).f(1.0).f(0.0).u(6).u(8);
@@ -168,7 +168,7 @@ fn decodes_what_moved() {
 #[test]
 fn geometry_defs_and_refs() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     // a mesh drawing def 7, and a hidden one drawing def 9 (still kept)
@@ -187,7 +187,7 @@ fn geometry_defs_and_refs() {
 #[test]
 fn decodes_polygon_offset() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     w.u(5).cube();
@@ -221,7 +221,7 @@ fn finds_the_plane_a_flat_mesh_lies_in() {
 #[test]
 fn decodes_every_group_of_a_lit_material() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     w.u(5).cube();
@@ -275,7 +275,7 @@ fn decodes_every_group_of_a_lit_material() {
 #[test]
 fn decodes_a_panorama_and_the_built_in_post_passes() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     // panorama 7 at 1.5, background, blur 0.25, turned 90 degrees about y
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).u(1).f(0.25);
     w.u(1).u(1).f(1.5).f(f32::NAN).f(0.0).f(90.0).f(0.0).f(f32::NAN).u(7);
@@ -303,7 +303,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
 #[test]
 fn decodes_a_models_parts() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(2);
     // a model 2 up, of a skinned and morphed triangle and two copies of a sphere
@@ -355,7 +355,7 @@ fn decodes_a_models_parts() {
 #[test]
 fn decodes_a_material_stack() {
     let header = |w: &mut W| {
-        w.u(scene::MAGIC).u(scene::VERSION);
+        w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
         w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     };
     let mesh = |w: &mut W| {
@@ -456,7 +456,7 @@ fn lines_over_a_box() {
 #[test]
 fn a_lens_sees_and_blurs_as_a_thin_one() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     w.u(1);
     // 50 mm at f/2.8 on a full frame, 2 m to what is sharp
@@ -476,7 +476,7 @@ fn a_lens_sees_and_blurs_as_a_thin_one() {
 #[test]
 fn copies_come_with_the_first_draw_of_their_set() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     let copies = |w: &mut W, brings: bool, grown: f32| {
         w.u(13).u(3).f(0.0).f(0.02).f(-0.5).f(1.0).f(1.1).f(0.3).f(1.25).f(grown);
@@ -512,7 +512,7 @@ fn copies_come_with_the_first_draw_of_their_set() {
 #[test]
 fn a_list_of_copies_comes_with_the_draw_that_brings_it() {
     let mut w = W(Vec::new());
-    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
     w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
     let copies = |w: &mut W, list: u32, brings: bool| {
         w.u(6).cube();
@@ -541,7 +541,7 @@ fn flat_places_are_those_of_a_list() {
     // Three copies, by scales of no, one and three numbers, turned or not.
     let places = |flat: bool, scale: u32, turned: bool| {
         let mut w = W(Vec::new());
-        w.u(scene::MAGIC).u(scene::VERSION);
+        w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
         w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
         w.u(1).u(6).cube();
         w.material(0, [1.0; 4]).u(0).u(0);
@@ -577,7 +577,7 @@ fn flat_places_are_those_of_a_list() {
 fn many_equal_objects_are_one_draw_with_a_copy_for_each() {
     let stream = |n: u32, odd: fn(u32) -> bool| {
         let mut w = W(Vec::new());
-        w.u(scene::MAGIC).u(scene::VERSION);
+        w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
         w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
         w.u(n);
         for k in 0..n {

@@ -82,6 +82,8 @@ They have no seed: add a number to a coordinate for another place in the same no
 
 `time` is the node's own clock: seconds since its span began. It is the same whether a frame is played, scrubbed or exported, and `render` need not read `ctx.time` for it.
 
+A pixel in a script is one of the picture's, as wide as `1` in a line's `weight`: `in.pixel` and `viewport()` count in those, so a pattern made of them is as large in a preview as in a video, which is drawn larger and averaged down. `fwidth` and `dpdx` step by a pixel as it is drawn, which is what a smooth edge wants. For how far something goes in one of the picture's pixels, divide by `fwidth(in.pixel.x)`.
+
 These functions are there to call:
 
 | Function | Gives |
@@ -90,7 +92,7 @@ These functions are there to call:
 | `light_at(world)`, `shadow_at(world)` | All the light arriving at a point, on the same scale, and how much of the main light reaches it |
 | `sky_light(dir, roughness)` | The environment's light from a direction |
 | `world_normal(n)`, `view_normal(n)` | A direction from the mesh's space to the world's; from the world's to the camera's |
-| `camera_position()`, `to_screen(world)`, `viewport()` | Where the camera is; where a point lands; the size in pixels |
+| `camera_position()`, `to_screen(world)`, `viewport()` | Where the camera is; where a point lands; the picture's size, in the pixels `in.pixel` counts |
 | `to_camera(world)` | The direction from a point to the camera |
 | `to_world(local)`, `to_local(world)` | A point of the mesh's space in the world, and back. An instance's own transform is not in them |
 | `scene_color(uv)`, `scene_depth(uv)` | The opaque scene behind, and how far away it is |
