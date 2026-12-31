@@ -23,6 +23,8 @@ import type { Vector3 } from "@/render3d/vector3";
 import { worldAnchors } from "@/components/trees/2d/node-transform";
 import type { MergePaint, RepeatCopy, ChildView, Clock, Component, Element, FontSpec, Max, Measurer, NodeView, Piece, RenderContext2D, TileAxis } from "@/components/factory/api";
 import { clipOf } from "@/components/factory/clip-of";
+import type { Columns } from "@/data/columns";
+import { dataNow } from "@/data/component";
 import type { PropHost } from "@/props/host";
 import type { PropLayout } from "@/props/layout";
 
@@ -339,11 +341,13 @@ export interface ViewShape {
     readonly entries: PropertyDescriptorMap;
 }
 
-export function stateViewPrototype(keys: readonly string[], references: ReadonlySet<string> = new Set()): ViewShape {
+export function stateViewPrototype(keys: readonly string[], references: ReadonlySet<string> = new Set(), tables: ReadonlyMap<string, Columns | undefined> = new Map()): ViewShape {
     const entries: PropertyDescriptorMap = {};
     for (const key of keys) {
         entries[key] = references.has(key)
             ? { get(this: { [NODE]: Node }) { return referenced(this[NODE], (this[NODE] as unknown as Record<string, unknown>)[key]); }, enumerable: true }
+            : tables.has(key)
+            ? { get: tableGetter(key, tables.get(key)), enumerable: true }
             : { get: entryGetter(key), enumerable: true };
     }
     const proto = {};
@@ -353,6 +357,12 @@ export function stateViewPrototype(keys: readonly string[], references: Readonly
         enumerable: false,
     });
     return { proto, entries };
+}
+
+function tableGetter(key: string, columns: Columns | undefined): (this: { [NODE]: Node }) => unknown {
+    return function () {
+        return dataNow(this[NODE], (this[NODE] as unknown as Record<string, unknown>)[key] as never, columns);
+    };
 }
 
 /** Reads the entry's slot by its index in the node's layout, found once per layout: no lookup by name per read. */
@@ -408,6 +418,7 @@ export class MeasurerImpl implements Measurer {
 /** Reused every frame: `pass` and `cut` are rewritten before each render. */
 export class RenderContextImpl implements RenderContext2D {
     pass: RenderPass2D | null = null;
+    data: {} = {};
     /** The near-plane cut a 2.5D space puts in front of this node's own paint. */
     cut: Clip | null = null;
 

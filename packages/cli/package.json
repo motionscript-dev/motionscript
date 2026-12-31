@@ -48,11 +48,8 @@
     "theme-pictures": "node scripts/theme-pictures.mjs"
   },
   "dependencies": {
-    "@motionscript/biology": "workspace:^",
-    "@motionscript/charts": "workspace:^",
     "@motionscript/code": "workspace:^",
     "@motionscript/core": "workspace:^",
-    "@motionscript/geography": "workspace:^",
     "@motionscript/math": "workspace:^",
     "@motionscript/runtime": "workspace:^",
     "@motionscript/sdk": "workspace:^",

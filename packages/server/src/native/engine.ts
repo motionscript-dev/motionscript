@@ -4,6 +4,7 @@ import {
     Engine,
     ManifestAssetCatalog,
     type AssetManifest,
+    type DataAnswers,
     type EnginePlatform,
     type ExportedStill,
     type ExportStillRequest,
@@ -142,12 +143,12 @@ class NativeExporter implements Exporter {
     private targetFor(viewport: Size2D, fps: number, registry: Registry, manifest = EMPTY_MANIFEST): StillTarget {
         const t = this.target;
         if (t && t.viewport.width === viewport.width && t.viewport.height === viewport.height && t.fps === fps && t.registry === registry) {
-            t.catalog = new ManifestAssetCatalog(manifest);
+            t.catalog = new ManifestAssetCatalog(manifest, registry.data);
             t.storage.setCatalog(t.catalog);
             return t;
         }
         t?.context.dispose();
-        const catalog = new ManifestAssetCatalog(manifest);
+        const catalog = new ManifestAssetCatalog(manifest, registry.data);
         const storage = this.host.createStorageAdapter({ catalog, viewport, fps });
         const context = this.host.createRenderContext(storage);
         this.target = { viewport, fps, registry, catalog, storage, context };
@@ -164,6 +165,8 @@ export interface NativeEngineOptions {
     ffmpegPath?: string;
     /** How a node given as TypeScript source compiles, and the modules it may import; native esbuild and the SDK by default. */
     dynamicNodes?: Partial<DynamicNodeConfig>;
+    /** Over what the entry exports as `data`. */
+    data?: DataAnswers;
 }
 
 export interface NativeEngine {
@@ -219,6 +222,7 @@ export async function createNativeEngine(options: NativeEngineOptions): Promise<
         viewport: project.default?.viewport,
         fps: project.default?.fps,
         manifest: options.manifest,
+        data: { ...project.data, ...options.data },
         dynamicNodes: dynamicNodeConfig(options.dynamicNodes, { sdk, compile: compileWithEsbuild }),
     });
     for (const source of sources) {

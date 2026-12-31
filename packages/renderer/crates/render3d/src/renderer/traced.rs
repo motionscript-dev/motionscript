@@ -321,6 +321,7 @@ impl Renderer3D {
         let none = Written::default();
         let lighting = Lighting::new(&scene, &[], &none, &[], &still, &shadows::Stage { bodies: &[], shot: &eye, all: false, size: scene.settings.shadow_map_size, filter: shadows::Filter::Few });
         let mut draws = self.collect(&mut enc, &scene, programs, &placed, &eye, Canvas::new((width, height), (width, height)), &lighting, &none.uses, false, &mut Stats::default());
+        self.sent_through = None;
         let users = self.user_draws(&mut draws);
         let Draws { opaque, readers, transparent, uniforms, .. } = &mut draws;
         let mut made = Vec::new();

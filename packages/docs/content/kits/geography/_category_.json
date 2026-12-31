@@ -1,0 +1,8 @@
+{
+  "label": "Geography",
+  "position": 1,
+  "link": {
+    "type": "generated-index",
+    "description": "The geography kit: country and state outlines by ISO 3166 code and a globe of the whole world."
+  }
+}

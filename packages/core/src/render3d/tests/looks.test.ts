@@ -38,6 +38,12 @@ describe("what a renderer compiles for a scene", () => {
         expect(whole).toEqual([{ kind: "model", src: "a.glb", parts: { lid: { alphaTest: 0 } } }]);
     });
 
+    it("tells a picture that a model file lays by its second coordinates", () => {
+        const of = (more: object) => lit({ maps: { occlusion: { src: "a.png", ...more } } });
+        expect(of({ second: true })).not.toBe(of({}));
+        expect(of({ flipY: false })).toBe(of({}));
+    });
+
     it("has the picture of a film and of a brushing, and how they are laid", () => {
         expect(lookOf({ film: { map: "f.png" }, maps: { size: 0.3 } })).toEqual([{ kind: "mesh", material: { film: { map: "picture" }, maps: { projection: "uv", size: 1 } } }]);
         expect(lookOf({ brushed: { map: "b.png" } })).toEqual([{ kind: "mesh", material: { brushed: { map: "picture" }, maps: { projection: "uv" } } }]);
@@ -69,6 +75,7 @@ describe("what a renderer compiles for a scene", () => {
         expect(layers({ fill: "red" }, { roughness: 0.2 })).toBe(layers({ fill: "blue", metalness: 1 }));
         expect(new Set([layers({ fill: "red" }), layers({ coat: {} }), layers({ glass: {} }), layers({ maps: { color: "a.png" } })]).size).toBe(4);
         expect(lit({ strength: 0.5, layers: [{ material: { fill: "red" } }] })).not.toBe(layers({ fill: "red" }));
+        expect(new Set([{}, { ior: 1 }, { emission: "red" }].map((more) => lit({ ...more, layers: [{ material: { fill: "red" } }] }))).size).toBe(3);
         const under = (mask: unknown, more: object = {}) => lit({ layers: [{ mask, material: { metalness: 1 }, ...more }] } as LitMaterial3D);
         expect(new Set([under(null), under([Mask.rim(), Mask.facing()]), under([Mask.top(), Mask.edges(), Mask.rim()]), under(Mask.top())]).size).toBe(4);
         expect(under([Mask.rim(), Mask.facing(), Mask.bottom()])).toBe(under(Mask.noise(), { height: 0.01 }));

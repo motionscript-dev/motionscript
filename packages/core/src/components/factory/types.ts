@@ -21,6 +21,9 @@ import type { TextStyle } from "@/attributes/text/types";
 import type { TweenFn } from "@/props/host";
 import type { PathData } from "@/render/descriptors/path";
 import type { Axis3D, Extent3D } from "@/components/trees/three/node3d";
+import type { Columns, RowOf } from "@/data/columns";
+import { NO_DATA, resolveDataSource, tweenData } from "@/data/component";
+import type { DataCollection, DataSource } from "@/data/source";
 import type { AnyType, InOf, Inputs, NodeView, OutOf, StateSpec, Type, Values } from "@/components/factory/api";
 import { defOf, type Inherit, type TypeDef } from "@/components/factory/type-def";
 import { paletteDef, styleDef, typographyDef, type StyleGroups, type StyleInput, type StyleOptions, type StyleShape, type StyleValues } from "@/components/factory/style";
@@ -30,6 +33,8 @@ export interface EntryOptions {
     readonly private?: boolean;
     /** `false`: `to` switches it rather than moving it. */
     readonly animatable?: boolean;
+    /** It names items of this collection, which a host lists to pick from. */
+    readonly from?: DataCollection<any>;
     /** Where it comes from when the author leaves it unset: what an ancestor provides. */
     readonly inherit?: Inherit;
 }
@@ -69,10 +74,13 @@ function make<In, Out, P extends boolean>(def: TypeDef): Type<In, Out, P> {
     return { _def: def } as Type<In, Out, P>;
 }
 
+/** What a data setting takes; a bare list of rows is values written in the scene. */
+export type DataInput = DataSource<any> | readonly object[];
+
 /** The editor half of an options object: what the value means, never how an app shows it. */
 function meaning(kind: string, options: object | undefined, extra?: PropertyEditor): PropertyEditor {
-    const { private: _private, typing: _typing, inherit: _inherit, ...rest } = (options ?? {}) as Record<string, unknown>;
-    return { kind, ...extra, ...rest };
+    const { private: _private, typing: _typing, inherit: _inherit, from, ...rest } = (options ?? {}) as Record<string, unknown>;
+    return { kind, ...extra, ...rest, ...(from != null && { from: (from as DataCollection).key }) };
 }
 
 function attribute<In, Out>(
@@ -176,9 +184,9 @@ export const Types = {
         /** @internal Fields of the value that may also be written beside it, as a mesh's `maps` beside its `material`. */
         readonly fields?: Iterable<string>;
     }): Type<In, Out, PrivateOf<O>> {
-        const { resolve, lerp, fields, private: _private, inherit: _inherit, ...rest } = options ?? ({} as NonNullable<typeof options>);
+        const { resolve, lerp, fields, private: _private, inherit: _inherit, from, ...rest } = options ?? ({} as NonNullable<typeof options>);
         // No kind of its own: a host reads one off the default, as for a bare `property`.
-        return make({ default: initial, mapper: resolve, tween: lerp, editor: rest as PropertyEditor, private: options?.private === true, inherit: options?.inherit, ...(fields && { fields }) });
+        return make({ default: initial, mapper: resolve, tween: lerp, editor: { ...rest, ...(from && { from: from.key }) } as PropertyEditor, private: options?.private === true, inherit: options?.inherit, ...(fields && { fields }) });
     },
     /** A colour per series or item, cycled by index. */
     palette: (initial: readonly Fill[] = []): Type<Fill[], FillResolved[][]> => make(paletteDef(initial)),
@@ -198,6 +206,16 @@ export const Types = {
     font: (family = ""): Type<string> => make({ default: family, editor: { kind: "font" }, private: false }),
     /** Another node, by id: a document holds the id, and a field reads a view of that node (or `null`). */
     nodeRef: (initial = ""): Type<string, NodeView | null> => make({ default: initial, editor: { kind: "nodeRef", animatable: false }, private: false }),
+    /**
+     * Data the person chooses: a file of theirs, values written in the scene or an item of a collection. A field reads
+     * the rows, typed by `columns` (a name ending in `?` may be missing); without columns, the file as it is.
+     */
+    data<const C extends Columns = Columns, const O extends EntryOptions = {}>(
+        columns?: C, options?: EntryOptions & O & { readonly default?: DataInput },
+    ): Type<DataInput, Columns extends C ? any : RowOf<C>[], PrivateOf<O>> {
+        const { default: initial, ...rest } = options ?? ({} as O & { default?: DataInput });
+        return make({ default: initial ?? NO_DATA, mapper: resolveDataSource, tween: tweenData as TweenFn<any>, editor: meaning("data", rest, columns && { columns }), private: options?.private === true, inherit: options?.inherit });
+    },
     /** A seed for deterministic randomness: procedural motion stays a function of time. */
     seed: (initial = 1): Type<number> => make({ default: initial, editor: { kind: "seed" }, private: false }),
 };

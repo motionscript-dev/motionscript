@@ -134,7 +134,7 @@ export class StillRenderer {
         }
         this.sizeCanvas();
 
-        this.catalog = new ManifestAssetCatalog(this.manifest);
+        this.catalog = new ManifestAssetCatalog(this.manifest, this.registry.data);
         this.storageAdapter = this.backend.createStorageAdapter({
             catalog: this.catalog, viewport: this.viewportValue, fps: this.fpsValue,
         });
@@ -207,7 +207,7 @@ export class StillRenderer {
     setManifest(manifest: AssetManifest): void {
         this.assertLive();
         this.manifest = manifest;
-        this.catalog = new ManifestAssetCatalog(manifest);
+        this.catalog = new ManifestAssetCatalog(manifest, this.registry.data);
         this.storageAdapter.setCatalog(this.catalog);
     }
 

@@ -1,13 +1,13 @@
 //! All of a layer's material, where it has more than a colour, a roughness and a metalness (`RICH` in `mesh/frame.wgsl`):
-//! what `mesh/covers.wgsl` reads of it, and the pictures of a stack's layers, in one array so that a shader reads any of them.
+//! what `mesh/covers.wgsl` reads of it, and the pictures of a stack's layers, in two arrays so that a shader reads any of them.
 
 use super::*;
 
-/// Cover ids, above any the host hands out and below the packs'. Each has the next one too: its texels as they are.
+/// Cover ids, above any the host hands out and below the packs'.
 const COVER_IDS: u32 = 0xD000_0000;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// The finest a stack's pictures are kept, with up to so many of them.
-const FINEST: [(usize, u32); 3] = [(4, 2048), (16, 1024), (usize::MAX, 512)];
+/// The most bytes an array takes: five pictures of 4096 texels a side fit, and 22 of 2048. Beyond it all of its pictures are halved.
+const MOST: u64 = 512 << 20;
 /// Frames that pictures nobody has drawn with are kept for.
 const KEPT: u64 = 120;
 
@@ -30,8 +30,8 @@ struct Array {
     id: u32,
     texture: wgpu::Texture,
     used: u64,
-    /// One of its pictures has changed since it was drawn.
-    stale: bool,
+    /// The slices whose pictures have changed since they were drawn, by bit.
+    stale: u64,
 }
 
 #[derive(Default)]
@@ -57,11 +57,12 @@ pub(super) struct Found {
     pub(super) layers: Vec<Shown>,
 }
 
-/// The slices of `m`'s layers, of the pictures the host has provided.
-fn slices(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> (Vec<Slice>, Vec<Shown>) {
+/// The slices of `m`'s layers, the colours and the rest, of the pictures the host has provided.
+fn slices(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> ([Vec<Slice>; 2], Vec<Shown>) {
     let there = |o: &Option<MapDesc>| o.filter(|o| textures.contains_key(&o.texture));
-    let mut all: Vec<Slice> = Vec::new();
+    let mut both: [Vec<Slice>; 2] = Default::default();
     let mut place = |slice: Slice| {
+        let all = &mut both[!slice.color as usize];
         slice.sources.iter().any(|s| s.is_some()).then(|| {
             all.iter().position(|s| *s == slice).unwrap_or_else(|| {
                 all.push(slice);
@@ -82,30 +83,45 @@ fn slices(m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> (Vec<
             Shown { color: place(Slice { color: true, sources: [there(&maps.color), there(&maps.opacity), None] }), data: place(Slice { color: false, sources: data }), has, ends: [false; 2] }
         })
         .collect();
-    (all, shown)
+    (both, shown)
+}
+
+/// How large an array of `count` pictures is, the largest `w` by `h`.
+fn room(mut w: u32, mut h: u32, count: usize) -> (u32, u32) {
+    while bytes(w, h, count) > MOST && w.max(h) > 1 {
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    (w, h)
+}
+
+fn bytes(w: u32, h: u32, count: usize) -> u64 {
+    (0..mip_levels(w, h)).map(|l| (w >> l).max(1) as u64 * (h >> l).max(1) as u64 * 4).sum::<u64>() * count as u64
 }
 
 impl Covers {
     pub(super) fn find(&self, m: &MaterialDesc, textures: &HashMap<u32, wgpu::TextureView>) -> Option<Found> {
-        let (key, mut layers) = slices(m, textures);
-        let array = self.arrays.get(&key)?;
-        let anisotropy = key.iter().flat_map(|s| s.sources.iter().flatten()).map(|s| s.anisotropy).max().unwrap_or(0);
+        let (keys, mut layers) = slices(m, textures);
+        if keys.iter().all(Vec::is_empty) {
+            return None;
+        }
+        let anisotropy = keys.iter().flatten().flat_map(|s| s.sources.iter().flatten()).map(|s| s.anisotropy).max().unwrap_or(0);
         // Where they don't all go on alike past their edges they repeat, and the shader holds those that end. At a slant its
         // samples still reach a little over an edge.
-        let [color, data] = [true, false].map(|color| {
-            let mut wraps = key.iter().filter(|s| s.color == color).flat_map(|s| s.sources.iter().flatten()).map(|s| s.wrap_s | s.wrap_t << 2);
+        let [color, data] = keys.each_ref().map(|key| {
+            let mut wraps = key.iter().flat_map(|s| s.sources.iter().flatten()).map(|s| s.wrap_s | s.wrap_t << 2);
             let first = wraps.next();
             first.filter(|w| wraps.all(|o| o == *w))
         });
         layers.iter_mut().for_each(|l| l.ends = [color.is_some(), data.is_some()]);
         let sampler = |wrap: Option<u8>| wrap.unwrap_or(1 | 1 << 2) | anisotropy << 6;
-        Some(Found { color: (array.id, sampler(color)), data: (array.id + 1, sampler(data)), layers })
+        let bound = |key: &Vec<Slice>, wrap| if key.is_empty() { Some(textures::NO_ARRAY) } else { self.arrays.get(key).map(|a| (a.id, sampler(wrap))) };
+        Some(Found { color: bound(&keys[0], color)?, data: bound(&keys[1], data)?, layers })
     }
 
     /// `texture` has other pixels now.
     pub(super) fn changed(&mut self, texture: u32) {
         for (key, array) in &mut self.arrays {
-            array.stale |= reads(key, texture);
+            array.stale |= key.iter().enumerate().fold(0, |all, (i, s)| all | (reads(s, texture) as u64) << i);
         }
     }
 
@@ -113,13 +129,11 @@ impl Covers {
     pub(super) fn retire(&mut self, frame: u64, texture: Option<u32>, textures: &mut HashMap<u32, wgpu::TextureView>) -> Vec<u32> {
         let mut gone = Vec::new();
         self.arrays.retain(|key, a| {
-            let keep = frame.saturating_sub(a.used) < KEPT && texture.is_none_or(|t| !reads(key, t));
+            let keep = frame.saturating_sub(a.used) < KEPT && texture.is_none_or(|t| !key.iter().any(|s| reads(s, t)));
             if !keep {
                 a.texture.destroy();
-                for id in [a.id, a.id + 1] {
-                    textures.remove(&id);
-                    gone.push(id);
-                }
+                textures.remove(&a.id);
+                gone.push(a.id);
             }
             keep
         });
@@ -131,31 +145,43 @@ impl Covers {
     }
 }
 
-fn reads(key: &[Slice], texture: u32) -> bool {
-    key.iter().flat_map(|s| s.sources.iter().flatten()).any(|s| s.texture == texture)
+fn reads(slice: &Slice, texture: u32) -> bool {
+    slice.sources.iter().flatten().any(|s| s.texture == texture)
 }
 
 impl Renderer3D {
+    /// The bytes of the pictures of layers.
+    pub fn cover_bytes(&self) -> u64 {
+        self.covers.arrays.values().map(|a| bytes(a.texture.width(), a.texture.height(), a.texture.depth_or_array_layers() as usize)).sum()
+    }
+
     /// Draws the pictures of `m`'s layers, unless they are there.
     pub(super) fn cover(&mut self, encoder: &mut Recorder, m: &MaterialDesc) {
-        let (key, _) = slices(m, &self.textures);
-        if key.is_empty() || !m.rich(m.wireframe) {
-            return;
+        if m.rich(m.wireframe) {
+            let (keys, _) = slices(m, &self.textures);
+            keys.into_iter().filter(|key| !key.is_empty()).for_each(|key| self.cover_array(encoder, key));
         }
-        if let Some(a) = self.covers.arrays.get_mut(&key) {
+    }
+
+    fn cover_array(&mut self, encoder: &mut Recorder, key: Vec<Slice>) {
+        let kept = self.covers.arrays.get_mut(&key).map(|a| {
             a.used = self.frame_no;
-            if a.stale {
-                a.stale = false;
-                let texture = a.texture.clone();
-                self.fill_cover(encoder, &texture, &key);
-            }
+            (a.id, a.texture.clone(), std::mem::take(&mut a.stale))
+        });
+        if kept.as_ref().is_some_and(|k| k.2 == 0) {
             return;
         }
-        let most = FINEST.iter().find(|(few, _)| key.len() <= *few).map_or(512, |f| f.1);
-        let size = |of: fn(&wgpu::Texture) -> u32| {
-            key.iter().flat_map(|s| s.sources.iter().flatten()).map(|s| of(self.textures[&s.texture].texture())).max().unwrap_or(1).clamp(1, most)
-        };
-        let (w, h) = (size(wgpu::Texture::width), size(wgpu::Texture::height));
+        let size = |of: fn(&wgpu::Texture) -> u32| key.iter().flat_map(|s| s.sources.iter().flatten()).map(|s| of(self.textures[&s.texture].texture())).max().unwrap_or(1);
+        let (w, h) = room(size(wgpu::Texture::width), size(wgpu::Texture::height), key.len());
+        if let Some((id, texture, stale)) = kept {
+            if (texture.width(), texture.height()) == (w, h) {
+                return self.fill_cover(encoder, &texture, &key, stale);
+            }
+            texture.destroy();
+            self.covers.arrays.remove(&key);
+            self.textures.remove(&id);
+            self.forget_textures(&[id]);
+        }
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("r3d-cover"),
             size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: key.len() as u32 },
@@ -166,19 +192,19 @@ impl Renderer3D {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[FORMAT.add_srgb_suffix()],
         });
-        self.fill_cover(encoder, &texture, &key);
-        let id = COVER_IDS + 2 * self.covers.next;
-        self.covers.next = (self.covers.next + 1) & 0x07FF_FFFF;
-        for (id, format) in [(id, FORMAT.add_srgb_suffix()), (id + 1, FORMAT)] {
-            let view = wgpu::TextureViewDescriptor { format: Some(format), dimension: Some(wgpu::TextureViewDimension::D2Array), usage: Some(wgpu::TextureUsages::TEXTURE_BINDING), ..Default::default() };
-            self.textures.insert(id, texture.create_view(&view));
-        }
-        self.covers.arrays.insert(key, Array { id, texture, used: self.frame_no, stale: false });
+        self.fill_cover(encoder, &texture, &key, u64::MAX);
+        let id = COVER_IDS + self.covers.next;
+        self.covers.next = (self.covers.next + 1) & 0x0FFF_FFFF;
+        let format = if key[0].color { FORMAT.add_srgb_suffix() } else { FORMAT };
+        let view = wgpu::TextureViewDescriptor { format: Some(format), dimension: Some(wgpu::TextureViewDimension::D2Array), usage: Some(wgpu::TextureUsages::TEXTURE_BINDING), ..Default::default() };
+        self.textures.insert(id, texture.create_view(&view));
+        self.covers.arrays.insert(key, Array { id, texture, used: self.frame_no, stale: 0 });
     }
 
-    fn fill_cover(&self, encoder: &mut Recorder, texture: &wgpu::Texture, key: &[Slice]) {
+    /// Draws the slices of `which`, by bit.
+    fn fill_cover(&self, encoder: &mut Recorder, texture: &wgpu::Texture, key: &[Slice], which: u64) {
         let passes = self.shared.cover_passes();
-        for (i, slice) in key.iter().enumerate() {
+        for (i, slice) in key.iter().enumerate().filter(|(i, _)| which >> i & 1 == 1) {
             let level = |l: u32| {
                 texture.create_view(&wgpu::TextureViewDescriptor {
                     format: Some(if slice.color { FORMAT.add_srgb_suffix() } else { FORMAT }),
@@ -330,4 +356,14 @@ impl Shared3D {
             CoverPasses { layout, pipelines }
         })
     }
+}
+
+#[test]
+fn an_array_is_as_large_as_its_pictures_while_there_is_room() {
+    assert_eq!(room(4096, 4096, 5), (4096, 4096));
+    assert_eq!(room(2048, 1024, 8), (2048, 1024));
+    assert_eq!(room(8192, 8192, 1), (8192, 8192));
+    assert_eq!(room(4096, 2048, 16), (2048, 1024));
+    assert_eq!(room(4096, 4096, crate::material::MAX_STACK), (1024, 1024));
+    assert!((1..=16).all(|n| bytes(room(8192, 8192, n).0, room(8192, 8192, n).1, n) <= MOST));
 }

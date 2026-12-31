@@ -18,6 +18,8 @@ const OPTIONS = {
     tag: { type: 'string' },
     plate: { type: 'string' },
     force: { type: 'boolean' },
+    yes: { type: 'boolean', short: 'y' },
+    pack: { type: 'boolean' },
     'no-install': { type: 'boolean' },
     'no-layout': { type: 'boolean' },
     all: { type: 'boolean' },

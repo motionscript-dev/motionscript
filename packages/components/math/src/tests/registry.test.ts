@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import * as kit from "../engine";
+import * as kit from "../unstable";
 
 // The kit has no Node types, so the files are read through Vite, which the tests run under.
 declare global {

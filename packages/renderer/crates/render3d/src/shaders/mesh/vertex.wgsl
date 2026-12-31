@@ -2,7 +2,8 @@ struct VsIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
-    // and how far the flat triangles here lie under the round shape their normals say they stand for
+    // and how far the flat triangles here lie under the round shape their normals say they stand for; below 0, the mesh has
+    // second uvs, in y and z (`colors` in renderer/meshes.rs)
     @location(3) color: vec4<f32>,
     @location(4) m0: vec4<f32>,
     @location(5) m1: vec4<f32>,
@@ -29,8 +30,9 @@ struct VsOut {
     @location(1) world_normal: vec3<f32>,
     @location(2) @interpolate(perspective, centroid) color: vec3<f32>,
     @location(3) uv: vec2<f32>,
-    // -mvPosition.z; of a line, scale * lineDistance (dashes), of a mesh, how far its flat triangles lie under the round shape they stand for
-    @location(4) depth_and_off: vec2<f32>,
+    // -mvPosition.z; of a line, scale * lineDistance (dashes), of a mesh, how far its flat triangles lie under the round shape they stand for;
+    // then, where `SECOND`, its second uv, or its only one
+    @location(4) depth_and_off: vec4<f32>,
     // the vertex in the mesh's own metres, and its normal (projections and noise)
     @location(12) local_pos: vec3<f32>,
     @location(13) local_normal: vec3<f32>,
@@ -157,10 +159,10 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     }
     out.clip = frame.proj * mv;
     if (has(F_POINTS)) {
-        // points.glsl: a gl_PointSize square, attenuated by scale / -z.
-        var size = draw.pbr.w;
+        // points.glsl: a gl_PointSize square, attenuated by scale / -z, or in the picture's pixels.
+        var size = draw.pbr.w * frame.pixel.x;
         if (has(F_SIZE_ATTENUATION) && frame.camera.w < 0.5) {
-            size = size * (frame.viewport.y * 0.5) / -mv.z;
+            size = draw.pbr.w * (frame.viewport.y * 0.5) / -mv.z;
         }
         out.clip = vec4<f32>(out.clip.xy + v.uv * size * 2.0 * frame.viewport.zw * frame.wide.zw * out.clip.w, out.clip.zw);
     }
@@ -172,7 +174,8 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.world_normal = n;
     var c = vec3<f32>(1.0);
     if (has(F_VERTEX_COLORS)) {
-        c = v.color.rgb;
+        let root = vec3<f32>(floor(v.color.x / 65536.0), floor(v.color.x / 256.0) % 256.0, v.color.x % 256.0) / 255.0;
+        c = select(v.color.rgb, root * root, v.color.w < 0.0);
     }
     if (has(F_INSTANCE_COLOR)) {
         c = c * v.icolor.rgb;
@@ -199,7 +202,10 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     if (WORN) {
         // As one that doesn't know, where nobody asked.
         var f = vec4<u32>(0u, UNKNOWN, 0u, UNKNOWN);
-        if (!CLUSTERED) {
+        if (HIT) {
+            f = felt_again(vertex_here);
+        }
+        if (!HIT && !CLUSTERED) {
             f = select(f, felt[vertex_here + 1u], felt[0].x > 0u);
         }
         out.felt = vec3<f32>(unpack2x16float(f.x), bitcast<f32>(f.y)).xzy;
@@ -208,7 +214,11 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     }
     // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
-    out.depth_and_off = vec2<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * v.color.w * max(scale.x, max(scale.y, scale.z)));
+    let bulge = max(v.color.w, -1.0 - v.color.w);
+    out.depth_and_off = vec4<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * bulge * max(scale.x, max(scale.y, scale.z)), vec2<f32>(0.0));
+    if (SECOND) {
+        out.depth_and_off = vec4<f32>(out.depth_and_off.xy, select(v.uv, v.color.yz, v.color.w < 0.0));
+    }
     return out;
 }
 
@@ -223,7 +233,7 @@ fn vs_background(@builtin(vertex_index) i: u32) -> VsOut {
     out.world_normal = vec3<f32>(0.0, 0.0, 1.0);
     out.color = vec3<f32>(1.0);
     out.uv = vec2<f32>(0.0);
-    out.depth_and_off = vec2<f32>(0.0);
+    out.depth_and_off = vec4<f32>(0.0);
     out.local_pos = vec3<f32>(0.0);
     out.local_normal = vec3<f32>(0.0, 0.0, 1.0);
     // @maps
@@ -420,14 +430,14 @@ fn displaced(p: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, model: mat4x4<f32>)
     let unit = draw.unit.xyz;
     let len = length(normal / unit);
     let n = select(vec3<f32>(0.0), normal / unit / len, len > 0.0);
-    var h: f32;
+    var h = 0.0;
     var bent = normal;
     if (NOISY && feat(G_NOISE << 3u)) {
         let k = pattern(3u, p * unit);
         h = k.x;
         let g = k.yzw * draw.disp.x;
         bent = select(normal, normalize(n - (g - n * dot(n, g))) * unit * len, len > 0.0);
-    } else {
+    } else if (!HIT) {
         // Faces meeting at a hard edge read a picture at different places: the edge stays put.
         if (!(PROJECTED && has(F_PROJECTED)) && dot(normal, normal) > 2.25) {
             return Displaced(p, bent);

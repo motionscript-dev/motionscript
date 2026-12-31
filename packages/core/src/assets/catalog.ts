@@ -1,3 +1,4 @@
+import type { EngineData } from "@/data/store";
 import { type AudioMeta, type FileMeta, type FontMeta, type ImageMeta, AssetManifest, type VideoMeta } from "./manifest";
 
 /**
@@ -9,6 +10,9 @@ import { type AudioMeta, type FileMeta, type FontMeta, type ImageMeta, AssetMani
  * An interface so a host can supply its own; {@link ManifestAssetCatalog} is built from the project's manifest.
  */
 export interface AssetCatalog {
+    /** Where hosted data comes from; without it, from each collection's own address. */
+    readonly data?: EngineData;
+
     getImageMeta(src: string): ImageMeta;
 
     getVideoMeta(src: string): VideoMeta;
@@ -46,7 +50,8 @@ export class AssetNotDeclaredError extends Error {
 
 /** The {@link AssetCatalog} the runtime builds: a query engine over a static {@link AssetManifest}. */
 export class ManifestAssetCatalog implements AssetCatalog {
-    constructor(private manifest: AssetManifest) { }
+    /** `data`: the engine's, which a registry holds (`registry.data`). */
+    constructor(private manifest: AssetManifest, readonly data?: EngineData) { }
 
     /** Points this catalog at `manifest` in place: a session hands one catalog to the controller, clip store and every node's `assets`, so replacing the object would leave them on the old one. */
     reconcile(manifest: AssetManifest): void {

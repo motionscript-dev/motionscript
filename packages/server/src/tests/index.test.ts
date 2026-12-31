@@ -31,6 +31,7 @@ describe('the package barrel', () => {
             'NODE_ASSET_EXTENSIONS',
             'NODE_ENTRY',
             'NODE_SOURCE_EXTENSIONS',
+            'SHARED_DIR',
             'bundleNodeFiles',
             'componentKeyOf',
             'createServerEngine',

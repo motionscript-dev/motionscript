@@ -51,11 +51,35 @@ with each problem's fix; --verbose: every probe in full)`,
         does: `The Library kits: finished components Motionscript hosts for anyone to use, such as a truss
 bridge, a house or a Newton's cradle. Search them before you model an object, one argument for
 each thing looked for; every answer has its look, its moves and a picture to look at. With a
-part's id, its props and commands. \`kits add <part>…\` copies parts here, a component to
-components/<slug>/ (then it is a node type like any other, its code this project's own) and a
-file to public/kits/ (--force replaces a copy with the newest). What was fetched once works
+part's id, its props and commands. \`motionscript add\` copies one. What was fetched once works
 offline (~/.motionscript/kits)`,
-        examples: ['motionscript kits "truss bridge" "river" --json', 'motionscript kits architecture/trussBridge --json', 'motionscript kits add architecture/trussBridge'],
+        examples: ['motionscript kits "truss bridge" "river" --json', 'motionscript kits architecture/trussBridge --json'],
+    },
+    add: {
+        takes: '<part|kit|address>…',
+        does: `Copies kit parts into this project, whose code they are from then on. One of ours by id
+(\`architecture/trussBridge\`), a whole kit (\`architecture\`), or anyone's: github:owner/repo, with
+/part and #tag if wanted, or the https address of a kit.json. In a folder with a video.json a
+component goes to components/<kit>/<part>/ and is a node type like any other; in a code project to
+motionscript/<kit>/<part>/, and motionscript/index.ts exports it and \`nodes\`. Files go to
+public/kits/. A kit that is not ours is not checked by Motionscript: it says what it would write and
+asks first (--yes answers for a person who has agreed), and is held to that exact commit`,
+        examples: ['motionscript add architecture/trussBridge', 'motionscript add github:owner/repo/brick#v2'],
+    },
+    update: {
+        takes: '[kit|address]…',
+        does: `The newest version of what \`add\` copied: shows each file's change, then asks. --yes replaces
+the files nobody edited here; an edited one is kept unless --force says otherwise`,
+        examples: ['motionscript update', 'motionscript update architecture --yes'],
+    },
+    kit: {
+        takes: 'check [dir]',
+        does: `Checks a kit you made, to give away: a folder with kit.json ({ "id", "name", "line", "items" }), a
+folder for each item (node.tsx, or shader.json, look.json, path.json…, with part.json saying its
+"name" and "line") and shared/ for code they share. Says every rule it breaks and draws each part to
+out/kit/ (still.json sets the scene). --pack lists every file in kit.json, which a kit on a website
+needs; one on GitHub does not`,
+        examples: ['motionscript kit check', 'motionscript kit check my-kit --pack'],
     },
     check: {
         takes: '[file]',

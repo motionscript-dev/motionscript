@@ -21,6 +21,8 @@ pub struct MeshData {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
+    /// Its second ones, or none.
+    pub seconds: Vec<[f32; 2]>,
     /// Per-vertex colour, uploaded as given (three reads it as linear).
     pub colors: Option<Vec<[f32; 3]>>,
     pub indices: Option<Vec<u32>>,
@@ -39,6 +41,7 @@ pub struct Vertices<'a> {
     pub positions: &'a [[f32; 3]],
     pub normals: &'a [[f32; 3]],
     pub uvs: &'a [[f32; 2]],
+    pub seconds: &'a [[f32; 2]],
     pub colors: Option<&'a [[f32; 3]]>,
     pub indices: Option<&'a [u32]>,
 }
@@ -243,7 +246,7 @@ impl MeshData {
     }
 
     pub fn vertices(&self) -> Vertices<'_> {
-        Vertices { positions: &self.positions, normals: &self.normals, uvs: &self.uvs, colors: self.colors.as_deref(), indices: self.indices.as_deref() }
+        Vertices { positions: &self.positions, normals: &self.normals, uvs: &self.uvs, seconds: &self.seconds, colors: self.colors.as_deref(), indices: self.indices.as_deref() }
     }
 
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
@@ -292,7 +295,7 @@ impl MeshData {
             self.positions.iter_mut().filter(|p| !finite(&p[..])).for_each(|p| *p = stand_in);
         }
         let mut unreadable = 0;
-        for uv in self.uvs.iter_mut().filter(|uv| !finite(&uv[..])) {
+        for uv in self.uvs.iter_mut().chain(&mut self.seconds).filter(|uv| !finite(&uv[..])) {
             *uv = [0.0; 2];
             unreadable += 1;
         }
@@ -337,9 +340,9 @@ impl MeshData {
                 let half = |x: [f32; 3], y: [f32; 3]| ((Vec3::from(x) + Vec3::from(y)) * 0.5).to_array();
                 m.positions.push(half(m.positions[i], m.positions[j]));
                 m.normals.push(Vec3::from(half(m.normals[i], m.normals[j])).normalize_or_zero().to_array());
-                if m.uvs.len() > i.max(j) {
-                    let (u, v) = (m.uvs[i], m.uvs[j]);
-                    m.uvs.push([(u[0] + v[0]) * 0.5, (u[1] + v[1]) * 0.5]);
+                for uvs in [&mut m.uvs, &mut m.seconds].into_iter().filter(|uvs| uvs.len() > i.max(j)) {
+                    let (u, v) = (uvs[i], uvs[j]);
+                    uvs.push([(u[0] + v[0]) * 0.5, (u[1] + v[1]) * 0.5]);
                 }
                 if let Some(colors) = &mut m.colors {
                     let color = half(colors[i], colors[j]);

@@ -4,6 +4,7 @@ import {
     isDataTexture3D, isNoiseTexture3D, resolveTexture3D,
     type DataTexture3D, type GpuTextureRef3D, type ImageTexture3D, type NoiseTexture3D, type SurfaceTexture3D, type Texture3D,
 } from "@motionscript/core";
+import type { ModelTexture } from "./gltf";
 import type { WordWriter } from "./programs";
 
 /** What a picture's texels are, as `TextureKind` in ms-render3d numbers them: measurements, sRGB colours, or normals. */
@@ -142,5 +143,6 @@ export function writePicture(w: WordWriter, texture: Picture3D, texels: Texels, 
     w.u(textures.id(texture, texels));
     const flip = (t.flipY ?? !isDataTexture3D(t)) !== turned(t, TEXELS[texels]);
     w.u((WRAP[t.wrapS ?? wrap] ?? 0) | ((WRAP[t.wrapT ?? wrap] ?? 0) << 2) | (flip ? 16 : 0)
-        | (t.magFilter === "nearest" ? 32 : 0) | (t.minFilter === "nearest" ? 64 : 0) | (anisotropyLevel(t.anisotropy) << 7));
+        | (t.magFilter === "nearest" ? 32 : 0) | (t.minFilter === "nearest" ? 64 : 0) | (anisotropyLevel(t.anisotropy) << 7)
+        | ((texture as ModelTexture).second ? 512 : 0));
 }

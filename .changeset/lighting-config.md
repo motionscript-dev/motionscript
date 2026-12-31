@@ -4,7 +4,6 @@
 "@motionscript/renderer": minor
 "@motionscript/renderer-native": minor
 "@motionscript/runtime": minor
-"@motionscript/geography": minor
 "@motionscript/math": minor
 ---
 

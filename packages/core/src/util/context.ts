@@ -8,13 +8,17 @@ export interface Context<T> {
 }
 
 /**
+ * A named context is one context wherever it is made, so two copies of a kit's code in one document (an edited
+ * part beside an untouched one) still find each other. Start the name with the kit's: `"bank/money"`. Without a
+ * name it is this one alone.
+ *
  * @example
- * const Money = createContext<number>(0, "money");
+ * const Money = createContext<number>(0, "bank/money");
  * // provide: <Provider context={Money} value={500}>…</Provider>
  * // consume: init() { const m = this.useContext(Money); }  // m: number
  */
 export function createContext<T>(defaultValue: T, name?: string): Context<T> {
-    return { id: Symbol(name ?? "context"), defaultValue, name };
+    return { id: name === undefined ? Symbol("context") : Symbol.for(`motionscript/context/${name}`), defaultValue, name };
 }
 
 /** An immutable, layered token→value map carried down the tree. Each provider derives a child map via {@link with}, so a deeper provider shadows a shallower one (nearest-ancestor-wins) with no stack bookkeeping. */

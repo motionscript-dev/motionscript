@@ -133,6 +133,58 @@ describe.skipIf(!adapter)("more than sixteen lights", () => {
         expect(most(alone, await drawn(scene(LIT, [...idle(), ...lamps(12)]).post(shown)))).toBeLessThanOrEqual(1);
     });
 
+    describe("where rays meet things", () => {
+        const matt = (fill: string) => Mat.lit({ fill, roughness: 1, ior: 1 });
+        const part = (px: Uint8Array, from: number, to: number) => px.filter((_, i) => i % 4 !== 3 && (i >> 2) % SIZE >= from * SIZE && (i >> 2) % SIZE < to * SIZE);
+        const mean = (px: Uint8Array) => px.reduce((sum, v) => sum + linear(v), 0) / px.length;
+
+        it("the thirtieth of forty lights what only a mirror shows", { timeout: 120_000 }, async () => {
+            const lamp = (only?: string[]) => ({ type: "lamp", position: [-1, 0, 0.6], distance: 2.5, intensity: 1, shadow: false, only }) as LightData3D;
+            // Two boards behind the camera, seen in the wall ahead.
+            const boards = (lights: LightData3D[]) => {
+                const s = new Scene3D().perspective({ position: [0, 0, 0], target: [0, 0, -2], fov: 60 }).tone({ mapping: null }).indirect(false).environment(null).post([Post.ssr({ rays: true })])
+                    .draw(new Graphics3D().box({ width: 6, height: 6, depth: 0.1, position: [0, 0, -4.05], material: Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0 }) }));
+                for (const [id, x] of [["left", -1], ["right", 1]] as const) {
+                    s.begin({ id, name: id, transform: {} });
+                    s.draw(new Graphics3D().box({ width: 1.6, height: 3, depth: 0.1, position: [x, 0, 1.5], material: matt("#ffffff") }));
+                    s.end();
+                }
+                return lights.reduce((all, light) => all.light(light), s);
+            };
+            const of = (light: LightData3D) => [...idle(29), light, ...idle(10)];
+            const [alone, beside, others, none] = [await drawn(boards([lamp()])), await drawn(boards(of(lamp()))), await drawn(boards(of(lamp(["right"])))), await drawn(boards(idle(40)))];
+            expect(Math.max(...none.filter((_, i) => i % 4 !== 3))).toBe(0);
+            expect(mean(part(beside, 0.3, 0.45))).toBeGreaterThan(0.02);
+            expect(most(alone, beside)).toBeLessThanOrEqual(1);
+            expect(Math.max(...part(others, 0.3, 0.45))).toBe(0);
+            expect(mean(part(others, 0.55, 0.7))).toBeGreaterThan(0.001);
+        });
+
+        const room = (lights: LightData3D[], how: (s: Scene3D) => Scene3D) => lights.reduce((s: Scene3D, light) => s.light(light), how(new Scene3D().perspective({ position: [0, 0.8, 3], target: [0, 0.3, 0], fov: 45 }).tone({ mapping: null }).environment(null)
+            .draw(new Graphics3D()
+                .box({ width: 4, height: 0.1, depth: 4, position: [0, -0.05, 0], material: Mat.lit({ fill: "#a0a0a0", roughness: 0.25 }) })
+                .box({ width: 0.1, height: 2, depth: 4, position: [-1.4, 1, 0], material: matt("#e04020") })
+                .box({ width: 0.7, height: 0.7, depth: 0.7, position: [-0.5, 0.35, -0.4], material: matt("#ffffff") })
+                .sphere({ radius: 0.4, position: [0.6, 0.4, 0.3], material: Mat.lit({ fill: "#ffffff", roughness: 0, glass: { amount: 1 } }) }))));
+
+        it.each<[string, (s: Scene3D) => Scene3D, (s: Scene3D) => Scene3D]>([
+            ["bounced light", (s) => s.indirect({ rays: true }), (s) => s.indirect(false)],
+            ["reflections and glass", (s) => s.indirect(false).post([Post.ssr({ rays: true })]), (s) => s.indirect(false)],
+        ])("%s: as from among the first", { timeout: 120_000 }, async (_, rays, without) => {
+            const few = lamps(12, { intensity: 0.5 }), alone = await drawn(room(few, rays));
+            expect(most(alone, await drawn(room(few, without)))).toBeGreaterThan(8);
+            expect(most(alone, await drawn(room([...idle(), ...few], rays)))).toBeLessThanOrEqual(1);
+        });
+
+        it("a script that sends its own has their light too", { timeout: 60_000 }, async () => {
+            const shade = Mat.shader("fn shade(in: SurfaceIn) -> vec4f { let r = trace(in.world, vec3f(0.0, 0.0, 1.0)); return vec4f(light_at(in.world) * 0.2 * (0.2 + r.color), 1.0); }");
+            const of = (lights: LightData3D[]) => scene(shade, lights).draw(new Graphics3D().box({ width: 1, height: 9, depth: 0.1, position: [-0.6, 0, 6], material: matt("#ffffff") }));
+            const alone = await drawn(of(lamps(12)));
+            expect(bright(alone)).toBeGreaterThan(4);
+            expect(most(alone, await drawn(of([...idle(), ...lamps(12)])))).toBeLessThanOrEqual(1);
+        });
+    });
+
     it("say how many there may be", { timeout: 60_000 }, async () => {
         await drawn(scene(LIT, lamps(256)));
         await one.draw(scene(LIT, lamps(300)));

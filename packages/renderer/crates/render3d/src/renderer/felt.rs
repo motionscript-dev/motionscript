@@ -8,7 +8,7 @@ pub(super) type FeltKey = (FoldsKey, [u32; 2]);
 
 pub(super) struct GpuFelt {
     /// None where all triangles are too large for it.
-    buf: Option<wgpu::Buffer>,
+    pub(super) buf: Option<wgpu::Buffer>,
     /// The draw group that has it and the folds.
     pub(super) group: Option<wgpu::BindGroup>,
     used: u64,
@@ -50,7 +50,7 @@ impl Renderer3D {
         let before = self.felt.iter().find(|(k, f)| k.0 == key.0 && f.used != frame_no && f.buf.is_some()).map(|(k, _)| *k);
         let mut felt = before.and_then(|k| self.felt.remove(&k)).unwrap_or(GpuFelt { buf: None, group: None, used: 0 });
         felt.used = frame_no;
-        let out = felt.buf.get_or_insert_with(|| buffer(&self.device, "r3d-felt", size, wgpu::BufferUsages::STORAGE));
+        let out = felt.buf.get_or_insert_with(|| buffer(&self.device, "r3d-felt", size, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC));
         let axes = asked.axes();
         let u = self.scratch.push(bytemuck::cast_slice(&[vertices, folds.sides, reaches[0].to_bits(), reaches[1].to_bits(), axes.x.to_bits(), axes.y.to_bits(), axes.z.to_bits(), 0]));
         let (layout, pipeline) = self.shared.felt();

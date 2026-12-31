@@ -15,7 +15,9 @@
 use crate::charts;
 use crate::dfg::{AREA_TABLES, DFG_LUT};
 use crate::geometry::{self, Group, MeshData};
+use crate::pace::{Pace, Tile};
 use crate::passes::{Passes, Present};
+use crate::recipe::{Fragment, Making, Module, Recipe, Working, at_once};
 use crate::record::{PassTime, Recorder, Timers};
 use crate::programs::{self as user_programs, GpuPrograms, Programs3D, Uses};
 use crate::scene::*;
@@ -31,6 +33,7 @@ use std::sync::{Arc, Mutex};
 
 mod aside;
 mod bands;
+mod bounced;
 mod camera;
 mod casters;
 mod clusters;
@@ -58,9 +61,14 @@ mod packs;
 mod panels;
 mod pipelines;
 mod plan;
+mod ray_passes;
+mod rays;
+mod reflected;
+use reflected::Sight;
 mod scene_passes;
 mod shadows;
 mod shared;
+mod stood;
 mod sight;
 mod stack;
 mod targets;
@@ -199,6 +207,9 @@ pub struct Renderer3D {
     user_buf: wgpu::Buffer,
     user_cap: u64,
     no_order: wgpu::Buffer,
+    /// What scripts' rays go through this frame, and a world with nothing in it for where there is none.
+    sent_through: Option<wgpu::Buffer>,
+    no_world: wgpu::Buffer,
     orders: HashMap<u32, wgpu::Buffer>,
     environments: Environments,
     ids: Option<IdTarget>,
@@ -253,13 +264,16 @@ pub struct Renderer3D {
     /// Material layer stacks: this frame's blocks and the pictures' atlases.
     stacks: Stacks,
     timers: Option<Timers>,
+    /// How long frames take whose scripts send rays.
+    pace: Pace,
+    rays: bounced::Rays,
 }
 
 // On WebGPU a dropped texture or buffer is freed only when the browser collects
 // its JS object, which a WASM heap rarely prompts: what a scene owns goes with it.
 impl Drop for Renderer3D {
     fn drop(&mut self) {
-        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.traced_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order] {
+        for b in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf, &self.traced_frame_buf, &self.draw_buf, &self.inst_buf, &self.shadow_pass_buf, &self.user_buf, &self.no_order, &self.no_world] {
             b.destroy();
         }
         self.scratch.destroy();
@@ -287,6 +301,7 @@ impl Drop for Renderer3D {
         self.outlined.iter().for_each(traced::OutlineTarget::destroy);
         self.outline_frames.iter().for_each(wgpu::Buffer::destroy);
         self.environments.destroy();
+        self.rays.destroy();
         self.deformed.values().for_each(Deformed::destroy);
         self.bands.values().for_each(|(b, _)| b.destroy());
         self.felt.values().for_each(GpuFelt::destroy);
@@ -335,6 +350,7 @@ impl Renderer3D {
         let user_cap = 4 * UNIFORM_STRIDE;
         let user_buf = buffer(device, "r3d-user", user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let no_order = buffer(device, "r3d-no-order", 16, wgpu::BufferUsages::STORAGE);
+        let no_world = rays::empty_world(device, &shared.queue);
         let draw_cap = 64 * UNIFORM_STRIDE;
         let draw_buf = buffer(device, "r3d-draws", draw_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let inst_cap = 256 * std::mem::size_of::<InstanceU>() as u64;
@@ -389,6 +405,8 @@ impl Renderer3D {
             user_buf,
             user_cap,
             no_order,
+            sent_through: None,
+            no_world,
             orders: HashMap::new(),
             environments: Environments::default(),
             ids: None,
@@ -423,6 +441,8 @@ impl Renderer3D {
             outline_frames: Vec::new(),
             stacks,
             timers: Timers::new(device),
+            pace: Pace::new(device),
+            rays: Default::default(),
         }
     }
 
@@ -443,7 +463,7 @@ impl Renderer3D {
                     *left -= 1;
                     let old = if *left == 0 && !live.contains(&of) { self.defs.remove(&of) } else { self.defs.get(&of).cloned() };
                     match old {
-                        Some(GeometryDesc::Buffer(b)) => GeometryDesc::Buffer(BufferDesc { positions, normals, stays: false, ..b }),
+                        Some(GeometryDesc::Buffer(b)) => GeometryDesc::Buffer(BufferDesc { positions, normals, stays: false, prepared: false, ..b }),
                         _ => GeometryDesc::Unsupported(19),
                     }
                 }
@@ -499,6 +519,7 @@ impl Renderer3D {
         let gone = self.packs.retire(self.frame_no, &mut self.textures);
         self.forget_textures(&gone);
         self.environments.submitted();
+        self.pace.sent(&self.queue);
     }
 
     /// Where the last frame's GPU time went, once its encoder is submitted; empty on a device without timestamp queries.
@@ -514,6 +535,7 @@ impl Renderer3D {
         let mut stats = Stats::default();
         self.shape_errors.clear();
         self.issues.clear();
+        self.sent_through = None;
         self.refusals.get_mut().clear();
         self.stacks.staged.clear();
         let gone = self.stacks.retire(self.frame_no, None, &mut self.textures);
@@ -550,10 +572,11 @@ impl Renderer3D {
         let mirrors = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.mirror.amount > 0.0 || m.surface.as_ref().is_some_and(|s| s.mirror)));
         let filter = self.shadow_filter(settings);
         let written = Written::new(&scene.lights, programs);
+        let scripts = user::sends_rays(&scene, programs);
         let mut lighting = Lighting::new(&scene, &lamps, &written, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
             shot: &shot,
-            all: scene.shot.is_some() || mirrors,
+            all: scene.shot.is_some() || mirrors || settings.lit_by_rays() || settings.mirrored_by_rays().is_some() || scripts,
             size: settings.shadow_map_size,
             filter,
         });
@@ -567,12 +590,22 @@ impl Renderer3D {
             let past = scene.draws.iter().filter_map(|d| if let GeometryDesc::Line { line, .. } = &d.geometry { Some(line.reach()) } else { None });
             eye.area(b, past.fold(0.0, f32::max), width, height)
         });
-        let users = self.user_draws(&mut draws);
+        let mut users = self.user_draws(&mut draws);
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = far(span);
+        let mut rays = std::mem::take(&mut self.rays);
+        let traced = self.raised(&mut rays, settings, &mut draws, &scene, &placed, scripts);
+        if scripts && traced {
+            // What they bind is known now that there is a world.
+            self.sent_through = rays.world.buffer().cloned();
+            users = self.user_draws(&mut draws);
+        }
+        if traced && settings.mirrored_by_rays().is_some() {
+            draws.bend();
+        }
         let before = scene.motion.as_ref().map(|m| Eye::sampled(m.camera.as_ref().or(scene.camera.as_ref()), &self.sample, span, width, height));
         let motion = before.as_ref().and_then(|before| Motion::of(&scene, &mut draws, &placed, &eye, before, (width, height), false));
-        let plan = Plan::new(settings, &draws, motion.as_ref(), mirror, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels, !lamps.is_empty()), span, &eye, looks, (width, height));
+        let plan = Plan::new(settings, &draws, motion.as_ref(), mirror, traced, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels, !lamps.is_empty()), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
         let moves = before.as_ref().filter(|_| plan.moves).and_then(|before| Motion::of(&scene, &mut draws, &placed, &eye, before, (width, height), true));
@@ -582,8 +615,14 @@ impl Renderer3D {
         if plan.prepass || plan.late_depth {
             self.ensure_prepass(width, height);
         }
+        if let Some(told) = plan.reflected {
+            self.ensure_reflected(&mut rays.reflected, (width, height), told, draws.uniforms.len() as u32, plan.traced, rays.world.through || told.has(Sight::Bent));
+        } else {
+            rays.reflected.take().iter().for_each(reflected::Reflected::destroy);
+        }
+        let (wide_layers, through) = (if plan.panels { panels::LAYERS } else { 3 }, plan.traced && rays.world.through);
         if let Some(view) = &plan.wide {
-            self.ensure_wide(view.size, if plan.panels { panels::LAYERS } else { 3 });
+            self.ensure_wide(view.size, wide_layers + if through { 2 } else { 0 }, plan.traced);
         } else {
             self.wide.take().iter().for_each(Wide::destroy);
         }
@@ -612,6 +651,12 @@ impl Renderer3D {
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
+        let shown = |seen| plan.reflected.map_or(0.0, |told| told.shown_in(seen, plan.slid.is_some()));
+        frame.rays[2] = shown(Sight::Mirrored);
+        frame.glass = [shown(Sight::Bent), shown(Sight::Glass), 0.0, 0.0];
+        frame.rays[3] = if through { wide_layers as f32 } else { 0.0 };
+        // A studio's panels cast shadows of their own, which the picture takes off its light by itself.
+        frame.rays[0] = (plan.traced && lighting.studio == 0) as u32 as f32;
         let wide = plan.wide.as_ref().map(|v| v.frames(&mut frame, &eye, width, height));
         if let Some(wide) = &wide {
             self.queue.write_buffer(&self.wide_frame_buf, 0, bytemuck::bytes_of(wide));
@@ -628,7 +673,7 @@ impl Renderer3D {
         for buf in [&self.frame_buf, &self.mirror_frame_buf, &self.wide_frame_buf, &self.post_frame_buf] {
             around.iter().for_each(|a| a.light(encoder, buf));
         }
-        let sky = around.map_or_else(|| self.shared.white.clone(), |a| a.view);
+        let sky = around.as_ref().map_or_else(|| self.shared.white.clone(), |a| a.view.clone());
         let shadow = self.shadow_maps.as_ref().unwrap().view.clone();
         let sh = self.shared.clone();
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
@@ -636,8 +681,23 @@ impl Renderer3D {
         let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: plan.shadows, areas: plan.areas, many: plan.many, first };
         let views = [Some((View::Picture, &frame, height)), wide.as_ref().zip(plan.wide.as_ref()).map(|(w, v)| (View::Wide, w, v.size.1)), mirrored.as_ref().map(|m| (View::Mirror, m, height))];
         f.cuts = self.cut_clusters(&f, &plan, moves.as_ref(), &placed, &views.into_iter().flatten().collect::<Vec<_>>(), &lighting.layers);
+        if self.awaits_clusters() {
+            // No frame to show: nor is what it would draw whole worth compiling for.
+            self.rays = rays;
+            self.sweep();
+            scene.draws.truncate(drawn);
+            scene.lights = lights;
+            self.scene = scene;
+            return;
+        }
         (stats.clustered, stats.clustered_shadows) = f.cuts.counts();
 
+        let around_rays = bounced::Sky { shadow: &shadow, view: &sky, around: around.as_ref() };
+        if self.sent_through.is_some() {
+            encoder.part(&self.device, &self.queue, self.pace.begin(width, height));
+        }
+        // Before anything a script is asked in.
+        self.stand_world(&rays.world, encoder, &f, &around_rays);
         self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);
         if let (Some(m), Some(layer)) = (&plan.mirror, plan.mirrored) {
             self.queue.write_buffer(&self.mirror_frame_buf, 0, bytemuck::bytes_of(&m.frame(&frame, &eye)));
@@ -647,15 +707,29 @@ impl Renderer3D {
         if plan.prepass {
             self.draw_prepass(encoder, &f);
         }
+        let reflected = rays.reflected.take();
+        let rayed = reflected.as_ref().zip(plan.reflected).zip(rays.world.buffer().cloned());
+        let beyond = reflected::Beyond { sky: &sky, seen: background };
+        let aimed = rayed.as_ref().map(|((r, told), world)| self.aim(r, encoder, &f, &frame, &plan, *told, settings.mirrored_by_rays().unwrap_or(0.0), &eye, world, &beyond));
+        let mut spots = None;
         if let Some(view) = &plan.wide {
             let group = self.frame_group_for(&self.wide_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
-            self.draw_wide(encoder, &f, &group, plan.indirect.as_ref().map(|i| i.bounce > 0.0));
-            if let Some(i) = &plan.indirect {
-                self.draw_indirect(encoder, &frame, i, view);
+            self.draw_wide(encoder, &f, &group, plan.indirect.as_ref().map(|i| i.bounce > 0.0), plan.traced);
+            match &plan.indirect {
+                Some(i) if plan.traced => spots = self.draw_bounced(&mut rays, encoder, &f, &frame, wide.as_ref().unwrap(), &eye, i, view, &around_rays, reflected.as_ref()),
+                Some(i) => self.draw_indirect(encoder, &frame, i, view),
+                None => {}
             }
             if plan.panels {
                 self.draw_panels(encoder, &shadow, &sky, view);
             }
+        }
+        if let (Some(((r, _), world)), Some(aimed)) = (&rayed, &aimed) {
+            self.draw_reflected(r, encoder, &f, &frame, aimed, world, &around_rays, &beyond, plan.slid, |enc, seen, again| {
+                if let Some(bound) = &spots {
+                    self.light_far(&rays, enc, bound, seen, again);
+                }
+            });
         }
         let groups = {
             let distance = self.prepass.as_ref().filter(|_| plan.prepass).map_or(&sh.far, |p| &p.distance);
@@ -678,6 +752,8 @@ impl Renderer3D {
         self.draw_mark(encoder, target, width, height, &f, &frame);
         self.draw_outlines(encoder, target, width, height, &f, &frame);
 
+        rays.reflected = reflected;
+        self.rays = rays;
         self.issues.append(self.refusals.get_mut());
         if !self.asides.is_empty() || scene.programs.iter().flat_map(|p| &p.passes).any(|p| p.scene.is_some()) {
             // What is drawn twice is wrong twice.

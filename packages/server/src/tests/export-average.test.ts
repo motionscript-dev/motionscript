@@ -86,6 +86,19 @@ describe('3D in an export that is drawn larger and averaged down', () => {
         expect((await exported(on))[0]).toEqual((await exported(on, {}, true))[0]);
     });
 
+    it("draws a script's pixels as wide as the frame shows them, however large it is drawn", async () => {
+        const tone = { type: 'shader', source: 'fn tone(in: ToneIn) -> vec3f { return vec3f(step(0.5, fract(in.pixel.x / 8.0))); }' };
+        const striped = document([view({ tone, fill: '#808080', orbit: 90, elevation: 0 }), { id: 'wall', type: 'box3d', parentId: 'view', props: { width: 40, height: 40, depth: 1, fill: '#ffffff' } }]);
+        /** The middle row's red, a value for each of the document's pixels. */
+        const row = (px: Uint8Array, k: number) => Array.from({ length: W }, (_, x) => Array.from({ length: k }, (_, i) => px[((H / 2) * k * W * k + x * k + i) * 4]!).reduce((a, b) => a + b) / k);
+        const [preview] = await exported(striped, { supersample: 1 });
+        const seen = row(preview!, 1);
+        expect(seen.slice(0, 16)).toEqual([0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255]);
+        expect(row((await exported(striped))[0]!, 2)).toEqual(seen);
+        // A file twice the document's size, supersampled too. 3D is drawn at twice the size at most, then stretched, so an edge is a little soft.
+        expect(row((await exported(striped, { scale: 2 }))[0]!, 4).map((v) => (v > 127 ? 255 : 0))).toEqual(seen);
+    });
+
     it('is the same frame whatever was drawn before it, as the view moves on and between pixels', async () => {
         const moving = document([view({ width: 81, height: 40 }), ...bars('#ffffff')], 1, [{ id: 'm', type: 'to', targetId: 'view', at: 0, duration: 0.6, args: { x: 1.5 }, easing: { kind: 'linear' } }], 0.7);
         const all = (await exported(moving)).slice();

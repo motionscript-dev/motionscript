@@ -11,7 +11,9 @@ import { ownMaterial } from "./model";
 import { ShaderWriter, type ProgramHost } from "./programs";
 import { TextureTable } from "./textures";
 
-const KIND = { mesh: 0, points: 1, line: 2, sprite: 3, particles: 4, copies: 5 } as const;
+const KIND = { mesh: 0, points: 1, line: 2, sprite: 3, particles: 4, copies: 5, clusters: 6 } as const;
+/** As `MANY` in crates/render3d/src/renderer/clusters.rs: a wrong guess here only has a frame wait for what it is drawn with. */
+const CLUSTERED = 2_000_000;
 
 export interface Drawn {
     readonly kind: keyof typeof KIND;
@@ -29,7 +31,8 @@ function drawnOf(file: ModelFile, parts: Extract<Look3D, { kind: "model" }>["par
             const own = ownMaterial(parts, node.name, mesh.name, name);
             const bare = bareMaterial3D(own ? partMaterial3D(material, own) : material, lighting);
             if (copies && primitive.kind !== "mesh") continue;
-            const kind = copies ? "copies" : primitive.kind === "segments" ? "line" : primitive.kind;
+            const { prepared, index } = primitive.geometry, drawn = ((index?.length ?? 0) / 3) * (node.instances ? node.instances.length / 16 : 1);
+            const kind = copies ? "copies" : primitive.kind === "segments" ? "line" : prepared && drawn >= CLUSTERED ? "clusters" : primitive.kind;
             if (bare) out.set(`${kind}${JSON.stringify(bare)}`, { kind, material: bare });
         }
     }
@@ -47,7 +50,7 @@ export interface ReadLook3D {
 
 /** `look` as it is drawn; a model's is its file's, or nothing while there is none. */
 export function readLook3D(look: Look3D, file?: ModelFile | null): ReadLook3D {
-    const does = look.kind === "frame" ? (look.fog ? 1 : 0) | (look.indirect ? 2 : 0) | (look.reflections ? 4 : 0) | (look.background ? 8 : 0) | (look.shadows ? 16 : look.shadows === false ? 128 : 0) | (look.lensBlur ? 256 : 0) | (look.bloom ? 512 : 0) | (look.softBoxes ? 1024 : look.softBoxes === false ? 2048 : 0) | (look.bounce ? 4096 : 0) | (look.manyLights ? 16384 : look.manyLights === false ? 32768 : 0) : 0;
+    const does = look.kind === "frame" ? (look.fog ? 1 : 0) | (look.indirect ? 2 : 0) | (look.reflections ? 4 : 0) | (look.background ? 8 : 0) | (look.shadows ? 16 : look.shadows === false ? 128 : 0) | (look.lensBlur ? 256 : 0) | (look.bloom ? 512 : 0) | (look.softBoxes ? 1024 : look.softBoxes === false ? 2048 : 0) | (look.bounce ? 4096 : 0) | (look.litByRays ? 16384 : 0) | (look.mirroredByRays ? 32768 : 0) | (look.manyLights ? 65536 : look.manyLights === false ? 131072 : 0) : 0;
     const drawn = look.kind === "frame" ? [] : look.kind === "model" ? (file ? drawnOf(file, look.parts, look.copies, look.lighting) : []) : [look];
     return { does, drawn, lights: look.lights, ...(look.kind === "frame" && look.tone && { tone: look.tone }) };
 }

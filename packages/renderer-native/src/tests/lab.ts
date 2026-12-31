@@ -12,7 +12,7 @@ const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new 
 const { readLook3D } = (await source("r3d/looks.ts")) as { readLook3D(look: object): object };
 const { SolidStore } = (await source("r3d/solid-store.ts")) as { SolidStore: new (host: object) => { begin(): void } };
 const { readGltf } = (await source("r3d/gltf.ts")) as { readGltf(file: Uint8Array, from: object): Promise<unknown> };
-const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; readonly images: Map<string, Loaded>; execute(callback: () => void): void; markMaterial(mark: object | null): void; outlineNodes(outlines: readonly OutlineDraw[]): void; draw(g: Graphics2D): void } };
+const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; readonly images: Map<string, Loaded>; pixelRatio: number; execute(callback: () => void): void; markMaterial(mark: object | null): void; outlineNodes(outlines: readonly OutlineDraw[]): void; draw(g: Graphics2D): void } };
 
 export const adapter = (() => {
     try {
@@ -50,8 +50,8 @@ export const loaded = (size: number, [r, g, b]: Rgb): Loaded => ({
 
 export const most = (a: Uint8Array, b: Uint8Array) => a.reduce((worst, v, i) => Math.max(worst, Math.abs(v - b[i]!)), 0);
 
-/** A model file with its data in it. */
-export const model = (file: object): Promise<unknown> => readGltf(new TextEncoder().encode(JSON.stringify(file)), {});
+/** A model file with its data in it. Its pictures are those of the lab under what they say their type is. */
+export const model = (file: object): Promise<unknown> => readGltf(new TextEncoder().encode(JSON.stringify(file)), { file: async () => new Uint8Array(0), image: async (_: number, __: Uint8Array, type: string) => type });
 
 /** A model file of flat boards 2 x 2 m, side by side: each `stored` that many times as big, under a node that shrinks it back. `morph`: with a target half in, or one all in that moves it so far along z. */
 export function boards(...all: { name: string; stored?: number; uv?: boolean; morph?: boolean | number }[]): Promise<unknown> {
@@ -85,12 +85,13 @@ export function boards(...all: { name: string; stored?: number; uv?: boolean; mo
     return model(file);
 }
 
-/** `size`: how many pixels its square canvas is on a side. `page`: what is painted under the scene. */
-export function lab(size = SIZE, page?: string) {
-    const renderer = NativeRenderer.create(size, size);
+/** `size`: how many pixels its square canvas is on a side. `page`: what is painted under the scene. `drawn`: how many times as large it is drawn, as for an export. */
+export function lab(size = SIZE, page?: string, drawn = 1) {
+    const renderer = NativeRenderer.create(size * drawn, size * drawn);
     const backend = new WgpuBackend();
-    backend.attach(renderer, renderer.memory, size, size);
+    backend.attach(renderer, renderer.memory, size * drawn, size * drawn);
     const ctx = new WgpuRenderContext(size, size, () => ({ width: 0, height: 0 }));
+    ctx.pixelRatio = drawn;
     const solids = new SolidStore({ letters: () => null, playing: () => false, build: buildSolid });
     /** `scene`'s pixels, first row at the top, and what the renderer holds after. `sample`: as one subframe of a sampled frame of `of` draws it. `motion`: what it is smeared from. */
     const draw = async (scene: Scene3D, pictures: Record<string, Panorama> = {}, model?: unknown, sample?: Subframe, of = 64, motion?: { before: Scene3D; blur: object; share: number }): Promise<Uint8Array> => {
@@ -114,7 +115,7 @@ export function lab(size = SIZE, page?: string) {
         return backend.readPixels();
     };
     /** Compiles what `scene` draws, as a clip does ahead of it. */
-    const ahead = async (scene: Scene3D) => { for (const look of looksOf3D(scene)) await backend.prepare3d(readLook3D(look)); };
+    const ahead = async (scene: Scene3D) => { for (const look of looksOf3D(scene)) backend.prepare3d(readLook3D(look)); await Promise.resolve(); };
     /** `g` filling the canvas, seen straight on without perspective, in plain colours. */
     const front = (g: Graphics3D, environment?: EnvironmentData3D, distance = 10): Scene3D => {
         const scene = new Scene3D().orthographic({ position: [0, 0, distance], target: [0, 0, 0], frustumHeight: 2 }).tone({ mapping: null });

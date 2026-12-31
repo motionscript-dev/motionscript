@@ -118,19 +118,42 @@ describe("readGltf", () => {
             faces: "both", alphaTest: 0.3, metalness: 0.25, roughness: 1, coat: { amount: 0.8 }, ior: 1.3, emissionStrength: 4,
             relief: { normal: 0.5, occlusion: 0.7 },
             maps: {
-                offset: [0.5, 0], repeat: [2, 3], rotation: 90,
-                color: { src: "picture-0", flipY: false, colorSpace: "srgb", wrapS: "clamp", wrapT: "mirror", magFilter: "nearest" },
+                color: { src: "picture-0", flipY: false, colorSpace: "srgb", wrapS: "clamp", wrapT: "mirror", magFilter: "nearest", second: true },
                 roughness: { src: "picture-0", colorSpace: "linear", wrapS: "repeat" },
             },
         });
+        // The normals' picture says where the rest lie, and the colour's goes by itself.
+        for (const key of ["offset", "repeat", "rotation"]) expect(m.maps).not.toHaveProperty(key);
         expect(m.fill[0]).toBeCloseTo(0.5, 4);
         expect(m).not.toHaveProperty("opacity");
         expect(m.maps.metalness).toBe(m.maps.roughness);
         // No normals: flat, but not where nothing is lit.
         expect(materials[meshes[0].primitives[1].material].material).toMatchObject({ lighting: { type: "unlit" }, transparent: true, opacity: 0.5 });
         expect(decoded).toEqual([0]);
-        // One transform places them all: the first, which is the colour's.
-        expect(unread).toEqual(["KHR_materials_dispersion", "texture transforms that differ between the pictures of a material"]);
+        expect(unread).toEqual(["KHR_materials_dispersion"]);
+    });
+
+    it("reads the coordinates each picture names, and two places a material", async () => {
+        const g = new Glb();
+        g.json.images = [{ bufferView: g.view(Uint8Array.of(1, 2, 3)), mimeType: "image/png" }];
+        g.json.textures = [{ source: 0 }];
+        const at = (texCoord: number, transform?: object) => ({ index: 0, texCoord, ...(transform && { extensions: { KHR_texture_transform: transform } }) });
+        g.json.materials = [
+            { pbrMetallicRoughness: { baseColorTexture: at(0, { scale: [4, 4] }) }, occlusionTexture: at(1) },
+            { pbrMetallicRoughness: { baseColorTexture: at(1) }, occlusionTexture: at(1) },
+            { pbrMetallicRoughness: { baseColorTexture: at(0) }, occlusionTexture: at(0, { texCoord: 1, scale: [2, 1], offset: [0.5, 0] }) },
+            { pbrMetallicRoughness: { baseColorTexture: at(0), metallicRoughnessTexture: at(1) }, occlusionTexture: at(1, { scale: [2, 2] }) },
+            { pbrMetallicRoughness: { baseColorTexture: at(0) }, occlusionTexture: at(0) },
+        ];
+        const [first, second] = [g.acc(Float32Array.of(0, 0, 1, 0, 0, 1), "VEC2"), g.acc(Float32Array.of(0.25, 0.5, 0.75, 0.5, 0.25, 1), "VEC2")];
+        g.node({ mesh: g.mesh(...g.json.materials.map((_: unknown, material: number) => ({ attributes: { POSITION: position(g), TEXCOORD_0: first, TEXCOORD_1: second }, material }))) });
+        const { materials, meshes, unread } = await read(g, { ...source, image: async (i) => `picture-${i}` });
+        const uvs = meshes[0].primitives.map(({ geometry }) => [list(geometry.uv), geometry.second && list(geometry.second)]);
+        const [own, other] = [[0, 0, 1, 0, 0, 1], [0.25, 0.5, 0.75, 0.5, 0.25, 1]];
+        expect(uvs).toEqual([[own, other], [other, undefined], [own, [1, 0.5, 2, 0.5, 1, 1]], [own, other], [own, undefined]]);
+        expect(materials.slice(0, 5).map(({ material }) => [(material as Json).maps.color.second, (material as Json).maps.occlusion.second])).toEqual([[undefined, true], [undefined, undefined], [undefined, true], [undefined, undefined], [undefined, undefined]]);
+        expect((materials[0].material as Json).maps.repeat).toEqual([4, 4]);
+        expect(unread).toEqual(["a material whose pictures lie in more than two places"]);
     });
 
     it("reads sheen, anisotropy and iridescence", async () => {
@@ -311,6 +334,8 @@ describe("withClusters", () => {
         expect(saved.length % 4).toBe(0);
         const { clusters, ...rest } = await readGltf(saved, source), was = await readGltf(file, source);
         expect(clusters).toEqual([{ key: "k3", list: Uint32Array.from([7, 3]) }]);
+        expect(rest.meshes.flatMap((m) => m.primitives).every((p) => p.geometry.prepared)).toBe(true);
+        for (const { geometry } of rest.meshes.flatMap((m) => m.primitives)) delete geometry.prepared;
         expect(rest).toEqual(was);
         expect(new TextDecoder().decode(saved)).toContain('"OTHER":1');
         expect(await withClusters(saved, kept)).toBe(saved);

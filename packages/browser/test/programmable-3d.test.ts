@@ -64,6 +64,24 @@ describe("3D user shaders", () => {
         expect(lit.issues).toEqual([]);
     });
 
+    it("send rays of their own to what is behind the camera", async () => {
+        const seen = "trace(in.world, vec3f(0.0, 0.0, 1.0)).emission";
+        const room = (material: unknown) => probe((g3) => g3.plane({ width: 4, height: 4, material: material as never }).box({ width: 9, height: 9, depth: 0.1, position: [0, 0, 6], material: Mat.lit({ fill: "#000000", emission: "#ff0000" }) }));
+        const scripts: Record<string, [material: unknown, stage?: Record<string, unknown>]> = {
+            shade: [Mat.shader(`fn shade(in: SurfaceIn) -> vec4f { return vec4f(${seen}, 1.0); }`)],
+            surface: [Mat.shader(`fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = vec3f(0.0); s.emission = ${seen}; return s; }`)],
+            lighting: ["#ffffff", { lighting: { type: "shader", source: `fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { return ${seen}; }` } }],
+            post: ["#000000", { post: [Post.shader("fn post(in: PostIn) -> vec4f { return vec4f(trace(vec3f(0.0), vec3f(0.0, 0.0, 1.0)).emission, 1.0); }")] }],
+        };
+        for (const [name, [material, stage]] of Object.entries(scripts)) {
+            const one = await open(room(typeof material === "string" ? Mat.lit({ fill: material }) : material), stage);
+            const [r, g] = middle(await one.frame(0));
+            expect(one.issues, name).toEqual([]);
+            expect(r, name).toBeGreaterThan(200);
+            expect(g, name).toBeLessThan(60);
+        }
+    }, 120_000);
+
     it("say what surfaces do with light, a document's too, and where one is wrong", async () => {
         const source = "struct Params { tint: vec3f }\nfn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f { return s.color * u.tint; }";
         const plane = probe((g3) => g3.plane({ width: 4, height: 4 }));

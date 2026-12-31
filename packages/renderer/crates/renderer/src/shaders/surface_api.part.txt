@@ -87,7 +87,7 @@ fn camera_position() -> vec3f {
 }
 
 fn viewport() -> vec2f {
-    return ms_frame.viewport.xy;
+    return ms_frame.viewport.xy * ms_frame.pixel.y;
 }
 
 // Where a world point lands on screen, 0 to 1 with y down.
@@ -148,7 +148,7 @@ fn main_light(in: SurfaceIn) -> Light {
     if (i < 0) {
         return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     }
-    var l = ms_light(ms_frame.lights[u32(i)], in.world, in.normal, in.pixel, false);
+    var l = ms_light(ms_frame.lights[u32(i)], in.world, in.normal, in.pixel * ms_frame.pixel.x, false);
     if (ms_passes_by(u32(i), ms_frame.lights[u32(i)].position.w)) {
         l.color = vec3f(0.0);
     }

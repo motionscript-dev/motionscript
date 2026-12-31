@@ -1,0 +1,124 @@
+---
+sidebar_position: 60
+---
+
+# 3D axes
+
+A 3D graph: three axes through a box of graph coordinates, z up. It is an object
+in a [`canvas3d`](/docs/custom-node/graphics-3d/canvas3d) as any other is, seen
+by that scene's camera and lit by its lights. Reach for it to plot a surface, a
+space curve or a vector, or to place any 3D node at graph coordinates.
+
+<KitPicture part="math/axes3d" />
+
+## Add it
+
+<AddIt part="math/axes3d" />
+
+## Use it
+
+```tsx
+export default {
+  kind: 'composition',
+  nodes: [
+    { id: 'scene', type: 'canvas3d', parentId: null, layerOrder: 0,
+      props: { width: 960, height: 540, distance: 20 } },
+    { id: 'axes', type: 'axes3d', parentId: 'scene', layerOrder: 0,
+      props: { xRange: [-3, 3], yRange: [-3, 3], zRange: [-2, 2],
+        labels: true, gridStroke: { weight: 12, fill: '#374151' }, fontFamily: 'Inter' } },
+    // Any 3D node inside the axes sits at graph coordinates and keeps its own size.
+    { id: 'ball', type: 'sphere3d', parentId: 'axes', layerOrder: 0,
+      props: { x: 1, y: 2, z: 0.5, radius: 0.2, fill: '#f97316' } },
+  ],
+  commands: [
+    // The camera swings round the graph.
+    { id: 'swing', type: 'orbitTo', targetId: 'scene', at: 0, duration: 2,
+      args: { orbit: 80, elevation: 32 } },
+    // A wider x range: the ball is carried to where graph x = 1 now is.
+    { id: 'widen', type: 'rangeTo', targetId: 'axes', at: 2, duration: 1,
+      args: { xRange: [-6, 6] } },
+  ],
+};
+```
+
+## Props
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `xRange` | `[number, number]` | `[-3, 3]` | The x values shown, as `[min, max]` |
+| `yRange` | `[number, number]` | `[-3, 3]` | The y values shown |
+| `zRange` | `[number, number]` | `[-2, 2]` | The z values shown |
+| `xLength` | `number` | `6` | How long the x axis is drawn, in scene units |
+| `yLength` | `number` | `6` | How long the y axis is drawn, in scene units |
+| `zLength` | `number` | `4` | How long the z axis is drawn, in scene units |
+| `xStep`, `yStep`, `zStep` | `number` | `0` | Tick spacing on each axis; `0` picks a tidy one for the axis's length |
+| `fill` | `Fill` | `'#9ca3af'` | The axis lines, tips and ticks |
+| `thickness` | `number` | `0.02` | The radius of an axis line, in scene units. `0` draws no lines |
+| `tips` | `boolean` | `true` | A cone at the positive end of each axis |
+| `ticks` | `boolean` | `true` | Tick marks |
+| `tickSize` | `number` | `0.16` | The length of a tick mark, in scene units |
+| `gridStroke` | `Stroke` | `[]` | Lines across the plane of the x and y axes, at each of their ticks. Empty draws none; a `weight` is in millimetres of the scene |
+| `labels` | `boolean` | `false` | A number at each tick |
+| `labelSize` | `number` | `0.26` | The height of a label's text, in scene units |
+| `labelColor` | `Color` | `'#9ca3af'` | The numbers' and titles' colour |
+| `fontFamily` | `string` | `''` | The numbers' and titles' font; empty takes the scene's default text style |
+| `xLabel`, `yLabel`, `zLabel` | `string` | `'x'`, `'y'`, `'z'` | A title at the positive end of each axis; `''` leaves it out |
+
+It is a mesh and takes the mesh material props: `material`, `roughness`, `metalness`
+and the rest (see [Materials](/docs/custom-node/graphics-3d/materials)), so axes can
+be brass or glass. It is placed, turned and scaled as any 3D node is, with
+everything in it. The camera, the lights, the ground and the air are the scene's.
+
+## Commands
+
+| Command | Args | Animates |
+|---|---|---|
+| `rangeTo` | `{ xRange?, yRange?, zRange? }` | The window of values shown; everything inside follows |
+| `fillTo`, `materialTo` | `{ fill }`, `{ material }` | What the axes are made of |
+
+```tsx
+{ id: 'zoom', type: 'rangeTo', targetId: 'axes', at: 0, duration: 1,
+  args: { xRange: [0, 3], yRange: [0, 3], zRange: [0, 2] } },
+```
+
+## Notes
+
+- **It goes in a `canvas3d`**, or in a `group3d` there, beside whatever else the
+  scene holds; several graphs can share one. The graph is about 6 units across, so
+  set the scene's `distance` to 14 or more.
+- **A graph made before format 5** was a viewport of its own. Opening one puts it in
+  a `canvas3d` with the same id, so it looks and moves as it did.
+- **A 3D graph is right-handed with z up.** The scene has y up, so graph x, y
+  and z run along the scene's z, x and y: seen head-on, y is to the right and z
+  is up, and a scene's default camera shows x coming toward you.
+- **The axes are a box**, `xLength` by `yLength` by `zLength` scene units,
+  centred in the scene and showing the three ranges. An axis crosses the others
+  at their zero, or at the nearest end of a range without one.
+- **A child's `x`, `y` and `z` are graph units**, whatever the child is, and it
+  keeps its own size and turn. The built-in `moveTo` moves it in graph units,
+  and `rangeTo` carries it.
+- **Only the position is graph units.** A child's own geometry stays in scene
+  units along the scene's axes: a `line3d`'s `points`, a mesh's vertices, a
+  box's size. So a `line3d` at the origin with points `[0,0,0]` to `[1,2,3]`
+  does not reach graph point (1, 2, 3): its second point is 1 scene unit along
+  scene x (graph y), 2 up (graph z) and 3 along scene z (graph x), and it keeps
+  that length when a range changes. To join graph points, use
+  [`vectorArrow3d`](/docs/kits/math/vector-arrow3d) (`tail` and `head` in
+  graph units) or a straight [`curvePlot3d`](/docs/kits/math/curve-plot3d),
+  `(x0 + (x1 - x0)t, y0 + (y1 - y0)t, z0 + (z1 - z0)t)` over `domain: [0, 1]`.
+- Lengths that are not graph values (`thickness`, `tickSize`, `labelSize`) are
+  scene units, so they keep their size when a range changes. Labels are cards
+  that always face the camera.
+- `gridStroke` is the graph's own grid; `gridColor` is the canvas's authoring
+  grid, a different thing.
+- The axes' titles are drawn whether or not `labels` is on. The numbers and
+  titles need a font, as any text does: set `fontFamily` when the scene has no
+  default text style.
+- For colours exactly as written, give it `material: { lighting: { type: 'unlit' } }` and the
+  scene `tone: null`.
+- Manim's `ThreeDAxes`; `move_camera` is `orbitTo` on the scene.
+- What goes inside: [`surfacePlot3d`](/docs/kits/math/surface-plot3d),
+  [`curvePlot3d`](/docs/kits/math/curve-plot3d),
+  [`plotPoint3d`](/docs/kits/math/plot-point3d),
+  [`vectorArrow3d`](/docs/kits/math/vector-arrow3d), or any 3D node. The 2D
+  graph is [`axes2d`](/docs/kits/math/axes2d).

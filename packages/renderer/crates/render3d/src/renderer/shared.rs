@@ -25,6 +25,9 @@ pub struct Shared3D {
     pub(super) some_maps: RefCell<HashMap<u16, wgpu::BindGroupLayout>>,
     pub(super) mip_layout: wgpu::BindGroupLayout,
     pub(super) pipe_layout: wgpu::PipelineLayout,
+    /// The frame's with what rays go through and what they met (`rays.rs`).
+    pub(super) hit_frame_layout: wgpu::BindGroupLayout,
+    pub(super) hit_pipe_layout: wgpu::PipelineLayout,
     pub(super) shadow_pipe_layout: wgpu::PipelineLayout,
     pub(super) mip_pipeline: wgpu::RenderPipeline,
     pub(super) reduce_layout: wgpu::BindGroupLayout,
@@ -37,6 +40,9 @@ pub struct Shared3D {
     /// Trilinear, clamped: the layers' sampler.
     pub(super) mip_sampler: wgpu::Sampler,
     pub(super) sky_sampler: wgpu::Sampler,
+    pub(super) bounced: std::cell::OnceCell<bounced::BouncedPasses>,
+    pub(super) reflected: std::cell::OnceCell<reflected::ReflectedPasses>,
+    pub(super) stood: std::cell::OnceCell<stood::StoodPasses>,
     pub(super) deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) bands: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) bars: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
@@ -51,7 +57,7 @@ pub struct Shared3D {
     pub(super) covers: std::cell::OnceCell<covers::CoverPasses>,
     pub(super) id_modules: Modules,
     pub(super) traced_modules: Modules,
-    pub(super) told_module: std::cell::OnceCell<wgpu::ShaderModule>,
+    pub(super) told_module: std::cell::OnceCell<Arc<Module>>,
     pub(super) white: wgpu::TextureView,
     /// Layers with nothing in them, and a depth nothing is nearer than.
     pub(super) no_layers: wgpu::TextureView,
@@ -73,12 +79,12 @@ pub struct Shared3D {
     pub(super) depth_first: bool,
     /// The largest error in pixels a mesh of many triangles is drawn with, by its clusters; none are where there is none.
     pub cluster_pixels: Option<f32>,
+    /// Not only what came with its clusters, but every mesh large enough: a frame waits until they are made.
+    pub clusters_for_all: bool,
     /// The host makes the clusters, on time of its own.
     pub clusters_by_host: bool,
     /// Those that came with a file, by their mesh's key: taken before any are made here.
     pub kept_clusters: RefCell<HashMap<u64, Rc<KeptClusters>>>,
-    /// A frame hangs on nothing but its time, and waits for what it lacks: an export's.
-    pub exact: std::cell::Cell<bool>,
     pub(super) clusters: std::cell::OnceCell<clusters::Passes>,
     pub(super) stands: [std::cell::OnceCell<crowd::Stands>; 2],
 }
@@ -128,7 +134,7 @@ fn maps_layout(device: &wgpu::Device, slots: u16) -> wgpu::BindGroupLayout {
     let entries: Vec<_> = (0..MAP_SLOTS)
         .filter(|i| slots & 1 << i != 0)
         .flat_map(|i| {
-            // Heights move vertices, or pixels look for them.
+            // Heights move vertices, or pixels look for them, as a hit's do for its vertices.
             let stage = match i {
                 S_HEIGHT if slots & HEIGHTS_BY_PIXELS != 0 => wgpu::ShaderStages::VERTEX_FRAGMENT,
                 S_HEIGHT => wgpu::ShaderStages::VERTEX,
@@ -167,9 +173,7 @@ impl Shared3D {
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: dynamic, min_binding_size: None },
             count: None,
         };
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("r3d-frame"),
-            entries: &[
+        let mut frame_entries = vec![
                 uniform(0, vf, false),
                 texture_entry(1, vf, float, d2),
                 sampler_entry(2, vf, wgpu::SamplerBindingType::Filtering),
@@ -182,8 +186,8 @@ impl Shared3D {
                 sampler_entry(9, vf, wgpu::SamplerBindingType::Filtering),
                 texture_entry(10, fs, float, wgpu::TextureViewDimension::D2Array),
                 sampler_entry(11, fs, wgpu::SamplerBindingType::NonFiltering),
-            ],
-        });
+        ];
+        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-frame"), entries: &frame_entries });
         let words = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
@@ -197,7 +201,7 @@ impl Shared3D {
                 // The frame's material stacks (renderer/stack.rs), the mesh's folds (folds.rs), and what its vertices have of them (renderer/felt.rs).
                 words(1, fs),
                 words(2, fs),
-                words(3, wgpu::ShaderStages::VERTEX),
+                words(3, vf),
             ],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -212,6 +216,13 @@ impl Shared3D {
         let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("r3d"),
             bind_group_layouts: &[Some(&frame_layout), Some(&draw_layout), Some(&maps_layout)],
+            immediate_size: 0,
+        });
+        frame_entries.extend([words(12, fs), words(13, fs)]);
+        let hit_frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-hit-frame"), entries: &frame_entries });
+        let hit_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("r3d-hit"),
+            bind_group_layouts: &[Some(&hit_frame_layout), Some(&draw_layout), Some(&maps_layout)],
             immediate_size: 0,
         });
         let shadow_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -318,9 +329,9 @@ impl Shared3D {
         Shared3D {
             depth_first: !draws_tiles(device),
             cluster_pixels: None,
+            clusters_for_all: false,
             clusters_by_host: cfg!(target_arch = "wasm32"),
             kept_clusters: Default::default(),
-            exact: std::cell::Cell::new(!cfg!(target_arch = "wasm32")),
             clusters: Default::default(),
             stands: Default::default(),
             device: device.clone(),
@@ -334,6 +345,8 @@ impl Shared3D {
             some_maps: Default::default(),
             mip_layout,
             pipe_layout,
+            hit_frame_layout,
+            hit_pipe_layout,
             shadow_pipe_layout,
             mip_pipeline,
             reduce_layout,
@@ -343,6 +356,9 @@ impl Shared3D {
             sampler: linear("r3d-linear", false),
             shadow_sampler,
             mip_sampler: linear("r3d-trilinear", true),
+            bounced: Default::default(),
+            reflected: Default::default(),
+            stood: Default::default(),
             deform: Default::default(),
             bands: Default::default(),
             bars: Default::default(),

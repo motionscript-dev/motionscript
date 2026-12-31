@@ -56,7 +56,8 @@ export function starterDocument(options: { name: string; width: number; height: 
     };
 }
 
-const PROJECT_ENTRY = `// Node types this project's documents may name: every kit, plus any component of your own.
+const PROJECT_ENTRY = `// Node types this project's documents may name: formulas and code, plus any component of your own.
+// A Library kit's parts come from './motionscript', once \`motionscript add\` has written it.
 ${KIT_PACKAGES.map((pkg, i) => `import { NODES as kit${i} } from '${pkg}';`).join('\n')}
 
 export const nodes = [${KIT_PACKAGES.map((_, i) => `...kit${i}`).join(', ')}];

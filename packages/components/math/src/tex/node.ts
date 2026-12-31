@@ -22,10 +22,7 @@ import {
     type Finish as _Finish,
     type FinishResolved as _FinishResolved,
 } from "@motionscript/sdk";
-// From each module, never the `../engine` barrel: it re-exports this file, so a
-// load that enters through the barrel would build this component before the
-// modules it spreads exist.
-import type { PartFill } from "../kit/part-fills";
+import type { PartFill } from "./part-fills";
 import {
     drawFormula, formula, formulaFrame, layoutFormula, lerpMorph, loadFormula, measureFormula, TYPESET, TYPESET_COMMANDS,
     type Morphing,

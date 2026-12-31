@@ -195,3 +195,37 @@ describe('renderVideoFile', () => {
         }
     });
 });
+
+it('reads an item of data again once the app says it was replaced', { timeout: BOOT_TIMEOUT_MS }, async () => {
+    const project = scratchProject('forget');
+    project.writeEntry(BARE_ENTRY);
+    let color = '#ff0000';
+    const engine = new MotionScriptServerEngine({
+        projectRoot: project.dir, cacheDir: project.cacheDir, softwareRender: SOFTWARE,
+        data: { 'test/colors': () => ({ color }) },
+    });
+    const middle = async () => decodePng((await engine.renderImage({
+        document: { kind: 'project', name: 'swatch', fps: 10, viewport: { width: 32, height: 24 }, tracks: [{ id: 't', duration: 1, clip: stillOf('#ffffff', [{ id: 's', type: 'swatch', parentId: null, layerOrder: 1, props: {} }]) }] },
+        scale: 5,
+    })).bytes).pixel(80, 60);
+    try {
+        engine.data.forget('test/colors', 'mine');
+        await engine.registerNode(`
+            import { component2d, Data, Graphics2D } from "@motionscript/sdk";
+            const Colors = Data.collection({ key: "test/colors", url: "https://example.com/{id}.json" });
+            export default component2d({
+                key: "swatch",
+                data: { mine: Colors.item("mine") },
+                render: (ctx) => ctx.draw(new Graphics2D().ellipse({ width: 20, height: 20 }).fill(ctx.data.mine.color)),
+            });
+        `);
+        expect(await middle()).toEqual([255, 0, 0, 255]);
+        color = '#0000ff';
+        expect(await middle()).toEqual([255, 0, 0, 255]);
+        engine.data.forget('test/colors', 'mine');
+        expect(await middle()).toEqual([0, 0, 255, 255]);
+    } finally {
+        await engine.close();
+        project.remove();
+    }
+});

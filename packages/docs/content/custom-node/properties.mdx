@@ -271,12 +271,12 @@ See [Commands](./commands#what-goes-where) for when to reach for one.
 
 ## Inherited entries
 
-A node can hand its subtree a value, and an entry below can take it when the author left it unset. `provide` returns the values, each under a context; an entry's `inherit` reads them:
+A node can hand its subtree a value, and an entry below can take it when the author left it unset. `provide` returns the values, each under a context; an entry's `inherit` reads them. A context is its name, so every copy of the code that makes it means the same one:
 
 ```ts
 import { component2d, createContext, provides, Types, type Color } from '@motionscript/sdk/v1';
 
-const Accent = createContext<Color>('#6990DD', 'accent');
+const Accent = createContext<Color>('#6990DD', 'palette/accent');
 
 export const Palette = component2d({
   key: 'palette',

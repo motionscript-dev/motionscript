@@ -87,5 +87,5 @@ export default {
 - `orbitSpeed` turns the camera with the clock, so it keeps turning for the node's whole span with no command. `orbitTo` still works on top of it.
 - A mask, a boolean or a nested [Camera](/docs/components/basic/camera) composites its children itself, so their subtrees are flat planes in the space.
 - The 2D [Camera](/docs/components/basic/camera) pans, zooms and rolls a flat world inside a clipped card. An OrbitCamera draws no card of its own: it turns its children in depth where they stand.
-- It holds flat layers (text, shapes, images) placed in depth. For real geometry, lights and materials, use `Canvas3D`; for 3D math, [Axes3D](/docs/components/math/axes3d).
+- It holds flat layers (text, shapes, images) placed in depth. For real geometry, lights and materials, use `Canvas3D`; for 3D math, [Axes3D](/docs/kits/math/axes3d).
 - Manim moves its 3D camera with `move_camera` and `begin_ambient_camera_rotation`; here those are `orbitTo` and `orbitSpeed`.

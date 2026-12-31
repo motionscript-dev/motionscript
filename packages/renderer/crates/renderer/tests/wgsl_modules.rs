@@ -61,9 +61,9 @@ fn is_mesh_part(path: &Path) -> bool {
     path.parent().is_some_and(|d| d.ends_with("shaders/mesh"))
 }
 
-/// Only valid joined (`hooks::FELT_WGSL`, `CLUSTERS_WGSL`, `stands`).
+/// Only valid joined (`hooks::FELT_WGSL`, `CLUSTERS_WGSL`, `stands`; `mesh/trace.wgsl`, which render3d's own tests join).
 fn is_joined(path: &Path) -> bool {
-    ["felt", "cut", "clusters", "stands"].iter().any(|n| path.ends_with(format!("shaders/{n}.wgsl")))
+    ["felt", "cut", "clusters", "stands", "bounced", "reflected", "bent", "stood"].iter().any(|n| path.ends_with(format!("shaders/{n}.wgsl")))
 }
 
 #[test]

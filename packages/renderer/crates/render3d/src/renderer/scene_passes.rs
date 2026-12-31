@@ -25,12 +25,12 @@ pub(super) struct Frame<'a> {
 pub(super) struct How {
     pub(super) into: Into,
     /// Seen in a mirror, where triangles wind the other way.
-    flip: bool,
+    pub(super) flip: bool,
 }
 
 impl Frame<'_> {
     /// The pipeline `it` is drawn with; `reflections`: it mirrors some of the scene there.
-    fn key(&self, it: &Item, how: How, reflections: bool) -> PipeKey {
+    pub(super) fn key(&self, it: &Item, how: How, reflections: bool) -> PipeKey {
         let key = PipeKey {
             into: how.into,
             cw: it.pipe.cw != how.flip,
@@ -45,6 +45,11 @@ impl Frame<'_> {
             Into::Prepass => key.prepass(),
             Into::Through => key.through(),
             Into::FarSides => key.far_sides(),
+            Into::Facing | Into::Hides => key.facing(how.into == Into::Hides),
+            Into::FacingGlass | Into::HidesGlass => key.facing_glass(how.into == Into::HidesGlass),
+            // What is in a mirror sends no rays.
+            Into::Scene | Into::Marked if it.bent && !how.flip => key.laid_over(),
+            Into::Stand => key.stand(),
             Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
             _ => key,
         }
@@ -63,6 +68,15 @@ struct Begin<'a> {
     /// What later passes read.
     store: wgpu::StoreOp,
     store_depth: wgpu::StoreOp,
+}
+
+impl Begin<'_> {
+    /// Tile `k` of `count`: what the first finds and what the last leaves is the whole pass's.
+    fn of(&self, k: usize, count: usize) -> Begin<'_> {
+        let last = k + 1 == count;
+        let kept = |store| if last { store } else { wgpu::StoreOp::Store };
+        Begin { onto: self.onto || k > 0, resolve: self.resolve.filter(|_| last), store: kept(self.store), store_depth: kept(self.store_depth), ..*self }
+    }
 }
 
 /// `r3d-wide`'s distance where there is nothing (`WIDE_FAR` in mesh/indirect.wgsl).
@@ -204,9 +218,10 @@ impl Renderer3D {
     }
 
     /// The wide view: what is there, and for indirect light how far back it goes, and with a bounce (`indirect`) the light it sends.
-    pub(super) fn draw_wide(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, indirect: Option<bool>) {
+    /// For rays (`traced`) no more than the first.
+    pub(super) fn draw_wide(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, indirect: Option<bool>, traced: bool) {
         self.cut_view(encoder, f, View::Wide);
-        let lit = indirect == Some(true);
+        let lit = indirect == Some(true) && !traced;
         let t = self.wide.as_ref().unwrap();
         let far = wgpu::Color { r: 0.0, g: 0.0, b: WIDE_FAR, a: 0.0 };
         let depth = wgpu::RenderPassDepthStencilAttachment {
@@ -222,6 +237,9 @@ impl Renderer3D {
             self.draw_item(&mut pass, f, it, how, false);
         }
         drop(pass);
+        if traced {
+            return;
+        }
         if indirect.is_none() {
             // Nothing hides anything from its surroundings.
             encoder.render("r3d-open", &[cleared(&t.layers[2], wgpu::Color::BLACK)], None);
@@ -260,23 +278,24 @@ impl Renderer3D {
         self.cut_view(encoder, f, View::Picture);
         let how = How { into: if plan.marks { Into::Marked } else { Into::Scene }, flip: false };
         let mirrors = |it: &Item| plan.mirror.is_some_and(|m| m.shows_in(it));
+        let shows = |it: &Item| mirrors(it) || plan.told_by_rays(it);
         let store_depth = if plan.late_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         let Some(layer) = plan.capture else {
-            let deep = self.draw_first(encoder, f, &groups.all, how, mirrors);
+            let deep = self.draw_first(encoder, f, &groups.all, how, shows);
             let begin = Begin { label: "r3d-scene", onto: false, deep, resolve: None, store: wgpu::StoreOp::Store, store_depth };
-            return self.scene_pass(encoder, f, begin, &groups.all, &f.draws.items().collect::<Vec<_>>(), how, mirrors);
+            return self.scene_pass(encoder, f, begin, &groups.all, &f.draws.items().collect::<Vec<_>>(), how, shows);
         };
         let resolve = Some(&self.layers.as_ref().unwrap().levels[layer as usize][0]);
-        let deep = self.draw_first(encoder, f, &groups.before_capture, how, mirrors);
+        let deep = self.draw_first(encoder, f, &groups.before_capture, how, shows);
         let begin = Begin { label: "r3d-scene", onto: false, deep, resolve, store: wgpu::StoreOp::Store, store_depth: wgpu::StoreOp::Store };
-        self.scene_pass(encoder, f, begin, &groups.before_capture, &f.draws.opaque.iter().collect::<Vec<_>>(), how, mirrors);
+        self.scene_pass(encoder, f, begin, &groups.before_capture, &f.draws.opaque.iter().collect::<Vec<_>>(), how, shows);
         self.draw_mips(encoder, layer);
         // A reflector is in the picture it reads, so it is drawn again over itself.
-        let traces = |it: &Item| plan.ssr.is_some() && it.glossy && !mirrors(it);
+        let traces = |it: &Item| plan.ssr.is_some() && it.glossy && !shows(it);
         let Redrawn { mut items, afresh } = f.draws.redrawn(traces);
         items.extend(f.draws.readers.iter().chain(&f.draws.transparent));
         let begin = Begin { label: "r3d-readers", onto: !afresh, deep: false, resolve: None, store: wgpu::StoreOp::Store, store_depth };
-        self.scene_pass(encoder, f, begin, &groups.all, &items, how, |it| mirrors(it) || traces(it));
+        self.scene_pass(encoder, f, begin, &groups.all, &items, how, |it| shows(it) || traces(it));
     }
 
     /// The passes of a view that draw `it`, and whether it mirrors some of the scene in each.
@@ -287,11 +306,20 @@ impl Renderer3D {
                 let mirrored = plan.mirror.is_some_and(|m| m.shows_in(it));
                 let into = if plan.marks { Into::Marked } else { Into::Scene };
                 let again = plan.capture.is_some() && plan.ssr.is_some() && it.glossy;
-                vec![(into, mirrored, true), (into, true, again), (Into::Prepass, false, plan.prepass && it.prepass), (Into::Through, false, it.through)]
+                let [off, behind] = plan.reflected.map_or([false; 2], |told| told.faces()).map(|on| on && it.prepass);
+                let facing = if it.glossy && !mirrored { Into::Facing } else { Into::Hides };
+                vec![
+                    (into, mirrored || plan.told_by_rays(it), true),
+                    (into, true, again),
+                    (Into::Prepass, false, plan.prepass && it.prepass),
+                    (Into::Through, false, it.through),
+                    (facing, false, off),
+                    (Into::HidesGlass, false, behind),
+                ]
             }
             View::Wide => {
-                let lit = plan.indirect.as_ref().is_some_and(|i| i.bounce > 0.0);
-                vec![(if lit { Into::WideLit } else { Into::Wide }, false, it.wide), (Into::FarSides, false, plan.indirect.is_some() && it.closed)]
+                let lit = !plan.traced && plan.indirect.as_ref().is_some_and(|i| i.bounce > 0.0);
+                vec![(if lit { Into::WideLit } else { Into::Wide }, false, it.wide), (Into::FarSides, false, !plan.traced && plan.indirect.is_some() && it.closed)]
             }
             View::Mirror => vec![(Into::Scene, plan.mirror.is_some_and(|m| m.fade > 0.0), plan.mirror.is_some_and(|m| m.sees(it)))],
             View::Shadow(_) => Vec::new(),
@@ -299,14 +327,13 @@ impl Renderer3D {
         passes.into_iter().filter(|p| p.2).map(|(into, reflections, _)| (how(into), reflections)).collect()
     }
 
-    /// Whether all that draws `it` by clusters in `passes`, and for what is `told` of it, is compiled, which the host is asked for
-    /// where it isn't.
-    pub(super) fn clustered_ready(&self, f: &Frame, it: &Item, passes: &[(How, bool)], told: impl Iterator<Item = Told>) -> bool {
+    /// Asks the host for all that draws `it` by clusters in `passes`, and for what is `told` of it, where it isn't compiled.
+    pub(super) fn want_clustered(&self, f: &Frame, it: &Item, passes: &[(How, bool)], told: impl Iterator<Item = Told>) {
         let told = told.map(|asked| match it.user.filter(|_| it.own).and_then(|u| f.users[u].as_ref()) {
             Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Told(asked, asked.key(it.pipe.clustered(true), false))),
             None => compiled::Program::Told(asked, asked.key(it.pipe.clustered(true), true)),
         });
-        self.made_or_wanted(told.chain(passes.iter().map(|(how, reflections)| {
+        self.want_all(told.chain(passes.iter().map(|(how, reflections)| {
             let key = f.key(it, *how, *reflections).clustered(true);
             match it.shader(how.into).and_then(|u| f.users[u].as_ref()) {
                 Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Draw(key)),
@@ -316,28 +343,19 @@ impl Renderer3D {
     }
 
     /// The same of its shadow.
-    pub(super) fn clustered_shadow_ready(&self, f: &Frame, c: &draws::ShadowCaster) -> bool {
+    pub(super) fn want_clustered_shadow(&self, f: &Frame, c: &draws::ShadowCaster) {
         let shape = c.shape.by_clusters(true);
-        self.made_or_wanted(std::iter::once(match (c.user.and_then(|u| f.users[u.0].as_ref()), c.dressed) {
+        self.want_all(std::iter::once(match (c.user.and_then(|u| f.users[u.0].as_ref()), c.dressed) {
             (Some(d), _) => compiled::Program::User(Of(d.program.clone()), Stage::Shadow(shape)),
             (None, Some((_, _, holes))) => compiled::Program::DressedShadow(holes, shape),
             (None, None) => compiled::Program::Shadow(shape),
         }))
     }
 
-    fn made_or_wanted(&self, programs: impl Iterator<Item = compiled::Program>) -> bool {
-        let mut ready = true;
-        for program in programs {
-            match self.shared.known(&program) {
-                Some(made) => ready &= made.is_ok(),
-                None if !self.shared.hosted() => {}
-                None => {
-                    self.shared.want(program);
-                    ready = false;
-                }
-            }
+    fn want_all(&self, programs: impl Iterator<Item = compiled::Program>) {
+        for program in programs.filter(|p| self.shared.hosted() && self.shared.known(p).is_none()) {
+            self.shared.want(program);
         }
-        ready
     }
 
     /// The depth of what the scene's first pass covers without holes, so that pass shades only what is in front. Says whether it did.
@@ -379,7 +397,7 @@ impl Renderer3D {
     }
 
     /// Binds what `it` is made of, for the pipeline of `key` with an author's shader (`user`) or without.
-    fn bind_look(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, user: Option<usize>, key: PipeKey) {
+    pub(super) fn bind_look(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, user: Option<usize>, key: PipeKey) {
         match user.and_then(|u| f.users[u].as_ref()) {
             Some(d) => {
                 pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
@@ -390,6 +408,15 @@ impl Renderer3D {
     }
 
     fn scene_pass(&self, encoder: &mut Recorder, f: &Frame, begin: Begin, group: &wgpu::BindGroup, items: &[&Item], how: How, reflects: impl Fn(&Item) -> bool) {
+        let tiles = encoder.tiles();
+        for (k, tile) in tiles.iter().enumerate() {
+            encoder.next();
+            self.scene_tile(encoder, f, begin.of(k, tiles.len()), *tile, group, items, how, &reflects);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn scene_tile(&self, encoder: &mut Recorder, f: &Frame, begin: Begin, tile: Option<Tile>, group: &wgpu::BindGroup, items: &[&Item], how: How, reflects: impl Fn(&Item) -> bool) {
         let t = self.target.as_ref().unwrap();
         let load = if begin.onto { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) };
         let into = |view, resolve_target| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target, ops: wgpu::Operations { load, store: begin.store } });
@@ -403,13 +430,23 @@ impl Renderer3D {
             stencil_ops: None,
         };
         let mut pass = encoder.render(begin.label, &color, Some(depth));
+        if let Some([x, y, w, h]) = tile {
+            pass.set_scissor_rect(x, y, w, h);
+        }
         pass.set_bind_group(0, group, &[]);
         for it in items {
+            if it.bent {
+                // Only the nearest of it, over nothing of what lies straight behind.
+                for lays in [true, false] {
+                    let key = f.key(it, how, false).clears(how.into == Into::Marked, lays);
+                    self.draw_with(&mut pass, f, it, key, View::Picture);
+                }
+            }
             self.draw_item(&mut pass, f, it, how, reflects(it));
         }
     }
 
-    fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
+    pub(super) fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
         let view = match how.into {
             Into::Wide | Into::WideLit | Into::FarSides => View::Wide,
             _ if how.flip => View::Mirror,
@@ -418,8 +455,12 @@ impl Renderer3D {
         if f.draws.seen(it.field, it.placed, view).is_some_and(<[Run]>::is_empty) {
             return;
         }
-        let key = f.key(it, how, reflections).clustered(f.cuts.of(it.uniform, view).is_some());
-        let user = it.shader(how.into);
+        self.draw_with(pass, f, it, f.key(it, how, reflections), view);
+    }
+
+    fn draw_with(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, key: PipeKey, view: View) {
+        let key = key.clustered(f.cuts.of(it.uniform, view).is_some());
+        let user = it.shader(key.into);
         let pipeline = match user {
             Some(u) => f.users[u].as_ref().and_then(|d| self.user_pipe(&d.program, Stage::Draw(key))),
             None => self.pipe(Program::Draw(key)),
@@ -445,12 +486,28 @@ impl Renderer3D {
 
     /// The same, with other uniforms than its own.
     pub(super) fn draw_mesh_by(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View, uniform: u32) {
-        let folds = it.folds.and_then(|k| self.felt[&k].group.as_ref());
-        pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(uniform as u64 * DRAW_STRIDE) as u32]);
+        self.bind_draw(pass, it, uniform);
         if it.pipe.background {
             pass.draw(0..3, 0..1);
             return;
         }
+        self.bind_vertices(pass, f, it);
+        let g = &self.geoms[&it.geom];
+        let mesh = it.mesh.map(|m| &f.draws.meshes[m]);
+        let first = if it.pipe.shape.shared_instance || it.field.is_some() { 0 } else { it.first_instance };
+        let all = [Run { first: 0, count: it.instances }];
+        let seen = f.draws.seen(it.field, it.placed, view).unwrap_or(&all);
+        draw_geometry(pass, g, mesh, it.range, seen.iter().map(|r| Run { first: first + r.first, ..*r }), it.indirect.as_ref());
+    }
+
+    /// Binds its uniforms, and what is known of its folds.
+    pub(super) fn bind_draw(&self, pass: &mut wgpu::RenderPass, it: &Item, uniform: u32) {
+        let folds = it.folds.and_then(|k| self.felt[&k].group.as_ref());
+        pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(uniform as u64 * DRAW_STRIDE) as u32]);
+    }
+
+    /// Binds its vertices and copies.
+    pub(super) fn bind_vertices(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item) {
         let g = &self.geoms[&it.geom];
         let mesh = it.mesh.map(|m| &f.draws.meshes[m]);
         pass.set_vertex_buffer(0, mesh.map_or(&g.vbuf, |m| &m.vertices).slice(..));
@@ -460,9 +517,5 @@ impl Renderer3D {
         pass.set_vertex_buffer(2, copies.unwrap_or_else(|| self.copies_buf(it.list)).slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
         pass.set_vertex_buffer(3, it.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
         pass.set_vertex_buffer(4, it.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
-        let first = if shared || it.field.is_some() { 0 } else { it.first_instance };
-        let all = [Run { first: 0, count: it.instances }];
-        let seen = f.draws.seen(it.field, it.placed, view).unwrap_or(&all);
-        draw_geometry(pass, g, mesh, it.range, seen.iter().map(|r| Run { first: first + r.first, ..*r }), it.indirect.as_ref());
     }
 }

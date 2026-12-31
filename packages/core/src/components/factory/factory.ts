@@ -1,3 +1,5 @@
+import type { Columns } from "@/data/columns";
+import { declareData, declareNeeds, needsNow, type DataNeeds } from "@/data/component";
 import { withVariant } from "@/components/factory/variant";
 import type { Disposer, LoaderFn } from "@/assets/record";
 import type { AssetScope } from "@/assets/scope";
@@ -36,6 +38,7 @@ export interface CoreSpec {
     readonly commands?: Record<string, unknown>;
     readonly children?: (state: never) => unknown;
     readonly provide?: (state: never, inherited: <T>(context: { readonly id: symbol; readonly defaultValue: T }) => T) => readonly Provided[];
+    readonly data?: DataNeeds | ((state: never) => DataNeeds);
     readonly load?: (loader: Loader, state: never) => void;
     /** `[]` takes none; `null` (the default) anything of its tree; components, or `"2d"`/`"3d"`/`"audio"`, only those. */
     readonly allowedChildren?: readonly unknown[] | null;
@@ -70,7 +73,9 @@ export function lowering(spec: CoreSpec, Base: NodeBase, ownsDefault: ReadonlySe
     checkEvolution(spec, (key) => entries.has(key) || builtIn.has(key));
     // A reference entry holds an id; its fields read a view of the node it names.
     const references = new Set([...entries].filter(([, def]) => def.editor.kind === "nodeRef").map(([key]) => key));
-    return { spec, entries, defaults, builtIn, view: stateViewPrototype([...builtIn.keys(), ...entries.keys()], references), ownsDefault };
+    // A data entry holds where its data is; its fields read the rows.
+    const tables = new Map([...entries].filter(([, def]) => def.editor.kind === "data").map(([key, def]) => [key, def.editor.columns as Columns | undefined]));
+    return { spec, entries, defaults, builtIn, view: stateViewPrototype([...builtIn.keys(), ...entries.keys()], references, tables), ownsDefault };
 }
 
 export function factoryDefault(def: TypeDef): unknown {
@@ -83,6 +88,8 @@ export interface ComponentNode extends Node {
     /** How many nodes the `children` builder made. */
     _built: number;
     _commandChildren(): readonly ChildView[];
+    /** What `data` names, `null` while some of it is not there. */
+    _dataNow(): Record<string, unknown> | null;
     _animate(frame: (t: number) => Record<string, unknown>, duration: number, easing: unknown): unknown;
 }
 
@@ -94,6 +101,7 @@ export function componentBase<T extends NodeBase>(Base: T, l: Lowering): T & (ab
         declare _view: object;
         declare _built: number;
         declare _assembling: boolean;
+        declare _data: Record<string, unknown> | null | undefined;
         declare _provided: { parent: ContextMap; values: readonly Provided[]; map: ContextMap } | undefined;
 
         constructor(...args: any[]) {
@@ -160,8 +168,20 @@ export function componentBase<T extends NodeBase>(Base: T, l: Lowering): T & (ab
         override declareAssets(assets: AssetScope): void {
             super.declareAssets(assets);
             const self = this as unknown as Record<string, unknown>;
-            for (const [key, def] of entries) declareEntry(assets, def.editor.kind ?? "", self[key]);
+            for (const [key, def] of entries) {
+                if (def.editor.kind === "data") declareData(self[key] as never, assets, def.editor.columns as Columns | undefined);
+                else declareEntry(assets, def.editor.kind ?? "", self[key]);
+            }
+            if (s.data) declareNeeds(s.data, this._view, assets);
             if (s.load) s.load(loaderOf(assets), this._view as never);
+        }
+
+        _dataNow(): Record<string, unknown> | null {
+            if (!s.data) return NO_NEEDS;
+            const catalog = this._catalog;
+            const data = catalog && needsNow(s.data, this._view, catalog, this._data ?? null);
+            if (data) this._data = data;
+            return data;
         }
 
         protected override acceptsChild(child: Node): boolean {
@@ -193,6 +213,8 @@ export function componentBase<T extends NodeBase>(Base: T, l: Lowering): T & (ab
     }
     return Componentized as unknown as T & (abstract new (...args: any[]) => ComponentNode);
 }
+
+const NO_NEEDS: Record<string, unknown> = Object.freeze({});
 
 type CommandFn = (timeline: unknown, state: unknown, children: unknown) => never;
 

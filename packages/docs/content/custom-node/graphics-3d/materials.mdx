@@ -176,7 +176,7 @@ With `by: 'pixels'` the mesh stays as it is, and each pixel finds where its line
 Plane3D({ width: 4, height: 3, maps: { color, normal, height, size: 1.2 }, relief: { height: 0.02, by: 'pixels' } })
 ```
 
-The outline of the mesh stays straight, and so does its shadow on other things. Use `'pixels'` for what is shallow and seen from in front: walls, floors, bark. Use `'vertices'` where the relief shows against the background, or is deep.
+The outline of the mesh stays straight, and so does its shadow on other things. A reflection found by `rays` shows the wall in its colours, but flat. Use `'pixels'` for what is shallow and seen from in front: walls, floors, bark. Use `'vertices'` where the relief shows against the background, or is deep.
 
 ## Coat
 
@@ -433,7 +433,7 @@ A layer takes `fill`, `roughness`, `metalness`, `ior`, `emission`, `coat`, `shee
 - **See-through at the bottom.** `strength` beside `layers` says how solid the mesh's own material is where nothing lies on it: at `0` only the layers are there, as frost on nothing. `opacity` fades all of it together.
 - **Glass under something solid.** Give the mesh's material `glass` and a layer a `fill`: a label on a bottle. The other way around, a layer of `glass` is a window in the wall.
 - **One reach for light inside.** A mesh has one `subsurface.radius`, the largest of its materials'. Each still has its own `amount` and `color`.
-- **Pictures are read at 2048 pixels** at most, and at 1024 in a stack with more than two scanned materials over the mesh's own.
+- **Pictures are drawn as finely as they are**, while a stack's colours take up to 512 MB on the graphics card and its other pictures as much again. That is five of 4096 pixels a side, or 22 of 2048; with more, all of them are halved.
 
 ### Worn edges and dirt
 

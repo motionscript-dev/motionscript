@@ -178,6 +178,11 @@ export abstract class Node<P extends NodeProps = NodeProps> implements PropHost 
         return this._parent;
     }
 
+    /** @internal The catalog, `null` before the node is attached. */
+    get _catalog(): AssetCatalog | null {
+        return this._assets;
+    }
+
     get assets(): AssetCatalog {
         if (!this._assets) throw new Error("Assets not bound — this node is not attached to a scene. See Node.attach().");
         return this._assets;

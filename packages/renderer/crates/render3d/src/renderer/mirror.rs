@@ -118,6 +118,7 @@ impl Mirror {
             places: [-1.0; 4],
             wide: [-1.0, 0.0, 1.0, 1.0],
             reflections: [0.0, 0.0, 0.0, self.fade],
+            glass: [0.0; 4],
             ..*frame
         }
     }

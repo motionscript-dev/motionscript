@@ -10,8 +10,19 @@ The `Latex` node renders mathematical equations using MathJax.
 
 <LatexCanvas />
 
-It ships in `@motionscript/math`; register the package's `NODES`
-([overview](/docs/components/math/overview)) so documents can name it as `latex`.
+It is in the `@motionscript/math` package. The `motionscript` command has it built
+in; in a code project, install the package and hand its `NODES` to the engine, so
+documents can name it as `latex`:
+
+```bash
+npm install @motionscript/math @motionscript/sdk
+```
+
+```ts title="src/project.ts"
+import { NODES } from '@motionscript/math/v1';
+
+export const nodes = NODES;
+```
 
 ## Basic equation
 
@@ -154,7 +165,7 @@ double bars, `Bmatrix` curly ones and `matrix` none. Each entry is a part, so
 
 ## Marks on a formula
 
-Two nodes annotate. `curlyBrace` and `emphasisMark` are drawn on another node
+Two nodes of the [math kit](/docs/kits/math/overview) annotate. `curlyBrace` and `emphasisMark` are drawn on another node
 named in `on`, or on one `part` of a formula, wherever they are in the tree:
 
 ```tsx
@@ -173,6 +184,22 @@ named in `on`, or on one `part` of a formula, wherever they are in the tree:
 another node or part, and `flash` sends a stretch of an outline round it. A
 label written between dollar signs is typeset, here and on a plot point or an
 axis.
+
+## Formulas in a component of your own
+
+`Formulas` typesets inside a component you write: a graph whose labels are
+formulas, or a mark that points at a term.
+
+```ts
+import { Formulas } from '@motionscript/math/v1';
+```
+
+| | |
+|---|---|
+| `Formulas.load(loader, formulas)` | For the component's `load`: brings the typesetter and the fonts each formula needs |
+| `Formulas.typeset(latex, fontSize)` | The formula as outlines. `null` when it cannot be typeset, `undefined` while its fonts are on their way |
+| `Formulas.is(node)` | Whether a node draws a formula |
+| `Formulas.partBounds(node, part, occurrence?)` | The box of a term in a formula node, y-up from its centre; `null` when it has no such term |
 
 ## Combining with other nodes
 

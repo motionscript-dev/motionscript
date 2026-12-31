@@ -1,0 +1,112 @@
+---
+sidebar_position: 61
+---
+
+# Surface
+
+A surface in a 3D graph: a height over x and y, or a parametric surface in u and
+v. Reach for it to show a function of two variables, colour it by height, or
+bend one surface into another.
+
+<ComponentClip file="surface" />
+
+## Add it
+
+<AddIt part="math/surfacePlot3d" />
+
+## Use it
+
+```tsx
+export default {
+  kind: 'composition',
+  nodes: [
+    { id: 'scene', type: 'canvas3d', parentId: null, layerOrder: 0,
+      props: { width: 960, height: 540, distance: 20 } },
+    { id: 'axes', type: 'axes3d', parentId: 'scene', layerOrder: 0,
+      props: { xRange: [-3, 3], yRange: [-3, 3], zRange: [-2, 2],
+        labels: true, fontFamily: 'Inter' } },
+    { id: 'bump', type: 'surfacePlot3d', parentId: 'axes', layerOrder: 0,
+      props: { expression: '1.8 exp(-(x^2 + y^2) / 2)',
+        fill: [{ type: 'linear-gradient', colors: ['#1d4ed8', '#22c55e', '#facc15', '#ef4444'],
+          start: { x: 0, y: -1 }, end: { x: 0, y: 1 } }] } },
+    // A point inside the surface rides it: its height is the surface's.
+    { id: 'dot', type: 'plotPoint3d', parentId: 'bump', layerOrder: 0,
+      props: { x: 0.8, y: -0.6, label: 'P', fontFamily: 'Inter', fill: '#facc15' } },
+  ],
+  commands: [
+    { id: 'saddle', type: 'morphTo', targetId: 'bump', at: 0.5, duration: 1.5,
+      args: { expression: '(x^2 - y^2) / 5' } },
+    { id: 'swing', type: 'orbitTo', targetId: 'scene', at: 0, duration: 3,
+      args: { orbit: 80, elevation: 32 } },
+  ],
+};
+```
+
+How the equation is written says what kind of surface it is:
+
+```tsx
+{ expression: 'sin(x) * cos(y)' }          // a height over x and y
+{ expression: 'z = x^2 - y^2' }            // the same, stated
+{ expression: '(cos(u) sin(v), sin(u) sin(v), cos(v))',
+  uDomain: [0, 6.2832], vDomain: [0, 3.1416] }   // parametric, in u and v
+```
+
+## Props
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `expression` | `string` | `''` | The surface's equation: a height in `x` and `y`, or three parts in `u` and `v` |
+| `uDomain` | `[number, number] \| null` | `null` | The span of `x` (a height) or `u` (parametric) that is drawn. Left out: the axes' x range, or 0 to 1 |
+| `vDomain` | `[number, number] \| null` | `null` | The span of `y` or `v`. Left out: the axes' y range, or 0 to 1 |
+| `params` | `Record<string, number>` | `{}` | The equation's named values: any name in it that is not a variable, a function or a constant |
+| `fill` | `Fill` | `'#58a6ff'` | What the surface is painted with. A gradient runs over the axes, bottom to top of the z range |
+| `stroke` | `Stroke3D` | `{ fill: '#0b1220', weight: 12 }` | The lines across the surface, their `weight` in millimetres of the scene. Empty draws none |
+| `meshLines` | `number` | `12` | How many lines cross the surface each way (0 to 64). Not animatable |
+
+It is a mesh, so it takes `opacity` and a `material` like any other: metal, glass,
+a clear coat, layers and the rest (see
+[Materials](/docs/custom-node/graphics-3d/materials)).
+
+## Commands
+
+| Command | Args | Animates |
+|---|---|---|
+| `morphTo` | `{ expression }` | One surface bending into another, of any kind |
+| `paramsTo` | `{ params }` | The named values |
+| `domainTo` | `{ uDomain?, vDomain? }` | The spans that are drawn |
+| `strokeTo` | `{ stroke }` | The lines across it |
+| `materialTo` | a material's own fields | What it is made of |
+
+```tsx
+// On a surface whose expression is 'sin(k * x) * cos(y) / 2'
+{ id: 'ripple', type: 'paramsTo', targetId: 'wave', at: 0, duration: 2, args: { params: { k: 3 } } },
+```
+
+Like any 3D node it also has `moveTo`, `rotateTo` and `scaleTo`, and `to` animates `fill` and
+`opacity`.
+
+## Notes
+
+- It goes inside an [`axes3d`](/docs/kits/math/axes3d) and draws nothing
+  anywhere else. It holds only a [`plotPoint3d`](/docs/kits/math/plot-point3d),
+  which rides it: the point's `x` and `y` say where, and its height is the
+  surface's.
+- **It is held inside the axes.** A height that leaves the z range is drawn at
+  its edge, and one with no value is drawn flat, so a pole does not tear the mesh.
+- Trig is in radians. A height is written bare or as `z = ...`, and no other
+  equals sign is read; a parametric surface is three parts in brackets. An
+  equation that will not parse draws nothing.
+- A morph blends the two surfaces point by point over the same grid, so a height
+  can bend into a parametric surface and back.
+- **A gradient colours it by height.** It is laid over the axes and not over the
+  surface, bottom to top of the z range, so one colour is one height on every
+  surface in a graph and stays put through a morph. `fillSpan` in `material`
+  lays it over the mesh instead.
+- For a shadow on the floor, give the axes a `ground`.
+- It is drawn from both sides and lit by the axes' lights. Below `opacity` 1 it
+  stops writing depth, so it blends rather than leaves a hole.
+- Manim's `Surface` and `axes.plot_surface`; Manim's `Transform` of a surface is
+  `morphTo`.
+- Related: [`curvePlot3d`](/docs/kits/math/curve-plot3d) for a curve
+  through space, [`functionPlot`](/docs/kits/math/function-plot) for a 2D
+  plot.

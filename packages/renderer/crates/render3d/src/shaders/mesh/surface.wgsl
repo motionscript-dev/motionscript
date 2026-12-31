@@ -11,6 +11,9 @@ fn own_spot(in: VsOut) -> Spot {
         faces = select(in.local_normal, in.world_normal, world);
     }
     let at = spot_at(in.place.xy, p, faces);
+    if (SECOND) {
+        second = in.depth_and_off.zw;
+    }
     // A shadow's cutout has every switch on, so the material says too.
     if (BROKEN && draw.flags.w != 0u) {
         return broken_up(at);

@@ -5,8 +5,6 @@
 "@motionscript/renderer-native": minor
 "@motionscript/cli": minor
 "@motionscript/math": minor
-"@motionscript/geography": minor
-"@motionscript/biology": minor
 ---
 
 **Breaking:** a new 3D stage looks lit and grounded with nothing set. Its `environment` is the product studio, `canvas3d.shadows` is `'medium'`, `tone` is `'neutral'`, which keeps colours as they are written, and `ground` is an unseen floor that shows only the shadows on it, at 0 or under what reaches lower before anything has moved. `canvas3d.lights` is empty: the old rig of three lights is gone. Lights of your own dim the studio by as much as they bring, down to a fill that casts no shadow, unless its `intensity` is stated, and `environment: { type: 'none' }` turns it off.

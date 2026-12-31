@@ -18,4 +18,6 @@ nothing is to change: they know more (a soft box's shape, brushed metal, films, 
 - `respond` is asked once a light and added up; `lighting` once for all of it, and walks the lights with `light_count()` and `light_here(i)`.
 - Answers are linear light, `1` the white of the page. A colour in `Params` comes as it was written: `to_linear` it.
 - For the colours of a print or a drawing as they were written, give the stage `tone: null`.
+- `in.pixel` counts the picture's pixels, `fwidth` those it is drawn with, of which an export has more: `fwidth(in.pixel.x)` is how wide one of
+  them is. Measure a pattern in the first, soften its edges by the second (`hatching.wgsl`).
 - What a script can call and every hook there is: the docs' [Looks](https://motionscript.dev/docs/custom-node/graphics-3d/looks) page.

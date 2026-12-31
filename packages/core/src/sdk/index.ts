@@ -130,6 +130,10 @@ export { componentAudio } from '../components/factory/component-audio';
 export { component3d } from '../components/factory/component3d';
 export { commandsFor } from '../components/factory/commands-for';
 export { Types } from '../components/factory/types';
+// A component names its data and never fetches; the engine has it there before the frame is drawn.
+export { Data } from '../data';
+export type { CollectionSpec, Columns, ColumnNames, ColumnType, DataAnswer, DataAnswers, DataCollection, DataItem, DataNeeds, DataSource, DataValues, RowOf } from '../data';
+export type { DataInput } from '../components/factory/types';
 export { provides } from '../components/factory/api';
 export * as Paint from '../components/modules/paint';
 export * as Flow from '../components/modules/flow';

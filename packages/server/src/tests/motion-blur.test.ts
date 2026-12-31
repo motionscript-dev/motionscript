@@ -152,4 +152,25 @@ describe('motionBlur', () => {
             expect(apart((await light({ motionBlur: 360 }, drawn(stage, material), passing[1])).all, ours.all)).toBeLessThan(0.002);
         }
     });
+
+    // The box passes behind the eye, so the picture has it from rays alone.
+    const mirrored = (mirror: Row): Row[] => [['v', 'canvas3d', { ...view, tone: { mapping: null }, post: [{ type: 'ssr', rays: true }] }], mirror, box('a', { x: -9, y: 1.5, z: 13, width: 6, height: 6 })];
+    const metal = { fill: '#ffffff', metalness: 1, roughness: 0 };
+    for (const [name, mirror] of [
+        ['a flat mirror', ['m', 'box3d', { width: 12, height: 7, depth: 0.1, ...metal }, 'v']],
+        ['a ball', ['m', 'sphere3d', { radius: 3, ...metal }, 'v']],
+        ['a satin wall', ['m', 'box3d', { width: 12, height: 7, depth: 0.1, ...metal, roughness: 0.15 }, 'v']],
+    ] as [string, Row][]) {
+        it(`smears what ${name} shows of a thing that passes much as sixteen draws would`, async () => {
+            const rows = mirrored(mirror), moves = { a: { x: 15 } };
+            const [sharp, fast, exact] = [await light({}, rows, moves), await light({ motionBlur: 360 }, rows, moves), await light({ motionBlur: 360, samples: 16 }, rows, moves)];
+            expect(apart(sharp.all, exact.all)).toBeGreaterThan(0.001);
+            expect(apart(fast.all, exact.all)).toBeLessThan(apart(sharp.all, exact.all) / 2);
+        });
+    }
+
+    it('leaves what a mirror shows as it is where that stands still', async () => {
+        const rows = [...mirrored(['m', 'box3d', { width: 12, height: 7, depth: 0.1, ...metal }, 'v']).slice(0, 2), box('a', { x: 1, z: 13, width: 2, height: 2, fill: '#ffffff' }), box('b', { x: 40, z: 13 })], moves = { b: { x: 50 } };
+        expect(apart((await light({ motionBlur: 360 }, rows, moves)).all, (await light({}, rows, moves)).all)).toBeLessThan(0.0005);
+    });
 });

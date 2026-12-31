@@ -6,7 +6,6 @@
 "@motionscript/server": minor
 "@motionscript/cli": minor
 "@motionscript/math": minor
-"@motionscript/geography": minor
 ---
 
 **Breaking:** 3D has one lit material. `Mat.basic`, `standard`, `physical`, `phong`, `lambert`, `toon` and `matcap` are gone, and so are the material entries of a mesh beyond `fill`, `roughness`, `metalness`, `opacity`, `emission` and `emissionStrength`.

@@ -554,7 +554,7 @@ impl CoreRenderer {
             self.geom.banded_this_frame as f64,
             self.gpu.compiled3d() as f64,
             self.gpu.scenes3d().map(|s| s.texture_count() as f64).sum(),
-            self.gpu.scenes3d().map(|s| s.packed_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
+            self.gpu.scenes3d().map(|s| (s.packed_bytes() + s.cover_bytes()) as f64).sum::<f64>() / (1024.0 * 1024.0),
             self.gpu.scenes3d().map(|s| s.target_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),
             self.gpu.scenes3d().map(|s| s.stats.copies as f64).sum(),
             self.gpu.scenes3d().map(|s| s.copy_bytes() as f64).sum::<f64>() / (1024.0 * 1024.0),

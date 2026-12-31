@@ -66,6 +66,9 @@ struct FrameU {
     tone: vec4<f32>,
     // width, height, 1/width, 1/height
     viewport: vec4<f32>,
+    // how many of those one pixel of the picture is wide (more where it is drawn larger, as for an export), and one over that:
+    // scripts count in the picture's
+    pixel: vec4<f32>,
     // which of `wide_tex` holds how much of the soft boxes is seen, and in the next how sharply it ends (x; `panels.wgsl`), and where
     // `layers` holds the mirror's picture (y) and the opaque scene (z), -1 when this frame has none;
     // w: how many of a studio's panels follow the lights
@@ -82,6 +85,12 @@ struct FrameU {
     wide: vec4<f32>,
     // from its texels to view space at a distance of one: scale, offset
     wide_rays: vec4<f32>,
+    // x: `wide_tex`'s second layer is what the sky lights, by rays (`bounced.wgsl`); y: while hits are drawn, how wide their squares are;
+    // z: from 1, which of `layers` holds what rays found the smooth surfaces reflect (`reflected.wgsl`), 0 where none does;
+    // w: the first of two layers of `wide_tex` with what lights the nearest thing light goes through, as the third and the second, or 0
+    rays: vec4<f32>,
+    // from 1, which of `layers` holds what rays found behind the glass, and which what that reflects; 0 where none does
+    glass: vec4<f32>,
     // world to panorama directions, columns; w of the second: where the lamps past the first sixteen lights start in `stack`, from 1
     // on, 0 for none
     env_turn: array<vec4<f32>, 3>,
@@ -141,6 +150,8 @@ struct DrawU {
     // where the colour picture lies by itself (`F_FILL`): rows of a 3x2, from uvs or (`F_FILL_OBJECT`) `local_pos.xy`
     fill0: vec4<f32>,
     fill1: vec4<f32>,
+    // what it is to the rays (`renderer/rays.rs`)
+    ray: vec4<u32>,
 };
 
 const F_VERTEX_COLORS: u32 = 1u;
@@ -180,6 +191,8 @@ const F_OPEN: u32 = 134217728u;
 // Its colour picture lies by itself, not with the others, and over the mesh's box.
 const F_FILL: u32 = 268435456u;
 const F_FILL_OBJECT: u32 = 536870912u;
+// What it reflects is found by rays, where any are sent.
+const F_FACING: u32 = 1073741824u;
 // Its pictures lie by metres on its surface.
 const F_METRES: u32 = 33554432u;
 
@@ -201,7 +214,8 @@ const G_CASTS_NONE: u32 = 4096u;
 // Its lights' places, shifted: lamps in it or as good as in it, whose maps leave it out.
 const G_LETS_OUT: u32 = 65536u;
 
-// A picture's slot: its bindings are twice this and the next, in group 2, and its bit in `draw.flags.z` says it is flipped.
+// A picture's slot: its bindings are twice this and the next, in group 2, and its bit in `draw.flags.z` says it is flipped, the one 16 above
+// that it lies by the mesh's second uvs; the last says so of the occlusion.
 const S_COLOR: u32 = 0u;
 const S_RAMP: u32 = 1u;
 const S_NORMAL: u32 = 2u;
@@ -242,6 +256,8 @@ override WORN: bool;
 override MASKED: bool;
 // Its pictures' repeat is hidden (`pattern.wgsl`).
 override BROKEN: bool;
+// One lies by the mesh's second uvs.
+override SECOND: bool;
 // Light inside it (`subsurface.wgsl`).
 override SCATTER: bool;
 // A cutout, dashes, or a mirror's clip plane. A shader that may discard keeps a GPU from telling what is in front before it shades.
@@ -250,6 +266,10 @@ override CUTS: bool;
 override COPIES: bool;
 // There may be more than sixteen lights (`lamps.wgsl`).
 override MANY: bool;
+// It is shaded where a ray met it (`hit.wgsl`).
+override HIT: bool;
+// Only which way it faces and how rough it is are asked (`fs_facing`).
+override FACING: bool;
 // Its vertices come by clusters, whose stage has no room for `felt`.
 override CLUSTERED: bool;
 

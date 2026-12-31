@@ -11,6 +11,13 @@ fn mirror_at(frag: vec2<f32>, bend: vec2<f32>, roughness: f32) -> vec4<f32> {
     return layer_bicubic(frame.places.y, uv, log2(max(frame.viewport.x, frame.viewport.y)) * saturate(roughness));
 }
 
+// How rough a surface is where rays begin to say less of what it reflects, and where they say nothing: as in reflected.wgsl.
+const RAYS_FADE: f32 = 0.35;
+const RAYS_END: f32 = 0.5;
+
+// How much of what is reflected here rays said, the environment where they met nothing with it.
+var<private> reflection_told: f32 = 0.0;
+
 // The scene along `reflect(-v, n)`, premultiplied by how much of the environment it takes the place of: this surface's
 // mirror, or what a ray finds. `tilt` is how far the normal leans off the geometry's, in view space, which bends where a
 // mirror is read.
@@ -18,6 +25,13 @@ fn reflected(p: vec3<f32>, frag: vec2<f32>, n: vec3<f32>, v: vec3<f32>, tilt: ve
     let mirror = draw.layer1.z;
     if (mirror > 0.0) {
         return mirror_at(frag, vec2<f32>(tilt.x, -tilt.y) * 0.1, base_roughness) * mirror;
+    }
+    let layer = select(frame.rays.z, frame.glass.y, GLASSY);
+    if (layer > 0.0 && has(F_FACING)) {
+        // As rough as this, light comes from so wide around that the light at the surface says it as well.
+        let told = 1.0 - smoothstep(RAYS_FADE, RAYS_END, base_roughness);
+        reflection_told = told * frame.reflections.z;
+        return textureLoad(layers, vec2<i32>(frag), i32(layer) - 1, 0) * reflection_told;
     }
     if (frame.reflections.x > 0.0) {
         let traced = trace_reflection(p, reflect(-v, n), v, roughness, frag);

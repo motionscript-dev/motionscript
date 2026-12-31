@@ -7,7 +7,7 @@ import { pixelOf } from './png.js';
 
 /**
  * The command as a user installs it, from packed tarballs rather than the workspace's links: a component wrapping a
- * kit chart must link to the installed kit's own core. Needs `MS_CLI_PACKED`, a folder where `npm install` put the
+ * formula must link to the installed kit's own core. Needs `MS_CLI_PACKED`, a folder where `npm install` put the
  * packed `@motionscript/cli` and its engine packages (`<dir>/node_modules/@motionscript/cli`); skipped without one.
  */
 
@@ -20,17 +20,17 @@ function motionscript(args: string[], cwd: string): { code: number; json: Record
 }
 
 describe.skipIf(!installed)('the packed command', () => {
-    it('compiles and draws a component wrapping a kit chart, with nothing installed in the project', () => {
+    it('compiles and draws a component wrapping a formula, with nothing installed in the project', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-cli-packed-'));
         try {
             expect(motionscript(['init', '.', '--name', 'Packed'], dir).code).toBe(0);
             fs.mkdirSync(path.join(dir, 'components', 'one-slice'), { recursive: true });
             fs.writeFileSync(path.join(dir, 'components', 'one-slice', 'node.tsx'), [
                 'import { component2d } from "@motionscript/sdk/v1";',
-                'import { PieChart } from "@motionscript/charts/v1";',
+                'import { Latex } from "@motionscript/math/v1";',
                 'export default component2d({',
                 '    key: "oneSlice",',
-                '    children: () => [PieChart({ width: "fill", height: "fill", data: [{ label: "All", value: 1 }], categoryField: "label", valueField: "value", style: { seriesFills: ["#ff0000"] } })],',
+                '    children: () => [Latex({ latex: "\\\\blacksquare", fontSize: 300, fill: "#ff0000" })],',
                 '});',
             ].join('\n'));
             const doc = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
@@ -40,7 +40,7 @@ describe.skipIf(!installed)('the packed command', () => {
             const still = motionscript(['still', '--at', 'last', '--scale', '0.5', ...(process.platform !== 'darwin' ? ['--software'] : [])], dir);
             expect(still.code).toBe(0);
             const file = (still.json as { stills: Array<{ file: string }> }).stills[0].file;
-            const [r, g] = pixelOf(file, 705, 215);
+            const [r, g] = pixelOf(file, 730, 270);
             expect(r).toBeGreaterThan(200);
             expect(g).toBeLessThan(60);
             expect(fs.existsSync(path.join(dir, 'node_modules'))).toBe(false);

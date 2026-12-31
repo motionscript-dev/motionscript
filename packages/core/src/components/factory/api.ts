@@ -1,5 +1,6 @@
 /** The types of the component factories. */
 import type { LoadIssue } from "@/assets/record";
+import type { DataNeeds, DataValues } from "@/data/component";
 import type { Alignment } from "@/attributes/layout/alignment";
 import type { InsetsProps, InsetsResolved } from "@/attributes/layout/insets";
 import type { Size2D, SizeInput } from "@/attributes/layout/size";
@@ -266,7 +267,9 @@ export function provides<T>(context: Context<T>, value: T): Provided<T> {
     return { context, value };
 }
 
-export interface RenderContext2D {
+export interface RenderContext2D<out D = {}> {
+    /** What your `data` names, loaded: `render` runs only once all of it is there. */
+    readonly data: D;
     readonly size: Size2D;
     readonly time: Clock;
     draw(graphics: Graphics2D | readonly Graphics2D[] | null | undefined): void;
@@ -453,7 +456,7 @@ export type Defaults<All, A> = {
     readonly [E in keyof All]?: InOf<All[E]> | ((state: FieldState<All, A>, given: Readonly<Record<string, unknown>>) => InOf<All[E]>);
 };
 
-export interface Spec2D<K extends string, All, S, C, A, B> {
+export interface Spec2D<K extends string, All, S, C, A, B, D extends DataNeeds = {}> {
     readonly key: K;
     readonly state?: S;
     readonly defaults?: Defaults<All, A>;
@@ -470,6 +473,8 @@ export interface Spec2D<K extends string, All, S, C, A, B> {
     readonly allowedParents?: readonly AnyComponent[];
     readonly children?: (state: BuilderState<All, A>) => readonly B[];
     readonly commands?: CommandsSpec<C, All, FieldState<All, A>, OwnKids<A, B>>;
+    /** Data the component is drawn from, which the frame waits for: packaged files and items of a collection. Not a setting; a function may follow the ones there are. */
+    readonly data?: D | ((state: FieldState<All, A>) => D);
     readonly load?: (loader: Loader, state: FieldState<All, A>) => void;
     /** What the subtree inherits: the nearest provider's value for each context, `inherited` reading what's above. */
     readonly provide?: (state: FieldState<All, A>, inherited: <T>(context: Context<T>) => T) => readonly Provided[];
@@ -481,7 +486,7 @@ export interface Spec2D<K extends string, All, S, C, A, B> {
     readonly handles?: { readonly [entry: string]: Handle<FieldState<All, A>> };
     /** Your bounds when they are not your box (a mark's ink): what selection and picking take. */
     readonly bounds?: (size: Size2D, state: FieldState<All, A>) => BoxBounds;
-    readonly render?: (ctx: RenderContext2D, state: FieldState<All, A>) => void;
+    readonly render?: (ctx: RenderContext2D<DataValues<D>>, state: FieldState<All, A>) => void;
     /** The coordinates your 3D children's `x`, `y`, `z` are in (a graph's units), for a viewport over them. */
     readonly space?: (state: FieldState<All, A>) => ChildSpace3D | null;
 }
@@ -540,7 +545,9 @@ export type CallProps3D<S, R = Node3D> = TreeCallProps<S, R> & Placement3DProps 
 type BesideFillOf<S> = S extends { readonly material: infer M } ? (LitMaterial3D extends InOf<M> ? Omit<MaterialBesideFill3D, keyof S> : unknown) : unknown;
 
 /** What a 3D `render` draws into: today's scene calls, with a camera standing where its node stands. */
-export interface RenderContext3D {
+export interface RenderContext3D<out D = {}> {
+    /** What your `data` names, loaded. While `declaring` it may not be, and `render` may stop there. */
+    readonly data: D;
     readonly time: Clock;
     /**
      * `render` runs only so what it draws loads, and nothing is shown: only the
@@ -556,7 +563,7 @@ export interface RenderContext3D {
     environment(environment: Environment3D | null): void;
 }
 
-export interface Spec3D<K extends string, All, S, C, A, B> {
+export interface Spec3D<K extends string, All, S, C, A, B, D extends DataNeeds = {}> {
     readonly key: K;
     readonly state?: S;
     readonly defaults?: Defaults<All, A>;
@@ -573,11 +580,13 @@ export interface Spec3D<K extends string, All, S, C, A, B> {
     readonly allowedParents?: readonly AnyComponent[];
     readonly children?: (state: BuilderState<All, A>) => readonly B[];
     readonly commands?: CommandsSpec<C, All, FieldState<All, A>, Kids>;
+    /** Data the component is drawn from, which the frame waits for: packaged files and items of a collection. Not a setting; a function may follow the ones there are. */
+    readonly data?: D | ((state: FieldState<All, A>) => D);
     readonly load?: (loader: Loader, state: FieldState<All, A>) => void;
     readonly provide?: (state: FieldState<All, A>, inherited: <T>(context: Context<T>) => T) => readonly Provided[];
     /** The room you keep for your children, in your own space: a child's `"fill"` extent spans it on its axis, and sits on its centre there. Read live, so resizing you resizes them. */
     readonly inside?: (state: FieldState<All, A>) => Inside3D | null;
-    readonly render?: (ctx: RenderContext3D, state: FieldState<All, A>) => void;
+    readonly render?: (ctx: RenderContext3D<DataValues<D>>, state: FieldState<All, A>) => void;
     /** The coordinates your 3D children's `x`, `y`, `z` are in (a graph's units): where each lands in yours. */
     readonly space?: (state: FieldState<All, A>) => ChildSpace3D | null;
 }

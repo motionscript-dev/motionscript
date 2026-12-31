@@ -3,7 +3,7 @@
 //! renderer name prefixed `ms_` as in 2D (`user_shader.rs`). Inputs are declared by name in a packed source: the
 //! author never writes a binding, and this file writes them.
 
-use crate::user_shader::{declared_names, declares, mentions, prefixed, reads};
+use crate::user_shader::{declared_names, declares, mentions, prefixed, reads, tokens};
 use ms_render3d::hooks::{self, Fragment};
 use ms_render3d::parts::{OWN, handed};
 use ms_render3d::trimmed::switched_off;
@@ -17,10 +17,10 @@ const LIB: &str = ms_render3d::bare!(include_str!("shaders/lib.wgsl"));
 const SPACES: [(&str, &str); 3] = [
     ("to_camera", "// The direction from a world point to the camera, the same everywhere for an orthographic one.
 fn to_camera(world: vec3f) -> vec3f {
-    if (ms_frame.camera.w > 0.5) {
+    if (ms_seen_along()) {
         return ms_frame.camera_dir.xyz;
     }
-    return normalize(ms_frame.camera.xyz - world);
+    return normalize(ms_seen_from() - world);
 }
 "),
     ("to_world", "// A point of the mesh's space in the world. An instance's own transform is not in it.
@@ -33,6 +33,62 @@ fn to_world(local: vec3f) -> vec3f {
 }
 "),
 ];
+
+/// What a script's rays meet, given to one that calls `trace` alone: the mesh module has all it is made of.
+const TRACE: &str = "struct Traced {
+    hit: bool,
+    distance: f32,
+    position: vec3f,
+    // as it is shaded, to the side the ray came from
+    normal: vec3f,
+    // met from outside
+    front: bool,
+    color: vec3f,
+    emission: vec3f,
+}
+
+fn trace(origin: vec3f, dir: vec3f) -> Traced {
+    let way = normalize(dir);
+    var out = Traced(false, 1e9, origin + way * 1e9, -way, true, vec3f(0.0), vec3f(0.0));
+    if (ms_ray_blind || !(dot(dir, dir) > 0.0)) {
+        return out;
+    }
+    let off = max(abs(origin.x), max(abs(origin.y), abs(origin.z))) * 4e-6 + 1e-6;
+    // One that runs along the surface it starts on is a hair above it: below, it would meet what the thing ends in.
+    let here = distance(origin, ms_ray_place) < ms_ray_pixel;
+    let inward = dot(way, ms_ray_side) < -1e-4;
+    let start = origin + select(vec3f(0.0), ms_ray_side * select(off, -off, inward), here);
+    var gone = 0.0;
+    ms_ray_sees_both = true;
+    for (var i = 0u; i < 16u; i++) {
+        let met = ms_meet(start + way * gone, way, 1e9);
+        if (met.copy == ms_RAY_NOTHING) {
+            break;
+        }
+        gone += met.t;
+        let p = start + way * gone;
+        let s = ms_surface_at(met.copy, met.triangle, p, way);
+        // The surface it starts on, and a side that isn't drawn, it goes through.
+        let hidden = ms_unseen_of(ms_ray_drawn(met.copy).z) * select(1.0, -1.0, s.rear) > 0.0;
+        // At an edge of a triangle a pixel is asked beside it, where the next one may be in the way from the wrong side.
+        let beside = here && gone < ms_ray_pixel * 2.0 && s.rear != inward;
+        if (!hidden && !beside && gone * abs(dot(way, s.face)) > off * 2.0) {
+            let look = ms_ray_look(met.copy, met.triangle, p);
+            out = Traced(true, gone, p, s.round, !s.rear, look[0], look[1]);
+            break;
+        }
+        gone += off;
+    }
+    ms_ray_sees_both = false;
+    return out;
+}
+";
+
+/// Whether `source` calls `name`, and it isn't its own: a word that is only spelled so costs a scene nothing.
+fn calls(source: &str, name: &str) -> bool {
+    let called = |at: usize| source[at + name.len()..].trim_start().starts_with('(');
+    tokens(source).iter().any(|t| t.1 == name && called(t.0)) && !declared_names(source).iter().any(|o| o == name)
+}
 
 /// Those of `functions` that `source` calls, but for its own.
 fn called(functions: &[(&str, &str)], source: &str) -> String {
@@ -234,11 +290,17 @@ const INSTANCES: &str = "fn ms_user_instance_of(ii: u32) -> u32 {
 fn surface_in(source: &str, time: &str) -> String {
     let matrix = if mentions(source, "world_normal") { "    ms_normal_matrix = mat3x3f(in.user_n0, in.user_n1, in.user_n2);\n" } else { "" };
     let local = if mentions(source, "local") { "in.user_local" } else { "vec3f(0.0)" };
+    let side = if calls(source, "trace") {
+        "    ms_ray_place = in.world_pos;\n    ms_ray_side = select(n, -n, dot(n, view) < 0.0);\n    \
+         ms_ray_pixel = 2.0 * ms_frame.viewport.w / ms_frame.proj[1][1] * select(in.depth_and_off.x, 1.0, ms_seen_along()) / max(abs(dot(n, view)), 0.05);\n"
+    } else {
+        ""
+    };
     let instance = if mentions(source, "instance") { "in.user_instance" } else { "0u" };
     format!(
         "fn ms_surface_in(in: ms_VsOut, n: vec3f, front: bool) -> SurfaceIn {{\n{matrix}    \
-         let view = select(normalize(ms_frame.camera.xyz - in.world_pos), ms_frame.camera_dir.xyz, ms_frame.camera.w > 0.5);\n    \
-         return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy, in.depth_and_off.x, {time}, {instance}, front);\n}}\n"
+         let view = select(normalize(ms_seen_from() - in.world_pos), ms_frame.camera_dir.xyz, ms_seen_along());\n{side}    \
+         return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy * ms_frame.pixel.y, in.depth_and_off.x, {time}, {instance}, front);\n}}\n"
     )
 }
 
@@ -377,7 +439,7 @@ const LIGHT_STEPS: [(&str, u32, &str, &str); 2] = [
     ("shadow", SHADES, "(in: ShadowIn) -> vec3f", "fn ms_own_shadow(lamp: ms_LightU, p: vec3f, frag: vec2f, seen: f32) -> vec3f {
     ms_take(u32(lamp.ground.w));
     let at = ms_light_in(lamp, p, vec3f(0.0));
-    return shadow(ShadowIn(seen, p, at.direction, at.distance, at.local, frag * ms_frame.viewport.zw, frag, ms_time));
+    return shadow(ShadowIn(seen, p, at.direction, at.distance, at.local, frag * ms_frame.viewport.zw, frag * ms_frame.pixel.y, ms_time));
 }
 "),
 ];
@@ -530,10 +592,11 @@ const TONE_BRIDGE: &str = "struct ToneIn {
 fn new_tone(in: ToneIn) -> vec3f {
     return ms_neutral(in.color, 1.0);
 }
-struct ms_ToneEngine { size: vec2f, time: f32 }
+// `px`: how wide a drawn pixel is in the picture's.
+struct ms_ToneEngine { size: vec2f, time: f32, px: f32 }
 @group(1) @binding(1) var<uniform> ms_tone_engine: ms_ToneEngine;
 fn ms_user_tone(c: vec3f) -> vec3f {
-    return saturate(tone(ToneIn(c * ms_frame.tone.y, ms_tone_at.xy / ms_tone_engine.size, ms_tone_at.xy, ms_tone_engine.time)));
+    return saturate(tone(ToneIn(c * ms_frame.tone.y, ms_tone_at.xy / ms_tone_engine.size, ms_tone_at.xy * ms_tone_engine.px, ms_tone_engine.time)));
 }
 ";
 
@@ -628,7 +691,7 @@ fn post_bridge(source: &str) -> String {
 @fragment
 fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {{
     let size = ms_frame.viewport.xy;
-    return clamp(post(PostIn(in.uv, in.pos.xy, size, ms_engine.time, ms_layer_at(ms_frame.places.z, in.uv, 0.0){given})), vec4f(0.0), vec4f(60000.0));
+    return clamp(post(PostIn(in.uv, in.pos.xy * ms_frame.pixel.y, viewport(), ms_engine.time, ms_layer_at(ms_frame.places.z, in.uv, 0.0){given})), vec4f(0.0), vec4f(60000.0));
 }}
 "
     )
@@ -720,6 +783,13 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
         flag(shadow, READS_LIGHTS);
     }
     flag(mentions(source, "discard") || kind == KIND_VOLUME, DISCARDS);
+    let trace = if calls(source, "trace") { TRACE } else { "" };
+    if !trace.is_empty() {
+        if matches!(kind, KIND_SKY | KIND_TONE) {
+            return Err("`trace` goes through the scene, which a sky and a tone curve know nothing of: call it in a material, a light, fog or a post pass".into());
+        }
+        flag(matches!(kind, KIND_SURFACE | KIND_VOLUME | KIND_LIGHTING | KIND_LIGHT | KIND_MASK | KIND_POST | KIND_AIR), TRACES);
+    }
 
     let mut out = String::new();
     let types = &packed.types;
@@ -754,6 +824,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             let plain = kind == KIND_SURFACE && !has("surface") && !has("shade");
             flag(fragment == Fragment::Surface, IS_LIT);
             out.push_str(API);
+            out.push_str(trace);
             out.push_str(&called(&SPACES, source));
             out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
             inputs(3, 2, &mut out)?;
@@ -793,6 +864,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             out.push_str(&handed(mesh(Fragment::Ours), &[(own, "")]));
             out.push_str(INSTANCES);
             out.push_str(OWN);
+            out.push_str(trace);
             out.push_str(&called(&SPACES, source));
             out.push_str(&given(kind));
             inputs(3, 2, &mut out)?;
@@ -816,6 +888,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             out.push_str(&handed(mesh(Fragment::Ours), &[(own, "")]));
             out.push_str(INSTANCES);
             out.push_str(OWN);
+            out.push_str(trace);
             out.push_str(&given(kind));
             inputs(3, 2, &mut out)?;
             out.push_str(LIGHT_BRIDGE);
@@ -831,6 +904,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             out.push_str(&handed(mesh(Fragment::Ours), &[(MASKS, "")]));
             out.push_str(INSTANCES);
             out.push_str(OWN);
+            out.push_str(trace);
             out.push_str(&called(&SPACES, source));
             out.push_str(&given(kind));
             inputs(3, 2, &mut out)?;
@@ -844,6 +918,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
                 need("medium", "(in: VolumeIn) -> Medium", "volumetric fog")?;
             }
             out.push_str(API);
+            out.push_str(trace);
             out.push_str("@group(3) @binding(0) var<uniform> u: Params;\n");
             inputs(3, 2, &mut out)?;
             out.push_str(once(&BARE, || prefixed(&hooks::without_maps(), &[])));
@@ -1009,6 +1084,39 @@ fn surface(in: SurfaceIn) -> Surface {
         assert_eq!((parts[0].size, whole.uses & (SHINES | SHADES)), (16 * 32, SHINES | SHADES));
         assert!(whole.wgsl.contains("if (which == 1u) { return ms_1_ms_own_light(light, p, ours); }") && whole.wgsl.contains("if (which == 2u) { return ms_2_ms_own_shadow("));
         checked(&whole.wgsl);
+    }
+
+    #[test]
+    fn only_a_script_that_calls_trace_sends_rays() {
+        let up = "let r = trace(in.world, vec3f(0.0, 1.0, 0.0)); let far = r.distance * f32(r.hit);";
+        for (kind, src) in [
+            (KIND_SURFACE, format!("fn shade(in: SurfaceIn) -> vec4f {{ {up} return vec4f(far); }}")),
+            (KIND_VOLUME, format!("fn medium(in: VolumeIn) -> Medium {{ {up} var m = new_medium(in); m.density = far; return m; }}")),
+            (KIND_AIR, format!("fn medium(in: VolumeIn) -> Medium {{ {up} var m = new_medium(in); m.density = far; return m; }}")),
+            (KIND_LIGHTING, format!("fn bounce(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f {{ {up} return around * far; }}")),
+            (KIND_LIGHT, format!("fn light(in: LightIn) -> Light {{ {up} var l = new_light(in); l.color *= far; return l; }}")),
+            (KIND_MASK, format!("fn mask(in: SurfaceIn) -> f32 {{ {up} return far; }}")),
+            (KIND_POST, "fn post(in: PostIn) -> vec4f { return vec4f(trace(camera_position(), vec3f(in.uv, 1.0)).normal, 1.0); }".to_string()),
+        ] {
+            let c = ok(kind, &src);
+            assert!(c.uses & TRACES != 0 && c.wgsl.contains("fn trace("), "{kind}");
+        }
+        for own in ["fn trace(p: vec3f) -> f32 { return p.x; }\nfn shade(in: SurfaceIn) -> vec4f { return vec4f(trace(in.world)); }", "fn shade(in: SurfaceIn) -> vec4f { let trace = in.world; return vec4f(trace, 1.0); } // trace(it)"] {
+            let c = ok(KIND_SURFACE, own);
+            assert!(c.uses & TRACES == 0 && !c.wgsl.contains("struct Traced"));
+        }
+
+        // One script's rays leave another's own function of that name alone.
+        let surface = ok(KIND_SURFACE, "fn trace(p: vec3f) -> f32 { return p.x; }\nfn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color *= trace(in.world); return s; }");
+        let mask = ok(KIND_MASK, &format!("fn mask(in: SurfaceIn) -> f32 {{ {up} return far; }}"));
+        let (whole, _) = ms_render3d::parts::joined(&surface.program(KIND_SURFACE), &[&mask.program(KIND_MASK)]);
+        assert!(whole.uses & TRACES != 0 && whole.wgsl.contains("fn ms_1_trace("));
+        checked(&whole.wgsl);
+
+        let wrong = |kind: u32, src: &str| compile(kind, src).unwrap_err().remove(0).message;
+        assert!(wrong(KIND_SKY, "fn sky(dir: vec3f) -> vec3f { return trace(dir, dir).color; }").contains("a sky"));
+        let vertex = "fn far(p: vec3f) -> f32 { return trace(p, p).distance; }\nfn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position.y += far(in.position); return v; }";
+        assert!(wrong(KIND_SURFACE, vertex).contains("where a vertex is moved"));
     }
 
     #[test]

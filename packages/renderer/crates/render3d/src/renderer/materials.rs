@@ -44,12 +44,13 @@ impl Renderer3D {
         let mut feat = 0u32;
         let mut flips = 0u32;
         let mut wraps = 0u32;
+        let mut occlusion = 0;
         let lit = m.lit(lines);
         let shaded = lit || (m.kind == MaterialKind::Toon && !lines);
         let loaded = |o: &Option<MapDesc>| o.filter(|o| self.textures.contains_key(&o.texture));
         let mut bind = |slot: usize, o: MapDesc| {
             keys[slot] = (o.texture, sampler_key(&o));
-            flips |= (o.flip_y as u32) << slot;
+            flips |= (o.flip_y as u32) << slot | (o.second as u32) << (16 + slot);
         };
         if let Some(o) = loaded(&m.maps.color) {
             flags |= F_MAP;
@@ -61,7 +62,10 @@ impl Renderer3D {
         if let Some(p) = self.packs.surface(m, shaded, &self.textures) {
             flags |= p.has;
             wraps |= p.wraps;
-            bind(S_ORM, p.map);
+            // How dark a corner is is often measured over the whole mesh, beside pictures that repeat.
+            let second = |o: &Option<MapDesc>| loaded(o).is_some_and(|o| o.second);
+            bind(S_ORM, MapDesc { second: second(&m.maps.roughness) || second(&m.maps.metalness), ..p.map });
+            occlusion = (second(&m.maps.occlusion) as u32) << 31;
         }
         if shaded {
             if let Some(o) = loaded(&m.maps.normal) {
@@ -151,7 +155,7 @@ impl Renderer3D {
                 color: v4(m.color, opacity),
                 emissive: v4(m.emission, m.environment),
                 pbr: [m.roughness, metalness, m.alpha_test, if m.kind == MaterialKind::Sprite { m.turn } else { m.size }],
-                flags: [shader_kind(m.kind), flags, flips, m.place.breakup.map_or(0, |[x, y]| x | y << 16)],
+                flags: [shader_kind(m.kind), flags, flips | occlusion, m.place.breakup.map_or(0, |[x, y]| x | y << 16)],
                 map0: [t[0], t[1], t[2], m.relief.normal],
                 map1: [t[3], t[4], t[5], m.relief.occlusion],
                 layer0: [coat.amount, coat.roughness, glass.amount, glass.thickness],
@@ -171,6 +175,7 @@ impl Renderer3D {
                 copies: [[0.0; 4]; 6],
                 fill0: [fill[0], fill[1], fill[2], 0.0],
                 fill1: [fill[3], fill[4], fill[5], 0.0],
+                ray: [0; 4],
             },
             keys,
         }
@@ -188,7 +193,7 @@ pub(super) fn over_box([a, b, c, _]: [f32; 4], lo: Vec3, hi: Vec3) -> [f32; 4] {
 impl Shared3D {
     /// The shadow pass of a mesh its heights move, or of one that is cut out: `vs_dressed_shadow` of `mesh/vertex.wgsl`, over the main
     /// pass's groups and the shadow layer's projection in group 3.
-    pub(super) fn make_dressed_shadow(&self, cut: bool, shape: VertexShape) -> wgpu::RenderPipeline {
+    pub(super) fn make_dressed_shadow(&self, cut: bool, shape: VertexShape) -> Recipe {
         let layout = self.dressed_shadow_layout.get_or_init(|| {
             self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("r3d-dressed-shadow"),
@@ -201,22 +206,16 @@ impl Shared3D {
         let told = Switches::colour(shape).told("");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let module = self.mesh_module(&told, &[entry, "fs_cut_shadow"][..1 + cut as usize]);
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("r3d-dressed-shadow"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), buffers: if shape.clustered { &[] } else { &layouts } },
+        Recipe {
+            label: "r3d-dressed-shadow",
+            layout: layout.clone(),
+            module: module.clone(),
+            entry: entry.into(),
+            buffers: if shape.clustered { Vec::new() } else { layouts.to_vec() },
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: cut.then(|| wgpu::FragmentState { module: &module, entry_point: Some("fs_cut_shadow"), compilation_options: Default::default(), targets: &[] }),
-            multiview_mask: None,
-            cache: None,
-        })
+            depth_stencil: Some(pipelines::shadow_depth()),
+            samples: 1,
+            fragment: cut.then(|| Fragment { module, entry: "fs_cut_shadow".into(), targets: Vec::new(), constants: Vec::new() }),
+        }
     }
 }

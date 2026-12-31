@@ -48,6 +48,8 @@ pub(super) struct FrameU {
     pub(super) fog_params: [f32; 4],
     pub(super) tone: [f32; 4],
     pub(super) viewport: [f32; 4],
+    /// How many of its pixels one of the picture's is wide, and one over that.
+    pub(super) pixel: [f32; 4],
     /// -1, then where the layers array holds the mirror's picture and the opaque scene, -1 for none; how many
     /// of a studio's panels follow the lights.
     pub(super) places: [f32; 4],
@@ -60,6 +62,11 @@ pub(super) struct FrameU {
     /// Where the wide view lies (`Indirect::frames`).
     pub(super) wide: [f32; 4],
     pub(super) wide_rays: [f32; 4],
+    /// Whether rays found the sky's light; a hit pass' squares, in pixels; from 1, the layer with what rays found is reflected; the
+    /// first of the wide view's layers with what lights what light goes through.
+    pub(super) rays: [f32; 4],
+    /// From 1, the layers with what rays found behind the glass, and with what it reflects.
+    pub(super) glass: [f32; 4],
     pub(super) env_turn: [[f32; 4]; 3],
     /// Filled on the GPU (`Surroundings::light`).
     pub(super) env_light: [[f32; 4]; 9],
@@ -89,12 +96,15 @@ impl FrameU {
             fog_params: [settings.fog_near, settings.fog_far, settings.fog_density, if settings.env_background && around.is_some() { 1.0 } else { 1.0 / 2.2 }],
             tone: [settings.tone as u32 as f32, settings.exposure, if settings.shadows { 1.0 } else { 0.0 }, lighting.count as f32],
             viewport: [width as f32, height as f32, 1.0 / width as f32, 1.0 / height as f32],
+            pixel: [settings.pixel, 1.0 / settings.pixel, 0.0, 0.0],
             places: [-1.0, -1.0, -1.0, lighting.studio as f32],
             clip_plane: [0.0; 4],
             reflections: [0.0; 4],
             under: settings.under.map_or([0.0; 4], |c| v4(Vec3::from_array(c.truncate().to_array().map(srgb_to_linear)) / exposed, c.w)),
             wide: [-1.0, 0.0, 1.0, 1.0],
             wide_rays: [0.0; 4],
+            rays: [0.0; 4],
+            glass: [0.0; 4],
             env_turn: turned(around.map_or(Mat3::IDENTITY, |a| a.rotation), 0.0),
             env_light: [[0.0; 4]; 9],
             lights: lighting.lights,
@@ -139,6 +149,8 @@ pub(super) struct DrawU {
     /// Where the colour picture lies by itself (`F_FILL`): rows of a 3x2, from uvs or (`F_FILL_OBJECT`) the mesh's own metres.
     pub(super) fill0: [f32; 4],
     pub(super) fill1: [f32; 4],
+    /// Which of the frame's items it is, for the rays that met it.
+    pub(super) ray: [u32; 4],
 }
 
 /// Per instance: model matrix, normal matrix (3 columns), colour.
@@ -185,6 +197,8 @@ pub(super) const F_OPEN: u32 = 1 << 27;
 /// Its colour picture lies by itself, and over the mesh's box.
 pub(super) const F_FILL: u32 = 1 << 28;
 pub(super) const F_FILL_OBJECT: u32 = 1 << 29;
+/// Its reflections are found by rays, where any are.
+pub(super) const F_FACING: u32 = 1 << 30;
 
 pub(super) fn mat(m: Mat4) -> [[f32; 4]; 4] {
     m.to_cols_array_2d()

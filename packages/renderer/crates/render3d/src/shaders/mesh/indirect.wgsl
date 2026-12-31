@@ -38,6 +38,13 @@ fn find_wide(pixel: vec2<f32>, distance: f32, normal: vec3<f32>) {
     if (frame.wide.x < 0.0) {
         return;
     }
+    if (HIT) {
+        // What rays met has its own, pixel by pixel.
+        wide_at = pixel * frame.viewport.zw;
+        wide_near = 1.0;
+        wide_same = 1.0;
+        return;
+    }
     let at = pixel * frame.wide.y + frame.wide.x;
     let corner = floor(at - 0.5) + 1.0;
     let texel = 1.0 / vec2<f32>(textureDimensions(wide_tex));
@@ -69,10 +76,43 @@ fn indirect_light() -> Indirect {
     }
     var c = textureSampleLevel(wide_tex, lin_sampler, wide_at, 2, 0.0);
     if (!has(F_INDIRECT)) {
-        // Not in the wide view itself, it goes by what it lies on.
-        c = mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), c, smoothstep(0.0, 0.05, wide_near));
+        var own = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        if (frame.rays.w > 0.0) {
+            let told = textureSampleLevel(wide_tex, lin_sampler, wide_at, i32(frame.rays.w) + 1, 0.0).a;
+            own = select(own, textureSampleLevel(wide_tex, lin_sampler, wide_at, i32(frame.rays.w), 0.0) / told, told > 0.001);
+        }
+        c = mix(own, c, wide_told());
     }
     return Indirect(c.rgb, c.a);
+}
+
+// How far the wide view speaks for a surface that isn't in it itself: by what it lies on.
+fn wide_told() -> f32 {
+    return smoothstep(0.0, 0.05, wide_near);
+}
+
+// Whether rays found what the sky sends each surface past all that stands in its way.
+fn sky_traced() -> bool {
+    return frame.rays.x > 0.5;
+}
+
+// That light, as a white matt surface sends it back, where `find_wide` was told: over how much of the environment it sees, which
+// it is multiplied by again. `whole`: that of the whole sky.
+fn sky_seen(visibility: f32, whole: vec3<f32>) -> vec3<f32> {
+    let sky = textureSampleLevel(wide_tex, lin_sampler, wide_at, 1, 0.0);
+    if (HIT && sky.a == 0.0) {
+        return whole;
+    }
+    let found = sky.rgb / max(visibility, 1e-3);
+    if (!has(F_INDIRECT)) {
+        var own = whole;
+        if (frame.rays.w > 0.0) {
+            let through = textureSampleLevel(wide_tex, lin_sampler, wide_at, i32(frame.rays.w) + 1, 0.0);
+            own = select(whole, through.rgb / (through.a * max(visibility, 1e-3)), through.a > 0.001);
+        }
+        return mix(own, found, wide_told());
+    }
+    return found;
 }
 
 // What a surface reflects of its surroundings: the scene where `reflection` (premultiplied) found it, and the

@@ -5,9 +5,21 @@
  * sdk and its `modules`, so a component never carries a second copy of core. esbuild is the host's, injected:
  * native in Node, esbuild-wasm in a page.
  */
+import { SHARED_CODE, SHARED_FILE } from "@motionscript/core";
+
 
 /** The file a component's own `export default component2d({ … })` lives in. */
 export const NODE_ENTRY = "node.tsx";
+
+/** The folder beside a kit's components that holds what they share; a component imports it as `../shared/<file>`. */
+export const SHARED_DIR = "shared";
+
+/** The code a kit's components share. */
+export interface SharedCode {
+    kit: string;
+    /** By path inside `shared/`, `/`-separated. */
+    files: Readonly<Record<string, string>>;
+}
 
 /** Starts every bundle, so compiling one again hands it back untouched. */
 export const BUNDLED_MARK = "/* motionscript:bundled */\n";
@@ -21,7 +33,7 @@ export const NODE_SOURCE_EXTENSIONS: readonly string[] = [".tsx", ".ts", ".jsx",
  */
 export const NODE_ASSET_EXTENSIONS: readonly string[] = [
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".mp4", ".webm", ".mov", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac",
-    ".glb", ".hdr", ".exr",
+    ".glb", ".hdr", ".exr", ".csv", ".tsv",
 ];
 
 /** What a bundle needs of esbuild's `build`: native esbuild and esbuild-wasm both answer it. */
@@ -146,12 +158,12 @@ function dirOf(path: string): string {
     return at === -1 ? "" : path.slice(0, at);
 }
 
-/** `./a/../b` from `dir`, as a key of the component's files without its extension. */
+/** `./a/../b` from `dir`, as a key of the component's files without its extension; `../x` once it leaves the folder. */
 function joined(dir: string, specifier: string): string {
     const parts = dir ? dir.split("/") : [];
     for (const part of specifier.split("/")) {
         if (part === "" || part === ".") continue;
-        if (part === "..") parts.pop();
+        if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
         else parts.push(part);
     }
     return parts.join("/");
@@ -161,11 +173,18 @@ const SUFFIXES = ["", ".tsx", ".ts", ".jsx", ".js", "/index.tsx", "/index.ts"];
 
 /** The file a relative import names among the component's own (paths relative to its folder, `/`-separated), or `null`. */
 export function resolveNodeImport(files: Readonly<Record<string, string>>, importer: string, specifier: string): string | null {
-    const base = joined(dirOf(importer), specifier);
-    for (const suffix of SUFFIXES) {
-        if (Object.hasOwn(files, base + suffix)) return base + suffix;
-    }
-    return null;
+    return fileNamed(files, joined(dirOf(importer), specifier));
+}
+
+function fileNamed(files: Readonly<Record<string, string>>, path: string): string | null {
+    return SUFFIXES.map((suffix) => path + suffix).find((name) => Object.hasOwn(files, name)) ?? null;
+}
+
+/** The path inside the kit's `shared/` a component's import names (its extension as written), or `null` when it names none. */
+export function sharedImport(importer: string, specifier: string): string | null {
+    if (!specifier.startsWith(".")) return null;
+    const path = joined(dirOf(importer), specifier);
+    return path.startsWith(`../${SHARED_DIR}/`) ? path.slice(SHARED_DIR.length + 4) : null;
 }
 
 /** A `.tsx` or `.jsx` file compiles as plain TS or JS (a component has no JSX runtime), and media as its key. */
@@ -180,12 +199,50 @@ function loaderOf(path: string): string {
  * registry takes (a source that exports it by name is found by its key), every relative import is inlined, and every
  * bare one is left for the registry's `require`. Throws esbuild's error, with each message's file and line, when a
  * file does not compile or imports one the folder lacks.
+ *
+ * What it imports from its kit's `shared/` is not inlined: the script carries that code as one function, which a
+ * registry runs once for every component that carries the same.
  */
-export async function bundleNodeFiles(esbuild: NodeBundler, files: Readonly<Record<string, string>>): Promise<string> {
+export async function bundleNodeFiles(esbuild: NodeBundler, files: Readonly<Record<string, string>>, shared?: SharedCode): Promise<string> {
     const main = files[NODE_ENTRY];
     if (main === undefined) throw new Error(`A component needs a ${NODE_ENTRY}.`);
     const exported = nodeExportOf(main);
     if (!exported) throw new Error(`${NODE_ENTRY} exports no component: \`export default component2d({ key: "…", … })\`.`);
+    const text = await build(esbuild, {
+        namespace: "node",
+        files,
+        entry: exported.kind === "default"
+            ? `export { default } from "./${NODE_ENTRY}"`
+            : `import * as main from "./${NODE_ENTRY}"\n` +
+            `export default Object.values(main).find((value) => typeof value === "function" && value.key === ${JSON.stringify(exported.key)})`,
+        outside(importer, specifier) {
+            const wanted = sharedImport(importer, specifier);
+            if (wanted === null) return { errors: [{ text: `"${specifier}" is not a file of this component.` }] };
+            const file = fileNamed(shared?.files ?? {}, wanted);
+            return file ? { path: SHARED_FILE + file, external: true } : { errors: [{ text: `"${specifier}" is not in the kit's shared code.` }] };
+        },
+    });
+    if (!shared || !text.includes(`require("${SHARED_FILE}`)) return BUNDLED_MARK + text;
+    const code = await build(esbuild, {
+        namespace: SHARED_DIR,
+        files: shared.files,
+        entry: `module.exports = {${Object.keys(shared.files).sort().map((path) => `${JSON.stringify(path)}: () => require(${JSON.stringify(`./${path}`)})`).join(", ")}}`,
+        outside: (_, specifier) => ({ errors: [{ text: `"${specifier}" is not in the shared code.` }] }),
+    });
+    return `${BUNDLED_MARK}require = require("${SHARED_CODE}").link(require, ${JSON.stringify(shared.kit)}, function (module, exports, require) {\n${code}\n});\n${text}`;
+}
+
+interface Bundled {
+    /** Names each file in an error: `node:parts/axis.ts`. */
+    namespace: string;
+    files: Readonly<Record<string, string>>;
+    /** The script the bundle starts from. */
+    entry: string;
+    /** What a relative import none of `files` answers resolves to. */
+    outside(importer: string, specifier: string): object;
+}
+
+async function build(esbuild: NodeBundler, { namespace, files, entry, outside }: Bundled): Promise<string> {
     const result = await esbuild.build({
         ...NODE_TRANSFORM,
         entryPoints: ["entry"],
@@ -194,30 +251,26 @@ export async function bundleNodeFiles(esbuild: NodeBundler, files: Readonly<Reco
         platform: "neutral",
         logLevel: "silent",
         plugins: [{
-            name: "node-files",
+            name: `${namespace}-files`,
             setup(build: NodeBuildHooks) {
                 build.onResolve({ filter: /.*/ }, (args) => {
                     if (args.kind === "entry-point") return { path: "entry", namespace: "entry" };
                     if (!args.path.startsWith(".")) return { path: args.path, external: true };
                     const importer = args.namespace === "entry" ? "" : args.importer;
                     const path = resolveNodeImport(files, importer, args.path);
-                    if (path === null) return { errors: [{ text: `"${args.path}" is not a file of this component.` }] };
-                    return { path, namespace: "node" };
+                    return path === null ? outside(importer, args.path) : { path, namespace };
                 });
                 build.onLoad({ filter: /.*/, namespace: "entry" }, () => ({
-                    contents: exported.kind === "default"
-                        ? `export { default } from "./${NODE_ENTRY}"`
-                        : `import * as main from "./${NODE_ENTRY}"\n` +
-                        `export default Object.values(main).find((value) => typeof value === "function" && value.key === ${JSON.stringify(exported.key)})`,
+                    contents: entry,
                     loader: "ts",
                 }));
-                build.onLoad({ filter: /.*/, namespace: "node" }, (args) => ({ contents: files[args.path], loader: loaderOf(args.path) }));
+                build.onLoad({ filter: /.*/, namespace }, (args) => ({ contents: files[args.path], loader: loaderOf(args.path) }));
             },
         }],
     });
     const text = result.outputFiles?.[0]?.text;
     if (text === undefined) throw new Error("esbuild wrote no bundle.");
-    return BUNDLED_MARK + text;
+    return text;
 }
 
 /** The slice of esbuild's plugin API a bundle uses. */

@@ -182,6 +182,9 @@ impl Renderer3D {
         let mut uniform = FrameU::new(&scene.settings, &eye, &lighting, around.as_ref(), width, height);
         uniform.env_turn[1][3] = lamps_at;
         uniform.places = [-1.0; 4];
+        // A grid of a size of its own holds the whole picture, whose pixels are larger or smaller there.
+        let pixel = scene.settings.pixel * height as f32 / frame.1 as f32;
+        (uniform.pixel[0], uniform.pixel[1]) = (pixel, 1.0 / pixel);
         self.cull(&mut draws, &placed, &Views { eye: &eye, picture: eye.proj * eye.view, wide: None, mirror: None, maps: &lighting.layers, size: scene.settings.shadow_map_size, lowest: f32::NEG_INFINITY, height });
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&uniform));
         around.iter().for_each(|a| a.light(encoder, &self.frame_buf));

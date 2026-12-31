@@ -32,8 +32,10 @@ const SHADING = `
 fn finished_spread(color: vec3f, normal: vec3f, buried: f32, flat_edge: f32, px: f32, in: SurfaceIn) -> vec4f {
     let n = normalize(normal);
     let ndv = clamp(dot(n, normalize(in.view)), 0.0, 1.0);
-    let turning = fwidth(ndv * ndv);
-    let bend = fwidth(n);
+    // How wide a drawn pixel is in the picture's.
+    let drawn = fwidth(in.pixel.x);
+    let turning = fwidth(ndv * ndv) / drawn;
+    let bend = fwidth(n) / drawn;
     let per_px = u.fxStage / max(viewport().y, 1.0);
     let sun = main_light(in);
     let facing = dot(n, sun.direction);
@@ -48,7 +50,7 @@ fn finished_spread(color: vec3f, normal: vec3f, buried: f32, flat_edge: f32, px:
     f.normal = normalize(to_local(in.world + n) - to_local(in.world));
     f.px = px;
     f.page = in.pixel * per_px;
-    f.soft = 0.5 * per_px;
+    f.soft = 0.5 * per_px * drawn;
     f.size = u.fxSize;
     f.strength = u.fxStrength;
     f.time = in.time;

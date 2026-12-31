@@ -1,0 +1,95 @@
+---
+sidebar_position: 5
+---
+
+# Data
+
+A component never downloads anything itself. It names the data it draws from, and the engine has it ready before the frame is drawn: a preview says what is missing, `motionscript check` reports it, and an export stops instead of leaving a blank in a finished video.
+
+There are two places to name it. **`data`** is what the component's author chose, which nobody using the component sees. **`Types.data`** is a setting, which the person using it fills in.
+
+## A file that comes with the component
+
+Keep it in the component's `assets/` folder and import it. The import is the file's address, and `Data` says how to read it.
+
+```ts
+import { component2d, Data, Paint } from '@motionscript/sdk/v1';
+import plates from './assets/plates.json';
+import quakes from './assets/quakes.csv';
+
+export default component2d({
+  key: 'plateMap',
+  state: { ...Paint.state },
+  data: {
+    plates: Data.json(plates),
+    quakes: Data.csv(quakes, { lat: 'number', lon: 'number', size: 'number' }),
+  },
+  render: (ctx, state) => drawPlates(ctx, ctx.data.plates, ctx.data.quakes),
+});
+```
+
+`Data.csv` reads commas, tabs or semicolons and gives rows with the columns you named, as numbers, text, booleans or dates. `Data.text` gives the file as it is. A few numbers need none of this: write them in the code.
+
+## Hosted data
+
+What is too big to copy along is a **collection**: many files at one address, each with an id. Describe it once and any component can use it.
+
+```ts
+export const Countries = Data.collection({
+  key: 'atlas/countries',
+  url: 'https://files.example.com/atlas/v1/{id}.json',
+  index: 'index',
+  credit: 'Natural Earth',
+  read: (file) => decodeCountry(file),
+});
+
+export default component2d({
+  key: 'countryCard',
+  state: { country: Types.text('FR', { from: Countries }) },
+  data: (state) => ({ outline: Countries.item(`countries/${state.country}`) }),
+  render: (ctx) => drawCard(ctx, ctx.data.outline),
+});
+```
+
+- `data` as a function follows the component's settings, so a tween or a second scene that names another country has it ready too.
+- `{id}` is the only gap in the address, and an id is letters, numbers, `-`, `_` and `/`.
+- Put a version in the address and never replace a file that is there: a video has to draw the same next year.
+- `index` is the item a picker lists the rest from. `from: Countries` puts that picker on the setting.
+- `credit` is who the data is from. `motionscript check` prints it.
+- An item may name a second one to use when it is not there, `Countries.item('states/US', { or: 'countries/US' })`, or be `{ optional: true }`, and then `ctx.data` has `null` for it.
+
+## Data a person chooses
+
+```ts
+export default component2d({
+  key: 'salesBars',
+  state: { sales: Types.data({ region: 'text', total: 'number' }) },
+  render: (ctx, state) => drawBars(ctx, state.sales),
+});
+```
+
+| Written in the scene | |
+|---|---|
+| `[{ region: 'North', total: 42 }]` | the rows themselves |
+| `Data.file('sales.csv')` | a file of the project's |
+| `Data.file('sales.csv', { region: 'Area' })` | the same, whose columns have other names |
+
+A document writes the file as `{ "file": "sales.csv" }`. Rows tween: a command that changes them moves the numbers.
+
+## Your own server
+
+An app can answer for any collection, with an address or a function. What it does not have comes from the collection's own address. End a list of answers with `null` to ask nobody else.
+
+```ts
+createBrowserEngine({
+  nodes,
+  data: {
+    'atlas/countries': 'https://my.site/atlas/{id}.json',
+    '*': async (id) => readFromMyStorage(id), // every other collection: `atlas/cities/paris`
+  },
+});
+```
+
+`createServerEngine` takes the same option, and a project's entry can export it as `data`. In a folder the `motionscript` command draws, a file in `public/data/<collection>/` answers first, and what was downloaded is kept.
+
+An answer is kept for as long as the engine is. After the app replaces an item, `engine.data.forget('atlas/countries', 'countries/FR')` makes the next draw ask for it again.
