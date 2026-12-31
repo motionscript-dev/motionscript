@@ -122,7 +122,7 @@ impl Shared3D {
     pub(super) fn indirect(&self) -> &IndirectPasses {
         self.indirect.get_or_init(|| IndirectPasses {
             layout: layout(&self.device, "r3d-indirect", &[Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)]),
-            module: module(&self.device, "r3d-indirect", include_str!("../shaders/indirect.wgsl")),
+            module: module(&self.device, "r3d-indirect", bare!(include_str!("../shaders/indirect.wgsl"))),
         })
     }
 

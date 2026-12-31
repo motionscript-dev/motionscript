@@ -397,7 +397,7 @@ impl Shared3D {
         let (tile, mip) = self.atlas.get_or_init(|| {
             let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("r3d-stack-atlas"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/stack.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(bare!(include_str!("../shaders/stack.wgsl")).into()),
             });
             let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("r3d-stack-atlas"),

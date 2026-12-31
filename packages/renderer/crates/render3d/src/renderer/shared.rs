@@ -136,11 +136,11 @@ impl Shared3D {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, canvas: wgpu::TextureFormat) -> Shared3D {
         let shadow_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-shadow"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bare!(include_str!("../shaders/shadow.wgsl")).into()),
         });
         let mip_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-mip"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/mip.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bare!(include_str!("../shaders/mip.wgsl")).into()),
         });
         let vf = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let fs = wgpu::ShaderStages::FRAGMENT;
@@ -233,7 +233,7 @@ impl Shared3D {
         let depth_sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("r3d-depth"), ..Default::default() });
         let reduce_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("r3d-reduce"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/reduce.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bare!(include_str!("../shaders/reduce.wgsl")).into()),
         });
         let reduce_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("r3d-reduce"),

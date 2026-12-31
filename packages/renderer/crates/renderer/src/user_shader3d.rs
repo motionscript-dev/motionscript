@@ -10,8 +10,8 @@ use ms_render3d::trimmed::switched_off;
 use std::sync::OnceLock;
 pub use ms_render3d::programs::*;
 
-const API: &str = include_str!("shaders/surface_api.part.txt");
-const LIB: &str = include_str!("shaders/lib.wgsl");
+const API: &str = ms_render3d::bare!(include_str!("shaders/surface_api.part.txt"));
+const LIB: &str = ms_render3d::bare!(include_str!("shaders/lib.wgsl"));
 
 /// Joined the contract after 1.0, so each gives way to an author's function of its name.
 const SPACES: [(&str, &str); 3] = [
@@ -918,7 +918,7 @@ fn surface(in: SurfaceIn) -> Surface {
     }
 
     /// The plan's ocean, as an author writes it.
-    pub const OCEAN: &str = include_str!("../tests/ocean.wgsl");
+    pub const OCEAN: &str = ms_render3d::bare!(include_str!("../tests/ocean.wgsl"));
 
     #[test]
     fn the_ocean_compiles_and_says_what_it_uses() {

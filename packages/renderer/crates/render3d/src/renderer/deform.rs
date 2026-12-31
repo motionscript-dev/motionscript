@@ -129,7 +129,7 @@ impl Renderer3D {
 impl Shared3D {
     fn deform(&self) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
         self.deform.get_or_init(|| {
-            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-deform"), source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/deform.wgsl").into()) });
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-deform"), source: wgpu::ShaderSource::Wgsl(bare!(include_str!("../shaders/deform.wgsl")).into()) });
             let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::COMPUTE,

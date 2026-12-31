@@ -44,7 +44,7 @@ impl Bc7 {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bc7"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/bc7.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(ms_render3d::bare!(include_str!("shaders/bc7.wgsl")).into()),
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("bc7"),

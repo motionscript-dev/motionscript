@@ -160,7 +160,8 @@ fn the_mesh_module_is_every_part_and_validates() {
     let module = ms_render3d::hooks::MESH_WGSL;
     validate("mesh", module).unwrap();
     for path in sources().iter().filter(|p| is_mesh_part(p)) {
-        assert!(module.contains(&fs::read_to_string(path).unwrap()), "{} is not in the module", path.display());
+        let (kept, len) = ms_render3d::bare::written::<65536>(&fs::read_to_string(path).unwrap());
+        assert!(module.contains(std::str::from_utf8(&kept[..len]).unwrap()), "{} is not in the module", path.display());
     }
     validate("present", ms_render3d::hooks::PRESENT_WGSL).unwrap();
     validate("felt", ms_render3d::hooks::FELT_WGSL).unwrap();

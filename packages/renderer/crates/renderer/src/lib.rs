@@ -42,7 +42,7 @@ pub mod user_shader3d;
 /// Built-in effects (`src/effects/*.wgsl`) and the header each is compiled with.
 pub mod effects {
     include!(concat!(env!("OUT_DIR"), "/effects_gen.rs"));
-    pub const HEADER: &str = include_str!("effects/_header.wgsl");
+    pub const HEADER: &str = ms_render3d::bare!(include_str!("effects/_header.wgsl"));
     /// Floats an effect pass takes (`EffectU.p`).
     pub const PARAMS: usize = 64;
 
@@ -60,13 +60,13 @@ pub mod effects {
 
 /// The brushes the renderer draws itself, as brush programs.
 pub mod brushes {
-    const LIB: &str = include_str!("brushes/_lib.wgsl");
+    const LIB: &str = ms_render3d::bare!(include_str!("brushes/_lib.wgsl"));
     const BODIES: &[(&str, &str)] = &[
-        ("stamp", include_str!("brushes/stamp.wgsl")),
-        ("bristle", include_str!("brushes/bristle.wgsl")),
-        ("wash", include_str!("brushes/wash.wgsl")),
-        ("stretch", include_str!("brushes/stretch.wgsl")),
-        ("pattern", include_str!("brushes/pattern.wgsl")),
+        ("stamp", ms_render3d::bare!(include_str!("brushes/stamp.wgsl"))),
+        ("bristle", ms_render3d::bare!(include_str!("brushes/bristle.wgsl"))),
+        ("wash", ms_render3d::bare!(include_str!("brushes/wash.wgsl"))),
+        ("stretch", ms_render3d::bare!(include_str!("brushes/stretch.wgsl"))),
+        ("pattern", ms_render3d::bare!(include_str!("brushes/pattern.wgsl"))),
     ];
 
     pub fn names() -> impl Iterator<Item = &'static str> {

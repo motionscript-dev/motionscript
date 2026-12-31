@@ -690,11 +690,11 @@ fn build_core(device: &wgpu::Device, format: wgpu::TextureFormat) -> Core {
 
     let prim_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("prim"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/prim.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(ms_render3d::bare!(include_str!("shaders/prim.wgsl")).into()),
     });
     let comp_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("composite"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/composite.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(ms_render3d::bare!(include_str!("shaders/composite.wgsl")).into()),
     });
     // group(1) of the shape pipeline: the image an image paint samples.
     let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

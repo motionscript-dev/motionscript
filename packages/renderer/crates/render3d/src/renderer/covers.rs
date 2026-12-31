@@ -305,7 +305,7 @@ impl Shared3D {
                 .collect();
             let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("r3d-cover"), entries: &entries });
             let module = |source: &'static str| self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-cover"), source: wgpu::ShaderSource::Wgsl(source.into()) });
-            let (cover, mip) = (module(include_str!("../shaders/covers.wgsl")), module(include_str!("../shaders/mip.wgsl")));
+            let (cover, mip) = (module(bare!(include_str!("../shaders/covers.wgsl"))), module(bare!(include_str!("../shaders/mip.wgsl"))));
             let pipeline = |module: &wgpu::ShaderModule, layout: &wgpu::BindGroupLayout, vs: &str, entry: &str, format: wgpu::TextureFormat| {
                 let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-cover"), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
                 self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

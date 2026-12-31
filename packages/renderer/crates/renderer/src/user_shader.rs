@@ -35,8 +35,8 @@ const LOOP_COUNTER: &str = "var<private> ms_loop_spent: u32 = 0u;\n";
 /// already checked the author's own code, unguarded.
 const GUARDED_DIRECTIVE: &str = "diagnostic(off, derivative_uniformity);\n";
 
-const LIB: &str = include_str!("shaders/lib.wgsl");
-const PRIM: &str = include_str!("shaders/prim.wgsl");
+const LIB: &str = ms_render3d::bare!(include_str!("shaders/lib.wgsl"));
+const PRIM: &str = ms_render3d::bare!(include_str!("shaders/prim.wgsl"));
 
 /// What the author's code can use in a fill (prepended, documented in
 /// DESIGN.md §6.3 and the site's shader docs).
@@ -532,7 +532,7 @@ fn assemble_prefix(kind: u32) -> String {
         out.push_str(&with_bridge(&prefixed(PRIM, &[]), "fn ms_user_paint(", FILL_BRIDGE));
     } else if kind == KIND_BRUSH {
         out.push_str(BRUSH_HEADER);
-        out.push_str(&prefixed(&format!("{PRIM}\n{}", include_str!("shaders/ribbon.part.txt")), &[]));
+        out.push_str(&prefixed(&format!("{PRIM}\n{}", ms_render3d::bare!(include_str!("shaders/ribbon.part.txt"))), &[]));
     } else {
         out.push_str(EFFECT_HEADER);
         out.push_str(&prefixed(crate::effects::HEADER, &["effect", "TILE_CLAMP", "FILTER_NEAREST"]));
