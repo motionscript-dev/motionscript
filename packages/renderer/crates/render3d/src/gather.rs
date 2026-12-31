@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use glam::{Mat3, Mat4};
 
 use crate::material::{Blend, MaterialDesc, MaterialKind};
-use crate::scene::{Casts, Draw, DrawKind, GeometryDesc};
+use crate::scene::{Casts, Draw, DrawKind, GeometryDesc, Light};
 
 /// How many there are before it is worth it. Where two faces lie in one plane the later one shows, and few enough to have been put
 /// there one by one keep their turn.
@@ -56,9 +56,20 @@ impl<'a> Gather<'a> {
     }
 
     /// Makes one draw of each lot, at the place of its first.
-    pub(crate) fn gather(self, draws: &mut Vec<Draw>) {
+    pub(crate) fn gather(self, draws: &mut Vec<Draw>, lights: &[Light]) {
         let mut gone = vec![false; draws.len()];
-        for lot in self.alike.into_values().filter(|l| l.len() >= MANY) {
+        let some: Vec<&Light> = lights.iter().filter(|l| l.only.is_some()).collect();
+        // Those in a light that is for some of them only don't go with the others.
+        let apart = |lot: Vec<usize>, draws: &[Draw]| {
+            if some.is_empty() {
+                return vec![lot];
+            }
+            let mut by: HashMap<Vec<bool>, Vec<usize>> = HashMap::new();
+            lot.into_iter().for_each(|k| by.entry(some.iter().map(|l| l.lights(draws[k].made.0)).collect()).or_default().push(k));
+            by.into_values().collect()
+        };
+        let lots: Vec<Vec<usize>> = self.alike.into_values().filter(|l| l.len() >= MANY).flat_map(|lot| apart(lot, draws)).filter(|l| l.len() >= MANY).collect();
+        for lot in lots {
             let worlds: Vec<Mat4> = lot.iter().map(|k| draws[*k].world).collect();
             let members = lot.iter().map(|k| (draws[*k].made.0, draws[*k].order)).collect();
             lot[1..].iter().for_each(|k| gone[*k] = true);
@@ -148,7 +159,7 @@ mod tests {
         let mut gather = Gather::default();
         let mut draws: Vec<Draw> = (0..40).map(one).collect();
         draws.iter().enumerate().for_each(|(k, d)| gather.note(k, d, 0));
-        gather.gather(&mut draws);
+        gather.gather(&mut draws, &[]);
         assert_eq!((draws.len(), draws[0].instances.len()), (1, 40));
         part(&mut draws, Some(&HashSet::from([0, 7, 99])));
         let there = |d: &Draw| (d.made.0, d.order, d.members.len(), d.world.w_axis.x);

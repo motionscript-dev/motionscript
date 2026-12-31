@@ -17,7 +17,7 @@ struct LightU {
     // w: the same of its shadow's; of a sun, a lamp and a spot xyz is up where it is aimed
     ground: vec4<f32>,
     // world position (point, spot), or the direction towards the light (directional,
-    // hemisphere; normalized)
+    // hemisphere; normalized); w: 1 where it is for some objects only
     position: vec4<f32>,
     // spot: normalized direction from target to light; w: how much of a light it is, where one was made two (`let_out`)
     direction: vec4<f32>,
@@ -111,7 +111,7 @@ struct DrawU {
     layer1: vec4<f32>,
     // the glass's tint (linear), dash scale
     layer2: vec4<f32>,
-    // x the G_* bits; y how each channel of `orm_tex` goes on past its edge, and above bit 16 of `finish_tex` (`held`); z where the material's layers start in `stack` (vec4s), w how many there are
+    // x the G_* bits; y how each channel of `orm_tex` goes on past its edge, and above bit 16 of `finish_tex` (`held`); z where the material's layers start in `stack` (vec4s), w `layer_count`, `for_others`
     feat: vec4<u32>,
     // sheen colour (linear, times its amount), sheen roughness
     sheen: vec4<f32>,
@@ -296,6 +296,15 @@ override COPIES: bool;
 @group(1) @binding(3) var<storage, read> felt: array<vec4<u32>>;
 
 // @end
+
+// How many layers the material has; above those eight bits, by a light's place, whether it is for others only.
+fn layer_count() -> u32 {
+    return draw.feat.w & 255u;
+}
+
+fn for_others(light: u32) -> bool {
+    return ((draw.feat.w >> (8u + light)) & 1u) != 0u;
+}
 
 fn has(bit: u32) -> bool {
     return (draw.flags.y & bit) != 0u;

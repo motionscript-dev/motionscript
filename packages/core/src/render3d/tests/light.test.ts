@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fieldOfView3D, lensOf3D } from "@/render3d/camera";
-import { lerpStageLights, resolveStageLights } from "@/components/modules/lights3d";
+import { howLit, lerpStageLights, resolveStageLights } from "@/components/modules/lights3d";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { looksOf3D } from "@/render3d/looks";
 import { Scene3D } from "@/render3d/scene3d";
@@ -158,5 +158,27 @@ describe("a fog that names no lengths", () => {
             expect([near / looks, far / looks]).toEqual([1, 4]);
             expect(Math.exp(-((density * looks) ** 2))).toBeCloseTo(0.85, 9);
         }
+    });
+});
+
+describe("a light for some objects", () => {
+    it("is every kind's, and a list of names", () => {
+        for (const type of LIGHT_TYPES.filter((t) => t !== "shader")) expect(lightIssues3D({ type, only: ["hero"] }), type).toEqual([]);
+        expect(lightIssues3D({ type: "sky", only: null })).toEqual([]);
+        expect(lightIssues3D({ type: "sun", only: "hero" })).toEqual([expect.stringMatching(/a list of nodes.*not "hero"\. It is left out/)]);
+        expect(resolveStageLights([{ type: "sun" }, { type: "sky", only: null }]).some((l) => "only" in l)).toBe(false);
+    });
+
+    it("is for them until the tween lands", () => {
+        const [some, all] = resolveStageLights([{ type: "sun", only: ["a", "b", "c", "d"] }, { type: "sun", intensity: 0 }]);
+        expect(lerpStageLights([some], [all], 0.5)).toMatchObject([{ intensity: 0.5, only: ["a", "b", "c", "d"] }]);
+        expect("only" in lerpStageLights([some], [all], 1)[0]).toBe(false);
+        expect("only" in lerpStageLights([all], [some], 0.5)[0]).toBe(false);
+    });
+
+    it("leaves the studio as strong for the rest", () => {
+        const lit = (light: LightData3D) => howLit(new Scene3D().light(light), { x: 0, y: 0, z: 0 });
+        expect(lit({ type: "sun" }).light).toBe(1);
+        expect(lit({ type: "sun", only: ["hero"] })).toEqual({ light: 0, cast: 0 });
     });
 });

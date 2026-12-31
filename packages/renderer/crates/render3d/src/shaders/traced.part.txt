@@ -19,7 +19,7 @@ fn trace(in: VsOut, front: bool) {
         discard;
     }
     shares = vec3<f32>(f32(frame.reflections.x == 0.0), 1.0, 0.0);
-    if (STACKED && draw.feat.w > 0u) {
+    if (STACKED && layer_count() > 0u) {
         var n = geometry_normal(in, front);
         g_geometry_n = n;
         if (MAPPED && has(F_NORMAL_MAP)) {

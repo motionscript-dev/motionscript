@@ -240,6 +240,9 @@ fn inside(n: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> Inside {
     let even = body_front + (1.0 - body_front) * body_tint;
     var out = Inside(vec3<f32>(0.0), frame.ambient.rgb * (even - 1.0));
     for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
+        if (for_others(i)) {
+            continue;
+        }
         let light = frame.lights[i];
         if (light.info.x == 1.0) {
             out.around = out.around + body_sky(light.position.xyz, light.color.rgb, light.ground.rgb) - mix(light.ground.rgb, light.color.rgb, 0.5 * dot(n, light.position.xyz) + 0.5);
@@ -330,7 +333,7 @@ fn blurred_tilt(uv: vec2<f32>, side: u32, p: vec3<f32>, reach: f32) -> vec3<f32>
 fn body_matt(direct: vec3<f32>, p: vec3<f32>, shadows_on: bool) -> vec3<f32> {
     var through = vec3<f32>(0.0);
     for (var i = 0u; i < u32(frame.tone.w); i = i + 1u) {
-        if (frame.lights[i].info.x > 1.0) {
+        if (frame.lights[i].info.x > 1.0 && !for_others(i)) {
             let incident = incident_light(frame.lights[i], p);
             let mapped = SHADOWS && shadows_on && frame.lights[i].info.y >= 0.0;
             let behind = 0.5 * faces_away(turned_to(incident.direction));

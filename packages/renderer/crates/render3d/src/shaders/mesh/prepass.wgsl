@@ -64,7 +64,7 @@ fn fs_wide_lit(in: VsOut, @builtin(front_facing) front: bool) -> Wide {
     if (MAPPED && has(F_EMISSION_MAP)) {
         glow = glow * look(emission_tex, emission_sampler, S_EMISSION).rgb;
     }
-    if (STACKED && draw.feat.w > 0u) {
+    if (STACKED && layer_count() > 0u) {
         g_geometry_n = n;
         // Chips and dirt are too small to tell in the light a surface sends on.
         made.emission = glow;

@@ -366,7 +366,7 @@ fn paint_stack(base: Painted, in: VsOut, near_too: bool, front: bool) -> Painted
     }
     seen.higher = 1.0 / max(span.y - span.x, 1e-6);
     seen.high = saturate((in.local_pos.y - span.x) / max(span.y - span.x, 1e-6));
-    for (var i = 0u; i < draw.feat.w; i = i + 1u) {
+    for (var i = 0u; i < layer_count(); i = i + 1u) {
         let l = first + 2u + i * select(8u, 26u, RICH);
         let amounts = stack[l + 1u];
         if (amounts.z <= 0.0) {

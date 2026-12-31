@@ -290,7 +290,7 @@ const LIGHTS_HERE: [(&str, &str); 2] = [("light_count", "fn light_count() -> u32
 }
 "), ("light_here", "fn light_here(i: u32) -> Light {
     let light = ms_frame.lights[i];
-    if (light.info.x == 1.0) {
+    if (light.info.x == 1.0 || ms_passes_by(i)) {
         return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     }
     let incident = ms_incident_light(light, ms_own_in.world);
@@ -426,6 +426,9 @@ fn ms_phase(cos_theta: f32, g: f32) -> f32 {
 fn ms_scatter(world: vec3f, toward: vec3f, g: f32) -> vec3f {
     var sum = ms_around();
     for (var i = 0u; i < ms_light_count(); i++) {
+        if (ms_passes_by(i)) {
+            continue;
+        }
         let light = ms_frame.lights[i];
         if (u32(light.info.x) == 1u) {
             sum += mix(light.ground.rgb, light.color.rgb, 0.5) * 0.31830988;
@@ -703,6 +706,11 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
         bindings = b;
         Ok(())
     };
+    if !matches!(kind, KIND_TONE | KIND_SKY | KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL | KIND_DRAW) {
+        // Whether a light is for other objects only. The air and a pass over the picture are none.
+        let others = if matches!(kind, KIND_POST | KIND_AIR) { "ms_frame.lights[i].position.w > 0.5" } else { "ms_for_others(i)" };
+        out.push_str(&format!("fn ms_passes_by(i: u32) -> bool {{ return {others}; }}\n"));
+    }
     match kind {
         KIND_SURFACE | KIND_VOLUME => {
             let fragment = if kind == KIND_VOLUME {

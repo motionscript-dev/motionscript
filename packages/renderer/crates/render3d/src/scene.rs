@@ -8,12 +8,14 @@ use crate::gather::Gather;
 use crate::geometry::Group;
 use crate::programs::KIND_SCENE;
 pub use crate::material::*;
+use std::sync::Arc;
+
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 35;
+pub const VERSION: u32 = 36;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -456,9 +458,16 @@ pub struct Light {
     pub shade: Option<ShaderUse>,
     /// How much of the light that was written this is.
     pub share: f32,
+    /// The ops it lights, sorted, or everything.
+    pub only: Option<Arc<Vec<u32>>>,
 }
 
 impl Light {
+    /// Whether it lights what the op at `op` draws.
+    pub fn lights(&self, op: u32) -> bool {
+        self.only.as_ref().is_none_or(|only| only.binary_search(&op).is_ok())
+    }
+
     /// The sun of a sky, `color` its light on a surface that faces it.
     fn sky_sun(direction: Vec3, color: Vec3) -> Light {
         Light {
@@ -478,6 +487,7 @@ impl Light {
             script: None,
             shade: None,
             share: 1.0,
+            only: None,
         }
     }
 }
@@ -1337,6 +1347,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     let count = r.u()? as usize;
     let mut stack = vec![Frame { world: Mat4::IDENTITY, visible: true, was: Mat4::IDENTITY, motion: 0 }];
     let mut gather = Gather::default();
+    // Which of the written lights each of the scene's is.
+    let (mut lights_seen, mut written_lights) = (0u32, Vec::new());
     // Shadow flags ride on each drawable's own transform (core copies the
     // scope's onto ops that state none), so groups don't pass them down.
     let mut order = 0u32;
@@ -1363,6 +1375,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let (size, width, height) = (r.f()?, r.f()?, r.f()?);
                 let mut written = || Ok::<_, String>(if r.u()? != 0 { Some(read_shader(&mut r)?.timed()) } else { None });
                 let (script, shade) = (written()?, written()?);
+                let nth = lights_seen;
+                lights_seen += 1;
                 if !top.1 {
                     continue;
                 }
@@ -1415,7 +1429,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     script,
                     shade,
                     share: 1.0,
+                    only: None,
                 });
+                written_lights.push((nth, scene.lights.len() - 1));
             }
             4 => {
                 // The picture's shape where it is the shot's camera, and not the one to draw from.
@@ -1739,12 +1755,25 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         let id = r.u()?;
         scene.geometry_defs.push((id, read_geometry(&mut r)?));
     }
+    // v36: the lights that are for some objects only.
+    for _ in 0..r.u()? {
+        let nth = r.u()?;
+        let mut only = r.list(|r| r.u())?;
+        only.sort_unstable();
+        let Some((_, at)) = written_lights.iter().find(|(n, _)| *n == nth) else { continue };
+        let light = &mut scene.lights[*at];
+        light.only = Some(Arc::new(only));
+        if light.kind == LightKind::Ambient {
+            // An even light is one number for the scene: one that isn't for all of it is a sky's, alike all around.
+            (light.kind, light.ground, light.position) = (LightKind::Hemisphere, light.color, Vec3::Y);
+        }
+    }
     scene.programs = r.list(read_program)?;
     scene.dropped_textures = r.list(|r| r.u())?;
     if r.i < words.len() {
         scene.settings.under = r.color()?;
     }
     scene.geometry_refs = r.refs;
-    gather.gather(&mut scene.draws);
+    gather.gather(&mut scene.draws, &scene.lights);
     Ok(scene)
 }

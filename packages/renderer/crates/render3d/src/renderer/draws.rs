@@ -642,6 +642,7 @@ impl Renderer3D {
                     dressed.uniform.feat[0] |= let_out * G_LETS_OUT | if casts { 0 } else { G_CASTS_NONE };
                     dressed.uniform.through[3] = r.lamp_off;
                 }
+                dressed.uniform.feat[3] |= lighting.for_others(d.made.0);
                 for (side, side_flag) in look.sides {
                     let uniform = uniforms.len() as u32;
                     let mut u = dressed.uniform;
