@@ -148,7 +148,7 @@ impl BouncedPasses {
         BouncedPasses {
             main: layout("r3d-bounced", &[uniform, words(1, true), words(2, false), words(3, false), words(4, false), words(5, false), words(6, false)]),
             pictures: layout("r3d-bounced-pictures", &[picture(0), picture(1), entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)), picture(3), picture(4), written(5), written(6), words(7, false)]),
-            far: layout("r3d-bounced-far", &[words(8, true), written(9), written(10)]),
+            far: layout("r3d-bounced-far", &[words(8, true), written(9), written(10), words(11, true)]),
             args: layout("r3d-bounced-args", &[words(0, false)]),
             tiles: layout("r3d-tiles", &[uniform, words(1, true), words(2, false), words(3, false), words(4, false), words(5, true)]),
             module: Module::of("r3d-bounced", BOUNCED_WGSL.into()),
@@ -186,9 +186,17 @@ pub(super) struct Bound {
     /// The same, to light what light goes through.
     through: Option<wgpu::BindGroup>,
     /// What reflections show.
-    far: Option<wgpu::BindGroup>,
+    far: Vec<Far>,
     args: wgpu::BindGroup,
     again: wgpu::BindGroup,
+}
+
+struct Far {
+    seen: reflected::Sight,
+    /// Not the first ray of each pixel.
+    again: bool,
+    group: wgpu::BindGroup,
+    squares: wgpu::Buffer,
 }
 
 /// How a pass is handed out: over so many groups, a group to each spot that is new, or one to each sixty-four.
@@ -200,6 +208,8 @@ enum Over {
     /// Only where spots are put down again: those that wipe a table, those that go over the picture.
     Wipe,
     Look,
+    /// Over the squares of a picture of far things that have any.
+    Far,
 }
 
 impl Renderer3D {
@@ -257,10 +267,11 @@ impl Renderer3D {
             main: group("r3d-bounced", &passes.main, &[u.binding(), whole(world), whole(&s.table), whole(&s.counts), whole(&s.spots), whole(&s.ends), whole(texels)]),
             pictures: pictures(2, 1),
             through: (layer > 0).then(|| pictures(layer, layer + 1)),
-            far: far.and_then(|r| Some((r, r.light()?))).map(|(r, light)| {
-                let entries = [(8, whole(&r.hits)), (9, TextureView(&light.bounce)), (10, TextureView(&light.sky))].map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
-                self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-bounced-far"), layout: &passes.far, entries: &entries })
-            }),
+            far: far.and_then(|r| Some((r, r.light()?))).into_iter().flat_map(|(r, light)| r.hits().map(move |(seen, again, hits, squares)| (seen, again, hits, squares, light))).map(|(seen, again, hits, squares, light)| {
+                let entries = [(8, whole(hits)), (9, TextureView(&light.bounce)), (10, TextureView(&light.sky)), (11, whole(squares))].map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
+                let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-bounced-far"), layout: &passes.far, entries: &entries });
+                Far { seen, again, group, squares: squares.clone() }
+            }).collect(),
             args: group("r3d-bounced", &passes.args, &[whole(&s.args)]),
             again: group("r3d-bounced", &passes.args, &[whole(&s.again)]),
         };
@@ -280,8 +291,8 @@ impl Renderer3D {
                 if layer > 0 {
                     go("look_through", SEEN, 0, picture);
                 }
-                if bound.far.is_some() {
-                    go("look_far", SEEN, 0, picture);
+                for (k, _) in (0..).zip(&bound.far).filter(|(_, far)| !far.again) {
+                    go("look_far", SEEN, k, picture);
                 }
                 go("next", SEEN, again, one);
                 go("stand", SEEN, 0, Over::Many);
@@ -340,10 +351,10 @@ impl Renderer3D {
         Some(bound)
     }
 
-    /// What lights where a picture's rays off smooth surfaces ended.
-    pub(super) fn light_far(&self, rays: &Rays, enc: &mut Recorder, bound: &Bound, far: &reflected::Reflected) {
-        if let (Some(s), true) = (&rays.spots, bound.far.is_some()) {
-            self.spot_pass(enc, "r3d-spots-far", s, bound, |go| go("show_far", SEEN, 0, Over::All(far.size.0.div_ceil(8), far.size.1.div_ceil(8))));
+    /// What lights where a picture's rays off smooth surfaces and through glass ended.
+    pub(super) fn light_far(&self, rays: &Rays, enc: &mut Recorder, bound: &Bound, seen: reflected::Sight, again: bool) {
+        if let (Some(s), Some(k)) = (&rays.spots, bound.far.iter().position(|far| (far.seen, far.again) == (seen, again))) {
+            self.spot_pass(enc, "r3d-spots-far", s, bound, |go| go("show_far", SEEN, k as u32, Over::Far));
         }
     }
 
@@ -351,7 +362,9 @@ impl Renderer3D {
         let mut pass = enc.compute(label);
         pass.set_bind_group(0, &bound.main, &[]);
         passes(&mut |entry, kind, odd, over| {
-            let Some(pipeline) = self.ray_pass(entry, kind, odd) else { return };
+            // Which of the pictures of far things, for what looks at one.
+            let far = matches!(entry, "look_far" | "show_far").then(|| &bound.far[odd as usize]);
+            let Some(pipeline) = self.ray_pass(entry, kind, if far.is_some() { 0 } else { odd }) else { return };
             pass.set_pipeline(&pipeline);
             // What says how often a pass runs can't be bound to be written while it does.
             let counts = match entry {
@@ -360,7 +373,7 @@ impl Renderer3D {
                 _ => None,
             };
             let pictures = match entry {
-                "look_far" | "show_far" => bound.far.as_ref(),
+                "look_far" | "show_far" => far.map(|far| &far.group),
                 "show_through" => bound.through.as_ref(),
                 _ => Some(&bound.pictures),
             };
@@ -372,6 +385,7 @@ impl Renderer3D {
                 Over::Many => pass.dispatch_workgroups_indirect(&s.args, 12),
                 Over::Wipe => pass.dispatch_workgroups_indirect(&s.again, 0),
                 Over::Look => pass.dispatch_workgroups_indirect(&s.again, 12),
+                Over::Far => far.iter().for_each(|far| pass.dispatch_workgroups_indirect(&far.squares, 0)),
             }
         });
     }
@@ -394,7 +408,8 @@ impl Renderer3D {
         }
     }
 
-    /// Finds which squares of a picture of hits each of the `things` is in: `by`, a pass of `shaders/tiles.wgsl`.
+    /// Finds which squares of a picture of hits each of the `things` is in: `by`, a pass of `shaders/tiles.wgsl`, over the
+    /// `spots`, or the squares, that there are.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn sort_hits(&self, enc: &mut Recorder, label: &str, tiles: &Tiles, hits: &wgpu::Buffer, spots: &wgpu::Buffer, by: &'static str, (w, h): (u32, u32), things: u32) {
         let made = self.shared.bounced();
@@ -408,7 +423,7 @@ impl Renderer3D {
         pass.set_bind_group(0, &group, &[]);
         pass.set_pipeline(&sort);
         if by == "sort_pixels" {
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+            pass.dispatch_workgroups_indirect(spots, 0);
         } else {
             pass.dispatch_workgroups(COLOURED / 64, 1, 1);
         }
@@ -471,6 +486,7 @@ impl FrameU {
             reflections: [0.0; 4],
             wide: [-1.0, 0.0, 1.0, 1.0],
             rays: [0.0, square as f32, 0.0, 0.0],
+            glass: [0.0; 4],
             ..*self
         }
     }

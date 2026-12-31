@@ -26,11 +26,12 @@ fn reflected(p: vec3<f32>, frag: vec2<f32>, n: vec3<f32>, v: vec3<f32>, tilt: ve
     if (mirror > 0.0) {
         return mirror_at(frag, vec2<f32>(tilt.x, -tilt.y) * 0.1, base_roughness) * mirror;
     }
-    if (frame.rays.z > 0.0 && has(F_FACING)) {
+    let layer = select(frame.rays.z, frame.glass.y, GLASSY);
+    if (layer > 0.0 && has(F_FACING)) {
         // As rough as this, light comes from so wide around that the light at the surface says it as well.
         let told = 1.0 - smoothstep(RAYS_FADE, RAYS_END, base_roughness);
         reflection_told = told * frame.reflections.z;
-        return textureLoad(layers, vec2<i32>(frag), i32(frame.rays.z) - 1, 0) * reflection_told;
+        return textureLoad(layers, vec2<i32>(frag), i32(layer) - 1, 0) * reflection_told;
     }
     if (frame.reflections.x > 0.0) {
         let traced = trace_reflection(p, reflect(-v, n), v, roughness, frag);

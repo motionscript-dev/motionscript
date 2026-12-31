@@ -53,7 +53,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
    material (back faces first). Opaque sorted by `renderOrder`, then NDC z of
    the bounding-sphere centre front to back; transparent by `renderOrder`, then
    back to front; then recording order.
-   Materials with `glass` go to a third list, sorted back to front and drawn between the two.
+   Materials with `glass` go to a third list, sorted back to front and drawn between the two. Where rays find what is behind them they go to the transparent ones (`Draws::bend`).
 
 Every scene then goes through the same passes, in linear light until the last.
 `Plan` leaves out each one the frame has no use for, with its textures:
@@ -64,7 +64,7 @@ Every scene then goes through the same passes, in linear light until the last.
 | Mirror | a surface mirrors | layer `mirror` and its mips |
 | Distances | `ssr`, `scene_depth`, soft particles, a lens blur | view distance; one sample |
 | Wide view, gather, even twice | `indirect` | the three layers of `wide`, at half size or less, and `r3d-far-sides`: see [Indirect light](#indirect-light) |
-| Reflections: facing, aim, shade, soften | `ssr` by `rays` | three layers: see [Reflections by rays](#reflections-by-rays) |
+| Reflections and glass: facing, mark, aim, bend, shade, soften | `ssr` by `rays` | three to five layers: see [Reflections by rays](#reflections-by-rays) and [Glass by rays](#glass-by-rays) |
 | Spots: look, send, colour, light, gather | `indirect` by `rays`, in place of the gather | the same layers: see [Bounced light by rays](#bounced-light-by-rays) |
 | Depth first | much of what is opaque hides more of it, on a GPU that doesn't draw in tiles | the opaque scene's depth, 4 samples |
 | Opaque scene | always | `Rgba16Float` and depth, 4 samples |
@@ -202,13 +202,15 @@ bit however it was reached.
 `layers`, which `reflected()` in `mesh/reflection.wgsl` reads instead of marching. Nothing is drawn again for it, and nothing is captured.
 
 1. `r3d-facing` draws of each pixel its distance, its roughness and the normal its own scripts give it. What is matt only hides what is behind it.
+   `mark` lists the squares of 8 by 8 pixels that have any smooth surface, and all that follows runs over those alone.
 2. `aim` sends one ray off each, just as a mirror would, and writes what it meets. A pixel smoother than 0.12 gets four, each from its own place in the pixel,
    so that edges in a mirror are smooth. A place is left out where the pixel beside is another surface, or its ray would start behind that one.
 3. `sort_pixels` (`shaders/tiles.wgsl`) finds which squares of 8 by 8 pixels each thing is met in, and each is drawn there by its own scripts (`fs_hit`).
    Where rays find the light that bounces, `look_far` puts down spots where these rays end too, and `show_far` reads them: a mirrored room is lit as the room is.
    Where light goes through some of what they meet, that is peeled off one after the other, the nearest first (`go_through`), and laid over the rest.
 4. `fs_width` says how far apart the rays of neighbours end, and from that how many pixels wide a surface's lobe is there: sharp where a thing touches the
-   surface, soft where it is far off. `fs_soften` adds up 32 places over that width, along the same face only.
+   surface, soft where it is far off. `fs_soften` adds up 32 places over that width, along the same face only. Each is read from a mip, which may
+   hold another surface's picture too: the mean of one over the distance there tells, and such a place counts less, or a bright ball would leave streaks on the floor around it.
 
 - **A lamp's glint on what a ray meets** is as wide as things turn from one ray to the next (`spread` in `mesh/hit.wgsl`). One thinner than that would be on a ray in one
   frame and between two in the next, and all it is softened over would flicker.
@@ -219,8 +221,25 @@ bit however it was reached.
   it shows as itself, still things too, and what the camera's movement does to a reflection is what it does to its surface.
 - **There is no noise**, and nothing is kept from frame to frame: a rough surface shows a mirror's picture softened, not rays drawn at random.
 - **Between roughness 0.35 and 0.5** it gives way to the environment, darkened by what stands near.
-- **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before.
+- **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before, but for glass.
 - An RTX 5070 Ti takes 2.9 ms for it at 1440 x 1440, over what the light that bounces takes.
+
+### Glass by rays
+
+`shaders/bent.wgsl`, wherever reflections are found by rays. The nearest glass at each pixel has a facing picture of its own, with what it is made of, and two more
+kept layers: what it reflects, found as above, and what is seen through it.
+
+1. `bend` sends a ray in as the glass's own normal and `ior` bend it, and follows it through the mesh: off the inside where it can't leave, out where it can, on
+   through whatever else is glass, one in the other too, for up to 16 surfaces, to the solid thing behind it all. What is left of each colour goes by how far it went in each.
+2. What it met is drawn, lit and softened as a reflection is. What light goes through without being bent is peeled off in front of that last thing.
+3. The glass is drawn among what is transparent, back to front. Three draws each: its depth, so that only the nearest of it counts; `fs_clears`, which takes away
+   as much of what lies straight behind as it covers; and its own light on top. So a fade is even, and a clear page still shows through.
+
+- **To bend light** glass needs an inside and a `thickness`: a closed mesh, seen by rays. A sheet, or a `thickness` of 0, is a pane: light goes on the way it came.
+  With rays `thickness` is no longer how far light goes, but still how often the tint is taken where there is no `tintDepth`.
+- **What rays don't know** and glass whose script reads the scene's colour or depth march and show the capture, as without rays.
+- **Behind the nearest glass** others bend light and tint it, but show no glint of their own. A mirror or a rough wall shows glass unbent, and light that bounces goes by it.
+- **Where the nearest glass fades** other glass right behind it shows what the nearest bends.
 
 ### Indirect light
 
@@ -282,7 +301,7 @@ bit however it was reached.
 - Coat: a second GGX lobe (F0 0.04) on the mesh's own normal, because lacquer lies smooth over the grain under it. What
   it sends back (`environment_brdf` at its roughness) is taken from what lies under it, so a white coat on a white
   surface gives back all the light it gets at any roughness.
-- Glass: three's `getIBLVolumeRefraction` (refract through `thickness · modelScale`, project the exit point, a
+- Glass without rays: three's `getIBLVolumeRefraction` (refract through `thickness · modelScale`, project the exit point, a
   bicubic sample at lod `log2(width)·roughness·clamp(2·ior - 2)`, Beer's law toward `tint` at `tintDepth`, `(1 - F)` by
   the DFG table, then into the output alpha).
 - Reflections (not in three) take the place of the environment radiance in

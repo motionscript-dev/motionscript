@@ -104,6 +104,11 @@ impl Look {
         }
     }
 
+    /// As `Item::bends` has it, of a mesh.
+    fn bends(&self, uses: u32) -> bool {
+        self.pipe.glassy && self.pipe.lit && self.blend == 1 && !self.pipe.lines && !self.pipe.shape.copies && uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH) == 0
+    }
+
     /// The pipeline of one of its `sides`; `cw`: its triangles wind the other way.
     pub(super) fn pipe(&self, side: Side, cw: bool) -> PipeKey {
         let cull = match side {
@@ -246,7 +251,9 @@ impl Ahead {
             mirrored(*kind, m).then_some(m.mirror.fade > 0.0).or(read.then_some(false))
         });
         // As `Plan::marches` has it.
-        let marches = on(does::REFLECTIONS) && (!on(does::MIRRORED_BY_RAYS) || looks.iter().any(|(_, m, look, _)| look.glossy && (look.reads || m.transparent)));
+        let bent = |kind: DrawKind, look: &Look, program: &Option<Of>| on(does::MIRRORED_BY_RAYS) && kind == DrawKind::Mesh && look.bends(program.as_ref().map_or(0, |p| p.0.source.uses));
+        let bends = looks.iter().any(|(kind, _, look, program)| bent(*kind, look, program));
+        let marches = on(does::REFLECTIONS) && (!on(does::MIRRORED_BY_RAYS) || looks.iter().any(|(kind, m, look, program)| look.glossy && (look.reads || m.transparent) && !bent(*kind, look, program)));
         let mut out = Vec::new();
         if on(does::INDIRECT) {
             out.extend(indirect::passes(on(does::BOUNCE)).into_iter().map(Program::Indirect));
@@ -257,6 +264,7 @@ impl Ahead {
                 lit: on(does::LIT_BY_RAYS),
                 mirrored: on(does::MIRRORED_BY_RAYS),
                 smeared: on(does::MOTION_BLUR),
+                glass: any(&|_, look, uses| look.bends(uses)),
                 through: any(&|m, look, _| (look.reads || m.transparent) && look.blend < 3),
                 moved: any(&|_, look, uses| look.pipe.moved || uses & user_programs::HAS_VERTEX != 0),
                 cut: any(&|_, look, uses| look.pipe.cuts || uses & user_programs::DISCARDS != 0),
@@ -299,7 +307,13 @@ impl Ahead {
             for (side, _) in look.sides {
                 let pipe = look.pipe(*side, false);
                 let traces = on(does::REFLECTIONS) && look.glossy && !own;
-                for into in &passes {
+                let bent = !own && bent(*kind, look, program);
+                if bent {
+                    out.extend(passes.iter().flat_map(|into| with(pipe).map(|pipe| draw(PipeKey { into: *into, reflections: look.glossy, ..pipe.laid_over() }))));
+                    out.extend(passes.iter().flat_map(|into| [true, false].map(|lays| plain(pipe.clears(*into == Into::Marked, lays)))));
+                    out.push(draw(pipe.facing_glass(false)));
+                }
+                for into in passes.iter().filter(|_| !bent) {
                     for pipe in with(pipe) {
                         if own || traces {
                             out.push(draw(PipeKey { into: *into, reflections: true, ..pipe }));
@@ -325,6 +339,9 @@ impl Ahead {
                 }
                 if look.prepass && on(does::MIRRORED_BY_RAYS) {
                     out.push(if look.glossy { draw(pipe.facing(false)) } else { plain(pipe.facing(true)) });
+                }
+                if look.prepass && bends {
+                    out.push(plain(pipe.facing_glass(true)));
                 }
                 let opaque = !look.reads && !m.transparent;
                 // As `Item::met` has it.

@@ -49,6 +49,8 @@ struct BouncedU {
 @group(1) @binding(8) var<storage, read> far_hits: array<vec4<u32>>;
 @group(1) @binding(9) var far_bounce: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(10) var far_sky: texture_storage_2d<rgba16float, write>;
+// `squares` in reflected.wgsl.
+@group(1) @binding(11) var<storage, read> far_squares: array<u32>;
 @group(2) @binding(0) var<storage, read_write> args: array<u32>;
 
 const PI: f32 = 3.141592653589793;
@@ -411,49 +413,6 @@ fn seen_through(texel: vec2<u32>) -> Ray {
         return Ray(near.xyz / near.w, u.forward.xyz);
     }
     return Ray(u.eye.xyz, normalize(far.xyz / far.w - u.eye.xyz));
-}
-
-fn corner_normal(at: u32) -> vec3<f32> {
-    return vec3<f32>(ray_world[at].w, ray_world[at + 1u].xy);
-}
-
-struct Surface {
-    // to the side it is seen from
-    face: vec3<f32>,
-    // the same, as it is shaded
-    round: vec3<f32>,
-    // from behind
-    behind: bool,
-};
-
-// The surface of `triangle` at `p`, seen along `way`.
-fn surface_at(copy: u32, triangle: u32, p: vec3<f32>, way: vec3<f32>) -> Surface {
-    let ids = ray_ids(copy);
-    let i = ids.y + triangle * 3u;
-    let r0 = ray_world[i];
-    let r1 = ray_world[i + 1u];
-    let r2 = ray_world[i + 2u];
-    let e1 = r1.xyz - r0.xyz;
-    let e2 = r2.xyz - r0.xyz;
-    let s = into_copy(copy, vec4<f32>(p, 1.0)) - r0.xyz;
-    let face = cross(e1, e2);
-    let over = 1.0 / max(dot(face, face), 1e-37);
-    let v = saturate(dot(cross(s, e2), face) * over);
-    let w = saturate(dot(cross(e1, s), face) * over);
-    let m = 1u + copy * COPY_WORDS + 10u;
-    let turn = mat3x3<f32>(ray_world[m].xyz, ray_world[m + 1u].xyz, ray_world[m + 2u].xyz);
-    var flat_n = turn * face;
-    flat_n = flat_n / max(length(flat_n), 1e-37);
-    let behind = dot(flat_n, way) > 0.0;
-    flat_n = select(flat_n, -flat_n, dot(flat_n, way) > 0.0);
-    let n = turn * (corner_normal(ids.z + bitcast<u32>(r0.w) * 2u) * (1.0 - v - w) + corner_normal(ids.z + bitcast<u32>(r1.w) * 2u) * v + corner_normal(ids.z + bitcast<u32>(r2.w) * 2u) * w);
-    let long = length(n);
-    var round = flat_n;
-    if (long > 0.0) {
-        round = n / long;
-        round = select(round, -round, dot(round, flat_n) < 0.0);
-    }
-    return Surface(flat_n, round, behind);
 }
 
 fn normal_of(packed: vec2<f32>) -> vec3<f32> {
@@ -1257,9 +1216,12 @@ fn lit_at(copy: u32, p: vec3<f32>, face: vec3<f32>, round: vec3<f32>, far: f32) 
 }
 
 @compute @workgroup_size(8, 8)
-fn show_far(@builtin(global_invocation_id) id: vec3<u32>) {
+fn show_far(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) {
     let size = textureDimensions(far_bounce);
-    if (any(id.xy >= size)) {
+    let k = group.y * 64u + group.x;
+    let square = far_squares[4u + min(k, far_squares[3])];
+    let id = vec2<u32>(square & 0xffffu, square >> 16u) * 8u + l.xy;
+    if (k >= far_squares[3] || any(id >= size)) {
         return;
     }
     let own = far_at(id.xy);

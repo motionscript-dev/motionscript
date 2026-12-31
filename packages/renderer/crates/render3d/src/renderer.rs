@@ -58,6 +58,7 @@ mod plan;
 mod ray_passes;
 mod rays;
 mod reflected;
+use reflected::Sight;
 mod scene_passes;
 mod shadows;
 mod shared;
@@ -532,6 +533,9 @@ impl Renderer3D {
         let looks = far(span);
         let mut rays = std::mem::take(&mut self.rays);
         let traced = self.raised(&mut rays, settings, &mut draws, &scene, &placed);
+        if traced && settings.mirrored_by_rays().is_some() {
+            draws.bend();
+        }
         let motion = scene.motion.as_ref().and_then(|m| {
             let before = m.camera.as_ref().or(scene.camera.as_ref());
             Motion::of(&scene, &mut draws, &placed, &eye, &Eye::sampled(before, &self.sample, span, width, height), (width, height))
@@ -545,8 +549,8 @@ impl Renderer3D {
         if plan.prepass || plan.late_depth {
             self.ensure_prepass(width, height);
         }
-        if plan.reflected.is_some() {
-            self.ensure_reflected(&mut rays.reflected, (width, height), draws.uniforms.len() as u32, plan.traced, rays.world.through);
+        if let Some(told) = plan.reflected {
+            self.ensure_reflected(&mut rays.reflected, (width, height), told, draws.uniforms.len() as u32, plan.traced, rays.world.through || told.has(Sight::Bent));
         } else {
             rays.reflected.take().iter().for_each(reflected::Reflected::destroy);
         }
@@ -576,7 +580,9 @@ impl Renderer3D {
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
-        frame.rays[2] = plan.reflected.map_or(0.0, |layer| (reflected::shown_in(layer, plan.slid.is_some()) + 1) as f32);
+        let shown = |seen| plan.reflected.map_or(0.0, |told| told.shown_in(seen, plan.slid.is_some()));
+        frame.rays[2] = shown(Sight::Mirrored);
+        frame.glass = [shown(Sight::Bent), shown(Sight::Glass), 0.0, 0.0];
         frame.rays[3] = if through { wide_layers as f32 } else { 0.0 };
         // A studio's panels cast shadows of their own, which the picture takes off its light by itself.
         frame.rays[0] = (plan.traced && lighting.studio == 0) as u32 as f32;
@@ -616,7 +622,8 @@ impl Renderer3D {
         self.stand_world(&rays.world, encoder, &f, &around_rays);
         let reflected = rays.reflected.take();
         let rayed = reflected.as_ref().zip(plan.reflected).zip(rays.world.buffer().cloned());
-        let aimed = rayed.as_ref().map(|((r, layer), world)| self.aim(r, encoder, &f, &plan, *layer, settings.mirrored_by_rays().unwrap_or(0.0), &eye, world));
+        let beyond = reflected::Beyond { sky: &sky, seen: background };
+        let aimed = rayed.as_ref().map(|((r, told), world)| self.aim(r, encoder, &f, &frame, &plan, *told, settings.mirrored_by_rays().unwrap_or(0.0), &eye, world, &beyond));
         let mut spots = None;
         if let Some(view) = &plan.wide {
             let group = self.frame_group_for(&self.wide_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
@@ -631,9 +638,9 @@ impl Renderer3D {
             }
         }
         if let (Some(((r, _), world)), Some(aimed)) = (&rayed, &aimed) {
-            self.draw_reflected(r, encoder, &f, &frame, aimed, world, &around_rays, plan.slid, |enc| {
+            self.draw_reflected(r, encoder, &f, &frame, aimed, world, &around_rays, &beyond, plan.slid, |enc, seen, again| {
                 if let Some(bound) = &spots {
-                    self.light_far(&rays, enc, bound, r);
+                    self.light_far(&rays, enc, bound, seen, again);
                 }
             });
         }

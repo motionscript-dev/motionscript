@@ -34,6 +34,24 @@ fn fs_facing(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     return shade_fragment(in, front).color;
 }
 
+// The same of glass, and what it is made of (`glass_tex` in bent.wgsl).
+@fragment
+fn fs_facing_glass(in: VsOut, @builtin(front_facing) front: bool) -> Shaded {
+    return shade_fragment(in, front);
+}
+
+// How much of what is behind the glass its own ray shows.
+@fragment
+fn fs_clears(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, unlit(in, front).diffuse.a);
+}
+
+@fragment
+fn fs_clears_marked(in: VsOut, @builtin(front_facing) front: bool) -> Shaded {
+    let covers = vec4<f32>(0.0, 0.0, 0.0, unlit(in, front).diffuse.a);
+    return Shaded(covers, covers);
+}
+
 fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let kind = draw.flags.x;
     if (CUTS && kind != 4u && dot(frame.clip_plane.xyz, in.world_pos) < frame.clip_plane.w) {
@@ -169,7 +187,15 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         if (FACING) {
             // As smooth as it says: a ray shows a mirror sharp, where the highlight of a lamp that is a point has to have some width.
             let rough = max(base_roughness, 1e-3);
-            return Shaded(vec4<f32>(in.depth_and_off.x, min(rough + geometry_roughness, max(rough, RAYS_FADE)), octahedral(mirroring(n, v, in.world_pos))), vec4<f32>(0.0));
+            var made_of = vec4<f32>(0.0);
+            if (GLASSY) {
+                let scale = length(in.model_scale) * 0.57735027;
+                let tint = vec3<u32>(sqrt(saturate(made.tint)) * 255.0 + 0.5);
+                // A pane has as much of its tint as without rays; so deep a thing, by how far light goes in it.
+                let whole = select(scale, 0.0, made.glass.z > 0.0);
+                made_of = vec4<f32>(made.ior, made.glass.y * scale, select(whole, 1.0 / select(made.glass.y * scale, made.glass.z, made.glass.z > 0.0), made.glass.y > 0.0), f32(tint.x | (tint.y << 8u) | (tint.z << 16u)));
+            }
+            return Shaded(vec4<f32>(in.depth_and_off.x, min(rough + geometry_roughness, max(rough, RAYS_FADE)), octahedral(mirroring(n, v, in.world_pos))), made_of);
         }
         let ior = made.ior;
         m.specular_color = vec3<f32>(0.04);
@@ -474,6 +500,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let transmission = made.glass.x;
         if (GLASSY && transmission > 0.0) {
             // Refracted through the thickness: the opaque scene where the ray comes out, blurred by roughness.
+            let by_rays = frame.glass.x > 0.0 && has(F_FACING);
             let bent = normalize(refract(-v, n, 1.0 / ior)) * in.model_scale;
             let ray = bent * made.glass.y;
             let ndc = frame.proj * frame.view * vec4<f32>(in.world_pos + ray, 1.0);
@@ -485,7 +512,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 uv = in.clip.xy * frame.viewport.zw;
             }
             var ts: vec4<f32>;
-            if (frame.places.z < 0.0) {
+            if (by_rays) {
+                ts = textureLoad(layers, vec2<i32>(in.clip.xy), i32(frame.glass.x) - 1, 0);
+            } else if (frame.places.z < 0.0) {
                 // No scene behind (a mirror pass): what is refracted is the environment.
                 ts = vec4<f32>(env_radiance(refract(-v, n, 1.0 / ior), m.roughness) * environment, 1.0);
             } else {
@@ -496,6 +525,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             var depths = length(bent);
             if (made.glass.z > 0.0) {
                 depths = depths * made.glass.y / made.glass.z;
+            }
+            if (by_rays) {
+                // Taken from what they found, by how far they went in it.
+                depths = 0.0;
             }
             let transmittance = m.diffuse_contribution * pow(max(made.tint, vec3<f32>(1e-5)), vec3<f32>(depths)) * under_sheen;
             // Coloured, it can't let what is painted under the scene through by its alpha, which is one number: it draws that itself.

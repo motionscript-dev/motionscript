@@ -1,9 +1,9 @@
 // ─── What a ray meets ───────────────────────────────────────────────────────
 // `ray_world` (renderer/rays.rs): one vec4 that says where the tree of things begins, the things, that tree, then each mesh's tree,
 // triangles, vertices and colours. A thing is `COPY_WORDS` vec4s: three rows into its own space, where its mesh lies, what it is
-// drawn as, where the rest that is known of it lies, and its instance. What light goes through has a tree of its own.
+// drawn as, where the rest that is known of it lies, its instance, and what it is as glass. What light goes through has a tree of its own.
 
-const COPY_WORDS: u32 = 14u;
+const COPY_WORDS: u32 = 15u;
 const RAY_NOTHING: u32 = 0xffffffffu;
 const RAY_LEAF: u32 = 0x80000000u;
 
@@ -15,6 +15,12 @@ const RAY_CLOSED: u32 = 8u;
 // Its own scripts cut some of it away; from this bit up, how many cells along a triangle's side say where, as a power of two.
 const RAY_CUT: u32 = 16u;
 const RAY_CELLS_FROM: u32 = 8u;
+// It bends light that goes through it (`ray_glass`); it is shaded flat.
+const RAY_BENDS: u32 = 32u;
+const RAY_FLAT: u32 = 64u;
+
+// Triangles are met from the side they aren't drawn from as well.
+var<private> ray_sees_both: bool = false;
 
 struct Met {
     // In lengths of the ray's direction.
@@ -34,6 +40,11 @@ fn ray_drawn(copy: u32) -> vec4<u32> {
 // Where its cells begin, what is known of its folds, how its uvs lie, and what is known of its inside: each 0 where there is none.
 fn ray_more(copy: u32) -> vec4<u32> {
     return bitcast<vec4<u32>>(ray_world[1u + copy * COPY_WORDS + 5u]);
+}
+
+// Its ior, how often its tint is taken for each metre, that tint and its colour, each as the root of what it is.
+fn ray_glass(copy: u32) -> vec4<f32> {
+    return ray_world[1u + copy * COPY_WORDS + 14u];
 }
 
 fn copy_instance(copy: u32) -> u32 {
@@ -129,7 +140,7 @@ fn meet_in(top: u32, origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) ->
             nodes = ids.x;
             triangles = ids.y;
             let flags = ray_drawn(copy).z;
-            unseen = unseen_of(flags);
+            unseen = select(unseen_of(flags), 0.0, ray_sees_both);
             cells = 0u;
             if ((flags & RAY_CUT) != 0u) {
                 cells = ray_more(copy).x;
@@ -188,6 +199,49 @@ fn max3_of(v: vec3<f32>) -> f32 {
 
 fn min3_of(v: vec3<f32>) -> f32 {
     return min(v.x, min(v.y, v.z));
+}
+
+fn corner_normal(at: u32) -> vec3<f32> {
+    return vec3<f32>(ray_world[at].w, ray_world[at + 1u].xy);
+}
+
+struct Surface {
+    // to the side it is seen from
+    face: vec3<f32>,
+    // the same, as it is shaded
+    round: vec3<f32>,
+    // from behind
+    behind: bool,
+};
+
+// The surface of `triangle` at `p`, seen along `way`.
+fn surface_at(copy: u32, triangle: u32, p: vec3<f32>, way: vec3<f32>) -> Surface {
+    let ids = ray_ids(copy);
+    let i = ids.y + triangle * 3u;
+    let r0 = ray_world[i];
+    let r1 = ray_world[i + 1u];
+    let r2 = ray_world[i + 2u];
+    let e1 = r1.xyz - r0.xyz;
+    let e2 = r2.xyz - r0.xyz;
+    let s = into_copy(copy, vec4<f32>(p, 1.0)) - r0.xyz;
+    let face = cross(e1, e2);
+    let over = 1.0 / max(dot(face, face), 1e-37);
+    let v = saturate(dot(cross(s, e2), face) * over);
+    let w = saturate(dot(cross(e1, s), face) * over);
+    let m = 1u + copy * COPY_WORDS + 10u;
+    let turn = mat3x3<f32>(ray_world[m].xyz, ray_world[m + 1u].xyz, ray_world[m + 2u].xyz);
+    var flat_n = turn * face;
+    flat_n = flat_n / max(length(flat_n), 1e-37);
+    let behind = dot(flat_n, way) > 0.0;
+    flat_n = select(flat_n, -flat_n, dot(flat_n, way) > 0.0);
+    let n = turn * (corner_normal(ids.z + bitcast<u32>(r0.w) * 2u) * (1.0 - v - w) + corner_normal(ids.z + bitcast<u32>(r1.w) * 2u) * v + corner_normal(ids.z + bitcast<u32>(r2.w) * 2u) * w);
+    let long = length(n);
+    var round = flat_n;
+    if (long > 0.0 && (ray_drawn(copy).z & RAY_FLAT) == 0u) {
+        round = n / long;
+        round = select(round, -round, dot(round, flat_n) < 0.0);
+    }
+    return Surface(flat_n, round, behind);
 }
 
 // A direction as two numbers in one word, and back.

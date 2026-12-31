@@ -63,6 +63,8 @@ pub(super) struct FrameU {
     /// Whether rays found the sky's light; a hit pass' squares, in pixels; from 1, the layer with what rays found is reflected; the
     /// first of the wide view's layers with what lights what light goes through.
     pub(super) rays: [f32; 4],
+    /// From 1, the layers with what rays found behind the glass, and with what it reflects.
+    pub(super) glass: [f32; 4],
     pub(super) env_turn: [[f32; 4]; 3],
     /// Filled on the GPU (`Surroundings::light`).
     pub(super) env_light: [[f32; 4]; 9],
@@ -94,6 +96,7 @@ impl FrameU {
             wide: [-1.0, 0.0, 1.0, 1.0],
             wide_rays: [0.0; 4],
             rays: [0.0; 4],
+            glass: [0.0; 4],
             env_turn: turned(around.map_or(Mat3::IDENTITY, |a| a.rotation), 0.0),
             env_light: [[0.0; 4]; 9],
             lights: lighting.lights,

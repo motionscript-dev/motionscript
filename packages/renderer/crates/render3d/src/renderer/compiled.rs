@@ -47,7 +47,7 @@ impl Program {
             Program::Draw(key) | Program::User(_, Stage::Draw(key)) => match key.into {
                 Into::Scene | Into::Marked if !key.background => 5,
                 Into::Hit | Into::HitThrough => 5,
-                Into::WideLit | Into::HitMatt | Into::Facing => 4,
+                Into::WideLit | Into::HitMatt | Into::Facing | Into::FacingGlass => 4,
                 Into::First | Into::Through | Into::Stand => 1,
                 _ => 3,
             },

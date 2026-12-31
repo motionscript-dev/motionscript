@@ -63,7 +63,7 @@ fn is_mesh_part(path: &Path) -> bool {
 
 /// Only valid joined (`hooks::FELT_WGSL`; `mesh/trace.wgsl`, which render3d's own tests join).
 fn is_joined(path: &Path) -> bool {
-    ["shaders/felt.wgsl", "shaders/bounced.wgsl", "shaders/reflected.wgsl", "shaders/stood.wgsl"].iter().any(|p| path.ends_with(p))
+    ["shaders/felt.wgsl", "shaders/bounced.wgsl", "shaders/reflected.wgsl", "shaders/bent.wgsl", "shaders/stood.wgsl"].iter().any(|p| path.ends_with(p))
 }
 
 fn is_effect_part(path: &Path) -> bool {

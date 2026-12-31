@@ -139,7 +139,7 @@ export const Post = {
     bloom: (o?: { threshold?: number; strength?: number; radius?: number }): Extract<PostEffect3D, { type: "bloom" }> => ({ type: "bloom", ...o }),
     /** A line around each object. */
     outline: (o?: { color?: Color; thickness?: number }): Extract<PostEffect3D, { type: "outline" }> => ({ type: "outline", ...o }),
-    /** Screen-space reflections on glossy surfaces, `reach` metres long. */
+    /** Screen-space reflections on glossy surfaces, `reach` metres long. With `rays`, of the whole scene, which glass then bends as well. */
     ssr: (o?: { strength?: number; reach?: number; thickness?: number; rays?: boolean }): Extract<PostEffect3D, { type: "ssr" }> => ({ type: "ssr", ...o }),
     /** A pass of your own, `fn post(in: PostIn) -> vec4f`. */
     shader: (source: string, o?: ShaderOptions3D): Extract<PostEffect3D, { type: "shader" }> =>

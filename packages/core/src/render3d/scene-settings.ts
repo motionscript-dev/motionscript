@@ -169,7 +169,8 @@ export type PostEffect3D =
      *
      * `rays` sends them through the whole scene instead: what is behind the camera, around a corner or out of the picture
      * is reflected too, lit as it is and by its own scripts, wherever a surface is smoother than about 0.4. `reach` is then as far as they go
-     * (default without end), and `thickness` says nothing. It takes a GPU of its own to be quick; a slow one draws the same picture.
+     * (default without end), and `thickness` says nothing. Glass follows: it bends what is really behind it, so a marble turns the
+     * scene over, a tumbler breaks a straw, and its tint is as deep as light goes in it. It takes a GPU of its own to be quick; a slow one draws the same picture.
      */
     | { type: "ssr"; strength?: number; reach?: number; thickness?: number; rays?: boolean }
     /** A pass over the whole frame in linear HDR, before tone mapping, written in WGSL as `fn post(in: PostIn) -> vec4f`. */

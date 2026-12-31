@@ -11,6 +11,12 @@ struct ReflectedU {
     forward: vec4<f32>,
     // the picture's width and height; how far rays go; which of a pixel's rays it is
     size: vec4<f32>,
+    // For glass, as `FrameU` has them: the sky, w which level of it is seen, below 0 where none is; its turn; what is painted under the scene.
+    env: vec4<f32>,
+    env_turn: array<vec4<f32>, 3>,
+    under: vec4<f32>,
+    // x: how rough a surface is that sends no more rays
+    sends: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: ReflectedU;
@@ -24,12 +30,16 @@ struct ReflectedU {
 @group(0) @binding(6) var width_tex: texture_2d<f32>;
 @group(0) @binding(7) var mip_sampler: sampler;
 
-// As in mesh/reflection.wgsl.
-const RAYS_END: f32 = 0.5;
 // Rougher than this, what is reflected is softened over more than a pixel, and one ray does.
 const ONE_RAY: f32 = 0.12;
 // Where in a pixel its rays are sent off.
 const PLACES = array<vec2<f32>, 4>(vec2<f32>(-0.125, -0.375), vec2<f32>(0.375, -0.125), vec2<f32>(0.125, 0.375), vec2<f32>(-0.375, 0.125));
+
+// The squares of eight by eight pixels a pass is for, from the fifth word on: before them how many times it runs, and how many they are.
+@group(0) @binding(14) var<storage, read> squares: array<u32>;
+// Those of the next.
+@group(0) @binding(15) var<storage, read_write> later: array<atomic<u32>>;
+@group(0) @binding(16) var<storage, read_write> smooth_ones: array<atomic<u32>>;
 
 struct Ray {
     start: vec3<f32>,
@@ -76,20 +86,21 @@ fn turning(pixel: vec2<i32>, p: vec3<f32>, own: vec4<f32>, n: vec3<f32>, to: vec
     return select(vec4<f32>(0.0), vec4<f32>(m - n, 1.0), same);
 }
 
-@compute @workgroup_size(8, 8)
-fn aim(@builtin(global_invocation_id) id: vec3<u32>) {
-    let size = vec2<u32>(u.size.xy);
-    if (any(id.xy >= size)) {
-        return;
-    }
-    let at = (id.y * size.x + id.x) * 2u;
-    let facing = textureLoad(facing_tex, id.xy, 0);
-    if (facing.y <= 0.0 || facing.y >= RAYS_END || (u.size.w > 0.0 && facing.y > ONE_RAY)) {
-        hits[at] = vec4<u32>(0u, 0u, RAY_NOTHING, RAY_NOTHING);
-        hits[at + 1u] = vec4<u32>(0u);
-        return;
-    }
-    let pixel = vec2<i32>(id.xy);
+const FAR: f32 = 1e30;
+
+// Whether this ray of a pixel's is one it needs.
+fn sends(facing: vec4<f32>) -> bool {
+    return facing.y > 0.0 && facing.y < u.sends.x && (u.size.w == 0.0 || facing.y <= ONE_RAY);
+}
+
+// Where on its surface a pixel's ray is sent from, the normal there, and the way it is seen.
+struct From {
+    there: vec3<f32>,
+    n: vec3<f32>,
+    seen: vec3<f32>,
+};
+
+fn sent_from(pixel: vec2<i32>, facing: vec4<f32>) -> From {
     let middle = normal_of(facing.zw);
     let p = place_of(vec2<f32>(pixel) + 0.5, facing.x);
     var to = PLACES[u32(u.size.w)];
@@ -101,8 +112,78 @@ fn aim(@builtin(global_invocation_id) id: vec3<u32>) {
     // On the plane through the pixel's middle, or as far off where that is seen from its edge.
     let slant = dot(seen.way, middle);
     let there = select(p, seen.start + seen.way * (dot(p - seen.start, middle) / slant), slant < -0.05);
-    let way = reflect(seen.way, n);
-    let start = there + n * (width_at(facing.x) * 0.5);
+    return From(there, n, seen.way);
+}
+
+// How many squares are in a row of a dispatch (`sort_pixels` in tiles.wgsl, `show_far` in bounced.wgsl).
+const ROW: u32 = 64u;
+const NOWHERE: vec2<u32> = vec2<u32>(0xffffffffu);
+
+// The pixel of an invocation.
+fn pixel_in(group: vec3<u32>, l: vec3<u32>) -> vec2<u32> {
+    let k = group.y * ROW + group.x;
+    if (k >= squares[3]) {
+        return NOWHERE;
+    }
+    let square = squares[4u + k];
+    return vec2<u32>(square & 0xffffu, square >> 16u) * 8u + l.xy;
+}
+
+var<workgroup> of_square: atomic<u32>;
+
+// Which squares any rays are sent off, and which more than one a pixel. In the others none is.
+@compute @workgroup_size(8, 8)
+fn mark(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+    let size = vec2<u32>(u.size.xy);
+    let there = all(id.xy < size);
+    if (there) {
+        let rough = textureLoad(facing_tex, id.xy, 0).y;
+        if (rough > 0.0 && rough < u.sends.x) {
+            atomicOr(&of_square, select(1u, 3u, rough <= ONE_RAY));
+        }
+    }
+    workgroupBarrier();
+    let sent = atomicLoad(&of_square);
+    if (there && sent == 0u) {
+        hits[(id.y * size.x + id.x) * 2u] = vec4<u32>(0u, 0u, RAY_NOTHING, RAY_NOTHING);
+    }
+    if (l != 0u) {
+        return;
+    }
+    let square = group.x | (group.y << 16u);
+    if (sent != 0u) {
+        let n = atomicAdd(&later[3], 1u);
+        atomicStore(&later[4u + n], square);
+        atomicMax(&later[0], ROW);
+        atomicMax(&later[1], n / ROW + 1u);
+        atomicMax(&later[2], 1u);
+    }
+    if (sent == 3u) {
+        let n = atomicAdd(&smooth_ones[3], 1u);
+        atomicStore(&smooth_ones[4u + n], square);
+        atomicMax(&smooth_ones[0], ROW);
+        atomicMax(&smooth_ones[1], n / ROW + 1u);
+        atomicMax(&smooth_ones[2], 1u);
+    }
+}
+
+@compute @workgroup_size(8, 8)
+fn aim(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) {
+    let id = pixel_in(group, l);
+    let size = vec2<u32>(u.size.xy);
+    if (any(id.xy >= size)) {
+        return;
+    }
+    let at = (id.y * size.x + id.x) * 2u;
+    let facing = textureLoad(facing_tex, id.xy, 0);
+    if (!sends(facing)) {
+        hits[at] = vec4<u32>(0u, 0u, RAY_NOTHING, RAY_NOTHING);
+        hits[at + 1u] = vec4<u32>(0u);
+        return;
+    }
+    let sent = sent_from(vec2<i32>(id.xy), facing);
+    let way = reflect(sent.seen, sent.n);
+    let start = sent.there + sent.n * (width_at(facing.x) * 0.5);
     let met = meet(start, way, u.size.z);
     if (met.copy == RAY_NOTHING) {
         hits[at] = vec4<u32>(bitcast<u32>(u.size.z), 1u, RAY_NOTHING, RAY_NOTHING);
@@ -113,7 +194,7 @@ fn aim(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Of the things light goes through that a pixel's ray goes past, the next: `hits` has the one before, or gets the `first`.
-fn go_through(id: vec3<u32>, first: bool) {
+fn go_through(id: vec2<u32>, first: bool) {
     let size = vec2<u32>(u.size.xy);
     if (any(id.xy >= size)) {
         return;
@@ -144,23 +225,30 @@ fn go_through(id: vec3<u32>, first: bool) {
     }
     hits[at] = vec4<u32>(bitcast<u32>(met.t), met.triangle, met.copy, ray_drawn(met.copy).x);
     hits[at + 1u] = vec4<u32>(bitcast<vec3<u32>>(start), sent.w);
+    if (atomicOr(&of_square, 1u) == 0u) {
+        let n = atomicAdd(&later[3], 1u);
+        atomicStore(&later[4u + n], (id.x >> 3u) | ((id.y >> 3u) << 16u));
+        atomicMax(&later[0], ROW);
+        atomicMax(&later[1], n / ROW + 1u);
+        atomicMax(&later[2], 1u);
+    }
 }
 
 @compute @workgroup_size(8, 8)
-fn past_first(@builtin(global_invocation_id) id: vec3<u32>) {
-    go_through(id, true);
+fn past_first(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) {
+    go_through(pixel_in(group, l), true);
 }
 
 @compute @workgroup_size(8, 8)
-fn past_next(@builtin(global_invocation_id) id: vec3<u32>) {
-    go_through(id, false);
+fn past_next(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) {
+    go_through(pixel_in(group, l), false);
 }
 
 // What a pixel's ray met, with what it went through before that over it.
 @fragment
 fn fs_over(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let hit = found[(u32(at.y) * u32(u.size.x) + u32(at.x)) * 2u];
-    if (hit.w == RAY_NOTHING && hit.y == 0u) {
+    if (!sends(textureLoad(facing_tex, vec2<i32>(at.xy), 0)) || (hit.w == RAY_NOTHING && hit.y == 0u)) {
         discard;
     }
     let over = textureLoad(width_tex, vec2<i32>(at.xy), 0);
@@ -171,7 +259,7 @@ fn fs_over(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 @fragment
 fn fs_missed(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let hit = found[(u32(at.y) * u32(u.size.x) + u32(at.x)) * 2u];
-    if (hit.w != RAY_NOTHING || hit.y != 1u) {
+    if (!sends(textureLoad(facing_tex, vec2<i32>(at.xy), 0)) || hit.w != RAY_NOTHING || hit.y != 1u) {
         discard;
     }
     return vec4<f32>(0.0);
@@ -326,20 +414,33 @@ const TAPS: i32 = 32;
 // Of the picture's height.
 const WIDEST: f32 = 0.12;
 
-// Whether a ray was sent off a pixel, and times that how many pixels across and down what is there is softened over.
-@fragment
-fn fs_width(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    let pixel = vec2<i32>(at.xy);
+// Whether a ray was sent off a pixel, and times that how many pixels across and down what is there is softened over, and one over how
+// far off it is. `part`: how wide light is spread, beside what is mirrored; `before`: how far it went already; `most_apart`: no farther
+// apart than so many times what the eye's own rays would be there.
+fn width_of(pixel: vec2<i32>, part: f32, before: f32, most_apart: f32) -> vec4<f32> {
     let own = sent_at(pixel);
     if (!own.ok) {
         return vec4<f32>(0.0);
     }
     let facing = textureLoad(facing_tex, pixel, 0);
     let t = min(own.t, facing.x * 1000.0);
-    let least = width_at(facing.x + t);
-    let wide = LOBE * facing.y * facing.y * t;
+    let least = width_at(facing.x + before + t);
+    let wide = LOBE * facing.y * facing.y * part * (t + before);
     let most = WIDEST * u.size.y;
-    return vec4<f32>(1.0, min(wide / apart(own, t, pixel, vec2<i32>(1, 0), least), most), min(wide / apart(own, t, pixel, vec2<i32>(0, 1), least), most), 0.0);
+    return vec4<f32>(1.0, min(wide / min(apart(own, t, pixel, vec2<i32>(1, 0), least), least * most_apart), most), min(wide / min(apart(own, t, pixel, vec2<i32>(0, 1), least), least * most_apart), most), 1.0 / max(facing.x, 1e-6));
+}
+
+@fragment
+fn fs_width(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return width_of(vec2<i32>(at.xy), 1.0, 0.0, 1e30);
+}
+
+// How much a pixel is of the face a softened one is on, or one that goes on from it. `near`: how far off that one's plane any may be,
+// whichever way it faces, as a bevel does that is narrow beside what is softened.
+fn alike(other: vec4<f32>, pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>, distance: f32, near: f32) -> f32 {
+    let off = abs(dot(place_of(vec2<f32>(pixel) + 0.5, other.x) - p, n));
+    let faces = max(saturate(dot(normal_of(other.zw), n) * 8.0 - 6.5), saturate(2.0 - off / near));
+    return select(0.0, faces * saturate(1.5 - off / max(distance, 1e-6) * 30.0), other.y > 0.0);
 }
 
 @fragment
@@ -369,28 +470,28 @@ fn fs_soften(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let n = normal_of(facing.zw);
     let p = place_of(middle, facing.x);
     let level = max(log2(max(sqrt(wide.x * wide.y), max(wide.x, wide.y) * 0.4)) - 0.4, 0.0);
-    var sum = vec4<f32>(0.0);
-    var all = 0.0;
+    let near = max(wide.x, wide.y) * width_at(facing.x) * 0.1;
+    var sum = sharp * 1e-3;
+    var all = 1e-3;
     for (var k = 0; k < TAPS; k = k + 1) {
         let turn = f32(k) * 2.3999632;
         let to = vec2<f32>(cos(turn), sin(turn)) * (2.3 * sqrt(f32(k) / f32(TAPS)));
         let there = middle + to * wide;
-        let uv = there / u.size.xy;
-        if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) {
+        if (any(there <= vec2<f32>(0.0)) || any(there >= u.size.xy)) {
             continue;
         }
         let q = vec2<i32>(there);
         let other = textureLoad(facing_tex, q, 0);
-        // On the same face, or one that goes on from it.
-        let off = abs(dot(place_of(vec2<f32>(q) + 0.5, other.x) - p, n)) / max(facing.x, 1e-6);
-        let same = select(0.0, saturate(dot(normal_of(other.zw), n) * 8.0 - 6.5) * saturate(1.5 - off * 30.0), other.y > 0.0) + select(0.0, 1e-3, k == 0);
-        if (same <= 0.0) {
+        var w = alike(other, q, p, n, facing.x, near) * exp(-0.5 * dot(to, to));
+        if (w <= 0.0) {
             continue;
         }
-        let w = same * exp(-0.5 * dot(to, to));
+        // One over the distance is on the mean what it is in the middle, but where another surface is in it: what that shows is left out.
+        let uv = (vec2<f32>(q) + 0.5) / u.size.xy;
+        let mean = textureSampleLevel(width_tex, mip_sampler, uv, level);
+        w = w * saturate(2.0 - abs(mean.w * other.x / max(mean.x, 1e-4) - 1.0) * 200.0);
         sum = sum + textureSampleLevel(raw_tex, mip_sampler, uv, level) * w;
-        all = all + textureSampleLevel(width_tex, mip_sampler, uv, level).x * w;
+        all = all + mean.x * w;
     }
-    let soft = sum / max(all, 1e-4);
-    return mix(sharp, soft, smoothstep(0.35, 1.0, max(wide.x, wide.y)));
+    return mix(sharp, sum / all, smoothstep(0.35, 1.0, max(wide.x, wide.y)));
 }

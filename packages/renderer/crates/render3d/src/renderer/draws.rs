@@ -51,6 +51,8 @@ pub(super) struct Item {
     pub(super) glossy: bool,
     /// Some of its colour is a display colour already, which the tone curve must leave alone.
     pub(super) marked: bool,
+    /// Glass whose light is found by rays (`Draws::bend`).
+    pub(super) bent: bool,
     /// In the depth and normal pass.
     pub(super) prepass: bool,
     /// `Look::firm`.
@@ -113,7 +115,7 @@ impl ShadowCaster {
 impl Item {
     /// The user shader it is drawn with in a pass.
     pub(super) fn shader(&self, into: Into) -> Option<usize> {
-        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked | Into::Hit | Into::HitThrough | Into::Facing) || self.told && matches!(into, Into::WideLit | Into::HitMatt))
+        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked | Into::Hit | Into::HitThrough | Into::Facing | Into::FacingGlass) || self.told && matches!(into, Into::WideLit | Into::HitMatt))
     }
 
     /// Depth alone keeps it in front of what it was drawn over, and what covers it in front of it.
@@ -266,6 +268,22 @@ impl Draws<'_> {
         self.items().any(|it| it.marked || (fog && self.has_flag(it, F_FOG)))
     }
 
+    /// What of the glass rays can see behind is drawn as what needs no picture of the scene: among all that is seen through, each over
+    /// what is farther.
+    pub(super) fn bend(&mut self) {
+        let (mut bent, readers): (Vec<_>, Vec<_>) = std::mem::take(&mut self.readers).into_iter().partition(Item::bends);
+        self.readers = readers;
+        if bent.is_empty() {
+            return;
+        }
+        for it in &mut bent {
+            it.bent = true;
+            self.uniforms[it.uniform as usize].flags[1] |= F_FACING;
+        }
+        self.transparent.append(&mut bent);
+        self.transparent.sort_by(back_to_front);
+    }
+
     pub(super) fn refracts(&self) -> bool {
         self.readers.iter().map(|it| &self.uniforms[it.uniform as usize]).any(|u| u.layer0[2] > 0.0 || u.feat[0] & G_GLASS != 0)
     }
@@ -410,6 +428,7 @@ impl Renderer3D {
                 stand: None,
                 glossy: false,
                 marked: false,
+                bent: false,
                 prepass: false,
                 firm: false,
                 wide: false,
@@ -679,6 +698,7 @@ impl Renderer3D {
                         stand: stand.clone(),
                         glossy: look.glossy,
                         marked: look.marked,
+                        bent: false,
                         prepass: look.prepass,
                         firm: look.firm,
                         wide,
@@ -722,13 +742,19 @@ impl Renderer3D {
                 }
             }
         }
-        let cmp = |a: &f32, b: &f32| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal);
         opaque.sort_by(|a, b| cmp(&a.render_order, &b.render_order).then(cmp(&a.z, &b.z)).then(a.order.cmp(&b.order)));
-        let back_to_front = |a: &Item, b: &Item| cmp(&a.render_order, &b.render_order).then(cmp(&b.z, &a.z)).then(a.order.cmp(&b.order));
         transparent.sort_by(back_to_front);
         readers.sort_by(back_to_front);
         Draws { instances, uniforms, opaque, readers, transparent, casters, staged, pending, meshes, fields, culled: Culled::default(), uses }
     }
+}
+
+fn cmp(a: &f32, b: &f32) -> std::cmp::Ordering {
+    a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+}
+
+fn back_to_front(a: &Item, b: &Item) -> std::cmp::Ordering {
+    cmp(&a.render_order, &b.render_order).then(cmp(&b.z, &a.z)).then(a.order.cmp(&b.order))
 }
 
 /// Which material draws which run of indices: 0 is the mesh's own, for whatever no part covers too, and 1 on are

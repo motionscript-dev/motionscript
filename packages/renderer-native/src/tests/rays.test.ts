@@ -147,6 +147,27 @@ describe.skipIf(!adapter)("reflections by rays", () => {
         expect(Math.max(...light) / Math.min(...light)).toBeLessThan(1.05);
     });
 
+    it("a bright ball leaves no streaks in the satin floor around it", async () => {
+        const large = lab(256);
+        // Only the ball has the panel behind the eye in it: the floor would show it in the ball, where a mirror in a mirror is dark.
+        const scene = (ball: Material3D) => new Scene3D().perspective({ position: [0, 1.6, 2.6], target: [0, 0.2, -0.5], fov: 50 }).tone({ mapping: null }).indirect(false).environment(null).post([Post.ssr({ rays: true })]).draw(new Graphics3D()
+            .box({ width: 6, height: 0.2, depth: 6, position: [0, -0.1, 0], material: Mat.lit({ fill: "#808080", roughness: 0.3 }) }).box({ width: 4, height: 0.1, depth: 4, position: [-5, 5, 4], material: matt("#000000", { emission: "#ffffff", emissionStrength: 300 }) })
+            .sphere({ radius: 0.45, position: [0, 0.45, -1], material: ball }));
+        const [where, dark, bright] = [glow("#ffffff"), matt("#000000"), Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0 })].map((m) => scene(m));
+        const covers = (await large.draw(where!)).slice(), without = (await large.draw(dark!)).slice(), px = await large.draw(bright!);
+        expect(large.issues()).toEqual([]);
+        large.free();
+        const ball = (x: number, y: number) => covers[(y * 256 + x) * 4 + 1]! > 128;
+        let shows = 0, most = 0;
+        for (let y = 4; y < 252; y++) for (let x = 4; x < 252; x++) {
+            const i = (y * 256 + x) * 4 + 1;
+            if (ball(x, y)) shows = Math.max(shows, px[i]!);
+            else if (![-3, 0, 3].some((dx) => [-3, 0, 3].some((dy) => ball(x + dx, y + dy)))) most = Math.max(most, Math.abs(px[i]! - without[i]!));
+        }
+        expect(shows).toBe(255);
+        expect(most).toBeLessThan(3);
+    });
+
     it.each(Object.entries(things))("a mirror shows %s as it looks from behind the mirror", async (_, [body, material]) => {
         const large = lab(192);
         // The eye at 0, the mirror 2 in front of it, and the thing behind the eye; or the eye where the mirror shows it.
@@ -170,5 +191,84 @@ describe.skipIf(!adapter)("reflections by rays", () => {
         expect(of).toBeGreaterThan(1500);
         expect(off / of).toBeLessThan(0.1);
         large.free();
+    });
+});
+
+describe.skipIf(!adapter)("glass by rays", () => {
+    const one = adapter ? lab() : null!;
+    afterAll(() => one?.free());
+    const glow = (color: string) => matt("#000000", { emission: color });
+    const glass = (g: object = {}, more: object = {}) => Mat.lit({ fill: "#ffffff", roughness: 0, ...more, glass: { amount: 1, ...g } } as never);
+    /** What is drawn in front of a wall that is green on the left and red on the right, by an eye at 0. */
+    const before = (things: (g: Graphics3D) => Graphics3D, rays = true, wall = true) => {
+        const g = new Graphics3D();
+        if (wall) g.box({ width: 6, height: 12, depth: 0.1, position: [-3, 0, -5], material: glow("#00ff00") }).box({ width: 6, height: 12, depth: 0.1, position: [3, 0, -5], material: glow("#ff0000") });
+        return new Scene3D().perspective({ position: [0, 0, 0], target: [0, 0, -2], fov: 40 }).tone({ mapping: null }).indirect(false).environment(null).post([Post.ssr({ rays })]).draw(things(g));
+    };
+    const marble = (g: Graphics3D) => g.sphere({ radius: 0.5, position: [0, 0, -2], material: glass({ thickness: 1 }) });
+    const slab = (depth: number, own: object = {}, more: object = {}) => (g: Graphics3D) => g.box({ width: 4, height: 4, depth, position: [0, 0, -2], material: glass({ thickness: depth, ...own }, more) });
+
+    it("a marble turns what is behind it round", async () => {
+        const px = await one.draw(before(marble));
+        expect(one.issues()).toEqual([]);
+        const [left, right, beside] = [at(px, 0.4, 0.5), at(px, 0.6, 0.5), at(px, 0.05, 0.5)];
+        expect(beside[1]).toBeGreaterThan(0.95);
+        expect(left[0]).toBeGreaterThan(0.8);
+        expect(left[1]).toBeLessThan(0.05);
+        expect(right[1]).toBeGreaterThan(0.8);
+        expect(right[0]).toBeLessThan(0.05);
+    });
+
+    it("shows what is beside the picture", async () => {
+        const off = (g: Graphics3D) => marble(g).box({ width: 0.1, height: 6, depth: 6, position: [-3, 0, -3], material: glow("#0000ff") }).box({ width: 0.1, height: 6, depth: 6, position: [3, 0, -3], material: glow("#0000ff") });
+        const blue = async (rays: boolean) => { const px = await one.draw(before(off, rays)); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i + 2]! > 150) n++; return n; };
+        expect(await blue(false)).toBe(0);
+        expect(await blue(true)).toBeGreaterThan(5);
+    });
+
+    it("its tint is as deep as the way light goes in it", async () => {
+        const tinted = { tint: "#808080", tintDepth: 1 }, through = async (depth: number) => at(await one.draw(before(slab(depth, tinted))), 0.25, 0.5)[1];
+        const [none, thin, thick] = [at(await one.draw(before(slab(0.5))), 0.25, 0.5)[1], await through(0.5), await through(1)];
+        expect(thin / none).toBeCloseTo(Math.sqrt(linear(128)), 1.7);
+        expect(thick / none).toBeCloseTo(linear(128), 1.7);
+    });
+
+    it("shows the page where nothing is behind it", async () => {
+        const other = lab(64, "#0000ff");
+        for (const own of [{}, { tint: "#808080" }]) {
+            const [today, traced] = [(await other.draw(before(slab(0.5, own), false, false))).slice(), await other.draw(before(slab(0.5, own), true, false))];
+            const middle = (32 * 64 + 16) * 4 + 2;
+            expect(today[middle]).toBeGreaterThan(40);
+            expect(Math.abs(today[middle]! - traced[middle]!)).toBeLessThan(4);
+        }
+        expect(other.issues()).toEqual([]);
+        other.free();
+    });
+
+    it("fades evenly", async () => {
+        const red = async (opacity: number) => at(await one.draw(before((g) => g.sphere({ radius: 0.5, position: [0, 0, -2], material: glass({ thickness: 1 }, { opacity }) }))), 0.4, 0.5)[0];
+        const [gone, half, whole] = [await red(0.002), await red(0.5), await red(1)];
+        expect(gone).toBeLessThan(0.03);
+        expect(half).toBeCloseTo(whole / 2, 1.3);
+    });
+
+    it("is one picture however it was reached, and no pass where rays aren't asked for", async () => {
+        const first = (await one.draw(before(marble))).slice();
+        await one.draw(before(slab(0.5)));
+        expect(most(first, await one.draw(before(marble)))).toBe(0);
+        await one.draw(before(marble, false));
+        expect(one.passes().filter((p) => /mark|bend|facing/.test(p))).toEqual([]);
+    });
+
+    it("is drawn with what was compiled ahead of it, and lit where its light ends", async () => {
+        const g = marble(walls(new Graphics3D(), () => matt("#d0d0d0"), "front")).box({ width: 0.5, height: 0.5, depth: 0.5, position: [1, 0, -1], material: glass({ thickness: 0.5, tint: "#80ffc0" }, { roughness: 0.3 }) }).box({ width: 1, height: 1, depth: 0.1, position: [-1, -1, -1], material: Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0.1 }) });
+        const scene = new Scene3D().perspective({ position: [0, 0, 3], target: [0, 0, 0], fov: 50 }).environment(Env.studio({})).light({ type: "sun", orbit: 40, elevation: 40, shadow: true }).shadows().indirect({ rays: true }).post([Post.ssr({ rays: true })]).draw(g);
+        const other = lab(64);
+        await other.ahead(scene);
+        const made = other.stats().pipelines3d;
+        await other.draw(scene);
+        expect(other.stats().pipelines3d).toBe(made);
+        expect(other.issues()).toEqual([]);
+        other.free();
     });
 });

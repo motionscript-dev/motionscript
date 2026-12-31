@@ -70,7 +70,12 @@ export interface Subsurface3D {
     radius?: number;
 }
 
-/** Light passes through: window glass, a bottle, water, clear plastic. Bent by {@link LitMaterial3D.ior}, blurred by `roughness`. */
+/**
+ * Light passes through: window glass, a bottle, water, clear plastic. Bent by {@link LitMaterial3D.ior}, blurred by `roughness`.
+ *
+ * It shows the picture behind it, shifted. Where the scene's `ssr` has `rays`, light is followed through the mesh instead: into it, off
+ * the inside, and out to what is really there. That takes a closed mesh and a {@link thickness}, which then only says that it bends.
+ */
 export interface Glass3D {
     /** 0–1, how much of the light that isn't reflected goes through. Default 1. */
     amount?: number;

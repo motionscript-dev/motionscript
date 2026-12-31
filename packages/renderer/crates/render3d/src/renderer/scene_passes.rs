@@ -42,6 +42,9 @@ impl Frame<'_> {
             Into::Through => key.through(),
             Into::FarSides => key.far_sides(),
             Into::Facing | Into::Hides => key.facing(how.into == Into::Hides),
+            Into::FacingGlass | Into::HidesGlass => key.facing_glass(how.into == Into::HidesGlass),
+            // What is in a mirror sends no rays.
+            Into::Scene | Into::Marked if it.bent && !how.flip => key.laid_over(),
             Into::Stand => key.stand(),
             Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
             _ => key,
@@ -243,7 +246,7 @@ impl Renderer3D {
     pub(super) fn draw_scene(&self, encoder: &mut Recorder, f: &Frame, plan: &Plan, groups: &SceneGroups) {
         let how = How { into: if plan.marks { Into::Marked } else { Into::Scene }, flip: false };
         let mirrors = |it: &Item| plan.mirror.is_some_and(|m| m.shows_in(it));
-        let told = |it: &Item| plan.reflected.is_some() && it.glossy && it.prepass && !mirrors(it);
+        let told = |it: &Item| plan.reflected.is_some() && it.glossy && (it.prepass || it.bent) && !mirrors(it);
         let shows = |it: &Item| mirrors(it) || told(it);
         let store_depth = if plan.late_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         let Some(layer) = plan.capture else {
@@ -329,6 +332,13 @@ impl Renderer3D {
         let mut pass = encoder.render(begin.label, &color, Some(depth));
         pass.set_bind_group(0, group, &[]);
         for it in items {
+            if it.bent {
+                // Only the nearest of it, over nothing of what lies straight behind.
+                for lays in [true, false] {
+                    let key = f.key(it, how, false).clears(how.into == Into::Marked, lays);
+                    self.draw_with(&mut pass, f, it, key, View::Picture);
+                }
+            }
             self.draw_item(&mut pass, f, it, how, reflects(it));
         }
     }
@@ -342,8 +352,11 @@ impl Renderer3D {
         if f.draws.seen(it.field, it.placed, view).is_some_and(<[Run]>::is_empty) {
             return;
         }
-        let key = f.key(it, how, reflections);
-        let user = it.shader(how.into);
+        self.draw_with(pass, f, it, f.key(it, how, reflections), view);
+    }
+
+    fn draw_with(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, key: PipeKey, view: View) {
+        let user = it.shader(key.into);
         let pipeline = match user {
             Some(u) => f.users[u].as_ref().and_then(|d| self.user_pipe(&d.program, Stage::Draw(key))),
             None => self.pipe(Program::Draw(key)),

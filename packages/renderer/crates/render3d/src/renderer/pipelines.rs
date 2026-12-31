@@ -167,6 +167,12 @@ pub(super) enum Into {
     /// Which way what rays are sent off faces, and how rough it is; and what only stands before that. One sample.
     Facing,
     Hides,
+    /// The same for glass, with what it is made of.
+    FacingGlass,
+    HidesGlass,
+    /// Nothing, as much as it covers of what is behind it: its light then comes on top.
+    Clears,
+    ClearsMarked,
 }
 
 impl Into {
@@ -235,6 +241,12 @@ fn blend_state(blend: u8) -> Option<wgpu::BlendState> {
     }
 }
 
+/// What is there, less what the source covers.
+const LEAVES: wgpu::BlendState = {
+    let less = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add };
+    wgpu::BlendState { color: less, alpha: less }
+};
+
 /// The same with what is behind drawn after it: the alpha that is there hides what comes.
 fn under_state(blend: u8) -> Option<wgpu::BlendState> {
     use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
@@ -264,7 +276,7 @@ impl PipeKey {
 
     fn switches(self) -> Switches {
         let PipeKey { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, shape, into, .. } = self;
-        Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, copies: shape.copies, hit: into.hit(), facing: into == Into::Facing }
+        Switches { reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, scatter, cuts, copies: shape.copies, hit: into.hit(), facing: matches!(into, Into::Facing | Into::FacingGlass) }
     }
 
     /// The pictures it binds in an author's shader (bits by slot), which has its own beside them: a stage reads sixteen at most.
@@ -304,6 +316,21 @@ impl PipeKey {
             return PipeKey { into: Into::Hides, ..self.prepass() };
         }
         PipeKey { into: Into::Facing, lit: true, reflections: false, shadows: false, areas: false, scatter: false, ..self.unlit() }
+    }
+
+    /// What draws glass where rays are sent from, or that something `hides` it.
+    pub(super) fn facing_glass(self, hides: bool) -> PipeKey {
+        PipeKey { into: if hides { Into::HidesGlass } else { Into::FacingGlass }, blend: 0, depth_write: true, glassy: self.glassy && !hides, ..self.facing(hides) }
+    }
+
+    /// What takes away what is behind glass that shows it by rays, or first `lays` that glass's depth alone.
+    pub(super) fn clears(self, marked: bool, lays: bool) -> PipeKey {
+        PipeKey { into: if marked { Into::ClearsMarked } else { Into::Clears }, blend: !lays as u8, depth_write: lays, ..self.prepass() }
+    }
+
+    /// Its light, on top of what that leaves.
+    pub(super) fn laid_over(self) -> PipeKey {
+        PipeKey { blend: 2, ..self }
     }
 
     /// What says where its vertices are.
@@ -350,6 +377,8 @@ impl Shared3D {
         let hit = key.into.hit();
         let buffers = if key.into == Into::Cells { &stood::SQUARES[..] } else if hit { &rays::CORNERS[..] } else { buffers };
         let target = |format, blend| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
+        let unwritten = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::empty() });
+        let cleared = |format| if key.blend == 0 { unwritten(format) } else { target(format, Some(LEAVES)) };
         let color = target(HDR_FORMAT, blend_state(key.blend));
         let (entry, targets) = match key.into {
             Into::First => ("", Vec::new()),
@@ -361,6 +390,10 @@ impl Shared3D {
             Into::Through => ("fs_through", Vec::new()),
             Into::Facing => ("fs_facing", vec![target(reflected::FACING_FORMAT, None)]),
             Into::Hides => ("fs_prepass", vec![target(reflected::FACING_FORMAT, None)]),
+            Into::FacingGlass => ("fs_facing_glass", vec![target(reflected::FACING_FORMAT, None); 2]),
+            Into::HidesGlass => ("fs_prepass", vec![target(reflected::FACING_FORMAT, None), unwritten(reflected::FACING_FORMAT)]),
+            Into::Clears => ("fs_clears", vec![cleared(HDR_FORMAT)]),
+            Into::ClearsMarked => ("fs_clears_marked", vec![cleared(HDR_FORMAT), cleared(MARKS_FORMAT)]),
             Into::Hit => ("fs_hit", vec![target(HDR_FORMAT, Some(reflected::MEAN))]),
             Into::HitThrough => ("fs_hit", vec![target(HDR_FORMAT, under_state(key.blend))]),
             Into::Cells => ("fs_cells", vec![target(stood::CELLS_FORMAT, None)]),
@@ -398,7 +431,7 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            samples: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides | Into::Hit | Into::HitMatt | Into::HitThrough | Into::Cells | Into::Stand | Into::Facing | Into::Hides) { 1 } else { SAMPLE_COUNT },
+            samples: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides | Into::Hit | Into::HitMatt | Into::HitThrough | Into::Cells | Into::Stand | Into::Facing | Into::Hides | Into::FacingGlass | Into::HidesGlass) { 1 } else { SAMPLE_COUNT },
             fragment: (key.into != Into::First).then_some(Fragment { module, entry, targets, constants: Vec::new() }),
         }
     }

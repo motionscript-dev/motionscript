@@ -13,7 +13,7 @@ struct TilesU {
 // A thing and a square.
 @group(0) @binding(3) var<storage, read_write> pairs: array<vec2<u32>>;
 @group(0) @binding(4) var<storage, read_write> corners: array<u32>;
-// The spots there are (`counts` in bounced.wgsl).
+// The spots there are (`counts` in bounced.wgsl), or the squares to look at (`squares` in reflected.wgsl).
 @group(0) @binding(5) var<storage, read> spots: array<u32>;
 // The arguments of `lay`, then those of each thing's draw.
 @group(1) @binding(0) var<storage, read_write> args: array<u32>;
@@ -48,9 +48,13 @@ var<workgroup> there: array<u32, 64>;
 
 // A picture where each pixel's ray went its own way, in squares of eight by eight.
 @compute @workgroup_size(SIDE, SIDE)
-fn sort_pixels(@builtin(workgroup_id) group: vec3<u32>, @builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) l: u32) {
+fn sort_pixels(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) at: vec3<u32>, @builtin(local_invocation_index) l: u32) {
     var thing = NOTHING;
-    if (all(id.xy < u.size.xy)) {
+    let k = group.y * 64u + group.x;
+    let word = spots[4u + min(k, spots[3])];
+    let square = vec2<u32>(word & 0xffffu, word >> 16u);
+    let id = square * SIDE + at.xy;
+    if (k < spots[3] && all(id < u.size.xy)) {
         thing = hits[(id.y * u.size.x + id.x) * 2u].w;
     }
     there[l] = thing;
@@ -63,7 +67,7 @@ fn sort_pixels(@builtin(workgroup_id) group: vec3<u32>, @builtin(global_invocati
             return;
         }
     }
-    pair(thing, group.xy);
+    pair(thing, square);
 }
 
 @compute @workgroup_size(1)

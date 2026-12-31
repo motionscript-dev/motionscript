@@ -13,8 +13,10 @@ pub(super) struct Plan<'a> {
     pub(super) panels: bool,
     /// Screen-space reflections: reach, thickness, strength.
     pub(super) ssr: Option<[f32; 3]>,
-    /// Reflections are found by rays, and the first of the layers that takes (`reflected.rs`).
-    pub(super) reflected: Option<u32>,
+    /// Reflections are found by rays, and what is behind glass: which, and in which layers (`reflected.rs`).
+    pub(super) reflected: Option<reflected::Told>,
+    /// They would be, were there any.
+    by_rays: bool,
     pub(super) mirror: Option<Mirror>,
     pub(super) air: Option<&'a AirDesc>,
     /// What is out of focus, blurred over the lit scene.
@@ -70,7 +72,7 @@ impl<'a> Plan<'a> {
         }
         let rays = traced && settings.mirrored_by_rays().is_some();
         // What light goes through has only what the picture shows.
-        let marches = ssr.is_some() && (!rays || draws.readers.iter().chain(&draws.transparent).any(|it| it.glossy));
+        let marches = ssr.is_some() && (!rays || draws.readers.iter().chain(&draws.transparent).any(|it| it.glossy && !it.bent));
         let captures = marches || draws.uses & user_programs::USES_COLOR != 0 || draws.refracts();
         let mut layers = 0;
         let mut layer = |on: bool| {
@@ -80,12 +82,18 @@ impl<'a> Plan<'a> {
             })
         };
         let mirrored = layer(mirror.is_some());
-        let reflected = [(); reflected::LAYERS as usize].map(|_| layer(rays))[0];
+        let glass = || draws.transparent.iter().filter(|it| it.bent);
+        let seen = [glass().any(|it| it.glossy), glass().next().is_some(), draws.opaque.iter().any(|it| it.glossy && it.prepass)];
+        let reflected = (rays && seen.contains(&true)).then(|| {
+            let first = layers_from(&mut layer, reflected::Told::layers(seen));
+            reflected::Told { first, has: seen }
+        });
         let capture = layer(captures);
         Plan {
             wide: (indirect.is_some() || panels).then(|| WideView::new(w, h)),
             traced: traced && indirect.is_some() && settings.lit_by_rays(),
             reflected,
+            by_rays: rays,
             indirect,
             panels,
             ssr,
@@ -93,7 +101,7 @@ impl<'a> Plan<'a> {
             air,
             blur,
             motion,
-            slid: motion.filter(|m| rays && m.slides()),
+            slid: motion.filter(|m| reflected.is_some_and(|r| r.has(reflected::Sight::Mirrored)) && m.slides()),
             through: blur.is_some() && draws.items().any(|it| it.through),
             effects,
             late_depth,
@@ -116,7 +124,7 @@ impl<'a> Plan<'a> {
             (self.indirect.is_some_and(|i| i.bounce > 0.0) && !self.traced, does::BOUNCE),
             (self.ssr.is_some(), does::REFLECTIONS),
             (self.traced, does::LIT_BY_RAYS),
-            (self.reflected.is_some(), does::MIRRORED_BY_RAYS),
+            (self.by_rays, does::MIRRORED_BY_RAYS),
             (background, does::BACKGROUND),
             (self.shadows, does::SHADOWS),
             (!self.shadows, does::UNSHADOWED),
@@ -134,6 +142,11 @@ impl<'a> Plan<'a> {
         let at = |l: Option<u32>| l.map_or(-1.0, |l| l as f32);
         [if self.panels { panels::LAYER as f32 } else { -1.0 }, at(self.mirrored), at(self.capture), studio as f32]
     }
+}
+
+/// So many layers in a row, by what hands out the next.
+fn layers_from(next: &mut impl FnMut(bool) -> Option<u32>, count: u32) -> u32 {
+    (0..count).filter_map(|_| next(true)).min().unwrap_or(0)
 }
 
 /// The frame's bind groups for drawing the scene: what a pass draws into isn't among what it reads.

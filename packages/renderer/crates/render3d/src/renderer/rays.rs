@@ -12,7 +12,7 @@ pub(super) const CORNERS: [Option<wgpu::VertexBufferLayout<'static>>; 1] =
     [Some(wgpu::VertexBufferLayout { array_stride: 4, step_mode: wgpu::VertexStepMode::Vertex, attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 0, shader_location: 0 }] })];
 
 /// `COPY_WORDS` in mesh/trace.wgsl.
-const COPY_WORDS: usize = 14;
+const COPY_WORDS: usize = 15;
 type V4 = [f32; 4];
 type MeshKey = (u64, (u32, u32));
 
@@ -23,6 +23,8 @@ const NO_BACK: u32 = 4;
 const CLOSED: u32 = 8;
 const CUT: u32 = 16;
 const CELLS_FROM: u32 = 8;
+const BENDS: u32 = 32;
+const FLAT: u32 = 64;
 
 /// A mesh's triangles for rays, all places in vec4s from the first of its own.
 struct RayMesh {
@@ -99,6 +101,8 @@ struct Copy {
     own: Option<[u32; 2]>,
     /// `ray_more` in mesh/trace.wgsl.
     more: [u32; 4],
+    /// `ray_glass` there.
+    glass: V4,
 }
 
 /// Something rays meet, and which of the copies are its.
@@ -124,6 +128,18 @@ fn vec4s(words: usize) -> u32 {
     words.div_ceil(4) as u32
 }
 
+/// What light goes by inside of it (`ray_glass` in mesh/trace.wgsl), if it is glass with a thickness and an inside: that bends light.
+fn glass_of(u: &DrawU, closed: bool) -> Option<V4> {
+    let [_, _, amount, thickness] = u.layer0;
+    let depth = if u.layer1[1] > 0.0 { u.layer1[1] } else { thickness };
+    // The last byte keeps it a number, which a GPU hands on as it is.
+    let tint = |c: [f32; 4]| {
+        let [r, g, b, _] = c.map(|v| (v.clamp(0.0, 1.0).sqrt() * 255.0).round() as u8);
+        f32::from_bits(u32::from_le_bytes([r, g, b, 0x3f]))
+    };
+    (closed && amount >= 0.5 && thickness > 0.0).then(|| [u.layer1[0].max(1.0), 1.0 / depth, tint(u.layer2), tint(u.color)])
+}
+
 impl Item {
     /// Whether rays meet it.
     pub(super) fn met(&self) -> bool {
@@ -133,6 +149,11 @@ impl Item {
     /// Whether they see it, where light goes through it. One that only darkens what is behind it they don't.
     pub(super) fn met_through(&self) -> bool {
         self.met() && self.pipe.blend < 3
+    }
+
+    /// Whether rays find what is behind it, where they find what surfaces reflect.
+    pub(super) fn bends(&self) -> bool {
+        self.pipe.glassy && self.pipe.lit && self.pipe.blend == 1 && self.met_through() && self.mirror.is_none() && self.uses & (user_programs::USES_COLOR | user_programs::USES_DEPTH) == 0
     }
 
     fn does(&self, what: u32) -> bool {
@@ -187,6 +208,9 @@ impl Renderer3D {
                 (cull, false) => [0, NO_BACK, NO_FRONT][cull as usize],
                 (_, true) => CLOSED,
             };
+            let u = &draws.uniforms[it.uniform as usize];
+            let glass = glass_of(u, through && self.geoms[&it.geom].closed && it.pipe.glassy);
+            let culled = culled | if glass.is_some() { BENDS } else { 0 } | if through && u.unit[3] == 0.0 { FLAT } else { 0 };
             let from = copies.len();
             let mut which = Vec::with_capacity(placed[at].instances.len());
             for (k, m) in placed[at].instances.iter().enumerate() {
@@ -199,7 +223,7 @@ impl Renderer3D {
                 }
                 let color = d.instance_colors.get(k).copied().unwrap_or(Vec3::ONE);
                 let flags = culled | if (determinant < 0.0) != it.pipe.cw { MIRRORED } else { 0 };
-                copies.push(Copy { mesh: key, model: *m, instance: lists::instance(k, m, color), item: it.uniform, ii: it.first_instance + k as u32, flags, own: None, more: [0; 4] });
+                copies.push(Copy { mesh: key, model: *m, instance: lists::instance(k, m, color), item: it.uniform, ii: it.first_instance + k as u32, flags, own: None, more: [0; 4], glass: glass.unwrap_or_default() });
             }
             let cuts = (it.pipe.cuts || it.does(user_programs::DISCARDS)) && copies.len() > from && mesh.count > 0;
             all.push(Raised {
@@ -306,6 +330,7 @@ impl Renderer3D {
             words.push(ids([c.item, c.ii, c.flags, steps(&c.model)]));
             words.push(ids(c.more));
             words.extend_from_slice(bytemuck::cast_slice::<InstanceU, V4>(&[c.instance]));
+            words.push(c.glass);
         }
         for (tree, before) in trees.iter().zip([0, solid as u32]) {
             words.extend(tree.nodes.iter().flat_map(|n| {
@@ -326,7 +351,7 @@ impl Renderer3D {
 
     /// Binds what shades `it` where rays met it, or says where it is cut away. False where nothing can.
     pub(super) fn bind_hit(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, into: Into) -> bool {
-        let key = f.key(it, How { into: Into::Scene, flip: false }, false).hit(into);
+        let key = PipeKey { blend: it.pipe.blend, ..f.key(it, How { into: Into::Scene, flip: false }, false) }.hit(into);
         let user = it.shader(into);
         let pipeline = match user {
             Some(u) => f.users[u].as_ref().and_then(|d| self.user_pipe(&d.program, Stage::Draw(key))),
