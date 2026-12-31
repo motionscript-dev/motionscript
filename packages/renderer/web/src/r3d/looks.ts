@@ -47,7 +47,7 @@ export interface ReadLook3D {
 
 /** `look` as it is drawn; a model's is its file's, or nothing while there is none. */
 export function readLook3D(look: Look3D, file?: ModelFile | null): ReadLook3D {
-    const does = look.kind === "frame" ? (look.fog ? 1 : 0) | (look.indirect ? 2 : 0) | (look.reflections ? 4 : 0) | (look.background ? 8 : 0) | (look.shadows ? 16 : look.shadows === false ? 128 : 0) | (look.lensBlur ? 256 : 0) | (look.bloom ? 512 : 0) | (look.softBoxes ? 1024 : look.softBoxes === false ? 2048 : 0) | (look.bounce ? 4096 : 0) : 0;
+    const does = look.kind === "frame" ? (look.fog ? 1 : 0) | (look.indirect ? 2 : 0) | (look.reflections ? 4 : 0) | (look.background ? 8 : 0) | (look.shadows ? 16 : look.shadows === false ? 128 : 0) | (look.lensBlur ? 256 : 0) | (look.bloom ? 512 : 0) | (look.softBoxes ? 1024 : look.softBoxes === false ? 2048 : 0) | (look.bounce ? 4096 : 0) | (look.litByRays ? 8192 : 0) | (look.mirroredByRays ? 16384 : 0) : 0;
     const drawn = look.kind === "frame" ? [] : look.kind === "model" ? (file ? drawnOf(file, look.parts, look.copies, look.lighting) : []) : [look];
     return { does, drawn, lights: look.lights, ...(look.kind === "frame" && look.tone && { tone: look.tone }) };
 }

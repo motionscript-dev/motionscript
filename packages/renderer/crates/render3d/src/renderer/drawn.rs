@@ -40,9 +40,10 @@ const INDIRECT: u32 = 5;
 const USER: u32 = 6;
 const SKY: u32 = 7;
 const POST: u32 = 8;
+const RAY: u32 = 9;
 
 const TELLINGS: [Told; 4] = [Told::Object, Told::Material, Told::Share, Told::Shown];
-const PASSES: [Into; 12] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through, Into::Hit, Into::HitMatt, Into::Facing, Into::Hides];
+const PASSES: [Into; 15] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through, Into::Hit, Into::HitMatt, Into::Facing, Into::Hides, Into::HitThrough, Into::Cells, Into::Stand];
 
 struct Words<'a>(std::slice::Iter<'a, u32>);
 
@@ -144,6 +145,7 @@ fn write(program: &Program, overs: &[Over], shader: &impl Fn(&Of) -> Option<u32>
         }
         Program::Over(over) => out.extend([OVER, place(overs, over)?]),
         Program::Indirect(i) => out.extend([INDIRECT, *i as u32]),
+        Program::Ray(pass) => out.extend([RAY, place(&ray_passes::all(), pass)?]),
         Program::User(of, stage) => {
             out.extend([USER, shader(of)?]);
             match stage {
@@ -176,6 +178,7 @@ fn read(w: &mut Words, overs: &[Over], shader: &impl Fn(u32) -> Option<Of>) -> O
         TOLD => Program::Told(w.of(&TELLINGS)?, read_key(w)?),
         OVER => Program::Over(w.of(overs)?),
         INDIRECT => Program::Indirect(w.u().map(|i| i as usize).filter(|i| *i < indirect::PASSES.len())?),
+        RAY => Program::Ray(w.of(&ray_passes::all())?),
         USER => {
             let of = shader(w.u()?)?;
             let stage = match w.u()? {
@@ -252,6 +255,7 @@ mod tests {
             Program::Indirect(3),
         ];
         all.extend(overs.iter().map(|over| Program::Over(*over)));
+        all.extend(ray_passes::all().into_iter().map(Program::Ray));
         for program in all {
             let words = write(&program, &overs, &|_| None).unwrap();
             let mut left = Words(words.iter());

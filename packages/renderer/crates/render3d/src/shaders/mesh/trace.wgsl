@@ -1,9 +1,9 @@
 // ─── What a ray meets ───────────────────────────────────────────────────────
 // `ray_world` (renderer/rays.rs): one vec4 that says where the tree of things begins, the things, that tree, then each mesh's tree,
 // triangles, vertices and colours. A thing is `COPY_WORDS` vec4s: three rows into its own space, where its mesh lies, what it is
-// drawn as, and its instance.
+// drawn as, where the rest that is known of it lies, and its instance. What light goes through has a tree of its own.
 
-const COPY_WORDS: u32 = 13u;
+const COPY_WORDS: u32 = 14u;
 const RAY_NOTHING: u32 = 0xffffffffu;
 const RAY_LEAF: u32 = 0x80000000u;
 
@@ -12,6 +12,9 @@ const RAY_MIRRORED: u32 = 1u;
 const RAY_NO_FRONT: u32 = 2u;
 const RAY_NO_BACK: u32 = 4u;
 const RAY_CLOSED: u32 = 8u;
+// Its own scripts cut some of it away; from this bit up, how many cells along a triangle's side say where, as a power of two.
+const RAY_CUT: u32 = 16u;
+const RAY_CELLS_FROM: u32 = 8u;
 
 struct Met {
     // In lengths of the ray's direction.
@@ -28,6 +31,22 @@ fn ray_drawn(copy: u32) -> vec4<u32> {
     return bitcast<vec4<u32>>(ray_world[1u + copy * COPY_WORDS + 4u]);
 }
 
+// Where its cells begin, what is known of its folds, how its uvs lie, and what is known of its inside: each 0 where there is none.
+fn ray_more(copy: u32) -> vec4<u32> {
+    return bitcast<vec4<u32>>(ray_world[1u + copy * COPY_WORDS + 5u]);
+}
+
+fn copy_instance(copy: u32) -> u32 {
+    return 1u + copy * COPY_WORDS + 6u;
+}
+
+// Whether a triangle is there at a place on it.
+fn ray_solid(cells: u32, side: u32, triangle: u32, at: vec2<f32>) -> bool {
+    let cell = min(vec2<u32>(at * f32(side)), vec2<u32>(side - 1u));
+    let bit = (triangle * side + cell.y) * side + cell.x;
+    return ((bitcast<vec4<u32>>(ray_world[cells + (bit >> 7u)])[(bit >> 5u) & 3u] >> (bit & 31u)) & 1u) != 0u;
+}
+
 fn into_copy(copy: u32, p: vec4<f32>) -> vec3<f32> {
     let at = 1u + copy * COPY_WORDS;
     return vec3<f32>(dot(ray_world[at], p), dot(ray_world[at + 1u], p), dot(ray_world[at + 2u], p));
@@ -40,13 +59,18 @@ fn turned_over(way: vec3<f32>) -> vec3<f32> {
 
 // The nearest thing the ray meets before `most`.
 fn meet(origin: vec3<f32>, way: vec3<f32>, most: f32) -> Met {
-    return meet_of(origin, way, most, RAY_NOTHING);
+    return meet_in(bitcast<u32>(ray_world[0].x), origin, way, most, RAY_NOTHING);
 }
 
-// The same of one thing alone, or with `RAY_NOTHING` of all.
+// The same of one thing alone.
 fn meet_of(origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) -> Met {
+    let heads = bitcast<vec4<u32>>(ray_world[0]);
+    return meet_in(select(heads.x, heads.z, only >= heads.w), origin, way, most, only);
+}
+
+// Of the things in the tree at `top`, or `only` one of them.
+fn meet_in(top: u32, origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) -> Met {
     var best = Met(most, 0u, RAY_NOTHING);
-    let top = bitcast<u32>(ray_world[0].x);
     let world_over = turned_over(way);
     var o = origin;
     var d = way;
@@ -55,6 +79,8 @@ fn meet_of(origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) -> Met {
     var triangles = 0u;
     var copy = RAY_NOTHING;
     var leave = 0u;
+    var cells = 0u;
+    var side = 0u;
     // Which way the triangles it doesn't meet wind: those with a determinant times this above 0.
     var unseen = 0.0;
     var stack: array<u32, 64>;
@@ -102,7 +128,13 @@ fn meet_of(origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) -> Met {
             over = turned_over(d);
             nodes = ids.x;
             triangles = ids.y;
-            unseen = unseen_of(ray_drawn(copy).z);
+            let flags = ray_drawn(copy).z;
+            unseen = unseen_of(flags);
+            cells = 0u;
+            if ((flags & RAY_CUT) != 0u) {
+                cells = ray_more(copy).x;
+                side = 1u << ((flags >> RAY_CELLS_FROM) & 15u);
+            }
             leave = height;
             at = 0u;
             continue;
@@ -123,7 +155,9 @@ fn meet_of(origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) -> Met {
                 let v = dot(d, q) * by;
                 let t = dot(e2, q) * by;
                 if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0 && t < best.t && det * unseen <= 0.0) {
-                    best = Met(t, first + k, copy);
+                    if (cells == 0u || ray_solid(cells, side, first + k, vec2<f32>(u, v))) {
+                        best = Met(t, first + k, copy);
+                    }
                 }
             }
         }

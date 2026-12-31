@@ -39,6 +39,7 @@ pub struct Shared3D {
     pub(super) sky_sampler: wgpu::Sampler,
     pub(super) bounced: std::cell::OnceCell<bounced::BouncedPasses>,
     pub(super) reflected: std::cell::OnceCell<reflected::ReflectedPasses>,
+    pub(super) stood: std::cell::OnceCell<stood::StoodPasses>,
     pub(super) deform: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) felt: std::cell::OnceCell<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     pub(super) indirect: std::cell::OnceCell<IndirectPasses>,
@@ -51,7 +52,7 @@ pub struct Shared3D {
     pub(super) covers: std::cell::OnceCell<covers::CoverPasses>,
     pub(super) id_modules: Modules,
     pub(super) traced_modules: Modules,
-    pub(super) told_module: std::cell::OnceCell<wgpu::ShaderModule>,
+    pub(super) told_module: std::cell::OnceCell<Arc<Module>>,
     pub(super) white: wgpu::TextureView,
     /// Layers with nothing in them, and a depth nothing is nearer than.
     pub(super) no_layers: wgpu::TextureView,
@@ -113,13 +114,16 @@ pub(super) fn sampler_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wg
 /// Those of `frame_layout`, which every fragment has room for.
 pub(super) const FRAME_TEXTURES: u32 = 6;
 
+/// Beside the slots: pixels read the height too.
+pub(super) const HEIGHT_SEEN: u16 = 1 << 15;
+
 /// A material's pictures in `slots`.
 fn maps_layout(device: &wgpu::Device, slots: u16) -> wgpu::BindGroupLayout {
     let entries: Vec<_> = (0..MAP_SLOTS)
         .filter(|i| slots & 1 << i != 0)
         .flat_map(|i| {
-            // Heights move vertices.
-            let stage = if i == S_HEIGHT { wgpu::ShaderStages::VERTEX } else { wgpu::ShaderStages::FRAGMENT };
+            // Heights move vertices, which a hit's pixel does again.
+            let stage = if i == S_HEIGHT { if slots & HEIGHT_SEEN != 0 { wgpu::ShaderStages::VERTEX_FRAGMENT } else { wgpu::ShaderStages::VERTEX } } else { wgpu::ShaderStages::FRAGMENT };
             let dim = if i >= S_COVER_COLOR { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 };
             let at = i as u32 * 2;
             [texture_entry(at, stage, wgpu::TextureSampleType::Float { filterable: true }, dim), sampler_entry(at + 1, stage, wgpu::SamplerBindingType::Filtering)]
@@ -181,7 +185,7 @@ impl Shared3D {
                 // The frame's material stacks (renderer/stack.rs), the mesh's folds (folds.rs), and what its vertices have of them (renderer/felt.rs).
                 words(1, fs),
                 words(2, fs),
-                words(3, wgpu::ShaderStages::VERTEX),
+                words(3, vf),
             ],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -332,6 +336,7 @@ impl Shared3D {
             mip_sampler: linear("r3d-trilinear", true),
             bounced: Default::default(),
             reflected: Default::default(),
+            stood: Default::default(),
             deform: Default::default(),
             felt: Default::default(),
             atlas: Default::default(),

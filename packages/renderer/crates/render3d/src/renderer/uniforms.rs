@@ -60,7 +60,8 @@ pub(super) struct FrameU {
     /// Where the wide view lies (`Indirect::frames`).
     pub(super) wide: [f32; 4],
     pub(super) wide_rays: [f32; 4],
-    /// Whether rays found the sky's light; a hit pass' squares, in pixels; from 1, the layer with what rays found is reflected.
+    /// Whether rays found the sky's light; a hit pass' squares, in pixels; from 1, the layer with what rays found is reflected; the
+    /// first of the wide view's layers with what lights what light goes through.
     pub(super) rays: [f32; 4],
     pub(super) env_turn: [[f32; 4]; 3],
     /// Filled on the GPU (`Surroundings::light`).

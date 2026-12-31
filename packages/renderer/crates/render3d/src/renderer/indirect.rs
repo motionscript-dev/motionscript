@@ -2,7 +2,7 @@
 //! surroundings and is lit by from what stands near, before anything is lit.
 
 use super::*;
-use crate::passes::{Slot, cover_area, fullscreen, layout, module};
+use crate::passes::{Slot, cover_area, layout, over_all, module};
 use crate::scene::IndirectDesc;
 
 /// Its passes, on one layout.
@@ -126,11 +126,11 @@ impl Shared3D {
         })
     }
 
-    pub(super) fn make_indirect(&self, i: usize) -> wgpu::RenderPipeline {
+    pub(super) fn make_indirect(&self, i: usize) -> Recipe {
         let IndirectPasses { layout, module, .. } = self.indirect();
         let (entry, bounce) = PASSES[i];
         let bounce = bounce.map(|on| ("BOUNCE", on as u32 as f64));
-        fullscreen(&self.device, layout, module, entry, HDR_FORMAT, None, bounce.as_slice())
+        over_all(&self.device, &[Some(layout)], Module::made(module), ["vs", entry], HDR_FORMAT, None, bounce.as_slice())
     }
 }
 

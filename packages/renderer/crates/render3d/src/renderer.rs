@@ -16,6 +16,7 @@ use crate::charts;
 use crate::dfg::{AREA_TABLES, DFG_LUT};
 use crate::geometry::{self, Group, MeshData};
 use crate::passes::{Passes, Present};
+use crate::recipe::{Fragment, Making, Module, Recipe, Working, at_once};
 use crate::record::{PassTime, Recorder, Timers};
 use crate::programs::{self as user_programs, GpuPrograms, Programs3D, Uses};
 use crate::scene::*;
@@ -53,11 +54,13 @@ mod packs;
 mod panels;
 mod pipelines;
 mod plan;
+mod ray_passes;
 mod rays;
 mod reflected;
 mod scene_passes;
 mod shadows;
 mod shared;
+mod stood;
 mod sight;
 mod stack;
 mod targets;
@@ -514,7 +517,7 @@ impl Renderer3D {
         let mirror = Mirror::choose(&mut draws, &mut self.issues);
         let looks = far(span);
         let mut rays = std::mem::take(&mut self.rays);
-        let traced = self.raised(&mut rays, settings, &draws, &scene, &placed);
+        let traced = self.raised(&mut rays, settings, &mut draws, &scene, &placed);
         let plan = Plan::new(settings, &draws, mirror, traced, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
@@ -525,12 +528,13 @@ impl Renderer3D {
             self.ensure_prepass(width, height);
         }
         if plan.reflected.is_some() {
-            self.ensure_reflected(&mut rays.reflected, (width, height), draws.uniforms.len() as u32, plan.traced);
+            self.ensure_reflected(&mut rays.reflected, (width, height), draws.uniforms.len() as u32, plan.traced, rays.world.through);
         } else {
             rays.reflected.take().iter().for_each(reflected::Reflected::destroy);
         }
+        let (wide_layers, through) = (if plan.panels { panels::LAYERS } else { 3 }, plan.traced && rays.world.through);
         if let Some(view) = &plan.wide {
-            self.ensure_wide(view.size, if plan.panels { panels::LAYERS } else { 3 }, plan.traced);
+            self.ensure_wide(view.size, wide_layers + if through { 2 } else { 0 }, plan.traced);
         } else {
             self.wide.take().iter().for_each(Wide::destroy);
         }
@@ -552,6 +556,7 @@ impl Renderer3D {
             frame.reflections = [reach, thickness, strength, 0.0];
         }
         frame.rays[2] = plan.reflected.map_or(0.0, |layer| (layer + reflected::LAYERS) as f32);
+        frame.rays[3] = if through { wide_layers as f32 } else { 0.0 };
         // A studio's panels cast shadows of their own, which the picture takes off its light by itself.
         frame.rays[0] = (plan.traced && lighting.studio == 0) as u32 as f32;
         let wide = plan.wide.as_ref().map(|v| v.frames(&mut frame, &eye, width, height));
@@ -586,10 +591,11 @@ impl Renderer3D {
         if plan.prepass {
             self.draw_prepass(encoder, &f);
         }
+        let around_rays = bounced::Sky { shadow: &shadow, view: &sky, around: around.as_ref() };
+        self.stand_world(&rays.world, encoder, &f, &around_rays);
         let reflected = rays.reflected.take();
         let rayed = reflected.as_ref().zip(plan.reflected).zip(rays.world.buffer().cloned());
         let aimed = rayed.as_ref().map(|((r, layer), world)| self.aim(r, encoder, &f, &plan, *layer, settings.mirrored_by_rays().unwrap_or(0.0), &eye, world));
-        let around_rays = bounced::Sky { shadow: &shadow, view: &sky, around: around.as_ref() };
         let mut spots = None;
         if let Some(view) = &plan.wide {
             let group = self.frame_group_for(&self.wide_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);

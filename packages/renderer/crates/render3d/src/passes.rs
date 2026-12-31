@@ -2,11 +2,13 @@
 
 use crate::hooks::PRESENT_WGSL;
 use crate::programs::Program3D;
+use crate::recipe::{Module, Recipe};
 use crate::record::Recorder;
 use crate::renderer::HDR_FORMAT;
 use crate::scratch::Scratch;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 const FS: wgpu::ShaderStages = wgpu::ShaderStages::FRAGMENT;
 
@@ -47,28 +49,15 @@ pub fn layout(device: &wgpu::Device, label: &str, slots: &[Option<Slot>]) -> wgp
 }
 
 /// A pipeline that draws `entry` over the whole of a target.
-pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
-    over_all(device, &[Some(layout)], module, ["vs", entry], format, blend, constants)
+pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, constants: &[(&'static str, f64)]) -> wgpu::RenderPipeline {
+    over_all(device, &[Some(layout)], Module::made(module), ["vs", entry], format, blend, constants).make(device)
 }
 
-fn over_all(device: &wgpu::Device, layouts: &[Option<&wgpu::BindGroupLayout>], module: &wgpu::ShaderModule, [vs, entry]: [&str; 2], format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entry), bind_group_layouts: layouts, immediate_size: 0 });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(entry),
-        layout: Some(&pl),
-        vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(entry),
-            compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
-            targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+pub(crate) fn over_all(device: &wgpu::Device, layouts: &[Option<&wgpu::BindGroupLayout>], module: Arc<Module>, entries: [&str; 2], format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, constants: &[(&'static str, f64)]) -> Recipe {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entries[1]), bind_group_layouts: layouts, immediate_size: 0 });
+    let mut recipe = Recipe::over_all("r3d-over", layout, module, entries, format, blend);
+    recipe.fragment.iter_mut().for_each(|f| f.constants = constants.to_vec());
+    recipe
 }
 
 pub fn module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderModule {
@@ -201,7 +190,7 @@ impl Passes {
         self.layouts.borrow_mut().entry(slots).or_insert_with_key(|slots| layout(&self.device, "r3d-over", slots)).clone()
     }
 
-    pub fn make(&self, over: Over) -> wgpu::RenderPipeline {
+    pub(crate) fn make(&self, over: Over) -> Recipe {
         let source = |label: &str, wgsl: &str| module(&self.device, label, wgsl);
         let (module, entry, format, blend) = match over {
             Over::Depth => (self.depth.get_or_init(|| source("r3d-depth", include_str!("shaders/depth.wgsl"))), "fs", wgpu::TextureFormat::R32Float, None),
@@ -210,15 +199,15 @@ impl Passes {
             Over::Post(entry, format) => (self.post.get_or_init(|| source("r3d-post", include_str!("shaders/post.wgsl"))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
             Over::End(entry, format) => (self.end.get_or_init(|| source("r3d-present", PRESENT_WGSL)), entry, format, None),
         };
-        fullscreen(&self.device, &self.layout(over), module, entry, format, blend, &[])
+        over_all(&self.device, &[Some(&self.layout(over))], Module::made(module), ["vs", entry], format, blend, &[])
     }
 
     /// An end of a frame by an author's tone curve.
-    pub fn make_toned(&self, over: Over, tone: &Program3D) -> wgpu::RenderPipeline {
+    pub(crate) fn make_toned(&self, over: Over, tone: &Program3D) -> Recipe {
         let Over::End(entry, format) = over else { unreachable!() };
         let entry = format!("ms_{entry}");
-        let module = tone.module(&self.device, &[], &["ms_vs", &entry]);
-        over_all(&self.device, &[Some(&self.layout(over)), Some(&tone.layout)], &module, ["ms_vs", &entry], format, None, &[])
+        let module = tone.module(&[], &["ms_vs", &entry]);
+        over_all(&self.device, &[Some(&self.layout(over)), Some(&tone.layout)], module, ["ms_vs", &entry], format, None, &[])
     }
 
     fn sorter(&self) -> &Sorter {

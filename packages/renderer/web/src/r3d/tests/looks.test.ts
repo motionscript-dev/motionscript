@@ -31,13 +31,14 @@ const NOTHING = { does: 0, drawn: [] };
 function fake(browser = true) {
     const log: string[] = [];
     const finish: ((refused?: string) => void)[] = [];
-    const device = {
-        createRenderPipeline: (d: { label: string }) => { log.push(`stops for ${d.label}`); return d.label; },
-        createRenderPipelineAsync: (d: { label: string }) => new Promise<string>((resolve, reject) => {
-            log.push(`starts ${d.label}`);
-            finish.push((refused) => (refused ? reject(new Error(refused)) : resolve(`made ${d.label}`)));
-        }),
-    };
+    const stops = (d: { label: string }) => { log.push(`stops for ${d.label}`); return d.label; };
+    const starts = (kind: string) => (d: { label: string }) => new Promise<string>((resolve, reject) => {
+        log.push(`starts ${d.label}`);
+        finish.push((refused) => (refused ? reject(new Error(refused)) : resolve(`${kind} ${d.label}`)));
+    });
+    const device = { createRenderPipeline: stops, createComputePipeline: stops, createRenderPipelineAsync: starts("made"), createComputePipelineAsync: starts("computes") };
+    /** What a label says is computed is. */
+    const create = (label: string) => (label.startsWith("rays") ? device.createComputePipeline({ label, compute: {} } as never) : device.createRenderPipeline({ label }));
     let wanted: string[] = [], ticket = 0;
     const queued: string[] = [], asked = new Map<number, string>(), kept = new Map<string, unknown>();
     const renderer = () => {
@@ -57,7 +58,7 @@ function fake(browser = true) {
             begin3d: () => {
                 const label = queued.shift();
                 if (label === undefined) return undefined;
-                device.createRenderPipeline({ label });
+                create(label);
                 asked.set(ticket, label);
                 return ticket++;
             },
@@ -65,7 +66,7 @@ function fake(browser = true) {
                 const label = asked.get(of);
                 if (label === undefined) return false;
                 asked.delete(of);
-                kept.set(label, refused ?? device.createRenderPipeline({ label }));
+                kept.set(label, refused ?? create(label));
                 return true;
             },
             lacking3d: () => { for (const label of lacks) if (kept.has(label)) lacks.delete(label); return lacks.size; },
@@ -123,6 +124,18 @@ describe("pipelines of what is drawn", () => {
         await settle();
         await whole;
         expect(kept.get("a")).toBe("made a");
+    });
+
+    it("that compute are compiled beside the page too", async () => {
+        const { r, pipelines, log, kept, settle } = fake();
+        r.draw("rays");
+        r.draw("a");
+        pipelines.compile();
+        expect(log).toEqual(["starts rays", "starts a"]);
+        const whole = pipelines.whole();
+        await settle();
+        await whole;
+        expect([kept.get("rays"), kept.get("a")]).toEqual(["computes rays", "made a"]);
     });
 
     it("the device refuses are told of, and not waited for", async () => {

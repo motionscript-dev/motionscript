@@ -2,6 +2,7 @@
 
 use super::drawn::flags;
 use super::*;
+use super::shared::HEIGHT_SEEN;
 use crate::programs::Program3D;
 use crate::trimmed::trimmed;
 
@@ -157,6 +158,12 @@ pub(super) enum Into {
     /// Where rays met it (`rays.rs`), and there with the light it sends; one sample, no depth.
     Hit,
     HitMatt,
+    /// As the first, of what light goes through, over what is behind it.
+    HitThrough,
+    /// Where on each triangle it isn't cut away (`stood.rs`).
+    Cells,
+    /// Where each vertex of it is.
+    Stand,
     /// Which way what rays are sent off faces, and how rough it is; and what only stands before that. One sample.
     Facing,
     Hides,
@@ -164,7 +171,7 @@ pub(super) enum Into {
 
 impl Into {
     pub(super) fn hit(self) -> bool {
-        matches!(self, Into::Hit | Into::HitMatt)
+        matches!(self, Into::Hit | Into::HitMatt | Into::HitThrough | Into::Cells)
     }
 }
 
@@ -223,6 +230,13 @@ fn blend_state(blend: u8) -> Option<wgpu::BlendState> {
     }
 }
 
+/// The same with what is behind drawn after it: the alpha that is there hides what comes.
+fn under_state(blend: u8) -> Option<wgpu::BlendState> {
+    use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
+    let c = |s, d| C { src_factor: s, dst_factor: d, operation: Op::Add };
+    Some(wgpu::BlendState { color: c(F::OneMinusDstAlpha, F::One), alpha: if blend == 2 { c(F::Zero, F::One) } else { c(F::OneMinusDstAlpha, F::One) } })
+}
+
 fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
     use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
     let keep = C { src_factor: F::Zero, dst_factor: F::One, operation: Op::Add };
@@ -251,7 +265,7 @@ impl PipeKey {
     /// The pictures it binds in an author's shader (bits by slot), which has its own beside them: a stage reads sixteen at most.
     pub(super) fn slots(&self) -> u16 {
         let of = |on: bool, slots: &[usize]| if on { slots.iter().map(|s| 1 << s).sum() } else { 0 };
-        OWN_SLOTS | of(self.mapped, &[S_NORMAL, S_ORM, S_EMISSION]) | of(self.brushed || self.filmed, &[S_FINISH]) | of(self.moved, &[S_HEIGHT]) | of(self.rich, &[S_COVER_COLOR, S_COVER_DATA])
+        OWN_SLOTS | of(self.mapped, &[S_NORMAL, S_ORM, S_EMISSION]) | of(self.brushed || self.filmed, &[S_FINISH]) | of(self.moved, &[S_HEIGHT]) | of(self.rich, &[S_COVER_COLOR, S_COVER_DATA]) | if self.moved && self.into.hit() { HEIGHT_SEEN } else { 0 }
     }
 
     /// Without what only the scene's own light asks.
@@ -287,10 +301,19 @@ impl PipeKey {
         PipeKey { into: Into::Facing, lit: true, reflections: false, shadows: false, areas: false, scatter: false, ..self.unlit() }
     }
 
-    /// The one that shades it where rays met it, `matt` or as it looks.
-    pub(super) fn hit(self, matt: bool) -> PipeKey {
-        let key = if matt { self.wide(true) } else { self };
-        PipeKey { into: if matt { Into::HitMatt } else { Into::Hit }, cull: 0, cw: false, blend: 0, bias: (0, 0), reflections: false, worn: false, moved: false, shape: MESH_SHAPE, ..key }
+    /// What says where its vertices are.
+    pub(super) fn stand(self) -> PipeKey {
+        PipeKey { into: Into::Stand, cull: 0, cw: false, bias: (0, 0), ..self.first() }
+    }
+
+    /// What draws it where rays met it, or says where they do.
+    pub(super) fn hit(self, into: Into) -> PipeKey {
+        let key = match into {
+            Into::HitMatt => self.wide(true),
+            Into::Cells => self.prepass(),
+            _ => self,
+        };
+        PipeKey { into, cull: 0, cw: false, blend: if into == Into::HitThrough { self.blend } else { 0 }, bias: (0, 0), reflections: false, shape: MESH_SHAPE, ..key }
     }
 
     /// What draws the side of it that is turned away from the wide view.
@@ -304,6 +327,10 @@ impl PipeKey {
     }
 }
 
+pub(super) fn shadow_depth() -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState { format: DEPTH_FORMAT, depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::LessEqual), stencil: Default::default(), bias: Default::default() }
+}
+
 /// `told`, and that no script answers for anything.
 fn unscripted<'a>(told: &[(&'a str, bool)]) -> Vec<(&'a str, bool)> {
     told.iter().copied().chain(crate::parts::told(0)).collect()
@@ -311,12 +338,12 @@ fn unscripted<'a>(told: &[(&'a str, bool)]) -> Vec<(&'a str, bool)> {
 
 impl Shared3D {
     /// With `program`'s shader, or the renderer's own.
-    pub(super) fn make_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> wgpu::RenderPipeline {
+    pub(super) fn make_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> Recipe {
         let prefix = if program.is_some() { "ms_" } else { "" };
         let layouts = user::vertex_layouts(key.shape);
-        let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background { &[] } else { &layouts };
+        let buffers: &[Option<wgpu::VertexBufferLayout<'static>>] = if key.background { &[] } else { &layouts };
         let hit = key.into.hit();
-        let buffers = if hit { &rays::CORNERS[..] } else { buffers };
+        let buffers = if key.into == Into::Cells { &stood::SQUARES[..] } else if hit { &rays::CORNERS[..] } else { buffers };
         let target = |format, blend| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
         let color = target(HDR_FORMAT, blend_state(key.blend));
         let (entry, targets) = match key.into {
@@ -330,25 +357,25 @@ impl Shared3D {
             Into::Facing => ("fs_facing", vec![target(reflected::FACING_FORMAT, None)]),
             Into::Hides => ("fs_prepass", vec![target(reflected::FACING_FORMAT, None)]),
             Into::Hit => ("fs_hit", vec![target(HDR_FORMAT, Some(reflected::MEAN))]),
+            Into::HitThrough => ("fs_hit", vec![target(HDR_FORMAT, under_state(key.blend))]),
+            Into::Cells => ("fs_cells", vec![target(stood::CELLS_FORMAT, None)]),
+            Into::Stand => ("fs_stand", vec![target(stood::STOOD_FORMAT, None)]),
             Into::HitMatt => ("fs_hit_matt", vec![target(HDR_FORMAT, None), target(bounced::COLOR_FORMAT, None)]),
         };
         let told = key.switches().told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let vertex = format!("{prefix}{}", if hit { "vs_hit" } else if key.background { "vs_background" } else { "vs_main" });
+        let vertex = format!("{prefix}{}", if key.into == Into::Cells { "vs_cells" } else if key.into == Into::Stand { "vs_stand" } else if hit { "vs_hit" } else if key.background { "vs_background" } else { "vs_main" });
         let entry = format!("{prefix}{entry}");
         let entries = [&vertex[..], &entry];
         let module = self.stage(program, &told, &entries[..if key.into == Into::First { 1 } else { 2 }]);
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("r3d-mesh"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some(&vertex),
-                compilation_options: Default::default(),
-                buffers,
-            },
+        Recipe {
+            label: "r3d-mesh",
+            layout: layout.clone(),
+            module: module.clone(),
+            entry: vertex,
+            buffers: buffers.to_vec(),
             primitive: wgpu::PrimitiveState {
-                topology: if key.lines { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
+                topology: if key.lines { wgpu::PrimitiveTopology::LineList } else if key.into == Into::Stand { wgpu::PrimitiveTopology::PointList } else { wgpu::PrimitiveTopology::TriangleList },
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
                 cull_mode: match key.cull {
                     1 => Some(wgpu::Face::Back),
@@ -357,7 +384,7 @@ impl Shared3D {
                 },
                 ..Default::default()
             },
-            depth_stencil: (!hit).then_some(wgpu::DepthStencilState {
+            depth_stencil: (!hit && key.into != Into::Stand).then_some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(key.depth_write),
                 // Reversed Z; equal passes, so a depth-only copy of a mesh
@@ -366,29 +393,22 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides | Into::Hit | Into::HitMatt | Into::Facing | Into::Hides) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
-            fragment: (key.into != Into::First).then_some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some(&entry),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
+            samples: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides | Into::Hit | Into::HitMatt | Into::HitThrough | Into::Cells | Into::Stand | Into::Facing | Into::Hides) { 1 } else { SAMPLE_COUNT },
+            fragment: (key.into != Into::First).then_some(Fragment { module, entry, targets, constants: Vec::new() }),
+        }
     }
 
     /// What `entries` take of `program`'s module, or of the renderer's own.
-    fn stage(&self, program: Option<&Program3D>, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
-        program.map_or_else(|| self.mesh_module(told, entries), |p| p.module(&self.device, told, entries))
+    fn stage(&self, program: Option<&Program3D>, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
+        program.map_or_else(|| self.mesh_module(told, entries), |p| p.module(told, entries))
     }
 
-    pub(super) fn mesh_module(&self, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
-        self.modules.get(told, entries, || self.telling("r3d-mesh", trimmed(crate::hooks::MESH_WGSL, &unscripted(told), entries)))
+    pub(super) fn mesh_module(&self, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
+        self.modules.get(told, entries, || Module::of("r3d-mesh", trimmed(crate::hooks::MESH_WGSL, &unscripted(told), entries)))
     }
 
     /// What draws `key` as what is `asked` of it: opaque.
-    pub(super) fn make_id_pipeline(&self, asked: Told, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> wgpu::RenderPipeline {
+    pub(super) fn make_id_pipeline(&self, asked: Told, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> Recipe {
         let layouts = user::vertex_layouts(key.shape);
         let prefix = if program.is_some() { "ms_" } else { "" };
         // Nothing of the material changes what is written.
@@ -408,11 +428,13 @@ impl Shared3D {
         // `told.part.txt` has only that of a vertex.
         let entries: &[&str] = if bare { &[&vertex, "world_pos"] } else { &[&vertex, &fragment] };
         let module = if program.is_some() || bare { self.stage(program, &told, entries) } else { self.telling_module(asked, &told, entries) };
-        let written = if bare { (self.told_module(), fs) } else { (&module, &fragment[..]) };
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("r3d-ids"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some(&vertex), compilation_options: Default::default(), buffers: &layouts },
+        let written = if bare { (self.told_module.get_or_init(|| Module::of("r3d-told", crate::hooks::told())).clone(), fs.into()) } else { (module.clone(), fragment) };
+        Recipe {
+            label: "r3d-ids",
+            layout: layout.clone(),
+            module,
+            entry: vertex,
+            buffers: layouts.to_vec(),
             primitive: wgpu::PrimitiveState {
                 topology: if key.lines { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
@@ -430,67 +452,47 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: wgpu::MultisampleState { count: if asked.weighed() { SAMPLE_COUNT } else { 1 }, ..Default::default() },
-            fragment: Some(wgpu::FragmentState {
+            samples: if asked.weighed() { SAMPLE_COUNT } else { 1 },
+            fragment: Some(Fragment {
                 module: written.0,
-                entry_point: Some(written.1),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: asked.format(), blend: asked.weighed().then_some(wgpu::BlendState { color: counted, alpha: counted }), write_mask: wgpu::ColorWrites::ALL })],
+                entry: written.1,
+                constants: Vec::new(),
+                targets: vec![Some(wgpu::ColorTargetState { format: asked.format(), blend: asked.weighed().then_some(wgpu::BlendState { color: counted, alpha: counted }), write_mask: wgpu::ColorWrites::ALL })],
             }),
-            multiview_mask: None,
-            cache: None,
-        })
+        }
     }
 
-    fn told_module(&self) -> &wgpu::ShaderModule {
-        self.told_module.get_or_init(|| self.telling("r3d-told", crate::hooks::told()))
-    }
-
-    fn telling(&self, label: &str, source: String) -> wgpu::ShaderModule {
-        crate::programs::module_of(&self.device, label, source.into())
-    }
-
-    fn telling_module(&self, asked: Told, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
+    fn telling_module(&self, asked: Told, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
         let (made, label, source): (_, _, fn() -> String) = if asked.plain() { (&self.id_modules, "r3d-ids", crate::hooks::identified) } else { (&self.traced_modules, "r3d-traced", crate::hooks::traced) };
-        made.get(told, entries, || self.telling(label, trimmed(&source(), &unscripted(told), entries)))
+        made.get(told, entries, || Module::of(label, trimmed(&source(), &unscripted(told), entries)))
     }
 
-    pub(super) fn make_shadow_pipeline(&self, shape: VertexShape) -> wgpu::RenderPipeline {
-        {
-            let (stride, position) = shape.gpu.map_or((32, 0), |g| (g.0 as u64, g.1 as u64));
-            let geom = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: position, shader_location: 0 }];
-            const INST: [wgpu::VertexAttribute; 4] =
-                wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
-            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("r3d-shadow"),
-                layout: Some(&self.shadow_pipe_layout),
-                vertex: wgpu::VertexState {
-                    module: &self.shadow_module,
-                    entry_point: Some("vs_shadow"),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &geom }),
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &INST,
-                        }),
-                    ],
-                },
-                // Both sides: what is nearest to the light blocks it, whichever way it faces.
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
+    pub(super) fn make_shadow_pipeline(&self, shape: VertexShape) -> Recipe {
+        const POSITION: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x3];
+        const INST: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
+        let (stride, geom): (_, &'static [wgpu::VertexAttribute]) = match shape.gpu {
+            None => (32, &POSITION),
+            // As in `vertex_layouts`.
+            Some(g) => (g.0 as u64, Box::leak(Box::new([wgpu::VertexAttribute { offset: g.1 as u64, ..POSITION[0] }]))),
+        };
+        Recipe {
+            label: "r3d-shadow",
+            layout: self.shadow_pipe_layout.clone(),
+            module: Module::made(&self.shadow_module),
+            entry: "vs_shadow".into(),
+            buffers: vec![
+                Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: geom }),
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &INST,
                 }),
-                multisample: Default::default(),
-                fragment: None,
-                multiview_mask: None,
-                cache: None,
-            })
+            ],
+            // Both sides: what is nearest to the light blocks it, whichever way it faces.
+            primitive: Default::default(),
+            depth_stencil: Some(shadow_depth()),
+            samples: 1,
+            fragment: None,
         }
     }
 }

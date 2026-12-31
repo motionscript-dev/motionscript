@@ -171,6 +171,9 @@ pub(super) mod does {
     pub const NO_AREAS: u32 = 2048;
     /// Indirect light with a bounce.
     pub const BOUNCE: u32 = 4096;
+    /// The first or the second is found by rays.
+    pub const LIT_BY_RAYS: u32 = 8192;
+    pub const MIRRORED_BY_RAYS: u32 = 16384;
 }
 
 /// Something that is going to be drawn with an author's shader. The renderer that added the shader lets go of it.
@@ -241,9 +244,21 @@ impl Ahead {
             let read = m.surface.as_ref().is_some_and(|s| s.mirror) && uses(program, user_programs::USES_MIRROR);
             mirrored(*kind, m).then_some(m.mirror.fade > 0.0).or(read.then_some(false))
         });
+        // As `Plan::marches` has it.
+        let marches = on(does::REFLECTIONS) && (!on(does::MIRRORED_BY_RAYS) || looks.iter().any(|(_, m, look, _)| look.glossy && (look.reads || m.transparent)));
         let mut out = Vec::new();
         if on(does::INDIRECT) {
             out.extend(indirect::passes(on(does::BOUNCE)).into_iter().map(Program::Indirect));
+        }
+        if on(does::LIT_BY_RAYS | does::MIRRORED_BY_RAYS) {
+            let any = |is: &dyn Fn(&MaterialDesc, &Look, u32) -> bool| looks.iter().any(|(kind, m, look, p)| *kind == DrawKind::Mesh && is(m, look, p.as_ref().filter(|_| m.surface.is_some()).map_or(0, |p| p.0.source.uses)));
+            out.extend(ray_passes::passes(ray_passes::Takes {
+                lit: on(does::LIT_BY_RAYS),
+                mirrored: on(does::MIRRORED_BY_RAYS),
+                through: any(&|m, look, _| (look.reads || m.transparent) && look.blend < 3),
+                moved: any(&|_, look, uses| look.pipe.moved || uses & user_programs::HAS_VERTEX != 0),
+                cut: any(&|_, look, uses| look.pipe.cuts || uses & user_programs::DISCARDS != 0),
+            }).into_iter().map(Program::Ray));
         }
         if on(does::BACKGROUND) {
             out.extend(passes.iter().map(|into| Program::Draw(PipeKey { into: *into, ..BACKGROUND })));
@@ -295,8 +310,31 @@ impl Ahead {
                 if look.through && on(does::LENS_BLUR) {
                     out.push(plain(pipe.through()));
                 }
-                if look.prepass && on(does::REFLECTIONS) {
+                if look.prepass && marches {
                     out.push(plain(pipe.prepass()));
+                }
+                if look.prepass && on(does::LIT_BY_RAYS) {
+                    out.push(plain(pipe.wide(false)));
+                }
+                if look.prepass && on(does::MIRRORED_BY_RAYS) {
+                    out.push(if look.glossy { draw(pipe.facing(false)) } else { plain(pipe.facing(true)) });
+                }
+                let opaque = !look.reads && !m.transparent;
+                // As `Item::met` has it.
+                if on(does::LIT_BY_RAYS | does::MIRRORED_BY_RAYS) && *kind == DrawKind::Mesh && !look.pipe.lines && !look.pipe.shape.copies && (opaque || on(does::MIRRORED_BY_RAYS) && look.blend < 3) {
+                    if on(does::MIRRORED_BY_RAYS) {
+                        out.extend(with(pipe).map(|pipe| draw(pipe.hit(if opaque { Into::Hit } else { Into::HitThrough }))));
+                    }
+                    if opaque && on(does::LIT_BY_RAYS) {
+                        let told = uses(program, user_programs::SHINES | user_programs::MASKS);
+                        out.extend(with(pipe).map(|pipe| if told { draw(pipe.hit(Into::HitMatt)) } else { plain(pipe.hit(Into::HitMatt)) }));
+                    }
+                    if look.pipe.cuts || made_of.is_some_and(|p| p.0.uses(user_programs::DISCARDS)) {
+                        out.push(plain(pipe.hit(Into::Cells)));
+                    }
+                    if look.pipe.moved || made_of.is_some_and(|p| p.0.uses(user_programs::HAS_VERTEX)) {
+                        out.push(plain(pipe.stand()));
+                    }
                 }
                 if look.prepass && on(does::INDIRECT) {
                     let lit = on(does::BOUNCE);

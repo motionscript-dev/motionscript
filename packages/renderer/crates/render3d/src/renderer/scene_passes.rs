@@ -42,6 +42,7 @@ impl Frame<'_> {
             Into::Through => key.through(),
             Into::FarSides => key.far_sides(),
             Into::Facing | Into::Hides => key.facing(how.into == Into::Hides),
+            Into::Stand => key.stand(),
             Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
             _ => key,
         }
@@ -355,12 +356,28 @@ impl Renderer3D {
 
     /// Draws `it` with the pipeline that is set, as `view` sees it.
     pub(super) fn draw_mesh(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View) {
-        let folds = it.folds.and_then(|k| self.felt[&k].group.as_ref());
-        pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
+        self.bind_draw(pass, it);
         if it.pipe.background {
             pass.draw(0..3, 0..1);
             return;
         }
+        self.bind_vertices(pass, f, it);
+        let g = &self.geoms[&it.geom];
+        let mesh = it.mesh.map(|m| &f.draws.meshes[m]);
+        let first = if it.pipe.shape.shared_instance || it.field.is_some() { 0 } else { it.first_instance };
+        let all = [Run { first: 0, count: it.instances }];
+        let seen = f.draws.seen(it.field, it.placed, view).unwrap_or(&all);
+        draw_geometry(pass, g, mesh, it.range, seen.iter().map(|r| Run { first: first + r.first, ..*r }), it.indirect.as_ref());
+    }
+
+    /// Binds its uniforms, and what is known of its folds.
+    pub(super) fn bind_draw(&self, pass: &mut wgpu::RenderPass, it: &Item) {
+        let folds = it.folds.and_then(|k| self.felt[&k].group.as_ref());
+        pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
+    }
+
+    /// Binds its vertices and copies.
+    pub(super) fn bind_vertices(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item) {
         let g = &self.geoms[&it.geom];
         let mesh = it.mesh.map(|m| &f.draws.meshes[m]);
         pass.set_vertex_buffer(0, mesh.map_or(&g.vbuf, |m| &m.vertices).slice(..));
@@ -370,9 +387,5 @@ impl Renderer3D {
         pass.set_vertex_buffer(2, copies.unwrap_or_else(|| self.copies_buf(it.list)).slice(if shared { it.first_instance as u64 * std::mem::size_of::<InstanceU>() as u64 } else { 0 }..));
         pass.set_vertex_buffer(3, it.laid.as_ref().unwrap_or(&self.shared.no_lay).slice(..));
         pass.set_vertex_buffer(4, it.inner.as_ref().unwrap_or(&self.shared.solid).slice(..));
-        let first = if shared || it.field.is_some() { 0 } else { it.first_instance };
-        let all = [Run { first: 0, count: it.instances }];
-        let seen = f.draws.seen(it.field, it.placed, view).unwrap_or(&all);
-        draw_geometry(pass, g, mesh, it.range, seen.iter().map(|r| Run { first: first + r.first, ..*r }), it.indirect.as_ref());
     }
 }

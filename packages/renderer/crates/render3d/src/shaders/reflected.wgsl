@@ -112,6 +112,61 @@ fn aim(@builtin(global_invocation_id) id: vec3<u32>) {
     hits[at + 1u] = vec4<u32>(bitcast<vec3<u32>>(start), packed_way(way));
 }
 
+// Of the things light goes through that a pixel's ray goes past, the next: `hits` has the one before, or gets the `first`.
+fn go_through(id: vec3<u32>, first: bool) {
+    let size = vec2<u32>(u.size.xy);
+    if (any(id.xy >= size)) {
+        return;
+    }
+    let at = (id.y * size.x + id.x) * 2u;
+    let end = found[at];
+    let sent = found[at + 1u];
+    let way = unpacked_way(sent.w);
+    var start = bitcast<vec3<f32>>(sent.xyz);
+    var most = bitcast<f32>(end.x);
+    var goes = end.w != RAY_NOTHING || end.y == 1u;
+    if (!first) {
+        let before = hits[at];
+        goes = before.w != RAY_NOTHING;
+        // On from there, by more than the numbers are off.
+        let last = bitcast<vec3<f32>>(hits[at + 1u].xyz) + way * bitcast<f32>(before.x) * 1.0001;
+        let past = last + way * (max(abs(last.x), max(abs(last.y), abs(last.z))) * 1e-5);
+        most = most - dot(past - start, way);
+        start = past;
+    }
+    var met = Met(0.0, 0u, RAY_NOTHING);
+    if (goes) {
+        met = meet_in(bitcast<u32>(ray_world[0].z), start, way, most, RAY_NOTHING);
+    }
+    if (met.copy == RAY_NOTHING) {
+        hits[at] = vec4<u32>(0u, 0u, RAY_NOTHING, RAY_NOTHING);
+        return;
+    }
+    hits[at] = vec4<u32>(bitcast<u32>(met.t), met.triangle, met.copy, ray_drawn(met.copy).x);
+    hits[at + 1u] = vec4<u32>(bitcast<vec3<u32>>(start), sent.w);
+}
+
+@compute @workgroup_size(8, 8)
+fn past_first(@builtin(global_invocation_id) id: vec3<u32>) {
+    go_through(id, true);
+}
+
+@compute @workgroup_size(8, 8)
+fn past_next(@builtin(global_invocation_id) id: vec3<u32>) {
+    go_through(id, false);
+}
+
+// What a pixel's ray met, with what it went through before that over it.
+@fragment
+fn fs_over(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let hit = found[(u32(at.y) * u32(u.size.x) + u32(at.x)) * 2u];
+    if (hit.w == RAY_NOTHING && hit.y == 0u) {
+        discard;
+    }
+    let over = textureLoad(width_tex, vec2<i32>(at.xy), 0);
+    return textureLoad(raw_tex, vec2<i32>(at.xy), 0) * (1.0 - over.a) + over;
+}
+
 // Nothing, where a ray met nothing: the others of its pixel are as much of it.
 @fragment
 fn fs_missed(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {

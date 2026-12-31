@@ -4,14 +4,15 @@
 use super::*;
 use super::draws::Placed;
 use super::scene_passes::How;
-use crate::tree::{Box3, Node, Tree};
+use super::stood::{Cut, Moved, Top, Work, Worked, laid_out};
+use crate::tree::{Box3, LEAF, Node, Tree};
 
 /// A hit pass' tiles, by their corners (`vs_hit`).
 pub(super) const CORNERS: [Option<wgpu::VertexBufferLayout<'static>>; 1] =
     [Some(wgpu::VertexBufferLayout { array_stride: 4, step_mode: wgpu::VertexStepMode::Vertex, attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 0, shader_location: 0 }] })];
 
 /// `COPY_WORDS` in mesh/trace.wgsl.
-const COPY_WORDS: usize = 13;
+const COPY_WORDS: usize = 14;
 type V4 = [f32; 4];
 type MeshKey = (u64, (u32, u32));
 
@@ -20,6 +21,8 @@ const MIRRORED: u32 = 1;
 const NO_FRONT: u32 = 2;
 const NO_BACK: u32 = 4;
 const CLOSED: u32 = 8;
+const CUT: u32 = 16;
+const CELLS_FROM: u32 = 8;
 
 /// A mesh's triangles for rays, all places in vec4s from the first of its own.
 struct RayMesh {
@@ -28,6 +31,11 @@ struct RayMesh {
     triangles: u32,
     vertices: u32,
     colors: u32,
+    /// Its nodes from the last to the first (`tree::rows`): where they are listed, and how many are in each row.
+    list: u32,
+    rows: Vec<u32>,
+    /// How many triangles.
+    count: u32,
     bounds: Box3,
     used: u64,
 }
@@ -38,6 +46,9 @@ pub(super) struct World {
     /// The buffer, how many vec4s of it are for what each frame writes, and how many are taken.
     buffer: Option<(wgpu::Buffer, usize, usize)>,
     words: Vec<V4>,
+    pub(super) worked: Worked,
+    /// Some of what they meet lets light through.
+    pub(super) through: bool,
 }
 
 fn ids(v: [u32; 4]) -> V4 {
@@ -65,7 +76,14 @@ impl RayMesh {
         }
         let colors = words.len() as u32;
         words.extend((0..m.positions.len()).map(|i| m.colors.as_ref().map_or([1.0, 1.0, 1.0, 0.0], |c| [c[i][0], c[i][1], c[i][2], 0.0])));
-        RayMesh { words, at: 0, triangles, vertices, colors, bounds, used: 0 }
+        let list = words.len() as u32;
+        let (listed, rows) = crate::tree::rows(&tree.nodes);
+        words.extend(listed.chunks(4).map(|c| ids(std::array::from_fn(|i| c.get(i).copied().unwrap_or(0)))));
+        RayMesh { words, at: 0, triangles, vertices, colors, list, rows, count: all.len() as u32, bounds, used: 0 }
+    }
+
+    fn vertex_count(&self) -> u32 {
+        (self.colors - self.vertices) / 2
     }
 }
 
@@ -77,6 +95,21 @@ struct Copy {
     item: u32,
     ii: u32,
     flags: u32,
+    /// Where its own tree and triangles are, if what moves it gave it one.
+    own: Option<[u32; 2]>,
+    /// `ray_more` in mesh/trace.wgsl.
+    more: [u32; 4],
+}
+
+/// Something rays meet, and which of the copies are its.
+struct Raised<'a> {
+    it: &'a Item,
+    mesh: MeshKey,
+    copies: std::ops::Range<usize>,
+    /// By instance, where one is among the copies.
+    placed: Vec<Option<usize>>,
+    moved: bool,
+    cut: Option<Cut>,
 }
 
 /// The powers of two nearest to how long the axes of `model` are, a byte each: spots are laid out in them, so that what is
@@ -86,10 +119,24 @@ fn steps(model: &Mat4) -> u32 {
     of(model.x_axis) | of(model.y_axis) << 8 | of(model.z_axis) << 16
 }
 
+/// As many vec4s as so many words take.
+fn vec4s(words: usize) -> u32 {
+    words.div_ceil(4) as u32
+}
+
 impl Item {
     /// Whether rays meet it.
     pub(super) fn met(&self) -> bool {
-        self.solid && self.mesh.is_none() && self.field.is_none() && self.placed.is_some() && !self.pipe.lines && self.pipe.shape.gpu.is_none()
+        self.solid && !self.faces_eye && self.mesh.is_none() && self.field.is_none() && self.placed.is_some() && !self.pipe.lines && self.pipe.shape.gpu.is_none()
+    }
+
+    /// Whether they see it, where light goes through it. One that only darkens what is behind it they don't.
+    pub(super) fn met_through(&self) -> bool {
+        self.met() && self.pipe.blend < 3
+    }
+
+    fn does(&self, what: u32) -> bool {
+        self.own && self.uses & what != 0
     }
 }
 
@@ -98,18 +145,31 @@ impl World {
         self.buffer.as_ref().map(|b| &b.0)
     }
 
+    /// Where a mesh's tree is in it, its triangles, and the list of its nodes.
+    pub(super) fn lies(&self, mesh: &MeshKey) -> (u32, u32, u32) {
+        let m = &self.meshes[mesh];
+        (m.at, m.at + m.triangles, m.at + m.list)
+    }
+
     pub(super) fn destroy(&mut self) {
         self.buffer.take().iter().for_each(|b| b.0.destroy());
         self.meshes.clear();
+        self.worked.destroy();
+        self.through = false;
     }
 }
 
 impl Renderer3D {
-    /// Writes what rays go through this frame. False where the GPU has no room for it.
-    pub(super) fn raise_world(&self, world: &mut World, draws: &Draws, scene: &Scene, placed: &[Placed]) -> bool {
+    /// Writes what rays go through this frame, and says what the GPU has yet to write of it (`stand_world`). False where it has no
+    /// room for it.
+    pub(super) fn raise_world(&mut self, world: &mut World, draws: &mut Draws, scene: &Scene, placed: &[Placed]) -> bool {
         let mut copies: Vec<Copy> = Vec::new();
         let mut fresh = Vec::new();
-        for it in draws.opaque.iter().filter(|it| it.met()) {
+        let mut all: Vec<Raised> = Vec::new();
+        let opaque = draws.opaque.iter().filter(|it| it.met()).map(|it| (it, false));
+        let through = draws.readers.iter().chain(&draws.transparent).filter(|it| it.met_through()).map(|it| (it, true));
+        let mut solid = 0;
+        for (it, through) in opaque.chain(through) {
             let at = it.placed.unwrap();
             let d = &scene.draws[placed[at].draw];
             let key = (it.geom, it.range);
@@ -119,52 +179,154 @@ impl Renderer3D {
                     GeometryDesc::Ref(id) => self.defs.get(id).unwrap_or(&d.geometry),
                     own => own,
                 };
-                RayMesh::new(&Self::build_mesh(desc, true), it.range)
+                let mesh = Self::build_mesh(desc, true);
+                RayMesh::new(&if d.pushed() { mesh.pushed() } else { mesh }, it.range)
             });
             mesh.used = self.frame_no;
-            let culled = match (it.pipe.cull, self.geoms[&it.geom].closed) {
+            let culled = match (it.pipe.cull, self.geoms[&it.geom].closed && !through) {
                 (cull, false) => [0, NO_BACK, NO_FRONT][cull as usize],
                 (_, true) => CLOSED,
             };
+            let from = copies.len();
+            let mut which = Vec::with_capacity(placed[at].instances.len());
             for (k, m) in placed[at].instances.iter().enumerate() {
                 let determinant = Mat3::from_mat4(*m).determinant();
                 // Squeezed flat, it has no space of its own for a ray to go through.
-                if !(determinant.is_finite() && determinant != 0.0) {
+                let stands = determinant.is_finite() && determinant != 0.0;
+                which.push(stands.then_some(copies.len()));
+                if !stands {
                     continue;
                 }
                 let color = d.instance_colors.get(k).copied().unwrap_or(Vec3::ONE);
                 let flags = culled | if (determinant < 0.0) != it.pipe.cw { MIRRORED } else { 0 };
-                copies.push(Copy { mesh: key, model: *m, instance: lists::instance(k, m, color), item: it.uniform, ii: it.first_instance + k as u32, flags });
+                copies.push(Copy { mesh: key, model: *m, instance: lists::instance(k, m, color), item: it.uniform, ii: it.first_instance + k as u32, flags, own: None, more: [0; 4] });
+            }
+            let cuts = (it.pipe.cuts || it.does(user_programs::DISCARDS)) && copies.len() > from && mesh.count > 0;
+            all.push(Raised {
+                it,
+                mesh: key,
+                copies: from..copies.len(),
+                placed: which,
+                moved: (it.pipe.moved || it.does(user_programs::HAS_VERTEX)) && mesh.count > 0,
+                cut: cuts.then(|| Cut::new(it.own, mesh.count, from as u32..copies.len() as u32)),
+            });
+            if !through {
+                solid = copies.len();
             }
         }
+
+        // One tree over what is solid, one over the rest, in this order.
         let boxes: Vec<Box3> = copies.iter().map(|c| casters::boxed(world.meshes[&c.mesh].bounds, &c.model)).collect();
-        let tree = Tree::build(&boxes, 1);
-        let moving = 1 + copies.len() * COPY_WORDS + tree.nodes.len() * 4;
-        if !self.make_room(world, moving, &fresh) {
+        let trees = [Tree::build(&boxes[..solid], 1), Tree::build(&boxes[solid..], 1)];
+        world.through = copies.len() > solid;
+        let order: Vec<usize> = trees[0].order.iter().map(|i| *i as usize).chain(trees[1].order.iter().map(|i| *i as usize + solid)).collect();
+        let mut slots = vec![0u32; copies.len()];
+        order.iter().zip(0..).for_each(|(i, at)| slots[*i] = at);
+
+        // What the GPU writes comes last. Lists first, that this does.
+        let moves = all.iter().any(|r| r.moved);
+        let worked = &mut world.worked;
+        worked.works.clear();
+        worked.tops.clear();
+        worked.texels = 0;
+        let mut at = (1 + copies.len() * COPY_WORDS) as u32;
+        let roots = trees.each_ref().map(|t| { let from = at; at += t.nodes.len() as u32 * 4; from });
+        let mut lists: Vec<Vec<u32>> = Vec::new();
+        let mut listed = |list: Vec<u32>, at: &mut u32| { let from = *at; *at += vec4s(list.len()); lists.push(list); from };
+        if moves {
+            for (tree, nodes) in trees.iter().zip(roots) {
+                let (list, rows) = crate::tree::rows(&tree.nodes);
+                worked.tops.push(Top { nodes, list: listed(list, &mut at), rows });
+            }
+        }
+        let places: Vec<u32> = all.iter().map(|r| if r.moved { listed(r.placed.iter().map(|c| c.map_or(u32::MAX, |c| slots[c])).collect(), &mut at) } else { 0 }).collect();
+        let written = at;
+        let mut cuts: Vec<&mut Cut> = all.iter_mut().filter_map(|r| r.cut.as_mut()).collect();
+        if !laid_out(&mut cuts, 8192.min(self.device.limits().max_texture_dimension_2d)) {
+            self.issues.push("`rays`: too many triangles are cut away to look at each, so rays meet them whole".into());
+            all.iter_mut().for_each(|r| r.cut = None);
+        }
+        let mut works = Vec::new();
+        let mut rayed = Vec::new();
+        for (r, places) in all.iter_mut().zip(places) {
+            let mesh = &world.meshes[&r.mesh];
+            let mut work = Work { uniform: r.it.uniform, moved: None, cut: None, copied: Vec::new() };
+            if r.moved {
+                let (nodes, vertices) = (mesh.triangles, mesh.vertex_count());
+                let each = nodes + mesh.count * 3;
+                for (k, c) in r.placed.iter().enumerate() {
+                    if let Some(c) = c {
+                        copies[*c].own = Some([at + k as u32 * each, at + k as u32 * each + nodes]);
+                    }
+                }
+                work.moved = Some(Moved { texel: worked.texels, vertices, triangles: mesh.count, mesh: r.mesh, rows: mesh.rows.clone(), slots: places });
+                rayed.push((r.it.uniform, [worked.texels.wrapping_sub(r.it.first_instance.wrapping_mul(vertices)), vertices]));
+                at += each * r.it.instances;
+                worked.texels += vertices * r.it.instances;
+            }
+            let felt = r.it.folds.and_then(|k| self.felt[&k].buf.as_ref());
+            for (which, from) in [(1, felt), (2, r.it.laid.as_ref()), (3, r.it.inner.as_ref())] {
+                if let Some(from) = from {
+                    copies[r.copies.clone()].iter_mut().for_each(|c| c.more[which] = at);
+                    work.copied.push((from.clone(), at));
+                    at += vec4s(from.size() as usize / 4);
+                }
+            }
+            if let Some(mut cut) = r.cut.take() {
+                cut.bits = at;
+                at += cut.room();
+                for (k, c) in copies[r.copies.clone()].iter_mut().enumerate() {
+                    c.flags |= CUT | cut.side.trailing_zeros() << CELLS_FROM;
+                    c.more[0] = cut.bits + if cut.copies.len() > 1 { k as u32 * cut.room_each() } else { 0 };
+                }
+                cut.copies.iter_mut().for_each(|c| *c = slots[*c as usize]);
+                work.cut = Some(cut);
+            }
+            if work.moved.is_some() || work.cut.is_some() || !work.copied.is_empty() {
+                works.push(work);
+            }
+        }
+        world.worked.works = works;
+        if world.worked.texels > 0 && world.worked.stood_rows() > self.device.limits().max_texture_dimension_2d || !self.make_room(world, at as usize, &fresh) {
             return false;
         }
+        world.worked.make_room(&self.device);
+        let rows = world.worked.stood_rows();
 
         let words = &mut world.words;
         words.clear();
-        words.push(ids([(1 + copies.len() * COPY_WORDS) as u32, copies.len() as u32, 0, 0]));
-        for i in &tree.order {
-            let c = &copies[*i as usize];
+        words.push(ids([roots[0], copies.len() as u32, if world.through { roots[1] } else { u32::MAX }, solid as u32]));
+        for i in &order {
+            let c = &copies[*i];
             let m = &world.meshes[&c.mesh];
             let back = c.model.inverse().transpose();
             words.extend([back.x_axis.to_array(), back.y_axis.to_array(), back.z_axis.to_array()]);
-            words.push(ids([m.at, m.at + m.triangles, m.at + m.vertices, m.at + m.colors]));
+            let [nodes, triangles] = c.own.unwrap_or([m.at, m.at + m.triangles]);
+            words.push(ids([nodes, triangles, m.at + m.vertices, m.at + m.colors]));
             words.push(ids([c.item, c.ii, c.flags, steps(&c.model)]));
+            words.push(ids(c.more));
             words.extend_from_slice(bytemuck::cast_slice::<InstanceU, V4>(&[c.instance]));
         }
-        words.extend_from_slice(bytemuck::cast_slice::<Node, V4>(&tree.nodes));
+        for (tree, before) in trees.iter().zip([0, solid as u32]) {
+            words.extend(tree.nodes.iter().flat_map(|n| {
+                let moved = |child: u32| if child & LEAF != 0 { child + before } else { child };
+                bytemuck::cast::<Node, [V4; 4]>(Node { child0: moved(n.child0), child1: moved(n.child1), ..*n })
+            }));
+        }
+        for list in &lists {
+            words.extend(list.chunks(4).map(|c| ids(std::array::from_fn(|i| c.get(i).copied().unwrap_or(0)))));
+        }
+        debug_assert_eq!(words.len(), written as usize);
         self.queue.write_buffer(&world.buffer.as_ref().unwrap().0, 0, bytemuck::cast_slice(words));
+        for (uniform, [texel, vertices]) in rayed {
+            draws.uniforms[uniform as usize].ray = [uniform, texel, vertices, rows];
+        }
         true
     }
 
-    /// Binds what shades `it` where rays met it, `matt` or as it looks. False where nothing can.
-    pub(super) fn bind_hit(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, matt: bool) -> bool {
-        let into = if matt { Into::HitMatt } else { Into::Hit };
-        let key = f.key(it, How { into: Into::Scene, flip: false }, false).hit(matt);
+    /// Binds what shades `it` where rays met it, or says where it is cut away. False where nothing can.
+    pub(super) fn bind_hit(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, into: Into) -> bool {
+        let key = f.key(it, How { into: Into::Scene, flip: false }, false).hit(into);
         let user = it.shader(into);
         let pipeline = match user {
             Some(u) => f.users[u].as_ref().and_then(|d| self.user_pipe(&d.program, Stage::Draw(key))),
@@ -173,8 +335,7 @@ impl Renderer3D {
         let Some(pipeline) = pipeline else { return false };
         pass.set_pipeline(&pipeline);
         self.bind_look(pass, f, it, user, key);
-        let folds = it.folds.and_then(|k| self.felt[&k].group.as_ref());
-        pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
+        self.bind_draw(pass, it);
         true
     }
 

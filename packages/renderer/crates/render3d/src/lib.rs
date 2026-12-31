@@ -19,6 +19,7 @@ mod material;
 pub mod parts;
 mod passes;
 pub mod programs;
+mod recipe;
 mod record;
 pub mod renderer;
 pub mod sample;

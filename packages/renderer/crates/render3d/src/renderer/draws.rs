@@ -63,6 +63,8 @@ pub(super) struct Item {
     pub(super) through: bool,
     /// Something an outline goes around.
     pub(super) solid: bool,
+    /// It turns to whoever looks.
+    pub(super) faces_eye: bool,
 }
 
 pub(super) struct ShadowCaster {
@@ -111,7 +113,7 @@ impl ShadowCaster {
 impl Item {
     /// The user shader it is drawn with in a pass.
     pub(super) fn shader(&self, into: Into) -> Option<usize> {
-        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked | Into::Hit | Into::Facing) || self.told && matches!(into, Into::WideLit | Into::HitMatt))
+        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked | Into::Hit | Into::HitThrough | Into::Facing) || self.told && matches!(into, Into::WideLit | Into::HitMatt))
     }
 
     /// Depth alone keeps it in front of what it was drawn over, and what covers it in front of it.
@@ -301,8 +303,7 @@ impl Renderer3D {
             let measured = mode == Mode::Tri && !matches!(d.geometry, GeometryDesc::Gpu { .. }) && d.materials.iter().any(MaterialDesc::reads_lay);
             let mesh = d.kind == DrawKind::Mesh;
             let folds = (mesh && !matches!(d.geometry, GeometryDesc::Gpu { .. })).then_some((&d.materials[..], d.unit));
-            // A body that moves keeps the vertices it was weighted by.
-            let pushed = mesh && d.deform.is_none() && d.materials.iter().any(|m| m.moves(false));
+            let pushed = mesh && d.pushed();
             let Kept { geom, laid, folds } = self.ensure_geometry(&d.geometry, mode, measured.then_some(d.unit), scene.settings.shadows, mesh && d.materials.iter().any(|m| m.scatters(m.wireframe)), folds, pushed);
             if folds.is_some_and(|f| self.lies_nowhere(&d.materials, &f)) {
                 self.issues.push("a layer lies on `edges` or in `creases` of a mesh that has none: it is not seen".into());
@@ -415,6 +416,7 @@ impl Renderer3D {
                 closed: false,
                 through: false,
                 solid: false,
+                faces_eye: false,
             });
         }
 
@@ -684,6 +686,7 @@ impl Renderer3D {
                         // A shadow is on nothing but the page, unless there is a picture behind the scene.
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
+                        faces_eye: d.kind == DrawKind::Sprite,
                     };
                     stats.draws += 1;
                     if look.reads {

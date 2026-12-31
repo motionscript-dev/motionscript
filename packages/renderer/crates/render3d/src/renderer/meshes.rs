@@ -320,7 +320,7 @@ impl Renderer3D {
                     (v.at, v.facing) = (m.positions[i], octahedral(Vec3::from(*m.normals.get(i).unwrap_or(&[0.0; 3]))));
                 }
             }
-            let buf = init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX);
+            let buf = init_buffer(&self.device, &self.queue, "r3d-inner", bytemuck::cast_slice(&found), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC);
             let g = self.geoms.get_mut(&key).unwrap();
             g.measured = inner;
             // This frame may have drawn with the one before.
@@ -362,7 +362,7 @@ impl Renderer3D {
                 fill_buffer(&self.queue, &b, data);
                 b
             }
-            None => init_buffer(&self.device, &self.queue, "r3d-laid", data, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE),
+            None => init_buffer(&self.device, &self.queue, "r3d-laid", data, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC),
         };
         self.laid.insert(laid, GpuLaid { buf, used: self.frame_no, flaw: measured.flaw().filter(|_| !uvless) });
         Kept { geom: key, laid: Some(laid), folds }

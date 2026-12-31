@@ -148,9 +148,27 @@ Every scene then goes through the same passes, in linear light until the last.
 `MS_GPU_TIMERS=1` times each pass (`record.rs`, `scene3d_times`), and
 `packages/e2e/scripts/bench-3d.ts` prints them per scene.
 
+### The world rays go through
+
+`renderer/rays.rs`, `shaders/mesh/trace.wgsl`: one storage buffer, `ray_world`. A tree over each mesh's triangles, built once and kept while the mesh is, and two
+trees over the things, built each frame: one of what is solid, one of what light goes through. A thing says where its mesh lies, what it is drawn as, and its
+instance, so that whatever a ray meets is shaded by its own scripts (`mesh/hit.wgsl`), which run its vertex stage again for the three corners.
+
+What only the GPU knows of a thing it writes there itself before any ray is sent (`renderer/stood.rs`, `shaders/stood.wgsl`):
+
+| What | How |
+|---|---|
+| Moved by its heights or a script's `vertex` | `vs_stand` writes where each vertex stands into a picture, a pixel each. From that come its triangles, and the boxes of its own copy of the mesh's tree, row by row from the leaves up, then of both trees over the things |
+| Cut out by `alphaTest` or a script's `discard` | `vs_cells` draws a square for each triangle, 256 cells a side or fewer where there are many triangles, and a bit for each cell says whether it is there. A ray goes through where it isn't. Copies share their squares, but for up to 64 of a script's own |
+| Its layout, its inside, its worn edges | copied from the buffers the vertex stage reads |
+
+- **What light goes through** takes no part in the light that bounces. A reflection shows the four nearest in front of what a ray ends at, by the way each blends.
+- **What rays don't know** (`Item::met`): what a program moves on the GPU (`gpu` geometry, skinned and morphed meshes), scattered copies, particles, sprites, points and lines, and what is
+  drawn with a `subtractive` or `multiply` blend. They are drawn as ever, but are in no reflection and block no light that bounces.
+
 ### Bounced light by rays
 
-`renderer/bounced.rs`, `shaders/bounced.wgsl`, for a scene that says `indirect: { rays: true }`; the world they go through is `renderer/rays.rs`. It
+`renderer/bounced.rs`, `shaders/bounced.wgsl`, for a scene that says `indirect: { rays: true }`. It
 takes the place of the gather below and writes the same layers of the wide view, so whatever is lit there is lit by this.
 
 Light is kept at **spots** that are fixed to the surfaces. Each lies in a cell of a lattice in the space of the thing it is on, and a table finds it by its
@@ -173,7 +191,8 @@ bit however it was reached.
 
 - **No room for all spots** (thousands of small things): a share of them is left out, told by their cells alone, and all are put down again (`fit`). So it stays the
   same picture; it costs the rays once more.
-- **What rays don't know** (`Item::met`) is lit by its place in the wide view and lights nothing itself.
+- **What light goes through** isn't in the wide view. The nearest of it at each texel gets spots of its own (`look_through`), and two more layers what they say (`show_through`).
+- **What rays don't know** is lit by its place in the wide view and lights nothing itself.
 - **A GPU that can't** says so in an issue and finds light in the picture, as without. A slow one draws the same picture slowly.
 - An RTX 5070 Ti takes 3.6 ms for a room at 1440 x 1440, as many pixels as 1080p, and the Radeon in a Ryzen 9700X 0.4 s at 960 x 960.
 
@@ -187,13 +206,16 @@ bit however it was reached.
    so that edges in a mirror are smooth. A place is left out where the pixel beside is another surface, or its ray would start behind that one.
 3. `sort_pixels` (`shaders/tiles.wgsl`) finds which squares of 8 by 8 pixels each thing is met in, and each is drawn there by its own scripts (`fs_hit`).
    Where rays find the light that bounces, `look_far` puts down spots where these rays end too, and `show_far` reads them: a mirrored room is lit as the room is.
+   Where light goes through some of what they meet, that is peeled off one after the other, the nearest first (`go_through`), and laid over the rest.
 4. `fs_width` says how far apart the rays of neighbours end, and from that how many pixels wide a surface's lobe is there: sharp where a thing touches the
    surface, soft where it is far off. `fs_soften` adds up 32 places over that width, along the same face only.
 
+- **A lamp's glint on what a ray meets** is as wide as things turn from one ray to the next (`spread` in `mesh/hit.wgsl`). One thinner than that would be on a ray in one
+  frame and between two in the next, and all it is softened over would flicker.
 - **There is no noise**, and nothing is kept from frame to frame: a rough surface shows a mirror's picture softened, not rays drawn at random.
 - **Between roughness 0.35 and 0.5** it gives way to the environment, darkened by what stands near.
 - **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before.
-- An RTX 5070 Ti takes 2.6 ms for it at 1440 x 1440, over what the light that bounces takes.
+- An RTX 5070 Ti takes 2.9 ms for it at 1440 x 1440, over what the light that bounces takes.
 
 ### Indirect light
 
@@ -534,14 +556,14 @@ fragment reads thirteen textures of the sixteen a stage may: **three are free**.
   a corner that isn't finite) draws without them, and one without uvs a flat colour; `scene3d_issues` says so.
 - **Compiled ahead** (`core render3d/looks.ts`, `renderer/looks.rs`). Core declares each drawable's *look*, its
   material without its values, as a resource of the clip, so it is loaded ahead as a picture is. `encodeLook3D` writes
-  it as a list of materials, and `prepare3d` works out its pipelines with the code a frame uses (`Look`). Native
-  compiles them there and then; a browser, whose own call would block, is asked twice for each (`Pipelines3D` in
-  `web/src/r3d/looks.ts`): for its descriptor, which goes to `createRenderPipelineAsync`, and with what came of
+  it as a list of materials, and `prepare3d` works out its pipelines with the code a frame uses (`Look`). Each is told as a
+  `Recipe` (`recipe.rs`), which any thread can make. Native compiles all of them there and then, on three quarters of its threads; a browser, whose own call would block, is asked twice for each (`Pipelines3D` in
+  `web/src/r3d/looks.ts`): for its descriptor, which goes to `createRenderPipelineAsync` or its like for compute, and with what came of
   it. The first is only once there is room to compile it (`begin3d`), what a frame waits for before the rest: a browser reads a page's
   modules one after the other, and 100 at once held up the first compile for 4.5 s. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
   prepared look misses, a frame compiles for itself. The passes over a whole picture (`passes.rs`, `Over`) are among
   what is made ahead and counted: a lens blur's, bloom's, and those that end a frame. So are indirect light's, only of the
-  kind the frames ask for (with a bounce or without). A surface written in WGSL is a look by its source and the kinds of
+  kind the frames ask for (with a bounce or without), and those rays take, compute passes too (`ray_passes.rs`). A surface written in WGSL is a look by its source and the kinds of
   what it reads (`bareSurface`): each renderer adds the program to its own shaders, waits for the browser to have looked at it, and then its
   pipelines (`Program::User`) are made with the rest and kept in the program. A frame that comes sooner builds what it needs
   itself (`UserShaders.now`), so none is shown without its surfaces. Volumes, skies, post passes, GPU programs and meshes a program fills

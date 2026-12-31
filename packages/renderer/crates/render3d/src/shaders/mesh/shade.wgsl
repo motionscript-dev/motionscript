@@ -61,6 +61,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
+    let between_rays = turned_between(view_n, in.world_pos);
     if (!FACING && (LIT || TOON || GROUND)) {
         find_wide(in.clip.xy, in.depth_and_off.x, view_n);
     }
@@ -164,9 +165,11 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         m.diffuse_color = diffuse.rgb;
         m.diffuse_contribution = contribution;
         m.metalness = metal;
-        m.roughness = min(max(base_roughness, 0.0525) + geometry_roughness, 1.0);
+        m.roughness = spread(min(max(base_roughness, 0.0525) + geometry_roughness, 1.0), between_rays);
         if (FACING) {
-            return Shaded(vec4<f32>(in.depth_and_off.x, min(m.roughness, max(base_roughness, RAYS_FADE)), octahedral(mirroring(n, v, in.world_pos))), vec4<f32>(0.0));
+            // As smooth as it says: a ray shows a mirror sharp, where the highlight of a lamp that is a point has to have some width.
+            let rough = max(base_roughness, 1e-3);
+            return Shaded(vec4<f32>(in.depth_and_off.x, min(rough + geometry_roughness, max(rough, RAYS_FADE)), octahedral(mirroring(n, v, in.world_pos))), vec4<f32>(0.0));
         }
         let ior = made.ior;
         m.specular_color = vec3<f32>(0.04);
@@ -196,7 +199,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             author_here(in, coat_n, n, diffuse, base_roughness, metal, base_emission, front);
         }
         let coat = made.coat.x;
-        let coat_roughness = min(max(made.coat.y, 0.0525) + geometry_roughness, 1.0);
+        let coat_roughness = spread(min(max(made.coat.y, 0.0525) + geometry_roughness, 1.0), between_rays);
         var coat_direct = vec3<f32>(0.0);
         let dfg_v = dfg(m.roughness, saturate(dot(n, v)));
 
@@ -387,7 +390,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             around = left;
         }
         if (sky_traced()) {
-            around = sky_seen(indirect.visibility);
+            around = sky_seen(indirect.visibility, around);
         }
         let ibl_irradiance = PI * around * environment;
         // A rough surface mirrors all that lights it, a smooth one what it faces, whoever stands in the light.
@@ -477,6 +480,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             var uv = ndc.xy / ndc.w * 0.5 + 0.5;
             // GL's texture rows run up from the bottom, ours down from the top.
             uv.y = 1.0 - uv.y;
+            if (HIT) {
+                // Seen by a ray, it shows what that meets behind it.
+                uv = in.clip.xy * frame.viewport.zw;
+            }
             var ts: vec4<f32>;
             if (frame.places.z < 0.0) {
                 // No scene behind (a mirror pass): what is refracted is the environment.
@@ -567,7 +574,7 @@ fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, open: f32,
     }
     let even = frame.env_light[0].rgb * frame.env.rgb;
     if (sky_traced()) {
-        return sky_seen(open) * environment * visibility;
+        return sky_seen(open, even) * environment * visibility;
     }
     if (frame.places.w < 1.0) {
         return even * environment * visibility;

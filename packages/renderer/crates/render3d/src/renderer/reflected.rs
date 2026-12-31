@@ -4,6 +4,7 @@
 use super::bounced::Tiles;
 use super::scene_passes::How;
 use super::*;
+use crate::passes::over_all;
 
 /// Distance, roughness and normal: a half float has too few digits for the first.
 pub(super) const FACING_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
@@ -18,6 +19,8 @@ pub(super) const MEAN: wgpu::BlendState = {
 const SIDE: u32 = 8;
 /// How many rays are sent off a pixel of a mirror (`PLACES` in shaders/reflected.wgsl).
 const RAYS: usize = 4;
+/// How many things light goes through each of them shows, one behind the other.
+const THROUGH: usize = 4;
 
 /// What they are drawn into, as large as the picture.
 pub(super) struct Reflected {
@@ -29,6 +32,8 @@ pub(super) struct Reflected {
     frame: wgpu::Buffer,
     /// What lights where rays ended: as the wide view, pixel by pixel. Only where rays find that light.
     light: Option<Light>,
+    /// Only where rays go through something.
+    through: Option<Through>,
     textures: [wgpu::Texture; 2],
 }
 
@@ -39,13 +44,28 @@ pub(super) struct Light {
     pub(super) sky: wgpu::TextureView,
 }
 
+/// What one ray of each pixel met, and what it went through on its way.
+struct Through {
+    hits: wgpu::Buffer,
+    frame: wgpu::Buffer,
+    pictures: [wgpu::Texture; 2],
+    /// The first as one of an array, as `layers` is read.
+    behind: wgpu::TextureView,
+    views: [wgpu::TextureView; 2],
+}
+
+impl Through {
+    fn destroy(&self) {
+        self.pictures.iter().for_each(wgpu::Texture::destroy);
+        [&self.hits, &self.frame].into_iter().for_each(wgpu::Buffer::destroy);
+    }
+}
+
 pub(super) struct ReflectedPasses {
+    module: Arc<Module>,
     aim_layout: wgpu::BindGroupLayout,
-    aim: wgpu::ComputePipeline,
+    past_layout: wgpu::BindGroupLayout,
     soft_layout: wgpu::BindGroupLayout,
-    missed: wgpu::RenderPipeline,
-    width: wgpu::RenderPipeline,
-    soften: wgpu::RenderPipeline,
 }
 
 #[repr(C)]
@@ -65,6 +85,7 @@ impl Reflected {
         [&self.hits, &self.frame].into_iter().for_each(wgpu::Buffer::destroy);
         self.tiles.destroy();
         self.light.iter().for_each(|l| l.texture.destroy());
+        self.through.iter().for_each(Through::destroy);
     }
 
     /// What lights where its rays ended, where rays find that.
@@ -75,7 +96,6 @@ impl Reflected {
 
 impl ReflectedPasses {
     fn new(device: &wgpu::Device) -> ReflectedPasses {
-        let module = crate::programs::module_of(device, "r3d-reflected", REFLECTED_WGSL.into());
         let layout = |label, visibility, entries: &[(u32, wgpu::BindingType)]| {
             let entries: Vec<_> = entries.iter().map(|(binding, ty)| wgpu::BindGroupLayoutEntry { binding: *binding, visibility, ty: *ty, count: None }).collect();
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &entries })
@@ -83,22 +103,27 @@ impl ReflectedPasses {
         let words = |read_only| wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None };
         let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
         let picture = |filterable| wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
-        let aim_layout = layout("r3d-aim", wgpu::ShaderStages::COMPUTE, &[(0, uniform), (1, words(true)), (2, picture(false)), (3, words(false))]);
-        let soft_layout = layout("r3d-soften", wgpu::ShaderStages::FRAGMENT, &[(0, uniform), (2, picture(false)), (4, words(true)), (5, picture(true)), (6, picture(true)), (7, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering))]);
-        let aim_pipe = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-aim"), bind_group_layouts: &[Some(&aim_layout)], immediate_size: 0 });
         ReflectedPasses {
-            aim: device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("r3d-aim"), layout: Some(&aim_pipe), module: &module, entry_point: Some("aim"), compilation_options: Default::default(), cache: None }),
-            missed: crate::passes::fullscreen(device, &soft_layout, &module, "fs_missed", HDR_FORMAT, Some(MEAN), &[]),
-            width: crate::passes::fullscreen(device, &soft_layout, &module, "fs_width", HDR_FORMAT, None, &[]),
-            soften: crate::passes::fullscreen(device, &soft_layout, &module, "fs_soften", HDR_FORMAT, None, &[]),
-            aim_layout,
-            soft_layout,
+            module: Module::of("r3d-reflected", REFLECTED_WGSL.into()),
+            aim_layout: layout("r3d-aim", wgpu::ShaderStages::COMPUTE, &[(0, uniform), (1, words(true)), (2, picture(false)), (3, words(false))]),
+            soft_layout: layout("r3d-soften", wgpu::ShaderStages::FRAGMENT, &[(0, uniform), (2, picture(false)), (4, words(true)), (5, picture(true)), (6, picture(true)), (7, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering))]),
+            past_layout: layout("r3d-past", wgpu::ShaderStages::COMPUTE, &[(0, uniform), (1, words(true)), (3, words(false)), (4, words(true))]),
+        }
+    }
+
+    pub(super) fn make(&self, device: &wgpu::Device, entry: &'static str) -> Making {
+        let picture = |blend| Making::Draws(over_all(device, &[Some(&self.soft_layout)], self.module.clone(), ["vs", entry], HDR_FORMAT, blend, &[]));
+        match entry {
+            "aim" => Working::of(device, &[Some(&self.aim_layout)], &self.module, entry, &[]),
+            "past_first" | "past_next" => Working::of(device, &[Some(&self.past_layout)], &self.module, entry, &[]),
+            "fs_over" | "fs_missed" => picture(Some(MEAN)),
+            _ => picture(None),
         }
     }
 }
 
 impl Shared3D {
-    fn reflected(&self) -> &ReflectedPasses {
+    pub(super) fn reflected(&self) -> &ReflectedPasses {
         self.reflected.get_or_init(|| ReflectedPasses::new(&self.device))
     }
 }
@@ -146,8 +171,9 @@ impl Renderer3D {
     }
 
     fn send(&self, r: &Reflected, enc: &mut Recorder, aimed: &Aimed, ray: usize) {
+        let Some(pipeline) = self.ray_pass("aim", 0, 0) else { return };
         let mut pass = enc.compute("r3d-aim");
-        pass.set_pipeline(&self.shared.reflected().aim);
+        pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &aimed.rays[ray].1, &[]);
         pass.dispatch_workgroups(r.size.0.div_ceil(8), r.size.1.div_ceil(8), 1);
     }
@@ -169,36 +195,76 @@ impl Renderer3D {
         let [raw, width, kept] = [0, 1, 2].map(|i| &layers.levels[(aimed.layer + i) as usize][0]);
         let [raws, widths] = [0, 1].map(|i| layers.one(aimed.layer + i));
         let missed = self.softening(r, &aimed.rays[0].0, [&sh.white, &sh.white]);
+        let through = r.through.as_ref().map(|t| {
+            // What light goes through shows what is behind it: the one layer there is.
+            hit.places[2] = 0.0;
+            self.queue.write_buffer(&t.frame, 0, bytemuck::bytes_of(&hit));
+            sky.around.iter().for_each(|a| a.light(enc, &t.frame));
+            let entries = [(0, aimed.rays[0].0.binding()), (1, world.as_entire_binding()), (3, t.hits.as_entire_binding()), (4, r.hits.as_entire_binding())].map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
+            let past = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-past"), layout: &sh.reflected().past_layout, entries: &entries });
+            (self.frame_group_of(&t.frame, sky.shadow, &t.behind, &sh.far, sky.view, wide, Some([world, &t.hits])), past)
+        });
         for ray in 0..RAYS {
             if ray > 0 {
                 self.send(r, enc, aimed, ray);
             }
             light(enc);
             self.sort_hits(enc, "r3d-reflected-sort", &r.tiles, &r.hits, &r.hits, "sort_pixels", r.size, f.draws.uniforms.len() as u32);
-            let mut pass = enc.over("r3d-reflected", raw, ray > 0);
             // The mean of so many so far.
             let part = 1.0 / (ray + 1) as f64;
-            pass.set_blend_constant(wgpu::Color { r: part, g: part, b: part, a: part });
+            let part = wgpu::Color { r: part, g: part, b: part, a: part };
+            let mut pass = match &r.through {
+                None => enc.over("r3d-reflected", raw, ray > 0),
+                Some(t) => enc.over("r3d-reflected", &t.views[0], false),
+            };
+            pass.set_blend_constant(if r.through.is_some() { wgpu::Color::WHITE } else { part });
             pass.set_bind_group(0, &frames, &[]);
             pass.set_vertex_buffer(0, r.tiles.corners.slice(..));
             for it in f.draws.opaque.iter().filter(|it| it.met()) {
-                if self.bind_hit(&mut pass, f, it, false) {
+                if self.bind_hit(&mut pass, f, it, Into::Hit) {
                     pass.draw_indirect(&r.tiles.args, 16 + it.uniform as u64 * 16);
                 }
             }
-            if ray > 0 {
-                pass.set_pipeline(&sh.reflected().missed);
+            if ray > 0 && r.through.is_none() && let Some(missed_pipeline) = self.ray_picture("fs_missed") {
+                pass.set_pipeline(&missed_pipeline);
                 pass.set_bind_group(0, &missed, &[]);
                 pass.draw(0..3, 0..1);
             }
             drop(pass);
+            if let (Some(t), Some((frames, past))) = (&r.through, &through) {
+                for k in 0..THROUGH {
+                    let Some(pipeline) = self.ray_pass(["past_first", "past_next"][k.min(1)], 0, 0) else { continue };
+                    let mut pass = enc.compute("r3d-past");
+                    pass.set_pipeline(&pipeline);
+                    pass.set_bind_group(0, past, &[]);
+                    pass.dispatch_workgroups(r.size.0.div_ceil(8), r.size.1.div_ceil(8), 1);
+                    drop(pass);
+                    self.sort_hits(enc, "r3d-past-sort", &r.tiles, &t.hits, &t.hits, "sort_pixels", r.size, f.draws.uniforms.len() as u32);
+                    let mut pass = enc.over("r3d-past", &t.views[1], k > 0);
+                    pass.set_bind_group(0, frames, &[]);
+                    pass.set_vertex_buffer(0, r.tiles.corners.slice(..));
+                    for it in f.draws.readers.iter().chain(&f.draws.transparent).filter(|it| it.met_through()) {
+                        if self.bind_hit(&mut pass, f, it, Into::HitThrough) {
+                            pass.draw_indirect(&r.tiles.args, 16 + it.uniform as u64 * 16);
+                        }
+                    }
+                }
+                let group = self.softening(r, &aimed.rays[0].0, [&t.views[0], &t.views[1]]);
+                let mut pass = enc.over("r3d-reflected-over", raw, ray > 0);
+                pass.set_blend_constant(part);
+                if let Some(pipeline) = self.ray_picture("fs_over") {
+                    pass.set_pipeline(&pipeline);
+                    pass.set_bind_group(0, &group, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+            }
             if ray == 0 {
-                self.soften(r, enc, aimed, &sh.reflected().width, width, [&sh.white, &sh.white]);
+                self.soften(r, enc, aimed, "fs_width", width, [&sh.white, &sh.white]);
             }
         }
         self.draw_mips(enc, aimed.layer);
         self.draw_mips(enc, aimed.layer + 1);
-        self.soften(r, enc, aimed, &sh.reflected().soften, kept, [&raws, &widths]);
+        self.soften(r, enc, aimed, "fs_soften", kept, [&raws, &widths]);
     }
 
     fn softening(&self, r: &Reflected, u: &crate::scratch::Slice, [raw, width]: [&wgpu::TextureView; 2]) -> wgpu::BindGroup {
@@ -208,16 +274,18 @@ impl Renderer3D {
     }
 
     /// Draws `target` from what rays met, and the pictures made of that before.
-    fn soften(&self, r: &Reflected, enc: &mut Recorder, aimed: &Aimed, pipeline: &wgpu::RenderPipeline, target: &wgpu::TextureView, pictures: [&wgpu::TextureView; 2]) {
+    fn soften(&self, r: &Reflected, enc: &mut Recorder, aimed: &Aimed, entry: &'static str, target: &wgpu::TextureView, pictures: [&wgpu::TextureView; 2]) {
         let group = self.softening(r, &aimed.rays[0].0, pictures);
+        let Some(pipeline) = self.ray_picture(entry) else { return };
         let mut pass = enc.over("r3d-reflected-soften", target, false);
-        pass.set_pipeline(pipeline);
+        pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }
 
-    /// As large as the picture, and with room for that `things`; `lit`: rays find what lights what they meet.
-    pub(super) fn ensure_reflected(&self, kept: &mut Option<Reflected>, size: (u32, u32), things: u32, lit: bool) {
+    /// As large as the picture, and with room for that many `things`; `lit`: rays find what lights what they meet; `through`: they go
+    /// through some of it.
+    pub(super) fn ensure_reflected(&self, kept: &mut Option<Reflected>, size: (u32, u32), things: u32, lit: bool, through: bool) {
         if kept.as_ref().is_none_or(|r| r.size != size) {
             kept.take().iter().for_each(Reflected::destroy);
             let image = |label, format, usage| {
@@ -233,12 +301,36 @@ impl Renderer3D {
                 tiles: Tiles::new(&self.device, things, pairs(size)),
                 frame: buffer(&self.device, "r3d-frame-reflected", std::mem::size_of::<FrameU>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
                 light: None,
+                through: None,
                 textures,
             });
         }
         let r = kept.as_mut().unwrap();
         if r.tiles.things < things {
             std::mem::replace(&mut r.tiles, Tiles::new(&self.device, things, pairs(size))).destroy();
+        }
+        if !through {
+            r.through.take().iter().for_each(Through::destroy);
+        } else if r.through.is_none() {
+            let pictures = ["r3d-behind", "r3d-through"].map(|label| {
+                self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: HDR_FORMAT,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+            });
+            r.through = Some(Through {
+                hits: buffer(&self.device, "r3d-through-hits", size.0 as u64 * size.1 as u64 * 32, wgpu::BufferUsages::STORAGE),
+                frame: buffer(&self.device, "r3d-frame-through", std::mem::size_of::<FrameU>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
+                behind: pictures[0].create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
+                views: pictures.each_ref().map(|t| t.create_view(&Default::default())),
+                pictures,
+            });
         }
         if !lit {
             r.light.take().iter().for_each(|l| l.texture.destroy());

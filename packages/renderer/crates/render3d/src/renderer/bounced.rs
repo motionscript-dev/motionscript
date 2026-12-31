@@ -2,6 +2,7 @@
 
 use super::*;
 use super::indirect::Indirect;
+use super::ray_passes::RayPass;
 use super::rays::World;
 
 /// How wide a spot is, of the picture's height: so many pixels at 1080p, and as wide in a smaller or larger picture.
@@ -23,6 +24,15 @@ pub(super) const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8U
 const SEEN: u32 = 0;
 const COARSE: u32 = 1;
 const COLOURED_KIND: u32 = 2;
+
+/// The passes over spots every frame takes: each with its spots and round (`spots`).
+pub(super) const PASSES: [(&str, u32, u32); 27] = [
+    ("fit", SEEN, 0), ("wipe", SEEN, 0), ("look", SEEN, 0), ("next", SEEN, 0), ("next", SEEN, 1), ("stand", SEEN, 0), ("spread", SEEN, 0), ("every", SEEN, 0),
+    ("send", SEEN, 0), ("gather", SEEN, 0), ("blend", SEEN, 0), ("show", SEEN, 0),
+    ("fit", COLOURED_KIND, 0), ("wipe", COLOURED_KIND, 0), ("next", COLOURED_KIND, 0), ("next", COLOURED_KIND, 1), ("stand_coloured", COLOURED_KIND, 0),
+    ("every", COLOURED_KIND, 0), ("join", COLOURED_KIND, 0), ("colour", COLOURED_KIND, 0),
+    ("next", COARSE, 0), ("next", COARSE, 1), ("stand", COARSE, 0), ("send", COARSE, 0), ("every", COARSE, 0), ("bounce", COARSE, 0), ("bounce", COARSE, 1),
+];
 
 const STORAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE.union(wgpu::BufferUsages::COPY_DST);
 
@@ -67,9 +77,8 @@ pub(super) struct BouncedPasses {
     far: wgpu::BindGroupLayout,
     args: wgpu::BindGroupLayout,
     tiles: wgpu::BindGroupLayout,
-    module: wgpu::ShaderModule,
-    tiles_module: wgpu::ShaderModule,
-    made: RefCell<HashMap<(&'static str, u32, u32), wgpu::ComputePipeline>>,
+    module: Arc<Module>,
+    tiles_module: Arc<Module>,
 }
 
 #[repr(C)]
@@ -125,8 +134,8 @@ impl Tiles {
     }
 }
 
-const BOUNCED_WGSL: &str = concat!(include_str!("../shaders/bounced.wgsl"), include_str!("../shaders/mesh/trace.wgsl"));
-const TILES_WGSL: &str = include_str!("../shaders/tiles.wgsl");
+pub(super) const BOUNCED_WGSL: &str = concat!(include_str!("../shaders/bounced.wgsl"), include_str!("../shaders/mesh/trace.wgsl"));
+pub(super) const TILES_WGSL: &str = include_str!("../shaders/tiles.wgsl");
 
 impl BouncedPasses {
     fn new(device: &wgpu::Device) -> BouncedPasses {
@@ -142,39 +151,25 @@ impl BouncedPasses {
             far: layout("r3d-bounced-far", &[words(8, true), written(9), written(10)]),
             args: layout("r3d-bounced-args", &[words(0, false)]),
             tiles: layout("r3d-tiles", &[uniform, words(1, true), words(2, false), words(3, false), words(4, false), words(5, true)]),
-            module: crate::programs::module_of(device, "r3d-bounced", BOUNCED_WGSL.into()),
-            tiles_module: crate::programs::module_of(device, "r3d-tiles", TILES_WGSL.into()),
-            made: Default::default(),
+            module: Module::of("r3d-bounced", BOUNCED_WGSL.into()),
+            tiles_module: Module::of("r3d-tiles", TILES_WGSL.into()),
         }
     }
 
-    /// The pass `entry`, for spots of a `kind`, in a round that is `odd` or not.
-    fn pass(&self, device: &wgpu::Device, entry: &'static str, kind: u32, odd: u32) -> wgpu::ComputePipeline {
-        self.made
-            .borrow_mut()
-            .entry((entry, kind, odd))
-            .or_insert_with(|| {
-                let tiles = matches!(entry, "sort_spots" | "sort_pixels" | "sum" | "lay");
-                let layouts: &[Option<&wgpu::BindGroupLayout>] = match entry {
-                    "sum" => &[Some(&self.tiles), Some(&self.args)],
-                    _ if tiles => &[Some(&self.tiles)],
+    pub(super) fn make(&self, device: &wgpu::Device, RayPass { entry, kind, odd }: RayPass) -> Making {
+        match entry {
+            "sum" => Working::of(device, &[Some(&self.tiles), Some(&self.args)], &self.tiles_module, entry, &[]),
+            "sort_spots" | "sort_pixels" | "lay" => Working::of(device, &[Some(&self.tiles)], &self.tiles_module, entry, &[]),
+            _ => {
+                let groups: &[_] = match entry {
                     "next" | "fit" => &[Some(&self.main), None, Some(&self.args)],
                     "look_far" | "show_far" => &[Some(&self.main), Some(&self.far)],
                     "every" | "wipe" => &[Some(&self.main)],
                     _ => &[Some(&self.main), Some(&self.pictures)],
                 };
-                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entry), bind_group_layouts: layouts, immediate_size: 0 });
-                let constants: &[(&str, f64)] = if tiles { &[] } else { &[("KIND", kind as f64), ("ODD", odd as f64)] };
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(entry),
-                    layout: Some(&layout),
-                    module: if tiles { &self.tiles_module } else { &self.module },
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
-                    cache: None,
-                })
-            })
-            .clone()
+                Working::of(device, groups, &self.module, entry, &[("KIND", kind as f64), ("ODD", odd as f64)])
+            }
+        }
     }
 }
 
@@ -188,6 +183,8 @@ impl Shared3D {
 pub(super) struct Bound {
     main: wgpu::BindGroup,
     pictures: wgpu::BindGroup,
+    /// The same, to light what light goes through.
+    through: Option<wgpu::BindGroup>,
     /// What reflections show.
     far: Option<wgpu::BindGroup>,
     args: wgpu::BindGroup,
@@ -208,7 +205,7 @@ enum Over {
 impl Renderer3D {
     /// Writes what rays go through, where the scene asks for any. False where it doesn't, or this GPU can't: then light is found as
     /// it is without, and `issues` says so.
-    pub(super) fn raised(&mut self, rays: &mut Rays, settings: &Settings, draws: &Draws, scene: &Scene, placed: &[draws::Placed]) -> bool {
+    pub(super) fn raised(&mut self, rays: &mut Rays, settings: &Settings, draws: &mut Draws, scene: &Scene, placed: &[draws::Placed]) -> bool {
         if !settings.lit_by_rays() && settings.mirrored_by_rays().is_none() {
             // Nothing is kept for a scene that has none.
             rays.destroy();
@@ -223,6 +220,7 @@ impl Renderer3D {
             "the scene is too large for this GPU's memory for them"
         };
         self.issues.push(format!("`rays`: {why}, so light and reflections are found without them and the picture is another one"));
+        rays.destroy();
         false
     }
 
@@ -230,6 +228,7 @@ impl Renderer3D {
     pub(super) fn draw_bounced(&self, rays: &mut Rays, enc: &mut Recorder, f: &Frame, frame: &FrameU, wide_frame: &FrameU, eye: &Eye, asked: &Indirect, view: &WideView, sky: &Sky, far: Option<&reflected::Reflected>) -> Option<Bound> {
         let wide = self.wide.as_ref().unwrap();
         self.make_spots(rays, f.draws.uniforms.len() as u32, view);
+        let layer = frame.rays[3] as usize;
         let Rays { world, spots: Some(s), texels: Some(texels), tiles: Some(tiles), .. } = &*rays else { return None };
         let world = world.buffer()?;
         let area = view.inner();
@@ -253,9 +252,11 @@ impl Renderer3D {
         };
         use wgpu::BindingResource::{Sampler, TextureView};
         let whole = wgpu::Buffer::as_entire_binding;
+        let pictures = |found: usize, sky_lit: usize| group("r3d-bounced", &passes.pictures, &[TextureView(&wide.layers[0]), TextureView(sky.view), Sampler(&self.shared.sky_sampler), TextureView(&s.light), TextureView(&s.color), TextureView(&wide.layers[found]), TextureView(&wide.layers[sky_lit]), whole(&s.hits)]);
         let bound = Bound {
             main: group("r3d-bounced", &passes.main, &[u.binding(), whole(world), whole(&s.table), whole(&s.counts), whole(&s.spots), whole(&s.ends), whole(texels)]),
-            pictures: group("r3d-bounced", &passes.pictures, &[TextureView(&wide.layers[0]), TextureView(sky.view), Sampler(&self.shared.sky_sampler), TextureView(&s.light), TextureView(&s.color), TextureView(&wide.layers[2]), TextureView(&wide.layers[1]), whole(&s.hits)]),
+            pictures: pictures(2, 1),
+            through: (layer > 0).then(|| pictures(layer, layer + 1)),
             far: far.and_then(|r| Some((r, r.light()?))).map(|(r, light)| {
                 let entries = [(8, whole(&r.hits)), (9, TextureView(&light.bounce)), (10, TextureView(&light.sky))].map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
                 self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-bounced-far"), layout: &passes.far, entries: &entries })
@@ -276,6 +277,9 @@ impl Renderer3D {
                     go("wipe", SEEN, 0, Over::Wipe);
                 }
                 go("look", SEEN, 0, picture);
+                if layer > 0 {
+                    go("look_through", SEEN, 0, picture);
+                }
                 if bound.far.is_some() {
                     go("look_far", SEEN, 0, picture);
                 }
@@ -329,6 +333,9 @@ impl Renderer3D {
             go("gather", SEEN, 0, Over::Many);
             go("blend", SEEN, 0, Over::Many);
             go("show", SEEN, 0, picture);
+            if layer > 0 {
+                go("show_through", SEEN, 0, picture);
+            }
         });
         Some(bound)
     }
@@ -341,18 +348,22 @@ impl Renderer3D {
     }
 
     fn spot_pass(&self, enc: &mut Recorder, label: &str, s: &Spots, bound: &Bound, passes: impl FnOnce(&mut dyn FnMut(&'static str, u32, u32, Over))) {
-        let made = self.shared.bounced();
         let mut pass = enc.compute(label);
         pass.set_bind_group(0, &bound.main, &[]);
         passes(&mut |entry, kind, odd, over| {
-            pass.set_pipeline(&made.pass(&self.device, entry, kind, odd));
+            let Some(pipeline) = self.ray_pass(entry, kind, odd) else { return };
+            pass.set_pipeline(&pipeline);
             // What says how often a pass runs can't be bound to be written while it does.
             let counts = match entry {
                 "next" => Some(&bound.args),
                 "fit" => Some(&bound.again),
                 _ => None,
             };
-            let pictures = if matches!(entry, "look_far" | "show_far") { bound.far.as_ref() } else { Some(&bound.pictures) };
+            let pictures = match entry {
+                "look_far" | "show_far" => bound.far.as_ref(),
+                "show_through" => bound.through.as_ref(),
+                _ => Some(&bound.pictures),
+            };
             pass.set_bind_group(1, pictures.filter(|_| counts.is_none()), &[]);
             pass.set_bind_group(2, counts, &[]);
             match over {
@@ -377,7 +388,7 @@ impl Renderer3D {
         pass.set_bind_group(0, &frames, &[]);
         pass.set_vertex_buffer(0, tiles.corners.slice(..));
         for it in f.draws.opaque.iter().filter(|it| it.met()) {
-            if self.bind_hit(&mut pass, f, it, true) {
+            if self.bind_hit(&mut pass, f, it, Into::HitMatt) {
                 pass.draw_indirect(&tiles.args, 16 + it.uniform as u64 * 16);
             }
         }
@@ -392,25 +403,26 @@ impl Renderer3D {
         let entries: Vec<_> = [hits, &tiles.counts, &tiles.pairs, &tiles.corners, spots].into_iter().zip(1..).map(|(b, binding)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }).chain([wgpu::BindGroupEntry { binding: 0, resource: u.binding() }]).collect();
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout: &made.tiles, entries: &entries });
         let sums = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout: &made.args, entries: &[wgpu::BindGroupEntry { binding: 0, resource: tiles.args.as_entire_binding() }] });
+        let [Some(sort), Some(sum), Some(lay)] = [by, "sum", "lay"].map(|entry| self.ray_pass(entry, 0, 0)) else { return };
         let mut pass = enc.compute(label);
         pass.set_bind_group(0, &group, &[]);
-        pass.set_pipeline(&made.pass(&self.device, by, 0, 0));
+        pass.set_pipeline(&sort);
         if by == "sort_pixels" {
             pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         } else {
             pass.dispatch_workgroups(COLOURED / 64, 1, 1);
         }
         pass.set_bind_group(1, &sums, &[]);
-        pass.set_pipeline(&made.pass(&self.device, "sum", 0, 0));
+        pass.set_pipeline(&sum);
         pass.dispatch_workgroups(1, 1, 1);
         pass.set_bind_group(1, None, &[]);
-        pass.set_pipeline(&made.pass(&self.device, "lay", 0, 0));
+        pass.set_pipeline(&lay);
         pass.dispatch_workgroups_indirect(&tiles.args, 0);
     }
 
     fn make_spots(&self, rays: &mut Rays, things: u32, view: &WideView) {
         let make = |label, size: u64, usage| buffer(&self.device, label, size, usage);
-        let texels = view.size.0 as u64 * view.size.1 as u64 * 16;
+        let texels = view.size.0 as u64 * view.size.1 as u64 * if rays.world.through { 32 } else { 16 };
         if rays.texels.as_ref().is_none_or(|b| b.size() < texels) {
             rays.texels.replace(make("r3d-spot-texels", texels, STORAGE)).iter().for_each(wgpu::Buffer::destroy);
         }

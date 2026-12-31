@@ -110,6 +110,8 @@ impl<'a> Plan<'a> {
             (self.indirect.is_some() && !self.traced, does::INDIRECT),
             (self.indirect.is_some_and(|i| i.bounce > 0.0) && !self.traced, does::BOUNCE),
             (self.ssr.is_some(), does::REFLECTIONS),
+            (self.traced, does::LIT_BY_RAYS),
+            (self.reflected.is_some(), does::MIRRORED_BY_RAYS),
             (background, does::BACKGROUND),
             (self.shadows, does::SHADOWS),
             (!self.shadows, does::UNSHADOWED),

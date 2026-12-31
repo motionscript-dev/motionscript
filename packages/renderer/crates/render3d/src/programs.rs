@@ -3,11 +3,13 @@
 //! from its start, so it depends only on what the scene says; checkpoints bound how much of that a seek repeats.
 
 use crate::parts::{self, joined, Part};
+use crate::recipe::Module;
 use crate::trimmed::{trimmed, Modules};
 use crate::scene::{GpuProgramDesc, Over, PassDesc, PassInput, ResourceDesc, ResourceRef, ShaderUse};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// What a program asks of the frame.
 pub const USES_COLOR: u32 = 1;
@@ -287,13 +289,13 @@ impl Program3D {
         let made = Program3D { source, modules: Default::default(), layout, compute: RefCell::new(None), pipelines: Default::default(), parts, with: Default::default() };
         // Whole, so that what the GPU says of any of it is heard here. A page has asked for that itself (`user-shaders.ts`).
         if !cfg!(target_arch = "wasm32") {
-            made.module(device, &[], &[]);
+            made.module(&[], &[]);
         }
         made
     }
 
     /// What `entries` take of its module with its switches as `told` has them; all of it where there are none.
-    pub(crate) fn module(&self, device: &wgpu::Device, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
+    pub(crate) fn module(&self, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
         self.modules.get(told, entries, || {
             let mut wgsl = std::borrow::Cow::from(&self.source.wgsl);
             if !entries.is_empty() {
@@ -306,7 +308,7 @@ impl Program3D {
             if !cfg!(target_arch = "wasm32") && !wgsl.contains("@id(") {
                 wgsl = without_overrides(&wgsl).into();
             }
-            module_of(device, "user-3d", wgsl)
+            Module::of("user-3d", wgsl.into_owned())
         })
     }
 
@@ -324,7 +326,7 @@ impl Program3D {
     /// The pipeline kept under `key`, made on first use.
     fn pipeline(&self, device: &wgpu::Device, key: u64, make: impl FnOnce() -> wgpu::RenderPipeline) -> Made {
         self.kept(key).unwrap_or_else(|| {
-            let made = self.checked(device, make);
+            let made = crate::recipe::checked(device, make).map_err(|why| self.refusal(&why));
             self.keep(key, made.clone());
             made
         })
@@ -336,19 +338,6 @@ impl Program3D {
 
     pub(crate) fn keep(&self, key: u64, made: Made) {
         self.pipelines.borrow_mut().insert(key, made);
-    }
-
-    /// What `make` makes, or why the GPU refuses it. Only natively can that be waited for: a page hears of it from the compile it
-    /// asks for, or else as an error of its device.
-    pub(crate) fn checked(&self, device: &wgpu::Device, make: impl FnOnce() -> wgpu::RenderPipeline) -> Made {
-        if cfg!(target_arch = "wasm32") {
-            return Ok(make());
-        }
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let made = make();
-        let (invalid, internal) = (now(validation.pop()).flatten(), now(internal.pop()).flatten());
-        invalid.or(internal).map_or(Ok(made), |e| Err(self.refusal(&e.to_string())))
     }
 
     pub(crate) fn refusal(&self, why: &str) -> String {
@@ -378,7 +367,7 @@ impl Program3D {
     }
 
     fn compute_pipeline(&self, device: &wgpu::Device) -> Rc<wgpu::ComputePipeline> {
-        let module = self.module(device, &[], &[]);
+        let module = self.module(&[], &[]);
         self.compute
             .borrow_mut()
             .get_or_insert_with(|| {
@@ -390,7 +379,7 @@ impl Program3D {
                 Rc::new(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("user-compute"),
                     layout: Some(&layout),
-                    module: &module,
+                    module: module.get(device),
                     entry_point: Some(self.source.compute.as_deref().unwrap_or("ms_main")),
                     compilation_options: Default::default(),
                     cache: None,
@@ -419,14 +408,6 @@ fn without_overrides(wgsl: &str) -> String {
         }
     }
     out
-}
-
-/// What a future that waits for nothing gives.
-fn now<T>(future: impl std::future::Future<Output = T>) -> Option<T> {
-    match std::pin::pin!(future).poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
-        std::task::Poll::Ready(v) => Some(v),
-        std::task::Poll::Pending => None,
-    }
 }
 
 /// Sampler for a sampler key (wrap, filters, anisotropy), as the renderer's maps use.
@@ -1066,7 +1047,7 @@ impl State {
         let formats: Vec<wgpu::TextureFormat> = grids.iter().map(|g| texture_format(g.format)).collect();
         let key = (d.blend as u64) | ((d.depth as u64) << 4) | ((d.topology as u64) << 8) | formats.iter().enumerate().map(|(i, _)| (grids[i].format as u64 + 1) << (16 + i * 4)).sum::<u64>();
         let pipeline = program.pipeline(run.device, key, || {
-            let module = program.module(run.device, &[], &[]);
+            let module = program.module(&[], &[]);
             let layout = run.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-draw"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 });
             use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
             let c = |s, dst| C { src_factor: s, dst_factor: dst, operation: Op::Add };
@@ -1081,7 +1062,7 @@ impl State {
             run.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("user-draw"),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState { module: &module, entry_point: program.source.vertex.as_deref(), compilation_options: Default::default(), buffers: &[] },
+                vertex: wgpu::VertexState { module: module.get(run.device), entry_point: program.source.vertex.as_deref(), compilation_options: Default::default(), buffers: &[] },
                 primitive: wgpu::PrimitiveState {
                     topology: match d.topology {
                         1 => wgpu::PrimitiveTopology::PointList,
@@ -1100,7 +1081,7 @@ impl State {
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState { module: &module, entry_point: program.source.fragment.as_deref(), compilation_options: Default::default(), targets: &targets }),
+                fragment: Some(wgpu::FragmentState { module: module.get(run.device), entry_point: program.source.fragment.as_deref(), compilation_options: Default::default(), targets: &targets }),
                 multiview_mask: None,
                 cache: None,
             })

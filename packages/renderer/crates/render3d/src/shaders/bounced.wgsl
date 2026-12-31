@@ -35,7 +35,7 @@ struct BouncedU {
 @group(0) @binding(4) var<storage, read_write> spots: array<vec4<u32>>;
 // What each ray ended at: a place in `table`, from 1.
 @group(0) @binding(5) var<storage, read_write> ends: array<u32>;
-// For each texel of the wide view what is there: the thing, two normals, the distance.
+// For each texel of the wide view what is there: the thing, two normals, the distance. Then the same of what light goes through.
 @group(0) @binding(6) var<storage, read_write> texels: array<vec4<u32>>;
 @group(1) @binding(0) var shape_tex: texture_2d<f32>;
 @group(1) @binding(1) var sky_tex: texture_2d<f32>;
@@ -126,7 +126,7 @@ fn steps_of(copy: u32) -> vec3<f32> {
 }
 
 fn row_of(copy: u32, i: u32) -> vec3<f32> {
-    return ray_world[1u + copy * COPY_WORDS + 5u + i].xyz;
+    return ray_world[1u + copy * COPY_WORDS + 6u + i].xyz;
 }
 
 // A place in the space a thing's cells are in, which turns and moves with it.
@@ -440,7 +440,7 @@ fn surface_at(copy: u32, triangle: u32, p: vec3<f32>, way: vec3<f32>) -> Surface
     let over = 1.0 / max(dot(face, face), 1e-37);
     let v = saturate(dot(cross(s, e2), face) * over);
     let w = saturate(dot(cross(e1, s), face) * over);
-    let m = 1u + copy * COPY_WORDS + 9u;
+    let m = 1u + copy * COPY_WORDS + 10u;
     let turn = mat3x3<f32>(ray_world[m].xyz, ray_world[m + 1u].xyz, ray_world[m + 2u].xyz);
     var flat_n = turn * face;
     flat_n = flat_n / max(length(flat_n), 1e-37);
@@ -515,6 +515,28 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
     texels[at] = vec4<u32>(copy, packed_way(face), packed_way(round), bitcast<u32>(t));
     let p = ray.start + ray.way * t;
     put_around(copy, p, face, distance(p, u.eye.xyz), at);
+}
+
+// The same of the nearest thing light goes through in front of that, which has the texels after those.
+@compute @workgroup_size(8, 8)
+fn look_through(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (any(id.xy >= u.area.zw)) {
+        return;
+    }
+    let texel = id.xy + u.area.xy;
+    let behind = seen_at(texel);
+    texels_from = textureDimensions(shape_tex).x * textureDimensions(shape_tex).y;
+    let at = texels_from + texel.y * textureDimensions(shape_tex).x + texel.x;
+    let ray = seen_through(texel);
+    let met = meet_in(bitcast<u32>(ray_world[0].z), ray.start, ray.way, select(bitcast<f32>(behind.w), 1e18, behind.x == EMPTY), RAY_NOTHING);
+    if (met.copy == RAY_NOTHING) {
+        texels[at] = vec4<u32>(EMPTY, 0u, 0u, 0u);
+        return;
+    }
+    let p = ray.start + ray.way * met.t;
+    let s = surface_at(met.copy, met.triangle, p, ray.way);
+    texels[at] = vec4<u32>(met.copy, packed_way(s.face), packed_way(s.round), bitcast<u32>(met.t));
+    put_around(met.copy, p, s.face, distance(p, u.eye.xyz), at);
 }
 
 // Spots for the four cells around a place, of each size it is read at. `at`: the texel that shows it.
@@ -1151,8 +1173,10 @@ fn read_at(copy: u32, p: vec3<f32>, face: vec3<f32>, round: vec3<f32>, level: i3
 }
 
 fn seen_at(texel: vec2<u32>) -> vec4<u32> {
-    return texels[texel.y * textureDimensions(shape_tex).x + texel.x];
+    return texels[texels_from + texel.y * textureDimensions(shape_tex).x + texel.x];
 }
+
+var<private> texels_from: u32;
 
 @compute @workgroup_size(8, 8)
 fn show(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -1160,10 +1184,31 @@ fn show(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let texel = id.xy + u.area.xy;
+    let out = shown_at(texel, 0u);
+    textureStore(into_bounce, texel, vec4<f32>(out.met.rgb * u.asked.x, pow(saturate(out.met.a), u.asked.y)));
+    textureStore(into_sky, texel, vec4<f32>(out.sky, 1.0));
+}
+
+// Of what light goes through; the last number says whether there is any.
+@compute @workgroup_size(8, 8)
+fn show_through(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (any(id.xy >= u.area.zw)) {
+        return;
+    }
+    texels_from = textureDimensions(shape_tex).x * textureDimensions(shape_tex).y;
+    let texel = id.xy + u.area.xy;
+    let out = shown_at(texel, 6u);
+    let told = select(0.0, 1.0, out.ok);
+    textureStore(into_bounce, texel, vec4<f32>(out.met.rgb * u.asked.x, pow(saturate(out.met.a), u.asked.y)) * told);
+    textureStore(into_sky, texel, vec4<f32>(out.sky * told, told));
+}
+
+// `beside`: how many looks around it what is beside a thing takes for what lights that, for a finer picture to find at its edge.
+fn shown_at(texel: vec2<u32>, beside: u32) -> Lit {
     var out = Lit(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec3<f32>(0.0), false);
     let own = seen_at(texel);
     // Where there was no room for its spots, the next that has some.
-    for (var k = 0u; k < 24u && own.x != EMPTY; k = k + 1u) {
+    for (var k = 0u; k < select(24u, beside, own.x == EMPTY); k = k + 1u) {
         let turned = f32(k) * 2.3999632;
         let at = vec2<u32>(clamp(vec2<i32>(texel) + vec2<i32>(round(vec2<f32>(cos(turned), sin(turned)) * (exp2(f32(k) * 0.25) - 1.0))), vec2<i32>(u.area.xy), vec2<i32>(u.area.xy + u.area.zw) - 1));
         let seen = seen_at(at);
@@ -1172,13 +1217,12 @@ fn show(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let ray = seen_through(at);
         let p = ray.start + ray.way * bitcast<f32>(seen.w);
-        out = lit_at(seen.x, p, unpacked_way(seen.y), unpacked_way(own.z), distance(p, u.eye.xyz));
+        out = lit_at(seen.x, p, unpacked_way(seen.y), unpacked_way(select(own.z, seen.z, own.x == EMPTY)), distance(p, u.eye.xyz));
         if (out.ok) {
             break;
         }
     }
-    textureStore(into_bounce, texel, vec4<f32>(out.met.rgb * u.asked.x, pow(saturate(out.met.a), u.asked.y)));
-    textureStore(into_sky, texel, vec4<f32>(out.sky, 1.0));
+    return out;
 }
 
 struct Lit {

@@ -97,33 +97,27 @@ pub(super) fn key_of(key: impl Hash) -> u64 {
 }
 
 impl Shared3D {
-    pub(super) fn make_user_pipeline(&self, program: &Program3D, key: PipeKey) -> wgpu::RenderPipeline {
+    pub(super) fn make_user_pipeline(&self, program: &Program3D, key: PipeKey) -> Recipe {
         self.make_pipeline(key, &self.user_layout(if key.into.hit() { &self.hit_frame_layout } else { &self.frame_layout }, program, key.slots()), Some(program))
     }
 
-    pub(super) fn make_user_shadow(&self, program: &Program3D, shape: VertexShape) -> wgpu::RenderPipeline {
+    pub(super) fn make_user_shadow(&self, program: &Program3D, shape: VertexShape) -> Recipe {
         let layout = self.user_pipe_layout(program, OWN_SLOTS);
         let layouts = vertex_layouts(shape);
         let told = Switches::place(shape).told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let module = program.module(&self.device, &told, &["ms_vs_shadow"]);
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("user-shadow"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("ms_vs_shadow"), compilation_options: Default::default(), buffers: &layouts },
+        let module = program.module(&told, &["ms_vs_shadow"]);
+        Recipe {
+            label: "user-shadow",
+            layout,
+            module,
+            entry: "ms_vs_shadow".into(),
+            buffers: layouts.to_vec(),
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
+            depth_stencil: Some(pipelines::shadow_depth()),
+            samples: 1,
             fragment: None,
-            multiview_mask: None,
-            cache: None,
-        })
+        }
     }
 
     pub(super) fn user_pipe_layout(&self, program: &Program3D, slots: u16) -> wgpu::PipelineLayout {
@@ -260,32 +254,17 @@ impl Renderer3D {
 
 impl Shared3D {
     /// A fullscreen pipeline of a post pass or a sky.
-    pub(super) fn make_full(&self, program: &Program3D, entry: &str, sky: bool) -> wgpu::RenderPipeline {
+    pub(super) fn make_full(&self, program: &Program3D, entry: &str, sky: bool) -> Recipe {
         let told = Switches::all().told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         // A sky's module is without the meshes'.
-        let module = program.module(&self.device, if sky { &[] } else { &told }, &["ms_vs_full", entry]);
+        let module = program.module(if sky { &[] } else { &told }, &["ms_vs_full", entry]);
         let layout = if sky {
             self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-sky"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 })
         } else {
             self.user_pipe_layout(program, OWN_SLOTS)
         };
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(entry),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("ms_vs_full"), compilation_options: Default::default(), buffers: &[] },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
+        Recipe::over_all("user-full", layout, module, ["ms_vs_full", entry], HDR_FORMAT, None)
     }
 }
 

@@ -1,4 +1,4 @@
-import { Env, Graphics3D, Mat, Post, Scene3D, type Material3D } from "@motionscript/core";
+import { Env, Graphics3D, Mask, Mat, Post, Scene3D, Solid, type Geometry3D, type Material3D } from "@motionscript/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { adapter, grey, lab, linear, most, type Rgb } from "./lab.js";
 
@@ -101,5 +101,74 @@ describe.skipIf(!adapter)("reflections by rays", () => {
         expect(most(first, await one.draw(mirrored(0.2)))).toBe(0);
         await one.draw(mirrored(0.2, false));
         expect(one.passes().filter((p) => /aim|facing|reflected/.test(p))).toEqual([]);
+    });
+
+    const holes = { width: 4, height: 4, minFilter: "nearest", magFilter: "nearest", data: Uint8Array.from({ length: 64 }, (_, i) => ((i >> 2) + (i >> 4)) % 2 || i % 4 === 3 ? 255 : 0) } as const;
+    const cube = Solid.box({ width: 0.9, height: 0.9, depth: 0.9 }), ball = Solid.sphere({ radius: 0.6 }), card = Solid.plane({ width: 1.2, height: 1.2 });
+    const script = (body: string, more = {}) => Mat.shader(body, more as never);
+    const SURFACE = "fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = vec3f(0.8, 0.3, 0.1);";
+    const things: Record<string, [Geometry3D, Material3D]> = {
+        "a plain cube": [cube, matt("#c06030")],
+        "one cut out by its own script": [cube, script(`${SURFACE} if (length(fract(in.local * 3.0) - 0.5) < 0.45) { discard; } return s; }`, { faces: "both" })],
+        "a picture's holes": [card, matt("#c06030", { faces: "both", alphaTest: 0.5, maps: { opacity: holes } })],
+        "one its own script moves": [ball, script(`fn vertex(in: VertexIn) -> Vertex { var v = new_vertex(in); v.position += in.normal * 0.15 * sin(in.position.y * 9.0); return v; }\n${SURFACE} return s; }`, { reach: 0.15 })],
+        "one its heights move": [ball, matt("#c06030", { maps: { height: { noise: "fbm", scale: 2 } }, relief: { height: 0.3 } })],
+        "worn edges": [cube.bevel(0.03), matt("#303440", { layers: [{ material: { fill: "#ffd890" }, mask: Mask.edges({ width: 0.08 }) }] })],
+        "half of it seen through": [card, matt("#3060ff", { faces: "both", opacity: 0.5 })],
+        "light that is added": [ball, Mat.lit({ fill: "#204060", lighting: { type: "unlit" }, blend: "additive" } as never)],
+    };
+
+    // A frame that compiled one for itself would wait for each in turn.
+    it("are drawn with what was compiled ahead of them, whatever they show", async () => {
+        const g = new Graphics3D().box({ width: 9, height: 9, depth: 0.1, position: [0, 0, -4], material: Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0.1 }) });
+        Object.values(things).forEach(([body, material], i) => g.mesh(body, { position: [i % 4 - 1.5, (i >> 2) - 0.5, 0], material }));
+        const scene = new Scene3D().perspective({ position: [0, 0, 6], target: [0, 0, 0], fov: 50 }).environment(Env.studio({})).light({ type: "sun", orbit: 40, elevation: 40, shadow: true }).shadows().indirect({ rays: true }).post([Post.ssr({ rays: true })]).draw(g);
+        const other = lab(64);
+        await other.ahead(scene);
+        const made = other.stats().pipelines3d;
+        await other.draw(scene);
+        expect(other.stats().pipelines3d).toBe(made);
+        expect(other.issues()).toEqual([]);
+        other.free();
+    });
+
+    it("a lamp's glint on a ball is steady in a satin floor while the camera moves", async () => {
+        const large = lab(256), light: number[] = [];
+        for (let i = 0; i < 10; i++) {
+            const g = new Graphics3D().box({ width: 6, height: 0.2, depth: 6, position: [0, -0.1, 0], material: Mat.lit({ fill: "#000000", roughness: 0.25 }) }).sphere({ radius: 0.45, position: [0, 0.45, -1], material: Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0.05 }) });
+            const px = await large.draw(new Scene3D().perspective({ position: [i * 0.004, 1.6, 2.6], target: [i * 0.004, 0.2, -0.5], fov: 50 }).tone({ mapping: null }).indirect(false).environment(null).light({ type: "sun", orbit: 20, elevation: 38, intensity: 6 }).post([Post.ssr({ rays: true })]).draw(g));
+            let sum = 0;
+            for (let y = 128; y < 256; y++) for (let x = 0; x < 256; x++) sum += linear(px[(y * 256 + x) * 4 + 1]!);
+            light.push(sum);
+        }
+        expect(large.issues()).toEqual([]);
+        large.free();
+        expect(Math.min(...light)).toBeGreaterThan(1);
+        expect(Math.max(...light) / Math.min(...light)).toBeLessThan(1.05);
+    });
+
+    it.each(Object.entries(things))("a mirror shows %s as it looks from behind the mirror", async (_, [body, material]) => {
+        const large = lab(192);
+        // The eye at 0, the mirror 2 in front of it, and the thing behind the eye; or the eye where the mirror shows it.
+        const scene = (mirror: boolean) => {
+            const g = new Graphics3D().mesh(body, { position: [0.1, 0.05, 1.5], rotation: [20, 35, 0], material }).box({ width: 0.5, height: 0.5, depth: 0.1, position: [0.2, 0.1, 3], material: glow("#30a040") });
+            if (mirror) g.box({ width: 9, height: 9, depth: 0.1, position: [0, 0, -2.05], material: Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0 }) });
+            return new Scene3D().perspective(mirror ? { position: [0, 0, 0], target: [0, 0, -2], fov: 25 } : { position: [0, 0, -4], target: [0, 0, 0], fov: 25 }).tone({ mapping: null }).indirect(false)
+                .environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(0.3) + 0.2 * vec3f(dir.y); }", { background: true })).light({ type: "sun", orbit: 250, elevation: 30, intensity: 2 }).post([Post.ssr({ rays: true })]).draw(g);
+        };
+        const seen = (await large.draw(scene(false))).slice(), shown = await large.draw(scene(true));
+        expect(large.issues()).toEqual([]);
+        const empty = seen.slice(0, 4);
+        let off = 0, of = 0;
+        for (let y = 0; y < 192; y++) for (let x = 0; x < 192; x++) {
+            const a = (y * 192 + x) * 4, b = (y * 192 + 191 - x) * 4;
+            const apart = Math.max(...[0, 1, 2].map((c) => Math.abs(seen[a + c]! - shown[b + c]!)));
+            if (Math.max(...[0, 1, 2].map((c) => Math.abs(seen[a + c]! - empty[c]!))) > 12) of++;
+            if (apart > 10) off++;
+        }
+        // But for edges, which one ray a pixel has no steps for.
+        expect(of).toBeGreaterThan(1500);
+        expect(off / of).toBeLessThan(0.1);
+        large.free();
     });
 });

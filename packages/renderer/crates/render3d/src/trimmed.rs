@@ -4,13 +4,16 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
+
+use crate::recipe::Module;
 
 /// Of one source, by what its switches are told and which entry points are meant.
 #[derive(Default)]
-pub(crate) struct Modules(RefCell<HashMap<String, wgpu::ShaderModule>>);
+pub(crate) struct Modules(RefCell<HashMap<String, Arc<Module>>>);
 
 impl Modules {
-    pub fn get(&self, told: &[(&str, bool)], entries: &[&str], make: impl FnOnce() -> wgpu::ShaderModule) -> wgpu::ShaderModule {
+    pub fn get(&self, told: &[(&str, bool)], entries: &[&str], make: impl FnOnce() -> Arc<Module>) -> Arc<Module> {
         self.0.borrow_mut().entry(format!("{told:?} {entries:?}")).or_insert_with(make).clone()
     }
 }

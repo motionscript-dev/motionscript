@@ -107,6 +107,20 @@ fn empty() -> Node {
     Node { lo0: away, child0: LEAF, hi0: away, child1: LEAF, lo1: away, spare0: 0, hi1: away, spare1: 0 }
 }
 
+/// The nodes from the last to the first: each row has only those whose children are in the rows before it. And how many are in each.
+pub fn rows(nodes: &[Node]) -> (Vec<u32>, Vec<u32>) {
+    let mut high = vec![0u32; nodes.len()];
+    // Children come after their parents.
+    for (i, n) in nodes.iter().enumerate().rev() {
+        high[i] = [n.child0, n.child1].iter().filter(|c| *c & LEAF == 0).map(|c| high[*c as usize] + 1).max().unwrap_or(0);
+    }
+    let mut rows = vec![0u32; high.iter().max().map_or(0, |h| *h as usize + 1)];
+    high.iter().for_each(|h| rows[*h as usize] += 1);
+    let mut list: Vec<u32> = (0..nodes.len() as u32).collect();
+    list.sort_by_key(|i| high[*i as usize]);
+    (list, rows)
+}
+
 /// Orders `things` so that the first so many of them are one child; none where they are best left together.
 fn split(things: &mut [u32], boxes: &[Box3], middles: &[Vec3], all: Box3, mid: Box3, most: usize, deep: u32) -> Option<usize> {
     let n = things.len();
@@ -179,6 +193,21 @@ mod tests {
             (s >> 8) as f32 / (1 << 24) as f32
         };
         (0..n).map(|_| { let p = Vec3::new(next(), next(), next()) * 10.0; (p, p + Vec3::new(next(), next(), next())) }).collect()
+    }
+
+    #[test]
+    fn a_row_of_nodes_needs_only_the_rows_before() {
+        let tree = Tree::build(&boxes(500), 4);
+        let (list, rows) = rows(&tree.nodes);
+        assert_eq!((list.len(), rows.iter().sum::<u32>()), (tree.nodes.len(), tree.nodes.len() as u32));
+        let (mut done, mut at) = (vec![false; tree.nodes.len()], 0);
+        for count in rows {
+            let row = &list[at..at + count as usize];
+            assert!(row.iter().flat_map(|n| [tree.nodes[*n as usize].child0, tree.nodes[*n as usize].child1]).all(|c| c & LEAF != 0 || done[c as usize]));
+            row.iter().for_each(|n| done[*n as usize] = true);
+            at += count as usize;
+        }
+        assert!(done[0]);
     }
 
     /// Every thing is in one leaf, inside the box its parents say.

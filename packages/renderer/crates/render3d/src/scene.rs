@@ -338,6 +338,13 @@ pub struct Draw {
     pub copies: Option<CopiesDesc>,
 }
 
+impl Draw {
+    /// Whether its heights move its vertices, for which it is cut up finer. A body that moves keeps those it was weighted by.
+    pub fn pushed(&self) -> bool {
+        self.deform.is_none() && self.materials.iter().any(|m| m.moves(false))
+    }
+}
+
 /// A list of copies as an author gives it: where each stands, and its linear colour where they have one.
 #[derive(Clone, Debug, Default)]
 pub struct ListDesc {

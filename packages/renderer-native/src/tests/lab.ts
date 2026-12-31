@@ -113,7 +113,7 @@ export function lab(size = SIZE, page?: string) {
         return backend.readPixels();
     };
     /** Compiles what `scene` draws, as a clip does ahead of it. */
-    const ahead = async (scene: Scene3D) => { for (const look of looksOf3D(scene)) await backend.prepare3d(readLook3D(look)); };
+    const ahead = async (scene: Scene3D) => { for (const look of looksOf3D(scene)) backend.prepare3d(readLook3D(look)); await Promise.resolve(); };
     /** `g` filling the canvas, seen straight on without perspective, in plain colours. */
     const front = (g: Graphics3D, environment?: EnvironmentData3D, distance = 10): Scene3D => {
         const scene = new Scene3D().orthographic({ position: [0, 0, distance], target: [0, 0, 0], frustumHeight: 2 }).tone({ mapping: null });

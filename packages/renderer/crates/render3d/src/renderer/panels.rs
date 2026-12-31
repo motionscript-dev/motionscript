@@ -19,20 +19,12 @@ impl Shared3D {
     fn panels(&self) -> &PanelPasses {
         self.panels.get_or_init(|| {
             let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-panels"), bind_group_layouts: &[Some(&self.frame_layout)], immediate_size: 0 });
-            let make = |entry| {
+            let make = |entry: &str| {
                 let module = self.mesh_module(&[], &["vs_panels", entry]);
                 let into = Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL });
-                self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(entry),
-                    layout: Some(&layout),
-                    vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_panels"), compilation_options: Default::default(), buffers: &[] },
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), targets: &[into.clone(), into] }),
-                    multiview_mask: None,
-                    cache: None,
-                })
+                let mut recipe = Recipe::over_all("r3d-panels", layout.clone(), module, ["vs_panels", entry], HDR_FORMAT, None);
+                recipe.fragment.as_mut().unwrap().targets.push(into);
+                recipe.make(&self.device)
             };
             PanelPasses { find: make("fs_panels_find"), cast: make("fs_panels"), even: make("fs_panels_even"), wider: make("fs_panels_wider") }
         })
