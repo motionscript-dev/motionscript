@@ -547,7 +547,7 @@ pub struct Settings {
     /// Volumetric fog (v5).
     pub air: Option<AirDesc>,
     pub post: Vec<PostDesc>,
-    /// The plain colour the host paints under the scene, sent when there is glass to look through to it.
+    /// The plain colour the host paints under the scene, encoded: glass looks through to it, edges are mixed with it.
     pub under: Option<Vec4>,
 }
 

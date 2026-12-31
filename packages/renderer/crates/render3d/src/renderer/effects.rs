@@ -22,7 +22,7 @@ impl Renderer3D {
     pub(super) fn finish(&self, enc: &mut Recorder, target: &wgpu::TextureView, scene: &Scene, f: &Frame, plan: &Plan, frame: &FrameU, eye: &Eye, area: Option<[u32; 4]>, shadow: &wgpu::TextureView, sky: &wgpu::TextureView, reach: f32, programs: &Programs3D) {
         let t = self.target.as_ref().unwrap();
         let marks = t.marks.as_ref().filter(|_| plan.marks);
-        let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog], area };
+        let present = Present { samples: &t.color, marks, picture: None, uniforms: [frame.tone, frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
             return self.present(enc, target, &present);
         };

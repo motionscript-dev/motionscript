@@ -1126,7 +1126,7 @@ export function encodeScene3D(
     w.u(gone.length);
     w.words(gone);
     const { under } = scene;
-    if ((glass.any || indirect) && under) {
+    if (under) {
         if (under.color !== undefined) {
             const [r, g, b, a = 1] = typeof under.color === "string" ? parseColor(under.color) : under.color;
             w.color([r, g, b, a * under.opacity]);

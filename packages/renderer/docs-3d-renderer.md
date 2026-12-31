@@ -102,9 +102,14 @@ Every scene then goes through the same passes, in linear light until the last.
   longer with it.
 - **What stands near darkens indirect light only** (`mesh/indirect.wgsl`): what a
   lamp or the sun sends is the shadow map's business.
-- **Edges are mapped before they are averaged.** Present reads the four
-  samples, tone maps and encodes each, then averages: averaged first, an edge
-  between a bright thing and a dark one is only bright. It covers only the
+- **Edges are mapped, mixed as light, then encoded.** Present reads the four
+  samples, tone maps each, averages and encodes: averaged before the curve, an
+  edge between a bright thing and a dark one is only bright, and averaged after
+  encoding a thin light line on black loses half its light. The host blends the
+  picture over its `fill` in encoded colours, so where that is a plain one
+  (`under`) the edge is mixed with it here and the host's part is taken off
+  again. Over a gradient, a picture or nothing an edge is the host's to blend,
+  and so is a see-through surface everywhere. Present covers only the
   pixels the scene's box can show in, when every draw is a plain mesh or line
   (`Extent::inside`): reading four samples is what a small scene pays for. With effects, the
   resolve weighs each sample by `1 / (1 + brightest channel)` instead.
@@ -121,7 +126,7 @@ Every scene then goes through the same passes, in linear light until the last.
 - **Glass over an empty canvas** lets the page through: its alpha is what it
   reflects and absorbs, and it takes fog by that share too. One alpha can't
   colour the page, so glass with a colour draws a plain `fill` of the canvas
-  itself (`frame.under`; the stream ends with it when there is glass). Clear
+  itself (`frame.under`; the stream ends with it when it is known). Clear
   glass still lets it through, exactly. A picture or a gradient there is an
   issue.
 - With a mirror plane (a lit material's `mirror`, on a flat

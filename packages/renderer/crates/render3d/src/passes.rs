@@ -95,8 +95,8 @@ pub struct Present<'a> {
     pub samples: &'a wgpu::TextureView,
     pub marks: Option<&'a wgpu::TextureView>,
     pub picture: Option<&'a wgpu::TextureView>,
-    /// The tone curve and its exposure, then the fog's colour (`PresentU`).
-    pub uniforms: [[f32; 4]; 2],
+    /// `PresentU`: the tone curve and its exposure, the fog's colour, what is painted under the picture.
+    pub uniforms: [[f32; 4]; 3],
     /// All that was drawn into, where that is known: the rest is empty.
     pub area: Option<[u32; 4]>,
 }
