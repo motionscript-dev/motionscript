@@ -59,6 +59,10 @@ fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f {
 
 A soft box counts as one light, that shines from its middle, and so does each panel of a studio.
 
+### To copy from
+
+`node_modules/@motionscript/sdk/looks/` has whole scripts, each with its numbers named and a line on how to use it: `hatching`, `risograph` and `clay`, and `realistic`, `toon` and `unlit` as they are written in this way, for a look that is one of those with something changed. A script costs a frame no more than those do, but the renderer's own three know more, as the shape of a soft box, so use them where nothing is to change.
+
 ### What stays the renderer's
 
 Shadows, pictures, noise, layers, relief, glass, emission, fog and tone mapping are there without a word from you. A `coat` and a `sheen` lie over what you answer and take their share of the light. A surface written with [`Mat.shader`](./shaders#surfaces) and `fn surface` is lit by it too; one with `fn shade` has its colour already.

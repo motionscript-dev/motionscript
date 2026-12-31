@@ -19,3 +19,4 @@ a number that moves compiles nothing, and a scene without a script draws and cos
 - `Mask.shader(SOURCE, { uniforms })`, wherever a layer's `mask` takes a value: `fn mask` is how much of the layer there is. A list of masks
   holds as many regions, patterns and scripts as you like, and a layer's `height` goes with any of them.
 - `Tone.shader(SOURCE, { uniforms })`, a stage's `tone`: `fn tone` turns the scene's light into what the screen shows.
+- `@motionscript/sdk` ships a folder, `looks/`, of lightings in WGSL to copy from: hatching, a risograph, clay, and our own three.
