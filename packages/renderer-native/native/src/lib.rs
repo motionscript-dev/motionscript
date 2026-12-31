@@ -262,6 +262,12 @@ impl Renderer {
         Ok(())
     }
 
+    #[napi]
+    pub fn set_oversample(&mut self, n: u32) -> Result<()> {
+        self.r_mut()?.set_oversample(n);
+        Ok(())
+    }
+
     /// Validates and adds user program `id`; the report `validateShader` returns, as JSON.
     #[napi]
     pub fn shader_add(&mut self, id: u32, kind: u32, source: String) -> Result<String> {

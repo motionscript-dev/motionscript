@@ -106,6 +106,7 @@ export class HostRenderContext extends WgpuRenderContext {
             this.backend.resize(this.size.width, this.size.height);
             this.viewportKey = key;
         }
+        this.backend.setOversample(this.oversample);
         this.backend.sync(doc);
         if (!this.warnNotDrawn || !this.shown) return;
         for (const kind of this.missing) {

@@ -109,6 +109,8 @@ export abstract class CanvasRenderContext2D implements RenderPass2D {
     onShown: (() => void) | null = null;
     /** Device pixels per viewport unit. */
     pixelRatio = 1;
+    /** Device pixels across that are averaged into one of what is written: more than 1 in an export that draws its frames larger. */
+    oversample = 1;
     /** Of the shaders and pipelines being compiled for the frames to come, how many are there; `null` while none are. */
     get compiling(): { done: number; total: number } | null {
         return null;

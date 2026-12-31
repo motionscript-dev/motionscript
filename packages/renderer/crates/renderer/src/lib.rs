@@ -11,6 +11,8 @@ mod layout_parity_test;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod accum;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod average3d;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod bc7;
 #[cfg_attr(not(any(target_arch = "wasm32", feature = "native")), allow(dead_code))]
 mod checked;
@@ -380,6 +382,11 @@ mod api {
 
         pub fn set_options(&mut self, linear: bool, dither: bool) {
             self.core.set_options(linear, dither);
+        }
+
+        /// How many of the frame's pixels across are averaged into one of what is written: 3D pictures are averaged as light for it.
+        pub fn set_oversample(&mut self, n: u32) {
+            self.core.set_oversample(n);
         }
 
         /// Whether `render` keeps what stays the same from one frame to the next (`keep.rs`). Off by default; a

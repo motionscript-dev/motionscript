@@ -6,13 +6,13 @@
 import { validate_shader } from "../../pkg/ms_renderer.js";
 
 export const STREAM_MAGIC = 0x3158_534d; // "MSX1"
-export const STREAM_VERSION = 3;
+export const STREAM_VERSION = 4;
 
 export const REC = {
     BEGIN: 1, APPLY: 2, FONT: 3, IMAGE: 4, SURFACE: 5, SCENE3D: 6, SCENE3D_BIND: 7, SCENE3D_PIXELS: 8,
     FREE_IMAGE: 9, SHADER_ADD: 10, SHADER_BUILD: 11, SHADER_REMOVE: 12, OPTIONS: 13, RESIZE: 14,
     FRAME: 15, AUDIO: 16, END: 17, INVALIDATE: 18, CREATE: 19, SCENE3D_ENV: 20,
-    ACCUM_BEGIN: 21, ACCUM_ADD: 22, ACCUM_END: 23, ACCUM_CLEAR: 24, SCENE3D_SAMPLE: 25,
+    ACCUM_BEGIN: 21, ACCUM_ADD: 22, ACCUM_END: 23, ACCUM_CLEAR: 24, SCENE3D_SAMPLE: 25, OVERSAMPLE: 26,
 } as const;
 
 const floatBits = new Float32Array(1);
@@ -156,6 +156,10 @@ export class RecordingRenderer {
 
     set_options(linear: boolean, dither: boolean) {
         this.out.record(REC.OPTIONS, [+linear, +dither]);
+    }
+
+    set_oversample(n: number) {
+        this.out.record(REC.OVERSAMPLE, [n]);
     }
 
     resize(width: number, height: number) {

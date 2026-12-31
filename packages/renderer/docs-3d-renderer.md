@@ -117,7 +117,9 @@ Every scene then goes through the same passes, in linear light until the last.
   and so is a see-through surface everywhere. Present covers only the
   pixels the scene's box can show in, when every draw is a plain mesh or line
   (`Extent::inside`): reading four samples is what a small scene pays for. With effects, the
-  resolve weighs each sample by `1 / (1 + brightest channel)` instead.
+  resolve weighs each sample by `1 / (1 + brightest channel)` instead. A frame
+  drawn larger and averaged down averages its 3D as light too
+  (`docs-export.md`, Supersampling).
 - **Colours that are already display colours** (`toneMapped: false`, normal and
   depth materials, fog, whose colour is matched to the page behind) skip the
   curve, with or without effects. Present needs to know how much of a pixel
