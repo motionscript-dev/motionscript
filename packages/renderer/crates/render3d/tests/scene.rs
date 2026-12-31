@@ -479,7 +479,7 @@ fn a_list_of_copies_comes_with_the_draw_that_brings_it() {
         w.material(0, [1.0; 4]).u(0).u(0);
         w.u(list).u(brings as u32);
         if brings {
-            w.u(2).u(0).u(1).f(4.0).f(0.0).f(0.0);
+            w.u(0).u(2).u(0).u(1).f(4.0).f(0.0).f(0.0);
             w.u(1).f(1.0).f(0.0).f(0.0).f(1.0);
         }
     };
@@ -491,9 +491,46 @@ fn a_list_of_copies_comes_with_the_draw_that_brings_it() {
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.list_refs, [7, 7]);
     let [(7, list)] = &s.lists[..] else { panic!("{} lists", s.lists.len()) };
-    assert_eq!((list.copies[1].w_axis.x, list.colors.as_slice()), (4.0, &[Vec3::X][..]));
+    assert_eq!((list.places.within(Mat4::IDENTITY)[1].w_axis.x, list.colors.as_slice()), (4.0, &[Vec3::X][..]));
     let of = |k: usize| (s.draws[k].list, s.draws[k].instances.len(), s.draws[k].instance_colors.len());
     assert_eq!([of(0), of(1), of(2)], [(Some(7), 0, 0), (Some(7), 0, 0), (None, 2, 1)]);
+}
+
+#[test]
+fn flat_places_are_those_of_a_list() {
+    // Three copies, by scales of no, one and three numbers, turned or not.
+    let places = |flat: bool, scale: u32, turned: bool| {
+        let mut w = W(Vec::new());
+        w.u(scene::MAGIC).u(scene::VERSION);
+        w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
+        w.u(1).u(6).cube();
+        w.material(0, [1.0; 4]).u(0).u(0);
+        w.u(0).u(1).u(flat as u32).u(3);
+        let at = |k: usize| [k as f32, 2.5, -(k as f32)];
+        let turn = |k: usize| [30.0 * k as f32, -75.0, 11.0];
+        let size = |k: usize| if scale == 1 { [0.5 + k as f32; 3] } else { [1.0, 2.0, 0.5 + k as f32] };
+        let three = |w: &mut W, v: [f32; 3]| v.iter().for_each(|v| { w.f(*v); });
+        if flat {
+            w.u(scale).u(turned as u32);
+            (0..3).for_each(|k| three(&mut w, at(k)));
+            (0..3).filter(|_| turned).for_each(|k| three(&mut w, turn(k)));
+            (0..3).for_each(|k| size(k)[..scale as usize].iter().for_each(|v| { w.f(*v); }));
+        } else {
+            for k in 0..3 {
+                w.u(1 | (turned as u32) << 1 | ((scale > 0) as u32) << 3);
+                three(&mut w, at(k));
+                if turned { three(&mut w, turn(k)); w.u(0); }
+                if scale > 0 { three(&mut w, size(k)); }
+            }
+        }
+        w.u(0);
+        w.u(0).u(0).u(0);
+        scene::decode(&w.0).expect("decodes").draws[0].instances.clone()
+    };
+    for (scale, turned) in [(0, false), (0, true), (1, false), (1, true), (3, true)] {
+        let flat = places(true, scale, turned);
+        assert_eq!((flat.len(), &flat), (3, &places(false, scale, turned)));
+    }
 }
 
 #[test]

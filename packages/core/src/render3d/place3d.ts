@@ -1,4 +1,5 @@
 import { drawnAround3, geometryBounds3D, transformBox3, unionBox3, type Box3 } from "./bounds3d";
+import { placesOf3D } from "./copies";
 import type { Geometry3D } from "./geometry";
 import { identity4, multiply4, transformMatrix4, type Matrix4 } from "./matrix4";
 import { scatterBounds3D } from "./scatter";
@@ -33,7 +34,7 @@ export function drawnBox3D(op: Scene3DOp, world: Matrix4, measure: (geometry: Ge
     const own = measure(op.geometry);
     if (!own) return null;
     const at = multiply4(world, transformMatrix4(op.transform, world));
-    const each = op.kind === "instances" ? op.instances.map((t) => multiply4(at, transformMatrix4(t, null))) : [at];
+    const each = op.kind === "instances" ? placesOf3D(op.instances).map((t) => multiply4(at, transformMatrix4(t, null))) : [at];
     return each.reduce<Box3 | null>((box, m) => unionBox3(box, transformBox3(drawnAround3(own, op), m)), null);
 }
 

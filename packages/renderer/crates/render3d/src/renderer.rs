@@ -207,8 +207,12 @@ pub struct Renderer3D {
     folded: HashMap<FoldsKey, GpuFolds>,
     felt: HashMap<FeltKey, GpuFelt>,
     spare_laid: Vec<wgpu::Buffer>,
+    /// The buffers of lists of copies no longer drawn, for this frame's.
+    spare_lists: Vec<wgpu::Buffer>,
     /// Geometry defs by id (stream v3): immutable, kept while a frame refers to them.
     defs: HashMap<u32, GeometryDesc>,
+    /// Which of this scene's defs are another but for where their vertices are, and of which.
+    moved: HashMap<u32, u32>,
     /// Scattered copies by id (stream v18), as the defs.
     sets: HashMap<u32, copies::GpuSet>,
     /// Lists of copies by id (stream v27), as the defs.
@@ -266,7 +270,7 @@ impl Drop for Renderer3D {
         self.deformed.values().for_each(Deformed::destroy);
         self.bands.values().for_each(|(b, _)| b.destroy());
         self.felt.values().for_each(GpuFelt::destroy);
-        self.laid.values().map(|l| &l.buf).chain(self.folded.values().map(|f| &f.buf)).chain(&self.spare_laid).for_each(wgpu::Buffer::destroy);
+        self.laid.values().map(|l| &l.buf).chain(self.folded.values().map(|f| &f.buf)).chain(&self.spare_laid).chain(&self.spare_lists).for_each(wgpu::Buffer::destroy);
         if let Some(t) = &self.ids {
             t.textures.iter().for_each(wgpu::Texture::destroy);
         }
@@ -377,7 +381,9 @@ impl Renderer3D {
             folded: HashMap::new(),
             felt: HashMap::new(),
             spare_laid: Vec::new(),
+            spare_lists: Vec::new(),
             defs: HashMap::new(),
+            moved: HashMap::new(),
             sets: HashMap::new(),
             lists: HashMap::new(),
             frame_no: 0,
@@ -396,12 +402,38 @@ impl Renderer3D {
         }
     }
 
+    fn take_defs(&mut self, scene: &mut Scene) {
+        let live: std::collections::HashSet<u32> = scene.geometry_refs.iter().copied().collect();
+        self.moved.clear();
+        let mut left: HashMap<u32, usize> = HashMap::new();
+        for (_, def) in &scene.geometry_defs {
+            if let GeometryDesc::Moved { of, .. } = def {
+                *left.entry(*of).or_default() += 1;
+            }
+        }
+        for (id, def) in scene.geometry_defs.drain(..) {
+            let def = match def {
+                GeometryDesc::Moved { of, positions, normals } => {
+                    self.moved.insert(id, of);
+                    let left = left.get_mut(&of).unwrap();
+                    *left -= 1;
+                    let old = if *left == 0 && !live.contains(&of) { self.defs.remove(&of) } else { self.defs.get(&of).cloned() };
+                    match old {
+                        Some(GeometryDesc::Buffer(b)) => GeometryDesc::Buffer(BufferDesc { positions, normals, ..b }),
+                        _ => GeometryDesc::Unsupported(19),
+                    }
+                }
+                def => def,
+            };
+            self.defs.insert(id, def);
+        }
+        self.defs.retain(|id, _| live.contains(id));
+    }
+
     /// Replaces the scene drawn by the next [`render`](Self::render), taking
     /// its geometry defs and dropping the defs it no longer refers to.
     pub fn set_scene(&mut self, mut scene: Scene) {
-        self.defs.extend(scene.geometry_defs.drain(..));
-        let live: std::collections::HashSet<u32> = scene.geometry_refs.iter().copied().collect();
-        self.defs.retain(|id, _| live.contains(id));
+        self.take_defs(&mut scene);
         self.take_sets(&mut scene);
         self.take_lists(&mut scene);
         for id in std::mem::take(&mut scene.dropped_textures) {

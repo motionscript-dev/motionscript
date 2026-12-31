@@ -541,7 +541,8 @@ ops         u count, then per op:
             f fov (NaN for the lens's), f lens, f sensor, f fStop (0 none), u focus (0 distance 1 point), f xyz of it,
             f frustumHeight, f near, f far, f distance (v14)
   5 mesh    geometry, material, u n + (text part, material)*n (v10), transform
-  6 instances geometry, material, transform, u list, u brings, [u n, transform*n, u nColors, (f r g b a)*nColors]   (v27: list 0 is for this frame alone; another is kept until a frame no longer refers to it)
+  6 instances geometry, material, transform, u list, u brings, [places, u nColors, (f r g b a)*nColors]   (v27: list 0 is for this frame alone; another is kept until a frame no longer refers to it)
+                places: u 0, u n, transform*n | u 1, u n, u scale (0, 1 or 3), u turned, f*3*n, [f*3*n], [f*scale*n]   (v29: flat positions, rotations in degrees and scales)
   7 points  geometry, material, transform
   8 line    geometry, material, u mode (0 strip 1 segments 2 loop 3 segments that go on where the one before ends), u in the line's own units, f width,
             u cap, start cap, end cap (0 butt 1 round 2 square), u join (0 miter 1 round 2 bevel), f miter limit, f dash offset, u n + f dash*n, transform   (v28)
@@ -575,7 +576,8 @@ geometry    a plain shape (v10): u type, u flags (1 placed 2 a part 4 faces name
               [u joints*2n (two a word), f weights*4n], [u targets, then u has (1 position 2 normal), [f 3n], [f 3n]],
               [u n + (u start, u count, text)*n] |
             14 edges f threshold, geometry | 15 wireframe geometry | 16 ref u def id |
-            17 gpu buffer vertices, buffer indices, u count, (v14) u has + f min xyz, f max xyz (and buffer indirect after its material) | 255 unsupported
+            17 gpu buffer vertices, buffer indices, u count, (v14) u has + f min xyz, f max xyz (and buffer indirect after its material) |
+            19 moved u of, u n, u has normals, f position*3*n, [f normal*3*n]   (v29, only as a def: def `of`, a buffer the last frame drew, with its vertices elsewhere) | 255 unsupported
 outline     u kind: 0 points u smooth segments, u n + f (x y)*n | 1 circle f rx ry, u segments | 2 rect f w h cornerRadius, u segments
 material    (v11) u kind (0 lit 1 unlit 2 toon 3 normal 4 depth 5 points 6 line 7 sprite 8 shadow 9 surface 10 volume),
             u flags (bits: 0 transparent 1 wireframe 2 drawn in its mesh's colours 3 flat 4 !toneMapped 5 !visible 6 !depthTest
@@ -623,7 +625,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 lines with a width, caps, corners and dashes. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 lines with a width, caps, corners and dashes; version 29 copies placed by flat arrays, and a mesh whose vertices alone moved. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -640,6 +642,12 @@ geometry itself is a def, sent only on the frame that introduces it:
   `set_scene`; the table forgets the same ids at the same frame, so the two
   sides agree without acknowledgements. A failed `set_scene3d` throws the
   table away.
+- **A buffer that changes every frame** is a def again each time, but from its
+  third content on only its positions and normals are sent (`19 moved`), where
+  its indices, UVs, colours and parts are the ones the last def had: the table
+  keeps a copy of those to compare, as arrays written in place say nothing of
+  which of them were. The renderer writes the vertices into the buffers of the
+  def before, unless that one is still drawn or a number in it isn't one.
 - **Plain shapes** (and the edges or wireframe of one) are keyed by their own
   words, so equal geometry anywhere in the scene is one def. One that can't be
   made (an outline that crosses itself) draws nothing, and `scene3d_issues`

@@ -1,8 +1,8 @@
 import { evaluateParametric, type BufferGeometry3D, type Geometry3D } from "./geometry";
+import { placesOf3D, type Instances3DInput } from "./copies";
 import type { LineShape3D } from "./line-stroke";
 import { applyMatrix4, transformMatrix4, type Matrix4 } from "./matrix4";
 import { solidOf } from "./solid/solid";
-import type { Transform3D } from "./transform";
 import type { Vector3 } from "./vector3";
 
 /**
@@ -122,14 +122,14 @@ function bufferBounds3({ position, revision }: BufferGeometry3D): Box3 | null {
 }
 
 /** Boxes of placements already gone through, by their array: of what geometry's box, and together. */
-const placed = new WeakMap<readonly Transform3D[], { readonly of: Box3; readonly box: Box3 | null }>();
+const placed = new WeakMap<Instances3DInput, { readonly of: Box3; readonly box: Box3 | null }>();
 
 /** @internal The box around a geometry whose own is `of`, at every one of `instances`. The same array is the same placements (`Graphics3D.instances`), so it is gone through once. */
-export function instancesBox3(of: Box3, instances: readonly Transform3D[]): Box3 | null {
+export function instancesBox3(of: Box3, instances: Instances3DInput): Box3 | null {
     const known = placed.get(instances);
     if (known && sameBox3(known.of, of)) return known.box;
     let box: Box3 | null = null;
-    for (const instance of instances) box = unionBox3(box, transformBox3(of, transformMatrix4(instance, null)));
+    for (const instance of placesOf3D(instances)) box = unionBox3(box, transformBox3(of, transformMatrix4(instance, null)));
     placed.set(instances, { of, box });
     return box;
 }

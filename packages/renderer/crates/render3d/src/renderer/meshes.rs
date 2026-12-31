@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::folds::Asked;
+use crate::geometry::Vertices;
+use crate::scene::BufferDesc;
 use crate::within::octahedral;
 
 /// How a geometry's index buffer is built: triangles, or one of the line
@@ -30,8 +32,9 @@ pub(super) struct GpuGeom {
     pub(super) groups: Vec<Group>,
     pub(super) has_color: bool,
     pub(super) bounds: Option<(Vec3, Vec3)>,
-    pub(super) sphere: (Vec3, f32),
-    pub(super) closed: bool,
+    pub(super) middle: Vec3,
+    /// Whether it shuts something in; of one that moved, once something asks (`Renderer3D::closes`).
+    pub(super) closed: Option<bool>,
     /// It fills the box around it.
     pub(super) is_box: bool,
     /// How large its triangles are together, in its own space.
@@ -120,6 +123,10 @@ impl Renderer3D {
                 Self::hash_geometry(source, h);
             }
             GeometryDesc::SpriteQuad => 10u8.hash(h),
+            GeometryDesc::Moved { of, .. } => {
+                20u8.hash(h);
+                of.hash(h);
+            }
             GeometryDesc::Ref(id) => {
                 17u8.hash(h);
                 id.hash(h);
@@ -199,7 +206,7 @@ impl Renderer3D {
                 MeshData { flaw: of.flaw, ..lines }
             }
             GeometryDesc::Line { source, line } => line.mesh(&Self::build_mesh(source, false)),
-            GeometryDesc::Unsupported(_) | GeometryDesc::Ref(_) | GeometryDesc::Gpu { .. } => MeshData::default(),
+            GeometryDesc::Unsupported(_) | GeometryDesc::Ref(_) | GeometryDesc::Moved { .. } | GeometryDesc::Gpu { .. } => MeshData::default(),
         }
     }
 
@@ -266,12 +273,15 @@ impl Renderer3D {
             if pushed { m.pushed() } else { m }
         };
         let mut built = None;
+        if let (GeometryDesc::Ref(id), Some(GeometryDesc::Buffer(b)), Mode::Tri, false) = (desc, def, mode, pushed || self.geoms.contains_key(&key)) {
+            self.move_geometry(defs, *id, b, key, bulges);
+        }
         if let Some(g) = self.geoms.get_mut(&key) {
             g.used = self.frame_no;
             if bulges && !g.bulges {
                 g.bulges = true;
                 let m = build();
-                fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(&m, true)));
+                fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(m.vertices(), true)));
                 built = Some(m);
             }
         } else {
@@ -340,6 +350,51 @@ impl Renderer3D {
         Kept { geom: key, laid: Some(laid), folds }
     }
 
+    /// Def `id` in the buffers of the def it is but for its vertices, where nothing draws that one any more: `b`, under `key`.
+    fn move_geometry(&mut self, defs: &HashMap<u32, GeometryDesc>, id: u32, b: &BufferDesc, key: u64, bulges: bool) {
+        let Some(of) = self.moved.get(&id).filter(|of| !defs.contains_key(of)) else { return };
+        let old = Self::geometry_key(&GeometryDesc::Ref(*of), Mode::Tri);
+        let positions: &[[f32; 3]] = bytemuck::cast_slice(&b.positions);
+        let same = |g: &GpuGeom| g.flaw.is_none() && g.deform.is_none() && g.vbuf.size() == positions.len() as u64 * 32;
+        if !self.geoms.get(&old).is_some_and(same) {
+            return;
+        }
+        let mut v = Vertices {
+            positions,
+            normals: b.normals.as_deref().map_or(&[], bytemuck::cast_slice),
+            uvs: b.uvs.as_deref().map_or(&[], bytemuck::cast_slice),
+            colors: b.colors.as_deref().map(bytemuck::cast_slice),
+            indices: b.indices.as_deref(),
+        };
+        let smooth = if b.compute_normals && b.normals.is_none() { v.smooth_normals() } else { Vec::new() };
+        if !smooth.is_empty() {
+            v.normals = &smooth;
+        }
+        // What isn't a number is told of, and left out, by building it anew.
+        let (laid, bounds, numbers) = v.laid();
+        if !numbers {
+            return;
+        }
+        let mut g = self.geoms.remove(&old).unwrap();
+        fill_buffer(&self.queue, &g.vbuf, bytemuck::cast_slice(&laid));
+        if bulges || g.bulges {
+            fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(v, bulges)));
+        }
+        g.inner.take().iter().for_each(wgpu::Buffer::destroy);
+        let is_box = bounds.is_some_and(|around| v.is_box_in(around));
+        let g = GpuGeom { bounds, middle: middle(bounds), closed: None, is_box, area: v.area(), bulges, measured: false, used: self.frame_no, ..g };
+        self.geoms.insert(key, g);
+    }
+
+    /// Whether the geometry under `key`, of a draw of `desc`, shuts something in.
+    pub(super) fn closes(&mut self, key: u64, desc: &GeometryDesc) -> bool {
+        let g = self.geoms.get_mut(&key).unwrap();
+        *g.closed.get_or_insert_with(|| match desc {
+            GeometryDesc::Ref(id) => self.defs.get(id).is_some_and(|def| Self::build_mesh(def, true).vertices().closed()),
+            _ => false,
+        })
+    }
+
     fn new_geometry(&mut self, desc: &GeometryDesc, built: &MeshData, mode: Mode, bulges: bool) -> GpuGeom {
         let quads;
         let m = match mode {
@@ -349,13 +404,8 @@ impl Renderer3D {
             }
             _ => built,
         };
-        let mut verts: Vec<f32> = Vec::with_capacity(m.positions.len() * 8);
-        for i in 0..m.positions.len() {
-            verts.extend_from_slice(&m.positions[i]);
-            verts.extend_from_slice(m.normals.get(i).unwrap_or(&[0.0; 3]));
-            verts.extend_from_slice(m.uvs.get(i).unwrap_or(&[0.0; 2]));
-        }
-        let colors = colors(m, bulges);
+        let v = m.vertices();
+        let (verts, colors) = (v.laid().0, colors(v, bulges));
         let (indices, groups) = if mode.lines() {
             (Self::line_indices(m, mode), Vec::new())
         } else {
@@ -387,6 +437,7 @@ impl Renderer3D {
         if m.band.is_some() && band.is_none() && !m.positions.is_empty() {
             flaw = Some("a line has more points than this device can draw at once: it is left out".into());
         }
+        let bounds = v.bounds();
         GpuGeom {
             vbuf,
             cbuf,
@@ -394,11 +445,11 @@ impl Renderer3D {
             count: indices.len() as u32,
             groups,
             has_color: m.colors.is_some(),
-            bounds: m.bounds(),
-            sphere: m.bounding_sphere(),
-            closed: m.closed(),
-            is_box: m.is_box(),
-            area: if mode == Mode::Tri { m.area() } else { 0.0 },
+            bounds,
+            middle: middle(bounds),
+            closed: Some(v.closed()),
+            is_box: v.is_box(),
+            area: if mode == Mode::Tri { v.area() } else { 0.0 },
             bulges,
             inner: None,
             measured: false,
@@ -414,10 +465,14 @@ impl Renderer3D {
     }
 }
 
+fn middle(bounds: Option<(Vec3, Vec3)>) -> Vec3 {
+    bounds.map_or(Vec3::ZERO, |(lo, hi)| (lo + hi) * 0.5)
+}
+
 /// Each vertex's colour and how far its faces bulge, 0 without `bulges`.
-fn colors(m: &MeshData, bulges: bool) -> Vec<f32> {
+fn colors(m: Vertices, bulges: bool) -> Vec<f32> {
     let mut out = [1.0, 1.0, 1.0, 0.0].repeat(m.positions.len());
-    if let Some(colors) = &m.colors {
+    if let Some(colors) = m.colors {
         out.chunks_exact_mut(4).zip(colors).for_each(|(v, c)| v[..3].copy_from_slice(c));
     }
     if bulges {

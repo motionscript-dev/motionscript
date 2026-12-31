@@ -2,6 +2,7 @@ import { Lighting } from "@/render3d/lighting";
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { Stroke } from "@/attributes/shape/stroke/stroke";
 import { lerpFill3D, type Fill3D } from "@/render3d/fill3d";
+import { placeCount3D, type Instances3DInput } from "@/render3d/copies";
 import type { Geometry3D } from "@/render3d/geometry";
 import { Solid } from "@/render3d/solid/solid";
 import type { Bevel3D, BoxShape3D, CapsuleShape3D, CircleShape3D, ConeShape3D, CylinderShape3D, ExtrudeShape3D, LatheShape3D, PlaneShape3D, PolyhedronShape3D, RingShape3D, SphereShape3D, TorusShape3D, TubeShape3D } from "@/render3d/solid/steps";
@@ -10,7 +11,6 @@ import type { Material3D } from "@/render3d/material";
 import { lerpParts3D } from "@/render3d/material-lit";
 import type { ScatterMask3D, ScatterOptions3D, ScatterRange3D, ScatterThing3D, ScatterWind3D } from "@/render3d/scatter";
 import type { Segments3D } from "@/render3d/segments";
-import type { Transform3D } from "@/render3d/transform";
 import type { Vector3Input } from "@/render3d/vector3";
 import type { NodeOf, Type } from "@/components/factory/api";
 import { component3d } from "@/components/factory/component3d";
@@ -181,11 +181,11 @@ export type Tube3D = NodeOf<typeof Tube3D>;
 
 export const Instances3D = component3d({
     key: "instances3d",
-    state: { ...mesh, instances: optional<readonly Transform3D[]>(), colors: optional<readonly Color[]>() },
+    state: { ...mesh, instances: optional<Instances3DInput>(), colors: optional<readonly Color[]>() },
     commands: Material.commands,
     removed: Material.removed,
     render: (ctx, s) => {
-        if (!s.geometry || !s.instances?.length) return;
+        if (!s.geometry || !s.instances || placeCount3D(s.instances) === 0) return;
         const { material, parts } = Material.laid(s, s.geometry);
         ctx.draw(new Graphics3D().instances(s.geometry, { instances: s.instances, colors: s.colors, material, parts }));
     },
@@ -379,8 +379,8 @@ export interface Lathe3DProps extends Mesh3DProps, Partial<Omit<LatheShape3D, "p
 export interface Tube3DProps extends Mesh3DProps, Partial<TubeShape3D> { }
 
 export interface Instances3DProps extends Mesh3DProps {
-    /** Per-instance placement. Its length drives the instance count. */
-    instances: readonly Transform3D[];
+    /** Per-instance placement, as a list or as flat arrays. Its length drives the instance count. */
+    instances: Instances3DInput;
     /** Per-instance tint. Needs a material that reads instance colour. */
     colors: readonly Color[] | undefined;
 }

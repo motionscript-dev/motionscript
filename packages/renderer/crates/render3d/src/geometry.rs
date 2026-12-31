@@ -31,6 +31,181 @@ pub struct MeshData {
     pub band: Option<Box<crate::lines::Band>>,
 }
 
+/// A mesh's vertices and triangles where they lie, a [`MeshData`]'s or those a stream brought.
+#[derive(Clone, Copy)]
+pub struct Vertices<'a> {
+    pub positions: &'a [[f32; 3]],
+    pub normals: &'a [[f32; 3]],
+    pub uvs: &'a [[f32; 2]],
+    pub colors: Option<&'a [[f32; 3]]>,
+    pub indices: Option<&'a [u32]>,
+}
+
+/// Of more triangles than this, some tell how large all are.
+const TELLING: usize = 1 << 13;
+
+impl Vertices<'_> {
+    /// Axis-aligned bounds of the positions (three's `computeBoundingBox`).
+    pub fn bounds(self) -> Option<(Vec3, Vec3)> {
+        let mut it = self.positions.iter();
+        let first = Vec3::from(*it.next()?);
+        let (mut lo, mut hi) = (first, first);
+        for p in it {
+            let v = Vec3::from(*p);
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        Some((lo, hi))
+    }
+
+    /// Whether it shuts something in, as far as its faces tell: what they span to one side they span to the other.
+    pub fn closed(self) -> bool {
+        let mut sum = Vec3::ZERO;
+        let mut all = 0.0;
+        let mut triangle = |t: [usize; 3]| {
+            let p = t.map(|i| Vec3::from(self.positions[i]));
+            let face = (p[1] - p[0]).cross(p[2] - p[0]);
+            sum += face;
+            all += face.length();
+        };
+        match self.indices {
+            Some(ix) => ix.chunks_exact(3).for_each(|t| triangle([t[0] as usize, t[1] as usize, t[2] as usize])),
+            None => (0..self.positions.len() / 3).for_each(|t| triangle([t * 3, t * 3 + 1, t * 3 + 2])),
+        }
+        sum.length() < 1e-2 * all
+    }
+
+    /// How large its triangles are together, by some of them where they are very many.
+    pub fn area(self) -> f32 {
+        let at = |i: usize| self.positions.get(self.indices.map_or(i, |x| x[i] as usize)).map_or(Vec3::ZERO, |p| Vec3::from(*p));
+        let triangles = self.indices.map_or(self.positions.len(), <[u32]>::len) / 3;
+        let every = (triangles / TELLING).max(1);
+        every as f32 * (0..triangles).step_by(every).map(|t| 0.5 * (at(t * 3 + 1) - at(t * 3)).cross(at(t * 3 + 2) - at(t * 3)).length()).filter(|a| a.is_finite()).sum::<f32>()
+    }
+
+    /// Whether it is the whole box around it, drawn from outside: a wall or a floor that came as a mesh.
+    pub fn is_box(self) -> bool {
+        self.bounds().is_some_and(|around| self.is_box_in(around))
+    }
+
+    /// `is_box`, of what `bounds` gives.
+    pub fn is_box_in(self, (lo, hi): (Vec3, Vec3)) -> bool {
+        if !lo.cmplt(hi).all() {
+            return false;
+        }
+        if !self.positions.iter().map(|p| Vec3::from(*p)).all(|p| (p.cmpeq(lo) | p.cmpeq(hi)).all()) {
+            return false;
+        }
+        let corners = self.indices.map_or(self.positions.len(), <[u32]>::len);
+        let corner = |i: usize| Vec3::from(self.positions[self.indices.map_or(i, |ix| ix[i] as usize)]);
+        // What covers each side, less what faces inwards there.
+        let mut covered = [Vec3::ZERO; 2];
+        for t in 0..corners / 3 {
+            let [a, b, c] = [0, 1, 2].map(|k| corner(t * 3 + k));
+            let face = (b - a).cross(c - a) * 0.5;
+            let flat = a.cmpeq(b) & b.cmpeq(c);
+            let Some(k) = (0..3).find(|k| flat.test(*k)) else { return false };
+            let high = a[k] == hi[k];
+            covered[high as usize][k] += if high { face[k] } else { -face[k] };
+        }
+        let size = hi - lo;
+        let sides = Vec3::new(size.y * size.z, size.x * size.z, size.x * size.y);
+        covered.iter().all(|c| (*c - sides).abs().cmple(sides * 1e-4).all())
+    }
+
+    /// three's `computeBoundingSphere`: the box centre, and the farthest
+    /// vertex from it.
+    pub fn bounding_sphere(self) -> (Vec3, f32) {
+        let Some((lo, hi)) = self.bounds() else { return (Vec3::ZERO, 0.0) };
+        let c = (lo + hi) * 0.5;
+        let r2 = self.positions.iter().map(|p| Vec3::from(*p).distance_squared(c)).fold(0.0f32, f32::max);
+        (c, r2.sqrt())
+    }
+
+    /// How far the flat triangles around each vertex lie under the round shape its normals say they stand for, at most; 0 where
+    /// they stand for themselves. An edge a radius long from normal to normal bulges by an eighth of what they part along it.
+    pub fn bulges(self) -> Vec<f32> {
+        let normal = |i: usize| self.normals.get(i).map_or(Vec3::ZERO, |n| Vec3::from(*n).normalize_or_zero());
+        let point = |i: usize| Vec3::from(self.positions[i]);
+        let mut most = vec![0.0f32; self.positions.len()];
+        // A third more in the middle of a triangle than on its edges.
+        let widest = self.bounding_sphere().1 * 0.03;
+        let mut triangle = |t: [usize; 3]| {
+            let p = t.map(point);
+            let n = t.map(normal);
+            let face = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+            // Normals smoothed over a hard edge stand for no round shape.
+            if n.iter().any(|n| n.dot(face).abs() < 0.8) {
+                return;
+            }
+            let parts = [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (n[b] - n[a]).dot(p[b] - p[a]));
+            let bulge = (parts.into_iter().fold(0.0, f32::max) / 6.0).min(widest);
+            t.iter().for_each(|i| most[*i] = most[*i].max(bulge));
+        };
+        match self.indices {
+            Some(ix) => ix.chunks_exact(3).for_each(|t| triangle([t[0] as usize, t[1] as usize, t[2] as usize])),
+            None => (0..self.positions.len() / 3).for_each(|t| triangle([t * 3, t * 3 + 1, t * 3 + 2])),
+        }
+        most
+    }
+
+    /// See `MeshData::compute_normals`.
+    pub fn smooth_normals(self) -> Vec<[f32; 3]> {
+        let n = self.positions.len();
+        let mut acc = vec![Vec3::ZERO; n];
+        let p = |i: usize| Vec3::from(self.positions[i]);
+        match self.indices {
+            Some(ix) => {
+                for t in ix.chunks_exact(3) {
+                    let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
+                    if a >= n || b >= n || c >= n {
+                        continue;
+                    }
+                    let f = (p(c) - p(b)).cross(p(a) - p(b));
+                    acc[a] += f;
+                    acc[b] += f;
+                    acc[c] += f;
+                }
+            }
+            None => {
+                for t in 0..n / 3 {
+                    let (a, b, c) = (t * 3, t * 3 + 1, t * 3 + 2);
+                    let f = (p(c) - p(b)).cross(p(a) - p(b));
+                    acc[a] = f;
+                    acc[b] = f;
+                    acc[c] = f;
+                }
+            }
+        }
+        acc.into_iter().map(|v| v.normalize_or_zero().to_array()).collect()
+    }
+
+    /// Position, normal and UV of each vertex as the shaders read them, the box around them, and whether the first two are all
+    /// numbers.
+    pub fn laid(self) -> (Vec<[f32; 8]>, Option<(Vec3, Vec3)>, bool) {
+        let n = self.positions.len();
+        let mut all = Vec::with_capacity(n);
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        // Nothing times 0 is anything else, but for what isn't one.
+        let mut odd = 0.0;
+        let mut lay = |p: &[f32; 3], a: &[f32; 3], t: &[f32; 2]| {
+            for k in 0..3 {
+                lo[k] = if p[k] < lo[k] { p[k] } else { lo[k] };
+                hi[k] = if p[k] > hi[k] { p[k] } else { hi[k] };
+                odd += p[k] * 0.0 + a[k] * 0.0;
+            }
+            all.push([p[0], p[1], p[2], a[0], a[1], a[2], t[0], t[1]]);
+        };
+        if self.normals.len() == n && self.uvs.len() == n {
+            self.positions.iter().zip(self.normals).zip(self.uvs).for_each(|((p, a), t)| lay(p, a, t));
+        } else {
+            let (p, a, t) = (self.positions.iter(), self.normals.iter().chain(std::iter::repeat(&[0.0; 3])), self.uvs.iter().chain(std::iter::repeat(&[0.0; 2])));
+            p.zip(a).zip(t).for_each(|((p, a), t)| lay(p, a, t));
+        }
+        (all, (n > 0).then(|| (lo.into(), hi.into())), odd == 0.0)
+    }
+}
+
 /// A pushed mesh has no edge longer than this share of its size, while it stays within so many triangles.
 const FINEST_PUSHED: f32 = 1.0 / 32.0;
 const MOST_PUSHED: usize = 150_000;
@@ -63,6 +238,14 @@ impl MeshData {
         }
         let uvs = s.uvs.iter().map(|u| u.map(|v| v as f32)).collect();
         Ok(MeshData { positions, normals, uvs, colors: None, indices: Some(indices), groups, flaw: None, band: None })
+    }
+
+    pub fn vertices(&self) -> Vertices<'_> {
+        Vertices { positions: &self.positions, normals: &self.normals, uvs: &self.uvs, colors: self.colors.as_deref(), indices: self.indices.as_deref() }
+    }
+
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.vertices().bounds()
     }
 
     pub fn vertex_count(&self) -> u32 {
@@ -119,102 +302,6 @@ impl MeshData {
             flaws.push(format!("{unreadable} of its UVs and normals aren't numbers, and count as 0"));
         }
         (!flaws.is_empty()).then(|| flaws.join("; "))
-    }
-
-    /// Axis-aligned bounds of the positions (three's `computeBoundingBox`).
-    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
-        let mut it = self.positions.iter();
-        let first = Vec3::from(*it.next()?);
-        let (mut lo, mut hi) = (first, first);
-        for p in it {
-            let v = Vec3::from(*p);
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
-        Some((lo, hi))
-    }
-
-    /// Whether it shuts something in, as far as its faces tell: what they span to one side they span to the other.
-    pub fn closed(&self) -> bool {
-        let mut sum = Vec3::ZERO;
-        let mut all = 0.0;
-        let mut triangle = |t: [usize; 3]| {
-            let p = t.map(|i| Vec3::from(self.positions[i]));
-            let face = (p[1] - p[0]).cross(p[2] - p[0]);
-            sum += face;
-            all += face.length();
-        };
-        match &self.indices {
-            Some(ix) => ix.chunks_exact(3).for_each(|t| triangle([t[0] as usize, t[1] as usize, t[2] as usize])),
-            None => (0..self.positions.len() / 3).for_each(|t| triangle([t * 3, t * 3 + 1, t * 3 + 2])),
-        }
-        sum.length() < 1e-2 * all
-    }
-
-    /// How large its triangles are together.
-    pub fn area(&self) -> f32 {
-        let at = |i: usize| self.positions.get(self.indices.as_ref().map_or(i, |x| x[i] as usize)).map_or(Vec3::ZERO, |p| Vec3::from(*p));
-        let corners = self.indices.as_ref().map_or(self.positions.len(), Vec::len);
-        (0..corners / 3).map(|t| 0.5 * (at(t * 3 + 1) - at(t * 3)).cross(at(t * 3 + 2) - at(t * 3)).length()).filter(|a| a.is_finite()).sum()
-    }
-
-    /// Whether it is the whole box around it, drawn from outside: a wall or a floor that came as a mesh.
-    pub fn is_box(&self) -> bool {
-        let Some((lo, hi)) = self.bounds().filter(|(lo, hi)| lo.cmplt(*hi).all()) else { return false };
-        if !self.positions.iter().map(|p| Vec3::from(*p)).all(|p| (p.cmpeq(lo) | p.cmpeq(hi)).all()) {
-            return false;
-        }
-        let corners = self.indices.as_ref().map_or(self.positions.len(), Vec::len);
-        let corner = |i: usize| Vec3::from(self.positions[self.indices.as_ref().map_or(i, |ix| ix[i] as usize)]);
-        // What covers each side, less what faces inwards there.
-        let mut covered = [Vec3::ZERO; 2];
-        for t in 0..corners / 3 {
-            let [a, b, c] = [0, 1, 2].map(|k| corner(t * 3 + k));
-            let face = (b - a).cross(c - a) * 0.5;
-            let flat = a.cmpeq(b) & b.cmpeq(c);
-            let Some(k) = (0..3).find(|k| flat.test(*k)) else { return false };
-            let high = a[k] == hi[k];
-            covered[high as usize][k] += if high { face[k] } else { -face[k] };
-        }
-        let size = hi - lo;
-        let sides = Vec3::new(size.y * size.z, size.x * size.z, size.x * size.y);
-        covered.iter().all(|c| (*c - sides).abs().cmple(sides * 1e-4).all())
-    }
-
-    /// three's `computeBoundingSphere`: the box centre, and the farthest
-    /// vertex from it.
-    pub fn bounding_sphere(&self) -> (Vec3, f32) {
-        let Some((lo, hi)) = self.bounds() else { return (Vec3::ZERO, 0.0) };
-        let c = (lo + hi) * 0.5;
-        let r2 = self.positions.iter().map(|p| Vec3::from(*p).distance_squared(c)).fold(0.0f32, f32::max);
-        (c, r2.sqrt())
-    }
-
-    /// How far the flat triangles around each vertex lie under the round shape its normals say they stand for, at most; 0 where
-    /// they stand for themselves. An edge a radius long from normal to normal bulges by an eighth of what they part along it.
-    pub fn bulges(&self) -> Vec<f32> {
-        let normal = |i: usize| self.normals.get(i).map_or(Vec3::ZERO, |n| Vec3::from(*n).normalize_or_zero());
-        let point = |i: usize| Vec3::from(self.positions[i]);
-        let mut most = vec![0.0f32; self.positions.len()];
-        // A third more in the middle of a triangle than on its edges.
-        let widest = self.bounding_sphere().1 * 0.03;
-        let mut triangle = |t: [usize; 3]| {
-            let p = t.map(point);
-            let n = t.map(normal);
-            let face = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
-            // Normals smoothed over a hard edge stand for no round shape.
-            if n.iter().any(|n| n.dot(face).abs() < 0.8) {
-                return;
-            }
-            let parts = [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (n[b] - n[a]).dot(p[b] - p[a]));
-            let bulge = (parts.into_iter().fold(0.0, f32::max) / 6.0).min(widest);
-            t.iter().for_each(|i| most[*i] = most[*i].max(bulge));
-        };
-        match &self.indices {
-            Some(ix) => ix.chunks_exact(3).for_each(|t| triangle([t[0] as usize, t[1] as usize, t[2] as usize])),
-            None => (0..self.positions.len() / 3).for_each(|t| triangle([t * 3, t * 3 + 1, t * 3 + 2])),
-        }
-        most
     }
 
     /// Ready to be moved by heights: cut fine enough to take their shape, and the corners of a hard edge given one way to go,
@@ -304,33 +391,7 @@ impl MeshData {
     /// three's `computeVertexNormals`: area-weighted face normals summed per
     /// vertex (indexed), or flat per triangle (non-indexed).
     pub fn compute_normals(&mut self) {
-        let n = self.positions.len();
-        let mut acc = vec![Vec3::ZERO; n];
-        let p = |i: usize| Vec3::from(self.positions[i]);
-        match &self.indices {
-            Some(ix) => {
-                for t in ix.chunks_exact(3) {
-                    let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
-                    if a >= n || b >= n || c >= n {
-                        continue;
-                    }
-                    let f = (p(c) - p(b)).cross(p(a) - p(b));
-                    acc[a] += f;
-                    acc[b] += f;
-                    acc[c] += f;
-                }
-            }
-            None => {
-                for t in 0..n / 3 {
-                    let (a, b, c) = (t * 3, t * 3 + 1, t * 3 + 2);
-                    let f = (p(c) - p(b)).cross(p(a) - p(b));
-                    acc[a] = f;
-                    acc[b] = f;
-                    acc[c] = f;
-                }
-            }
-        }
-        self.normals = acc.into_iter().map(|v| v.normalize_or_zero().to_array()).collect();
+        self.normals = self.vertices().smooth_normals();
     }
 
     /// Edge list of the triangles, the index three builds for `wireframe`.
@@ -503,11 +564,11 @@ mod tests {
     #[test]
     fn a_solid_is_closed_and_a_sheet_is_not() {
         let mut m = quad();
-        assert!(!m.closed());
+        assert!(!m.vertices().closed());
         // With its back it is one of no thickness.
         m.indices = Some(vec![0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]);
-        assert!(m.closed());
-        assert!(!MeshData::default().closed());
+        assert!(m.vertices().closed());
+        assert!(!MeshData::default().vertices().closed());
     }
 
     #[test]
@@ -516,16 +577,16 @@ mod tests {
         let sides = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
         let of = |sides: &[[u32; 4]]| Some(sides.iter().flat_map(|[a, b, c, d]| [*a, *b, *c, *a, *c, *d]).collect::<Vec<u32>>());
         let mut m = MeshData { positions, indices: of(&sides), ..Default::default() };
-        assert!(m.is_box());
+        assert!(m.vertices().is_box());
         // Open at the top, even with another side there twice; and inside out.
         m.indices = of(&[sides[0], sides[1], sides[2], sides[2], sides[4], sides[5]]);
-        assert!(!m.is_box());
+        assert!(!m.vertices().is_box());
         m.indices = of(&sides.map(|[a, b, c, d]| [d, c, b, a]));
-        assert!(!m.is_box());
+        assert!(!m.vertices().is_box());
         // With something in the middle of a side.
         m.indices = of(&sides);
         m.positions.push([0.5, 0.05, 0.0]);
-        assert!(!m.is_box() && !quad().is_box());
+        assert!(!m.vertices().is_box() && !quad().vertices().is_box());
     }
 
     #[test]

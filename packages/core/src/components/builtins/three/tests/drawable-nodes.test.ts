@@ -45,6 +45,8 @@ describe('Instances3D', () => {
         expect(drawn(new Instances3D({ instances: placements }))).toEqual([]);
         expect(drawn(new Instances3D({ geometry: Solid.box() }))).toEqual([]);
         expect(drawn(new Instances3D({ geometry: Solid.box(), instances: [] }))).toEqual([]);
+        expect(drawn(new Instances3D({ geometry: Solid.box(), instances: { positions: [] } }))).toEqual([]);
+        expect(drawn(new Instances3D({ geometry: Solid.box(), instances: { positions: [0, 1, 0] } }))).toHaveLength(1);
     });
 });
 

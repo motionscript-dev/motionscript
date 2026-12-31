@@ -14,7 +14,7 @@ import {
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
     identity4, invert4, multiply4, onFolds3D, transformMatrix4,
-    type Matrix4, type ScatterOp3D,
+    isFlat3D, type Instances3DInput, type Matrix4, type ScatterOp3D,
     resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneType3D, type Transform3D,
 } from "@motionscript/core";
 import { CopyTable } from "./copies";
@@ -30,7 +30,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 28;
+export const VERSION = 29;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -46,7 +46,7 @@ function vec(v: VecIn): Vec {
 const EULER: Record<string, number> = { XYZ: 0, YXZ: 1, ZXY: 2, ZYX: 3, YZX: 4, XZY: 5 };
 const NO_TONE = 0;
 const TONE: Record<ToneType3D, number> = { linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6 };
-const BUFFER = 9, EDGES = 14, WIREFRAME = 15, REF = 16, GPU = 17;
+const BUFFER = 9, EDGES = 14, WIREFRAME = 15, REF = 16, GPU = 17, MOVED = 19;
 const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "outline", "ssr"]);
 const LIGHT: Record<LightType3D, number> = { ambient: 0, sky: 1, sun: 2, lamp: 3, spot: 4, softBox: 5 };
 
@@ -132,10 +132,10 @@ export class Writer {
     slice(from: number): Uint32Array { return this.u32.slice(from, this.n); }
     set(i: number, v: number): void { this.u32[i] = v >>> 0; }
     setF(i: number, v: number): void { this.f32[i] = v; }
-    append(other: Writer): void {
-        this.room(other.n);
-        this.u32.set(other.u32.subarray(0, other.n), this.n);
-        this.n += other.n;
+    append(other: Writer, from = 0, to = other.n): void {
+        this.room(to - from);
+        this.u32.set(other.u32.subarray(from, to), this.n);
+        this.n += to - from;
     }
 }
 
@@ -171,6 +171,20 @@ function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeRe
     if (flags & 16) w.vec(t.lookAt as VecIn);
     if (flags & 64) w.u(shadowCode(shadow!));
     if (flags & 128) w.f(t.renderOrder);
+}
+
+/** A count and each place, or as flat arrays: the count, how many numbers a scale is, whether they turn, and the arrays. */
+function writePlaces(w: Writer, of: Instances3DInput, report: EncodeReport): void {
+    if (!isFlat3D(of)) {
+        w.u(0); w.u(of.length);
+        for (const t of of) writeTransform(w, t, report);
+        return;
+    }
+    const { positions, rotations, scales } = of, n = positions.length / 3;
+    w.u(1); w.u(n); w.u(n && scales ? scales.length / n : 0); w.u(rotations ? 1 : 0);
+    w.floats(positions);
+    if (rotations) w.floats(rotations);
+    if (scales) w.floats(scales);
 }
 
 function wrongShadow(report: EncodeReport | undefined, message: string): void {
@@ -270,7 +284,7 @@ function signature(g: Geometry3D): string {
     let out: string = g.type;
     for (const k of Object.keys(bag).sort()) {
         const v = bag[k];
-        if (k === "type" || k === "revision" || v === undefined || typeof v === "function") continue;
+        if (k === "type" || k === "revision" || k === "bounds" || v === undefined || typeof v === "function") continue;
         if (k === "source") out += `|source=${signature(v as Geometry3D)}`;
         else if (ArrayBuffer.isView(v) || (Array.isArray(v) && v.length > 3)) out += `|${k}#${(v as ArrayLike<number>).length}`;
         else out += `|${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`;
@@ -282,6 +296,31 @@ interface Slot {
     id: number;
     revision: number | undefined;
     arrays: readonly unknown[];
+    /** What was sent of it beside its vertices, once it has changed. */
+    rest?: Rest | null;
+    /** How often on end that was not the same. */
+    misses?: number;
+}
+
+/** What a mesh is beside where its vertices are and face, as it was sent. */
+interface Rest { uv?: Float32Array; color?: Float32Array; index?: Uint32Array; parts: string }
+
+/** After this many changes of more than its vertices a mesh is looked at only now and then. */
+const MISSES = 3, LOOKS = 16;
+
+const restOf = (g: BufferGeometry3D): Rest => ({
+    uv: g.uv && Float32Array.from(g.uv), color: g.color && Float32Array.from(g.color), index: g.index && Uint32Array.from(g.index), parts: JSON.stringify(g.parts),
+});
+
+function sameRest(g: BufferGeometry3D, rest: Rest): boolean {
+    const same = (given: ArrayLike<number> | undefined, b: Float32Array | Uint32Array | undefined) => {
+        if (!given || !b) return given === b;
+        if (given.length !== b.length) return false;
+        const a = given.constructor === b.constructor ? given : b instanceof Uint32Array ? Uint32Array.from(given) : Float32Array.from(given);
+        for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false;
+        return true;
+    };
+    return JSON.stringify(g.parts) === rest.parts && same(g.index, rest.index) && same(g.uv, rest.uv) && same(g.color, rest.color);
 }
 
 const arraysOf = (g: BufferGeometry3D): readonly unknown[] => [g.position, g.normal, g.uv, g.color, g.index, g.parts];
@@ -302,7 +341,8 @@ function holdTheSame(a: readonly unknown[], b: readonly unknown[]): boolean {
 /**
  * Geometry the renderer keeps across frames (stream v3). A geometry is sent
  * once as a def (id and geometry) and drawn by reference (geometry type 16).
- * An id's content never changes: new content takes a new id, and an id no
+ * An id's content never changes: new content takes a new id (of a mesh whose
+ * vertices alone moved, with only those: type 19), and an id no
  * draw refers to in a frame is dropped, here and by the renderer, at that
  * frame. One table per renderer scene, beside its {@link TextureTable}.
  *
@@ -329,6 +369,8 @@ export class GeometryTable {
     private nodes = new Map<number, string>();
     private nth = new Map<string, number>();
     private defs = new Writer();
+    /** The vertices that belong between the words of `defs`: many, so they are written once, at the end. */
+    private moved: { at: number; b: BufferGeometry3D; n: number }[] = [];
     /** What the scenes that draw these are written with, one after another. */
     readonly words = new Writer();
     private count = 0;
@@ -348,6 +390,7 @@ export class GeometryTable {
         this.nodes.clear();
         this.nth.clear();
         this.defs.n = 0;
+        this.moved.length = 0;
         this.count = 0;
     }
 
@@ -367,7 +410,14 @@ export class GeometryTable {
         this.scatters.end();
         this.copies.end();
         w.u(this.count);
-        w.append(this.defs);
+        let from = 0;
+        for (const { at, b, n } of this.moved) {
+            w.append(this.defs, from, from = at);
+            w.floats(b.position, n * 3);
+            if (b.normal) w.floats(b.normal, n * EACH.normal);
+        }
+        this.moved.length = 0;
+        w.append(this.defs, from);
         for (const [k, defs] of this.byWords) {
             if (defs.every((d) => this.live.has(d.id))) continue;
             const left = defs.filter((d) => this.live.has(d.id));
@@ -416,15 +466,26 @@ export class GeometryTable {
         const key = `${base}|${n}`;
         const slot = this.slots.get(key);
         const same = slot && slot.revision === revision && (sameArrays(arrays, slot.arrays) || (revision === undefined && holdTheSame(arrays, slot.arrays)));
-        let id: number;
+        let id: number, { rest, misses = 0 } = slot ?? {};
         if (same) id = this.use(slot.id);
         else {
-            const start = d.n;
+            const start = d.n, { skin, morphs } = buffer as ModelGeometry;
             d.u(0);
-            writeGeometry(d, g, report, lit);
+            if (g === buffer && rest && sameRest(buffer, rest)) {
+                // The last frame's def, with these vertices.
+                const n = Math.floor(buffer.position.length / 3);
+                d.u(MOVED); d.u(slot!.id); d.u(n); d.u(buffer.normal ? 1 : 0);
+                this.moved.push({ at: d.n, b: buffer, n });
+                misses = 0;
+            } else {
+                writeGeometry(d, g, report, lit);
+                // Still ones hold nothing.
+                rest = slot && g === buffer && !skin && !morphs?.length && (misses < MISSES || misses % LOOKS === 0) ? restOf(buffer) : null;
+                if (slot) misses++;
+            }
             id = this.add(start);
         }
-        this.slots.set(key, { id, revision, arrays });
+        this.slots.set(key, { id, revision, arrays, rest, misses });
         // Two meshes over the same points are told apart by their slots.
         if (g === buffer && (!known || !this.live.has(known.id))) this.buffers.set(buffer.position, { id, revision, arrays, lit });
         return id;
@@ -1029,8 +1090,7 @@ export function encodeScene3D(
                 gpuArguments(op.geometry);
                 writeTransform(w, op.transform, report);
                 const list = () => {
-                    w.u(op.instances.length);
-                    for (const t of op.instances) writeTransform(w, t, report);
+                    writePlaces(w, op.instances, report);
                     const colors = op.colors ?? [];
                     w.u(colors.length);
                     for (const c of colors) {

@@ -395,8 +395,13 @@ impl Renderer3D {
 
         scene.draws.iter().filter_map(|d| d.list).for_each(|id| self.upload_list(id));
         let mut models: HashMap<u32, u32> = HashMap::new();
+        // Only the wide view asks (`Plan::wide`).
+        let closes = scene.settings.indirect.is_some() || lighting.panels || scene.lights.iter().any(|l| l.kind == LightKind::Area);
         for (at, r) in placed.iter().enumerate() {
             let d = &scene.draws[r.draw];
+            if closes {
+                self.closes(r.geom, &d.geometry);
+            }
             let g = &self.geoms[&r.geom];
             let list = d.list.filter(|id| self.lists.contains_key(id));
             let first = if list.is_some() { 0 } else { instances.len() as u32 };
@@ -408,7 +413,7 @@ impl Renderer3D {
             }
             let n_inst = r.instances.len() as u32;
             stats.instances += n_inst;
-            let center = if d.gathered() { r.instances[0] } else { d.world }.transform_point3(r.own.filter(|_| d.copies.is_some()).map_or(g.sphere.0, |(lo, hi)| (lo + hi) * 0.5));
+            let center = if d.gathered() { r.instances[0] } else { d.world }.transform_point3(r.own.filter(|_| d.copies.is_some()).map_or(g.middle, |(lo, hi)| (lo + hi) * 0.5));
             let clip = eye.proj * eye.view * center.extend(1.0);
             // Standard-Z NDC depth (reversed flipped back), the key three sorts by.
             let z = if clip.w != 0.0 { 1.0 - clip.z / clip.w } else { 0.0 };
@@ -585,7 +590,7 @@ impl Renderer3D {
                 if wide {
                     flags |= F_INDIRECT;
                 }
-                let closed = wide && g.closed && d.kind == DrawKind::Mesh && !lines && m.side != Side::Back;
+                let closed = wide && g.closed.unwrap_or(false) && d.kind == DrawKind::Mesh && !lines && m.side != Side::Back;
                 if !closed {
                     flags |= F_OPEN;
                 }

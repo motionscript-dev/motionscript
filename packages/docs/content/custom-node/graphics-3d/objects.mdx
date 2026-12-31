@@ -247,6 +247,26 @@ Instances3D({
 
 `Instances3D` is a mesh, so it takes the same material shorthand. The instance array's length is the instance count, and changing the *length* rebuilds the object while moving the entries within it does not. Each entry is a full placement (`position`, `rotation`, `scale`, …). `colors` tints per instance, and `parts` gives a named part of the geometry a material of its own in every copy.
 
+Where thousands of copies move every frame, give their places as flat arrays of numbers. They are several times quicker to fill and to draw than an object for each copy:
+
+```ts
+const positions = new Float32Array(count * 3)
+const rotations = new Float32Array(count * 3)
+for (let i = 0; i < count; i++) {
+  positions.set([Math.cos(i + time) * 5, i * 0.01, Math.sin(i + time) * 5], i * 3)
+  rotations[i * 3 + 1] = -i - time * 57.3
+}
+ctx.draw(new Graphics3D().instances(fish, { instances: { positions, rotations }, material }))
+```
+
+| Array | Numbers a copy | Default |
+|---|---|---|
+| `positions` | `x, y, z`. Their number is how many copies there are | – |
+| `rotations` | Degrees about x, y and z, as `rotation` | Not turned |
+| `scales` | One, or three for x, y and z | `1` |
+
+Make new arrays when the places change: the same ones are taken to hold the same places.
+
 To cover a surface with copies you don't place yourself (grass, pebbles, rivets), see [Scattering](./scattering).
 
 ## Lines
