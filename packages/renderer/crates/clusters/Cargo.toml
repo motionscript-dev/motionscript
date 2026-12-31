@@ -6,11 +6,8 @@ publish = false
 description = "Cuts a mesh into small groups of triangles at every level of detail (no GPU)."
 license = "Apache-2.0"
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
 [features]
-# The separate module's plain C exports.
+# Plain C exports, for the modeler's module.
 wasm = []
 
 [dev-dependencies]

@@ -73,6 +73,10 @@ export class Renderer {
      */
     ask3d(): number;
     /**
+     * Whether the scene last prepared waits for some.
+     */
+    awaits_clusters3d(): boolean;
+    /**
      * Asks the device for the 3D pipeline that is wanted soonest: one `createRenderPipeline`, and its ticket. What the device
      * answers is dropped, so the caller can have it compile that on its own time; then `take3d`. Nothing where none is left.
      */
@@ -148,6 +152,10 @@ export class Renderer {
      */
     static prewarm(): Promise<void>;
     /**
+     * The clusters of the mesh `key`; nothing where they can't be had, and it is drawn whole.
+     */
+    put_clusters3d(key: string, list?: Uint32Array | null): void;
+    /**
      * Renders the scene offscreen and resolves to RGBA8 pixels (row-major,
      * tightly packed). The promise yields a `Uint8Array`.
      */
@@ -201,6 +209,10 @@ export class Renderer {
      */
     scene3d_sample(id: number, of: number, jx: number, jy: number, lx: number, ly: number, gx: number, gy: number, part: number): void;
     scene3d_skipped(id: number): string[];
+    /**
+     * Whether what is drawn from now on is an export's: its frames wait for clusters where a preview draws a mesh whole.
+     */
+    set_exact3d(exact: boolean): void;
     /**
      * Whether `render` keeps what stays the same from one frame to the next (`keep.rs`). Off by default; a
      * readback never does.
@@ -283,6 +295,27 @@ export class Renderer {
      * Resolves once the GPU has finished all submitted work.
      */
     wait_gpu(): Promise<any>;
+    /**
+     * A mesh whose clusters are to be made away from the page, and given with `put_clusters3d`. Each is told once.
+     */
+    wanted_clusters3d(): WantedClusters3D | undefined;
+}
+
+/**
+ * A mesh for the cluster builder, copied out list by list.
+ */
+export class WantedClusters3D {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    indices(): Uint32Array;
+    /**
+     * What `put_clusters3d` knows it by, the same for the same mesh.
+     */
+    key(): string;
+    normals(): Float32Array;
+    positions(): Float32Array;
+    uvs(): Float32Array;
 }
 
 /**
@@ -317,6 +350,7 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_mstext_free: (a: number, b: number) => void;
     readonly __wbg_renderer_free: (a: number, b: number) => void;
+    readonly __wbg_wantedclusters3d_free: (a: number, b: number) => void;
     readonly merge_rings: (a: number, b: number, c: number, d: number) => [number, number];
     readonly mstext_glyph_path: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly mstext_layout: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
@@ -335,6 +369,7 @@ export interface InitOutput {
     readonly renderer_adapter_info: (a: number) => [number, number];
     readonly renderer_apply: (a: number, b: number) => [number, number];
     readonly renderer_ask3d: (a: number) => number;
+    readonly renderer_awaits_clusters3d: (a: number) => number;
     readonly renderer_begin3d: (a: number) => number;
     readonly renderer_create: (a: any, b: number, c: number) => any;
     readonly renderer_delta_buffer: (a: number, b: number) => number;
@@ -353,6 +388,7 @@ export interface InitOutput {
     readonly renderer_prepare3d: (a: number, b: number, c: number) => [number, number];
     readonly renderer_prepare_drawn3d: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly renderer_prewarm: () => any;
+    readonly renderer_put_clusters3d: (a: number, b: number, c: number, d: number) => void;
     readonly renderer_read_pixels: (a: number) => any;
     readonly renderer_register_font: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly renderer_render: (a: number) => [number, number];
@@ -366,6 +402,7 @@ export interface InitOutput {
     readonly renderer_scene3d_pixels: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly renderer_scene3d_sample: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly renderer_scene3d_skipped: (a: number, b: number) => [number, number];
+    readonly renderer_set_exact3d: (a: number, b: number) => void;
     readonly renderer_set_keep: (a: number, b: number) => void;
     readonly renderer_set_options: (a: number, b: number, c: number) => void;
     readonly renderer_set_scene3d: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -383,14 +420,20 @@ export interface InitOutput {
     readonly renderer_unprepared3d: (a: number) => number;
     readonly renderer_upload_image: (a: number, b: number, c: any, d: number) => [number, number];
     readonly renderer_wait_gpu: (a: number) => any;
+    readonly renderer_wanted_clusters3d: (a: number) => number;
     readonly set_panic_listener: (a: number) => void;
     readonly start: () => void;
     readonly validate_shader: (a: number, b: number, c: number) => [number, number];
+    readonly wantedclusters3d_indices: (a: number) => any;
+    readonly wantedclusters3d_key: (a: number) => [number, number];
+    readonly wantedclusters3d_normals: (a: number) => any;
+    readonly wantedclusters3d_positions: (a: number) => any;
+    readonly wantedclusters3d_uvs: (a: number) => any;
     readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___js_sys_2044d24e9c2bb073___Function_fn_wasm_bindgen_1191a70febc59fc___JsValue_____wasm_bindgen_1191a70febc59fc___sys__Undefined___js_sys_2044d24e9c2bb073___Function_fn_wasm_bindgen_1191a70febc59fc___JsValue_____wasm_bindgen_1191a70febc59fc___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__73: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__74: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__82: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wasm_bindgen_1191a70febc59fc___sys__JsNullable_wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_1191a70febc59fc___JsError___true__83: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_1191a70febc59fc___convert__closures_____invoke___wgpu_1da0beaa27c83114___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

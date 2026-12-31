@@ -2,6 +2,7 @@
 // deltas. Paints, paths and dash patterns are interned so each distinct value
 // crosses into WASM once.
 
+import { Clusters3D } from "./r3d/clusters";
 import { type DrawnMaterials, encodeScene3D, GeometryTable } from "./r3d/encode";
 import { grayOf } from "./r3d/mask-picture";
 import { texelBytes, TextureTable } from "./r3d/textures";
@@ -235,11 +236,15 @@ export class WgpuBackend {
         this.shaders = new UserShaders(this.r);
         this.effectPrograms = new EffectPrograms(this.r);
         this.pipelines3d = new Pipelines3D(this.r, this.shaders);
+        this.clusters3d = new Clusters3D(this.r);
     }
 
     /** User WGSL programs on this device. */
     shaders!: UserShaders;
     private pipelines3d!: Pipelines3D;
+    private clusters3d!: Clusters3D;
+    /** What is drawn is an export's: a frame waits for all it is drawn with at last, where a preview shows a large mesh whole. */
+    exact = false;
     private effectPrograms!: EffectPrograms;
     private stopped = false;
     /** Has what is going to be drawn in 3D compiled ahead of it. */
@@ -1075,7 +1080,9 @@ export class WgpuBackend {
      * something, and this settles once it is worth syncing and preparing again.
      */
     prepare(): Promise<void> | null {
+        this.clusters3d.begin(this.exact);
         const whole = this.r.prepare();
+        const clusters = this.clusters3d.end();
         this.pipelines3d.compile();
         const compiling = [...this.drawnWith].filter((p) => p.state === "compiling");
         const effects = this.effectPrograms.lacking();
@@ -1084,7 +1091,7 @@ export class WgpuBackend {
             await p.settled;
             if (p.state === "failed") this.redefine();
         });
-        return Promise.all([...programs, effects, whole ? null : this.pipelines3d.whole()]).then(() => {});
+        return Promise.all([...programs, effects, clusters, whole ? null : this.pipelines3d.whole()]).then(() => {});
     }
 
     /** Draws the doc last synced and answers null, or answers as {@link prepare} does and leaves the canvas as it is. */
@@ -1183,6 +1190,7 @@ export class WgpuBackend {
         this.stopped = true;
         this.shaders.stop();
         this.pipelines3d.stop();
+        this.clusters3d.stop();
     }
 
     destroy() {

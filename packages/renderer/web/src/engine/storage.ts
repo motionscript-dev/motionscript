@@ -125,7 +125,8 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private pending = new Map<string, Map<string, number>>();
     private pass = 0;
     private playing = false;
-    private exact = false;
+    /** What is drawn is an export or a still. */
+    exact = false;
     /** SVGs by asset key, kept to rasterize again at the edge a draw needs. */
     private vectors = new Map<string, { vector: VectorImage; edge: number }>();
     /** Vector keys a draw wants sharper, and the long edge (px) it wants. */

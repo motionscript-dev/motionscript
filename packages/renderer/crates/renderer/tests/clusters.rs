@@ -26,8 +26,14 @@ fn gpu() -> Option<Gpu> {
 
 impl Gpu {
     fn renderer(&self, pixels: Option<f32>) -> Renderer3D {
+        self.renderer_of(pixels, false, true)
+    }
+
+    fn renderer_of(&self, pixels: Option<f32>, by_host: bool, exact: bool) -> Renderer3D {
         let mut shared = Shared3D::new(&self.device, &self.queue, FORMAT);
         shared.cluster_pixels = pixels;
+        shared.clusters_by_host = by_host;
+        shared.exact.set(exact);
         #[allow(clippy::arc_with_non_send_sync)]
         Renderer3D::with_shared(&Arc::new(shared), FORMAT)
     }
@@ -70,12 +76,12 @@ fn ball() -> BufferDesc {
             indices.extend([name(i, j), name(i, j + 1), name(i + 1, j + 1), name(i, j), name(i + 1, j + 1), name(i + 1, j)]);
         }
     }
-    BufferDesc { positions: places.iter().flat_map(|p| p.to_array()).collect(), indices: Some(indices), compute_normals: true, ..Default::default() }
+    BufferDesc { positions: places.iter().flat_map(|p| p.to_array()).collect(), indices: Some(indices), compute_normals: true, stays: Stays::Always, ..Default::default() }
 }
 
 /// From close by to far off, turned, stretched and mirrored.
 fn copies() -> Vec<Mat4> {
-    (0..24)
+    (0..26)
         .map(|i| {
             let far = (i as f32 * 0.42).exp2();
             let aside = ((i * 7 % 5) as f32 - 2.0) * 0.3 * (far + 2.0);
@@ -160,4 +166,47 @@ fn a_frame_hangs_on_its_view_alone() {
     assert!(at(0.3) == first);
     let mut fresh = gpu.renderer(Some(0.5));
     assert!(gpu.picture(&mut fresh, scene(lit(), 0.3, CameraKind::Perspective), &Programs3D::new()) == first);
+}
+
+/// What a worker sends back.
+fn made(w: &ms_render3d::WantedClusters) -> Vec<u32> {
+    let m = ms_clusters::Mesh { positions: &w.mesh.positions, normals: &w.mesh.normals, uvs: &w.mesh.uvs, indices: w.mesh.indices.as_ref().unwrap() };
+    assert_eq!(ms_clusters::pack::key(&m), w.key);
+    ms_clusters::pack::pack(&m, &ms_clusters::build(&m, 6))
+}
+
+#[test]
+fn an_exact_frame_waits_for_clusters_and_a_preview_does_not() {
+    let Some(gpu) = gpu() else { return };
+    let none = Programs3D::new();
+    let now = || scene(lit(), 0.3, CameraKind::Perspective);
+    let whole = gpu.picture(&mut gpu.renderer(None), now(), &none);
+    let by_clusters = gpu.picture(&mut gpu.renderer(Some(0.25)), now(), &none);
+    assert!(whole != by_clusters);
+    for exact in [true, false] {
+        let mut r = gpu.renderer_of(Some(0.25), true, exact);
+        let first = gpu.picture(&mut r, now(), &none);
+        assert_eq!(r.awaits_clusters(), exact);
+        assert!(first == whole);
+        let wanted = r.wanted_clusters().unwrap();
+        assert!(r.wanted_clusters().is_none(), "it is asked for once");
+        gpu.picture(&mut r, now(), &none);
+        assert!(r.awaits_clusters() == exact && r.wanted_clusters().is_none());
+        let list = made(&wanted);
+        r.put_clusters(wanted.key, Some((list.len(), &mut |at| list[at].to_vec())));
+        assert!(gpu.picture(&mut r, now(), &none) == by_clusters);
+        assert!(!r.awaits_clusters());
+        // What can't be had, or is no list of clusters, is drawn whole and never waited for.
+        for list in [None, Some(vec![1u32; 40])] {
+            let mut r = gpu.renderer_of(Some(0.25), true, exact);
+            gpu.picture(&mut r, now(), &none);
+            let wanted = r.wanted_clusters().unwrap();
+            match list {
+                Some(l) => r.put_clusters(wanted.key, Some((l.len(), &mut |at| l[at].to_vec()))),
+                None => r.put_clusters(wanted.key, None),
+            };
+            assert!(gpu.picture(&mut r, now(), &none) == whole);
+            assert!(!r.awaits_clusters() && r.wanted_clusters().is_none());
+        }
+    }
 }

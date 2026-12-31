@@ -471,6 +471,7 @@ version = "0.0.1"
 dependencies = [
  "glam",
  "libm",
+ "ms-clusters",
  "ms-solid",
 ]
 
@@ -504,6 +505,7 @@ dependencies = [
  "i_overlay",
  "js-sys",
  "kurbo",
+ "ms-clusters",
  "ms-render3d",
  "ms-text",
  "naga",

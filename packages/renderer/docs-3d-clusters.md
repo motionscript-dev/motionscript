@@ -41,6 +41,30 @@ A cluster is drawn when what it was made with is fine enough and its parent isn'
 All clusters of a group ask the same question of the same numbers, so both sides of an edge agree and there is no crack. The answer hangs on
 the camera and the picture's size alone: no fades, nothing remembered from the frame before.
 
+## Who makes them, and when
+
+`crates/clusters` is in the modeler's file (`ms_model.wasm`), which a page loads for them in a worker and nowhere else. It adds 45 KB gzip there; the
+renderer's own file has none of it.
+
+- `Renderer3D` finds a mesh worth it and has no clusters of it: it draws the mesh whole and puts it on a list (`wanted_clusters`), once.
+- After a frame is prepared, `Clusters3D` (`web/src/r3d/clusters.ts`) copies the mesh out and asks the page's cache by the mesh's content
+  (`pack::key`), so the same mesh in another player or after an edit elsewhere is not built again.
+- One worker holds the mesh and hands its tiles to up to six more, started once there is more than one tile. Meshes go one after the other. The workers go
+  after 20 idle seconds; those of the next mesh are the same. A page that allows no such worker, or a mesh that kills one, is drawn whole.
+- What comes back is one list of numbers (`pack.rs`): a head for whoever picks chunks, then the two parts the graphics card reads as they are,
+  sent to it in pieces of 16 MB, so the renderer's own memory doesn't grow by them. It is the same list natively, and what is to be saved with a model.
+- The cache keeps 256 MB of lists, least recently used first out, or one larger than that. On the card they are as large again.
+
+**A preview** draws a mesh whole until its clusters are there; then the next frame is drawn by them. At 0.25 pixels that is no jump, as below.
+
+**An exact frame** (`exact` on the backend: what `setDecodePolicy` made exact, so stills and exports) waits: `prepare()` gives a promise, as it does for a
+pipeline that compiles. A scene that holds still and could be drawn by clusters is drawn again when a preview becomes exact, and when its clusters
+come. Natively they are built in the frame that wants them, on six threads, and every frame is exact.
+
+**Which meshes** (`worth_clusters`): of 10,000 triangles or more, with 2 million or more in all its copies, that stays as it is. An exact frame may not
+ask what was drawn before it, so there it takes the kinds that never change, solids and model files, or 16 copies and 16 million triangles of any mesh. A
+preview also takes a mesh that is the first its node draws, or has stayed for 30 frames; one a component fills anew every frame is never asked for.
+
 ## How they are drawn
 
 - **On the CPU**, for each copy in view, chunks of 64 clusters whose errors lie between those a pixel is worth at the copy's nearest and
@@ -52,7 +76,7 @@ the camera and the picture's size alone: no fades, nothing remembered from the f
 - The index buffer has room for the finest cut the chosen chunks allow, so it can't run over. Where a buffer would be larger than
   the device takes, the mesh is drawn whole.
 
-Drawn whole as before: meshes under 10,000 triangles, blended, skinned or bending ones, parts with materials of their own, scattered copies,
+Drawn whole as before: small meshes and few copies, as above; blended, skinned or bending ones, parts with materials of their own, scattered copies,
 a surface with `fn vertex`, folds, heights, mirrors, and every shadow map.
 
 ## What it gives
@@ -96,12 +120,14 @@ why the value is 0.25 and not 1.
 
 The bound is broken by up to 2.4 times, as errors are asked at points and not everywhere. Of the original's own points, 999 in 1,000 are within 0.78 and 0.21.
 
-Tests: `crates/clusters/tests` (no cracks, the same bytes on any number of threads, levels, cones), `renderer/clusters.rs` (all that is drawn is looked at and
-has room), and `crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU: no holes, an author's surface, the same frame twice.
+Tests: `crates/clusters/tests` (no cracks, the same bytes on any number of threads, levels, cones, all that is drawn is looked at and has room),
+`crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, the same frame twice, who waits), and
+`packages/browser/test/clusters-3d.test.ts`, which has a page's own workers make them.
 
     cargo test --release -p ms-renderer --features native --test clusters
     cargo run --release -p ms-clusters --example measure -- land 10000000 6 3
     cargo run --release -p ms-clusters --example quality -- hard 0 0.25
+    cargo run --release -p ms-clusters --example dump -- land 10000000 <folder> && node scripts/clusters-wasm.mjs <folder> 6
 
 With the switch off, the bench's 43 pictures are as before.
 
@@ -120,7 +146,6 @@ In the order to take them. Size is of the work: small is a file, large is a part
 
 | Step | Why | What it costs, by estimate | Size |
 |---|---|---|---|
-| Build in workers | Clusters are built on the first frame, on one core of the page: 0.3 s for the statue, 14 s for the 10 million. A preview should draw the whole mesh until they are there, and an export wait. | A module of 57 KB gzip for the workers; the 70 KB the main one grew by goes. | medium |
 | Save them with an asset | A model would be ready when loaded. | 1.08x its size | small |
 | Shading in the error | A flattened ripple is seen before its distance is. Needs the turn of the normal beside the error of a group. | 4 bytes a group, more triangles where it is smooth and shiny | small |
 | Shadows | They draw the whole mesh. The same pass with the light as the eye. | A cut a map (picking alone was 0.1 to 0.6 ms for the statues); a caster and the picture at different levels need a bias | medium |

@@ -370,6 +370,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         // A resize makes the next sync a full upload, viewport and clear colour included.
         backend.resize(width, height);
         backend.sync(part);
+        backend.exact = this.store.exact;
         if (backend.render()) return null;
         const pw = Math.max(1, Math.round(box[2] * perUnit)), ph = Math.max(1, Math.round(box[3] * perUnit));
         const out = document.createElement("canvas");
@@ -459,6 +460,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         this.syncViewport(backend, doc);
         try {
             backend.sync(doc);
+            backend.exact = this.store.exact;
             const wait = this.averaging || !this.store.complete ? backend.prepare() : backend.render();
             if (wait) this.waiting = this.after(wait);
             else {

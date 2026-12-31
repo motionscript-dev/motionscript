@@ -23,8 +23,5 @@ fn main() {
     put(f, "normals", &m.normals);
     put(f, "uvs", &m.uvs);
     put(f, "indices", &m.indices);
-    put(f, "out0", &c.clusters);
-    put(f, "out1", &c.groups);
-    put(f, "out2", &c.vertices);
-    put(f, "out3", &c.triangles);
+    put(f, "packed", &ms_clusters::pack::pack(&m.mesh(), &c));
 }

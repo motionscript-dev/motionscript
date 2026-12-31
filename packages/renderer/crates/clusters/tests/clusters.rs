@@ -4,6 +4,7 @@ mod meshes;
 mod near;
 
 use meshes::Made;
+use ms_clusters::pack::{CHUNK, Head, SLACK, key, pack};
 use ms_clusters::{Clusters, Eye, Mesh, NONE, build, cut, faces_away};
 use std::collections::{HashMap, HashSet};
 
@@ -156,4 +157,46 @@ fn odd_meshes() {
     // Many apart from each other.
     let soup: Vec<[f32; 3]> = (0..9000).map(|i| [(i / 3) as f32 + (i % 3) as f32 * 0.3, (i % 3 % 2) as f32, 0.0]).collect();
     assert!(build(&soup, &(0..9000).collect::<Vec<_>>()).clusters.iter().all(|c| c.triangles > 0));
+}
+
+#[test]
+fn what_a_view_draws_is_always_looked_at_and_has_room() {
+    let m = meshes::statue();
+    let made = build(&m.mesh(), 6);
+    let list = pack(&m.mesh(), &made);
+    let head = Head::read(&list).unwrap();
+    assert_eq!(Head::len(&list[..Head::FIRST]), Some(head.mesh.start));
+    assert_eq!(head.corners.end, list.len());
+    assert_eq!(head.clusters as usize, head.chunks.len() * CHUNK);
+    assert!(list[head.corners.clone()] == made.vertices);
+    // Its first triangle names a cluster, but for those that fill up a chunk.
+    let chunk_of: HashMap<u32, u32> = list[head.mesh.clone()].chunks_exact(10).take(head.clusters as usize).enumerate().filter(|(_, c)| c[9] >> 8 & 0xff > 0).map(|(i, c)| (c[8], (i / CHUNK) as u32)).collect();
+    assert_eq!(chunk_of.len(), made.clusters.len());
+    let [x, y, z, reach] = head.sphere;
+    let mut spared = false;
+    for eye in eyes(&m) {
+        let off = (0..3).map(|k| (eye.at[k] - [x, y, z][k]).powi(2)).sum::<f32>().sqrt();
+        let worth = |far: f32| 0.25 / eye.scale * far.max(0.0);
+        let mut looked = HashSet::new();
+        let room = head.chosen(worth(off - reach) / SLACK, worth(off + reach) * SLACK, |k| assert!(looked.insert(k)));
+        let cut = cut(&made, eye, 0.25);
+        assert!(cut.iter().all(|c| looked.contains(&chunk_of[&made.clusters[*c as usize].first_triangle])));
+        let drawn: u32 = cut.iter().map(|c| made.clusters[*c as usize].triangles as u32).sum();
+        assert!(drawn > 0 && drawn <= room, "{drawn} of {room}");
+        spared |= looked.len() < head.chunks.len() / 2;
+    }
+    assert!(spared);
+}
+
+#[test]
+fn a_mesh_is_known_by_its_corners() {
+    let m = meshes::hard();
+    let of = key(&m.mesh());
+    assert_eq!(key(&m.mesh()), of);
+    let (mut moved, mut turned) = (m.positions.clone(), m.indices.clone());
+    moved[7][1] += 1e-3;
+    turned.swap(3, 4);
+    assert_ne!(key(&Mesh { positions: &moved, ..m.mesh() }), of);
+    assert_ne!(key(&Mesh { indices: &turned, ..m.mesh() }), of);
+    assert_ne!(key(&Mesh { uvs: &[], ..m.mesh() }), of);
 }

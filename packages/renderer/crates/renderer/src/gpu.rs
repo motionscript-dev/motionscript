@@ -973,6 +973,8 @@ pub struct Gpu {
     shared3d: Option<std::sync::Arc<ms_render3d::Shared3D>>,
     /// What the scenes last drawn went without.
     lacks3d: ms_render3d::Lacking,
+    awaits_clusters: bool,
+    exact3d: bool,
     /// What they have been drawn with, all of them.
     drawn3d: ms_render3d::Drawn,
     kept: std::rc::Rc<Kept>,
@@ -1180,6 +1182,8 @@ impl Gpu {
             programs3d: Default::default(),
             shared3d: None,
             lacks3d: Default::default(),
+            awaits_clusters: false,
+            exact3d: !cfg!(target_arch = "wasm32"),
             drawn3d: Default::default(),
             kept,
             issues3d: Vec::new(),
@@ -1858,7 +1862,10 @@ impl Gpu {
         }
         let Some(shared) = self.shared3d.clone() else { return true };
         shared.leave_to_host(hosted);
+        // Other surfaces share it.
+        shared.exact.set(self.exact3d);
         self.lacks3d = Default::default();
+        self.awaits_clusters = false;
         self.drawn3d.next_frame();
         shared.note_in(&mut self.drawn3d);
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("scenes3d") });
@@ -1876,9 +1883,11 @@ impl Gpu {
                 }
             }
             let lacks = shared.lacked();
-            if !lacks.is_empty() {
+            let awaits = renderer.awaits_clusters();
+            if awaits || !lacks.is_empty() {
                 self.dirty3d.push(id);
                 self.lacks3d.add(lacks);
+                self.awaits_clusters |= awaits;
             }
             self.touch_image(id);
         }
@@ -1889,7 +1898,35 @@ impl Gpu {
                 renderer.submitted();
             }
         }
-        self.lacks3d.is_empty()
+        self.lacks3d.is_empty() && !self.awaits_clusters
+    }
+
+    /// Whether what is drawn from now on is an export's, whose frames hang on nothing but their time.
+    pub fn set_exact3d(&mut self, exact: bool) {
+        if std::mem::replace(&mut self.exact3d, exact) != exact {
+            let asks = self.scenes3d.iter().filter(|(id, r)| r.asks_for_clusters() && !self.dirty3d.contains(id)).map(|(id, _)| *id);
+            let asks: Vec<u32> = asks.collect();
+            self.dirty3d.extend(asks);
+        }
+    }
+
+    /// A mesh the host is to make the clusters of, for `put_clusters3d`.
+    pub fn wanted_clusters3d(&mut self) -> Option<ms_render3d::WantedClusters> {
+        self.scenes3d.values_mut().find_map(|r| r.wanted_clusters())
+    }
+
+    /// Whether the last frame isn't one to show until clusters are made.
+    pub fn awaits_clusters3d(&self) -> bool {
+        self.awaits_clusters
+    }
+
+    /// See `Renderer3D::put_clusters`.
+    pub fn put_clusters3d(&mut self, key: u64, mut list: Option<(usize, &mut dyn FnMut(std::ops::Range<usize>) -> Vec<u32>)>) {
+        for (id, r) in &mut self.scenes3d {
+            if r.put_clusters(key, list.as_mut().map(|(n, part)| (*n, &mut **part as _))) && !self.dirty3d.contains(id) {
+                self.dirty3d.push(*id);
+            }
+        }
     }
 
     /// What checking shader `id` found, for `user_add_checked`; nothing where there is no such shader.

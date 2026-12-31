@@ -44,6 +44,10 @@ pub(super) struct GpuGeom {
     /// `inner` has the first two.
     pub(super) measured: bool,
     pub(super) used: u64,
+    /// The frame it is from, its def as it is, and what is expected of it.
+    pub(super) made: u64,
+    pub(super) def: Option<u32>,
+    pub(super) stays: Stays,
     /// Why there is nothing in it, or not all of it.
     pub(super) flaw: Option<String>,
     pub(super) deform: Option<DeformSource>,
@@ -271,12 +275,17 @@ impl Renderer3D {
     /// `folds`: the materials on it, which may lie where it folds, and how long its units are.
     pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, shadows: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
         let defs = std::mem::take(&mut self.defs);
-        let keys = self.ensure_geometry_of(&defs, desc, mode, unit, shadows && mode == Mode::Tri, inner && mode == Mode::Tri, folds.filter(|_| mode == Mode::Tri), pushed && mode == Mode::Tri);
+        let mut built = None;
+        let keys = self.ensure_geometry_of(&mut built, &defs, desc, mode, unit, shadows && mode == Mode::Tri, inner && mode == Mode::Tri, folds.filter(|_| mode == Mode::Tri), pushed && mode == Mode::Tri);
         self.defs = defs;
+        if let Some(m) = built.filter(|_| mode == Mode::Tri && self.geoms[&keys.geom].made == self.frame_no) {
+            self.built_mesh(keys.geom, m);
+        }
         keys
     }
 
-    fn ensure_geometry_of(&mut self, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
+    #[allow(clippy::too_many_arguments)]
+    fn ensure_geometry_of(&mut self, built: &mut Option<MeshData>, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
         let id = match desc {
@@ -293,23 +302,20 @@ impl Renderer3D {
             let m = Self::build_mesh(def.unwrap_or(desc), matches!(mode, Mode::Tri | Mode::Wire));
             if pushed { m.pushed() } else { m }
         };
-        let mut built = None;
         if let Some(g) = self.geoms.get_mut(&key) {
             g.used = self.frame_no;
             if bulges && !g.bulges {
                 g.bulges = true;
                 let m = build();
                 fill_buffer(&self.queue, &g.cbuf, bytemuck::cast_slice(&colors(&m, true)));
-                built = Some(m);
+                *built = Some(m);
             }
         } else {
             let m = build();
-            let g = self.new_geometry(def.unwrap_or(desc), &m, mode, bulges);
+            let mut g = self.new_geometry(def.unwrap_or(desc), &m, mode, bulges);
+            g.def = id.filter(|_| !pushed);
             self.geoms.insert(key, g);
-            if mode == Mode::Tri {
-                self.cluster(key, &m);
-            }
-            built = Some(m);
+            *built = Some(m);
         }
         let g = &self.geoms[&key];
         // Folds stay where they are on a body that moves.
@@ -357,7 +363,7 @@ impl Renderer3D {
         }
         // The host sees by itself that there are none.
         let uvless = matches!(def.unwrap_or(desc), GeometryDesc::Buffer(b) if b.uvs.is_none());
-        let measured = charts::measure(&built.unwrap_or_else(build), unit);
+        let measured = charts::measure(built.get_or_insert_with(build), unit);
         let data: &[u8] = bytemuck::cast_slice(&measured.verts);
         let buf = match self.spare_laid.iter().position(|b| b.size() == padded_size(data)) {
             Some(i) => {
@@ -435,6 +441,9 @@ impl Renderer3D {
             inner: None,
             measured: false,
             used: self.frame_no,
+            made: self.frame_no,
+            def: None,
+            stays: if let GeometryDesc::Buffer(b) = desc { b.stays } else { Stays::Unknown },
             flaw: built.flaw.clone(),
             // Points are copied into quads, so their vertices are no longer the geometry's.
             deform: match desc {

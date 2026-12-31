@@ -188,11 +188,14 @@ function shortOf(b: BufferGeometry3D): (keyof typeof EACH)[] {
 }
 
 /** `lit`: its normals are worked out where it has none. */
-function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true): void {
+/** Whether later frames are expected to draw the same mesh: a model file's or a solid's always, any other when it is the first one its node draws. */
+const STAYS = { always: 256, first: 512, unknown: 0 };
+
+function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true, stays: keyof typeof STAYS = "unknown"): void {
     const n = Math.floor(b.position.length / 3);
     const { skin, morphs } = b as ModelGeometry;
     const flags = (b.normal ? 1 : 0) | (b.uv ? 2 : 0) | (b.color ? 4 : 0) | (b.index ? 8 : 0)
-        | (lit && !b.normal ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0);
+        | (lit && !b.normal ? 16 : 0) | (skin ? 32 : 0) | (morphs?.length ? 64 : 0) | (b.parts?.length ? 128 : 0) | STAYS[stays];
     w.u(BUFFER);
     w.u(flags);
     w.u(n);
@@ -219,7 +222,7 @@ function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true): void {
 
 const NOTHING: BufferGeometry3D = { type: "buffer", position: [] };
 
-function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport, lit = true): void {
+function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport, lit = true, stays: keyof typeof STAYS = "unknown"): void {
     switch (g.type) {
         case "solid": {
             const plain = solidOf(g).plain();
@@ -228,7 +231,7 @@ function writeGeometry(w: Writer, g: Geometry3D, report: EncodeReport, lit = tru
             return;
         }
         case "buffer":
-            writeBuffer(w, g, lit);
+            writeBuffer(w, g, lit, stays);
             return;
         case "parametric":
             writeBuffer(w, evaluateParametric(g), lit);
@@ -421,7 +424,7 @@ export class GeometryTable {
         else {
             const start = d.n;
             d.u(0);
-            writeGeometry(d, g, report, lit);
+            writeGeometry(d, g, report, lit, slot ? "unknown" : "first");
             id = this.add(start);
         }
         this.slots.set(key, { id, revision, arrays });
@@ -432,7 +435,7 @@ export class GeometryTable {
 
     /** The def id for a mesh that never changes: a model file's, or a solid's. */
     model(g: BufferGeometry3D, kind = "mesh"): number {
-        return this.once(g, "", () => writeBuffer(this.defs, g, takesLight(kind)));
+        return this.once(g, "", () => writeBuffer(this.defs, g, takesLight(kind), "always"));
     }
 
     private once(of: BufferGeometry3D, as: string, write: () => void): number {

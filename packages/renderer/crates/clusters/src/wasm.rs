@@ -1,4 +1,4 @@
-//! The separate module's exports: plain C, no bindings and no imports. One instance holds the mesh and the plan, and
+//! Exports for the modeler's module (`ms-model`): plain C, no bindings and no imports. One instance holds the mesh and the plan, and
 //! others make the tiles. What goes between them is a `Blob`: copied out of one memory and into the other.
 
 use crate::reduce::Sample;
@@ -59,28 +59,28 @@ impl In<'_> {
 
 /// Room for `words` numbers, to be filled from outside.
 #[unsafe(no_mangle)]
-pub extern "C" fn blob(words: usize) -> *mut Vec<u32> {
+pub extern "C" fn cluster_blob(words: usize) -> *mut Vec<u32> {
     Box::into_raw(Box::new(vec![0; words]))
 }
 
 /// # Safety
 /// `b` is a blob of this module.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn blob_at(b: *const Vec<u32>) -> *const u32 {
+pub unsafe extern "C" fn cluster_blob_at(b: *const Vec<u32>) -> *const u32 {
     unsafe { &*b }.as_ptr()
 }
 
 /// # Safety
 /// `b` is a blob of this module.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn blob_words(b: *const Vec<u32>) -> usize {
+pub unsafe extern "C" fn cluster_blob_words(b: *const Vec<u32>) -> usize {
     unsafe { &*b }.len()
 }
 
 /// # Safety
 /// `b` is a blob of this module, and it is not used again.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn blob_free(b: *mut Vec<u32>) {
+pub unsafe extern "C" fn cluster_blob_free(b: *mut Vec<u32>) {
     drop(unsafe { Box::from_raw(b) });
 }
 
@@ -89,7 +89,8 @@ pub struct Session {
     edges: Vec<Vec<[u32; 3]>>,
     shared: Vec<Vec<bool>>,
     parts: Vec<Part>,
-    done: Vec<u32>,
+    packed: Vec<u32>,
+    done: [u32; 2],
 }
 
 impl Session {
@@ -106,13 +107,13 @@ impl Session {
 /// # Safety
 /// All four are blobs of this module.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn start(positions: *const Vec<u32>, normals: *const Vec<u32>, uvs: *const Vec<u32>, indices: *const Vec<u32>) -> *mut Session {
+pub unsafe extern "C" fn cluster_start(positions: *const Vec<u32>, normals: *const Vec<u32>, uvs: *const Vec<u32>, indices: *const Vec<u32>) -> *mut Session {
     unsafe fn list<T: Plain>(b: *const Vec<u32>) -> &'static [T] {
         let b: &'static Vec<u32> = unsafe { &*b };
         unsafe { std::slice::from_raw_parts(b.as_ptr() as *const T, b.len() * 4 / size_of::<T>()) }
     }
     let mesh = unsafe { Mesh { positions: list(positions), normals: list(normals), uvs: list(uvs), indices: list(indices) } };
-    let mut s = Session { plan: Plan::new(mesh, 1), edges: Vec::new(), shared: Vec::new(), parts: Vec::new(), done: Vec::new() };
+    let mut s = Session { plan: Plan::new(mesh, 1), edges: Vec::new(), shared: Vec::new(), parts: Vec::new(), packed: Vec::new(), done: [0; 2] };
     s.round();
     Box::into_raw(Box::new(s))
 }
@@ -120,7 +121,7 @@ pub unsafe extern "C" fn start(positions: *const Vec<u32>, normals: *const Vec<u
 /// # Safety
 /// `s` came from `start`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tiles(s: *const Session) -> usize {
+pub unsafe extern "C" fn cluster_tiles(s: *const Session) -> usize {
     unsafe { &*s }.plan.tiles()
 }
 
@@ -129,7 +130,7 @@ pub unsafe extern "C" fn tiles(s: *const Session) -> usize {
 /// # Safety
 /// `s` came from `start`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn raw(s: *const Session, i: usize) -> *mut Vec<u32> {
+pub unsafe extern "C" fn cluster_raw(s: *const Session, i: usize) -> *mut Vec<u32> {
     let r = unsafe { &*s }.plan.raw(i);
     Out::default().list(&r.points).list(&r.normals).list(&r.uvs).list(&r.names).list(&r.tris).list(&r.tops).list(&r.samples).done()
 }
@@ -139,7 +140,7 @@ pub unsafe extern "C" fn raw(s: *const Session, i: usize) -> *mut Vec<u32> {
 /// # Safety
 /// `s` came from `start`, and `edge` is a blob, which is freed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn put_edge(s: *mut Session, i: usize, edge: *mut Vec<u32>) {
+pub unsafe extern "C" fn cluster_put_edge(s: *mut Session, i: usize, edge: *mut Vec<u32>) {
     unsafe { &mut *s }.edges[i] = In(&unsafe { Box::from_raw(edge) }).list();
 }
 
@@ -148,7 +149,7 @@ pub unsafe extern "C" fn put_edge(s: *mut Session, i: usize, edge: *mut Vec<u32>
 /// # Safety
 /// `s` came from `start`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn shared(s: *mut Session, i: usize) -> *mut Vec<u32> {
+pub unsafe extern "C" fn cluster_shared(s: *mut Session, i: usize) -> *mut Vec<u32> {
     let s = unsafe { &mut *s };
     if s.shared.is_empty() {
         s.shared = Plan::shared(&s.edges);
@@ -162,7 +163,7 @@ pub unsafe extern "C" fn shared(s: *mut Session, i: usize) -> *mut Vec<u32> {
 /// # Safety
 /// `s` came from `start`, and `part` is a blob, which is freed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn put_part(s: *mut Session, i: usize, part: *mut Vec<u32>) {
+pub unsafe extern "C" fn cluster_put_part(s: *mut Session, i: usize, part: *mut Vec<u32>) {
     let part = unsafe { Box::from_raw(part) };
     let mut p = In(&part);
     let parents: Vec<[u32; 2]>;
@@ -187,39 +188,36 @@ pub unsafe extern "C" fn put_part(s: *mut Session, i: usize, part: *mut Vec<u32>
 /// # Safety
 /// `s` came from `start`, and has the parts of all tiles.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn next(s: *mut Session) -> bool {
+pub unsafe extern "C" fn cluster_next(s: *mut Session) -> bool {
     let s = unsafe { &mut *s };
     let more = s.plan.take(std::mem::take(&mut s.parts));
     s.round();
     more
 }
 
-/// Four pairs of address and bytes: clusters, groups, vertices and triangles.
+/// All that was made, as `pack` has it: address and length in numbers.
 ///
 /// # Safety
 /// `s` came from `start`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn result(s: *mut Session) -> *const u32 {
-    fn at<T>(v: &[T]) -> [u32; 2] {
-        [v.as_ptr() as usize as u32, size_of_val(v) as u32]
-    }
+pub unsafe extern "C" fn cluster_result(s: *mut Session) -> *const u32 {
     let s = unsafe { &mut *s };
-    let o = &s.plan.out;
-    s.done = [at(&o.clusters), at(&o.groups), at(&o.vertices), at(&o.triangles)].concat();
+    s.packed = crate::pack::pack(&s.plan.mesh, &s.plan.out);
+    s.done = [s.packed.as_ptr() as usize as u32, s.packed.len() as u32];
     s.done.as_ptr()
 }
 
 /// # Safety
 /// `s` came from `start`, and it is not used again.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn finish(s: *mut Session) {
+pub unsafe extern "C" fn cluster_finish(s: *mut Session) {
     drop(unsafe { Box::from_raw(s) });
 }
 
 /// # Safety
 /// `raw` is a blob, which is freed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn open(raw: *mut Vec<u32>) -> *mut Tile {
+pub unsafe extern "C" fn cluster_open(raw: *mut Vec<u32>) -> *mut Tile {
     let raw = unsafe { Box::from_raw(raw) };
     let mut r = In(&raw);
     let r = Raw { points: r.list(), normals: r.list(), uvs: r.list(), names: r.list(), tris: r.list(), tops: r.list(), samples: r.list() };
@@ -232,7 +230,7 @@ pub unsafe extern "C" fn open(raw: *mut Vec<u32>) -> *mut Tile {
 /// # Safety
 /// `t` came from `open`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn edge(t: *const Tile) -> *mut Vec<u32> {
+pub unsafe extern "C" fn cluster_edge(t: *const Tile) -> *mut Vec<u32> {
     Out::default().list(&unsafe { &*t }.edge()).done()
 }
 
@@ -241,7 +239,7 @@ pub unsafe extern "C" fn edge(t: *const Tile) -> *mut Vec<u32> {
 /// # Safety
 /// `t` came from `open` and `told`, of `shared`, is a blob. Both are freed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn build(t: *mut Tile, told: *mut Vec<u32>) -> *mut Vec<u32> {
+pub unsafe extern "C" fn cluster_build(t: *mut Tile, told: *mut Vec<u32>) -> *mut Vec<u32> {
     let (tile, told) = unsafe { (Box::from_raw(t), Box::from_raw(told)) };
     let mut told = In(&told);
     let last = told.list::<u32>()[0] != 0;

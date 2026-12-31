@@ -7,7 +7,7 @@ use crate::tiles::{Tiling, join, shared, tiling};
 use crate::{Cluster, Clusters, Mesh, NONE};
 
 pub struct Plan<'a> {
-    mesh: Mesh<'a>,
+    pub(crate) mesh: Mesh<'a>,
     round: usize,
     tiling: Tiling,
     /// Of the rounds after the first.

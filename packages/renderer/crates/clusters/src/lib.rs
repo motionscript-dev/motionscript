@@ -5,6 +5,7 @@
 
 mod cut;
 mod groups;
+pub mod pack;
 mod plan;
 mod reduce;
 mod split;
