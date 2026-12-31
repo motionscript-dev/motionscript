@@ -20,6 +20,7 @@ import {
 import { CopyTable } from "./copies";
 import type { ModelFile, ModelGeometry } from "./gltf";
 import { lowestAtRest } from "./ground";
+import { type Motion3D, type Move3D, Moves } from "./moves";
 import { materialIssue, uvsOf, writeMaterial, type MaterialContext } from "./materials";
 import { modelGeometry, poseModel } from "./model";
 import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
@@ -30,7 +31,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 27;
+export const VERSION = 28;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -145,8 +146,11 @@ const shadowCode = (shadow: Shadow3D): number => {
     return casts ? (receives ? 1 : 2) : receives ? 3 : 0;
 };
 
-function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeReport): void {
-    if (!t) { w.u(0); return; }
+function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeReport, move?: Move3D): void {
+    if (!t) {
+        if (!move?.was) { w.u(0); return; }
+        t = {};
+    }
     let flags = 0;
     if (t.position !== undefined) flags |= 1;
     if (t.rotation !== undefined) flags |= 2;
@@ -160,6 +164,8 @@ function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeRe
     const shadow = wrong || t.shadow == null || (typeof t.shadow === "object" && t.shadow.cast === undefined && t.shadow.receive !== false) ? undefined : t.shadow;
     if (shadow !== undefined) flags |= 64;
     if (t.renderOrder !== undefined) flags |= 128;
+    if (move?.was) flags |= 256;
+    if (move?.blur) flags |= 512;
     w.u(flags);
     if (flags & 1) w.vec(t.position as VecIn);
     if (flags & 2) {
@@ -171,6 +177,11 @@ function writeTransform(w: Writer, t: Transform3D | undefined, report?: EncodeRe
     if (flags & 16) w.vec(t.lookAt as VecIn);
     if (flags & 64) w.u(shadowCode(shadow!));
     if (flags & 128) w.f(t.renderOrder);
+    if (flags & 256) {
+        const { position, rotation, quaternion, scale, lookAt } = move!.was!;
+        writeTransform(w, { position, rotation, quaternion, scale, lookAt });
+    }
+    if (flags & 512) w.floats(move!.blur!);
 }
 
 function wrongShadow(report: EncodeReport | undefined, message: string): void {
@@ -665,6 +676,7 @@ export function encodeScene3D(
     geometries?: GeometryTable,
     programs?: { host: ProgramHost; table: ProgramTable },
     host?: SceneHost,
+    motion?: Motion3D,
 ): Uint32Array {
     const w = geometries?.words ?? new Writer();
     w.n = 0;
@@ -863,6 +875,11 @@ export function encodeScene3D(
         else if (p.type === "ssr") { w.u(5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
     }
 
+    // v28: motion blur.
+    const moves = motion && new Moves(motion);
+    w.u(moves ? 1 : 0);
+    if (moves) w.floats(moves.blur);
+
     const keys: string[] = [];
     const ops = scene.ops().filter((op) => {
         if (op.kind === "push") keys.push(op.transform?.key ?? keys.at(-1) ?? "");
@@ -985,17 +1002,26 @@ export function encodeScene3D(
                     locals.push(transformMatrix4(op.transform, worlds[worlds.length - 1]));
                     worlds.push(multiply4(worlds[worlds.length - 1], locals[locals.length - 1]));
                 }
-                w.u(1); writeTransform(w, op.transform, report);
+                w.u(1); writeTransform(w, op.transform, report, moves?.push(op.transform));
                 break;
             }
             case "pop":
+                moves?.pop();
                 if (scopes.length > 1) { scopes.pop(); at.pop(); opened.pop(); locals.pop(); if (worlds.length > 1) worlds.pop(); within = opened[opened.length - 1]; }
                 w.u(2);
                 break;
             case "light":
                 w.u(3); writeLight(w, op.light);
                 break;
-            case "camera": w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera, ctx().at.node, report); break;
+            case "camera": {
+                w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera, ctx().at.node, report);
+                if (!moves) break;
+                const was = moves.camera();
+                w.u(was ? 1 : 0);
+                // What is wrong with it was said of that frame.
+                if (was) writeCamera(w, was, "", { unsupported: new Set() });
+                break;
+            }
             case "mesh": {
                 w.u(5);
                 const g = geometry(op.geometry, op.kind, liesOnFolds(op.material, op.parts));
@@ -1004,7 +1030,7 @@ export function encodeScene3D(
                 if (op.about === undefined) { named(g, op.parts); drew(op.geometry, op.transform); }
                 else abouts.push({ name: op.about, node: ctx().at.node, of: within.above });
                 gpuArguments(op.geometry);
-                writeTransform(w, op.transform, report);
+                writeTransform(w, op.transform, report, moves?.op(op));
                 break;
             }
             case "instances": {
@@ -1014,7 +1040,7 @@ export function encodeScene3D(
                 misfit(op);
                 named(g, op.parts);
                 gpuArguments(op.geometry);
-                writeTransform(w, op.transform, report);
+                writeTransform(w, op.transform, report, moves?.op(op));
                 const list = () => {
                     w.u(op.instances.length);
                     for (const t of op.instances) writeTransform(w, t, report);
@@ -1034,19 +1060,19 @@ export function encodeScene3D(
                 w.u(7); geometry(op.geometry, op.kind); writeMaterial(w, op.material, ctx());
                 misfit(op);
                 gpuArguments(op.geometry);
-                writeTransform(w, op.transform, report);
+                writeTransform(w, op.transform, report, moves?.op(op));
                 break;
             case "line":
                 w.u(8); geometry(op.geometry, op.kind); writeMaterial(w, op.material, ctx());
                 misfit(op);
                 w.u(op.mode === "segments" ? 1 : op.mode === "loop" ? 2 : 0);
                 gpuArguments(op.geometry);
-                writeTransform(w, op.transform, report);
+                writeTransform(w, op.transform, report, moves?.op(op));
                 break;
             case "sprite":
                 drawnWith([{ material: op.material }]);
                 misfit(op);
-                w.u(9); writeMaterial(w, op.material, ctx()); writeTransform(w, op.transform, report);
+                w.u(9); writeMaterial(w, op.material, ctx()); writeTransform(w, op.transform, report, moves?.op(op));
                 break;
             case "particles":
                 w.u(11);
@@ -1058,18 +1084,18 @@ export function encodeScene3D(
                 w.f(op.soft);
                 shaders.ref(op.from, ctx().at);
                 shaders.ref(op.indirect, ctx().at);
-                writeTransform(w, op.transform, report);
+                writeTransform(w, op.transform, report, moves?.op(op));
                 break;
             case "volume":
                 w.u(12);
                 misfit(op);
                 w.f(op.width); w.f(op.height); w.f(op.depth);
                 writeMaterial(w, op.material, ctx());
-                writeTransform(w, op.transform, report);
+                writeTransform(w, op.transform, report, moves?.op(op));
                 break;
-            case "scatter": count += scatter(op) - 1; break;
+            case "scatter": moves?.op(op); count += scatter(op) - 1; break;
             case "model": {
-                w.u(10); writeTransform(w, op.transform, report);
+                w.u(10); writeTransform(w, op.transform, report, moves?.op(op));
                 drew(op, op.transform);
                 misfit(op);
                 const file = loaded(op.src);

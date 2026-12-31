@@ -19,9 +19,13 @@ const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const snake = (name) => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /** Core effects the renderer handles outside the port table. */
-const NOT_PORTED = { motionBlur: "the adapter resolves it against velocity", shader: "user WGSL (user_shader.rs)" };
+const NOT_PORTED = { shader: "user WGSL (user_shader.rs)" };
 /** Ports with no core effect spec: media adjustments an image fill carries. */
 const MEDIA = ["alpha", "colorMatrix", "exposure"];
+/** Ports the renderer makes itself. */
+const OWN = ["motionSmear"];
+/** Read by the renderer, for how far the smear reaches. */
+const READ_BESIDE = ["motionSmear.back"];
 
 const { layout } = await import(pathToFileURL(`${PORTS}/_pack.ts`).href);
 const ports = await Promise.all(readdirSync(PORTS).filter((f) => f.endsWith(".ts") && !f.startsWith("_")).sort()
@@ -41,13 +45,14 @@ test("every pass has a port and every port a pass", () => {
 test("every core effect has a port, or a reason it has none", () => {
     const missing = effectDescriptors().map((d) => d.type).filter((t) => !passes.includes(t) && !(t in NOT_PORTED));
     assert.deepEqual(missing, []);
-    assert.deepEqual(passes.filter((t) => !describeEffect(t)), MEDIA);
+    assert.deepEqual(passes.filter((t) => !describeEffect(t) && !OWN.includes(t)), MEDIA);
 });
 
 for (const port of ports) {
     test(`${port.type}: the pass reads every field by name, and nothing by position`, () => {
         const body = read(`${WGSL}/${port.type}.wgsl`);
         for (const f of layout(port.spec)) {
+            if (READ_BESIDE.includes(`${port.type}.${f.name}`)) continue;
             const name = snake(f.name);
             assert.match(body, new RegExp(`\\b(param_${name}\\(|PARAM_${name.toUpperCase()}\\b)`), `${f.name} is never read`);
         }

@@ -349,8 +349,13 @@ impl Renderer3D {
 
     /// Draws `it` with the pipeline that is set, as `view` sees it.
     pub(super) fn draw_mesh(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View) {
+        self.draw_mesh_by(pass, f, it, view, it.uniform);
+    }
+
+    /// The same, with other uniforms than its own.
+    pub(super) fn draw_mesh_by(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View, uniform: u32) {
         let folds = it.folds.and_then(|k| self.felt[&k].group.as_ref());
-        pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(it.uniform as u64 * DRAW_STRIDE) as u32]);
+        pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(uniform as u64 * DRAW_STRIDE) as u32]);
         if it.pipe.background {
             pass.draw(0..3, 0..1);
             return;

@@ -11,9 +11,8 @@ const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CONFIGS: Array<{ label: string; sampling?: FrameSampling; supersample?: number }> = [
     { label: '1 sample (default)' },
     { label: '1 sample, supersample 1', supersample: 1 },
-    { label: '4 samples, shutter 180', sampling: { samples: 4, shutter: true } },
-    { label: '16 samples, shutter 180', sampling: { samples: 16, shutter: true } },
-    { label: '16 samples, no shutter', sampling: { samples: 16 } },
+    { label: '4 samples', sampling: { samples: 4 } },
+    { label: '16 samples', sampling: { samples: 16 } },
 ];
 
 const argv = process.argv.slice(2);

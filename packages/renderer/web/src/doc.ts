@@ -1,5 +1,6 @@
 import type { DotGridFillResolved, DrawnMaterialPlace, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, OutlineDraw, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
 import type { ModelFile } from "./r3d/gltf";
+import type { Motion3D } from "./r3d/moves";
 import type { SolidStore } from "./r3d/solid-store";
 import type { SkySun } from "./r3d/sun";
 // The document both backends draw: a small Figma-like node tree. It stands in
@@ -70,6 +71,8 @@ export interface ImageAsset {
     scale3d?: number;
     /** A sampled frame's subframe, for a 3D scene: shift x, y in its texels, lens point x, y, light point x, y, and how much of a light's width it stands for; last, whether only soft boxes are sampled. */
     sample3d?: [number, number, number, number, number, number, number, boolean?];
+    /** The motion blur of a 3D scene, where it has any. */
+    motion3d?: Motion3D;
     /** The viewport a 3D scene is of, and how much of the scene drawn is its box, across and down, where that is not all. */
     of3d?: { nodeId: string; box?: [number, number] };
     /** What a host marks over a 3D scene. */

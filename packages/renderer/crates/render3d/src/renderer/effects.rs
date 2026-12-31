@@ -84,6 +84,10 @@ impl Renderer3D {
                 cur = 1 - cur;
             }
         }
+        if let Some(motion) = plan.motion {
+            self.draw_motion(enc, f, motion, frame, distance, &p.views[cur], &p.views[1 - cur]);
+            cur = 1 - cur;
+        }
         for post in &scene.settings.post {
             match post {
                 PostDesc::Shader(shader) => full(enc, "r3d-post", shader, 0, 0.0, &mut cur),

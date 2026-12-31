@@ -79,6 +79,7 @@ pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: 
     let (middle, size) = ((lo + hi) * 0.5, (hi - lo) / (1.0 - 2.0 * FADE));
     Some(Draw {
         kind: DrawKind::Mesh,
+        motion: 0,
         geometry: GeometryDesc::SpriteQuad,
         materials: vec![material],
         parts: Vec::new(),

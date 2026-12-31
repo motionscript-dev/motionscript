@@ -169,6 +169,7 @@ pub(super) mod does {
     pub const NO_AREAS: u32 = 2048;
     /// Indirect light with a bounce.
     pub const BOUNCE: u32 = 4096;
+    pub const MOTION_BLUR: u32 = 8192;
 }
 
 /// Something that is going to be drawn with an author's shader. The renderer that added the shader lets go of it.
@@ -244,9 +245,12 @@ impl Ahead {
         if on(does::BACKGROUND) {
             out.extend(passes.iter().map(|into| Program::Draw(PipeKey { into: *into, ..BACKGROUND })));
         }
-        let picture = on(does::LENS_BLUR | does::BLOOM);
+        let picture = on(does::LENS_BLUR | does::BLOOM | does::MOTION_BLUR);
         if on(does::LENS_BLUR) {
             out.extend(passes::LENS_BLUR.map(Program::Over));
+        }
+        if on(does::MOTION_BLUR) {
+            out.extend(passes::MOTION.map(Program::Over));
         }
         if on(does::BLOOM) {
             out.extend(passes::BLOOM.map(Program::Over));

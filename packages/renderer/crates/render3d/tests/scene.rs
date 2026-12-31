@@ -68,9 +68,9 @@ impl W {
     }
     fn ball(&mut self, r: f32) -> &mut Self { self.u(1).u(0).f(r).f(r).f(r).u(32).u(16).f(0.0).f(360.0).f(0.0).f(180.0).u(1) }
     fn cube(&mut self) -> &mut Self { self.u(0).u(0).f(1.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1) }
-    /// v14: nothing around the scene, no ground, and neither indirect light, air nor effects.
-    fn bare(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0).u(0).u(0) }
-    /// v23: what a layer has that neither wears nor moves toward anything but 1.
+    /// v14: nothing around the scene, no ground, and neither indirect light, air, effects nor motion blur.
+    fn bare(&mut self) -> &mut Self { self.nothing().u(0) }
+    fn nothing(&mut self) -> &mut Self { self.u(0).f(f32::NAN).u(0).u(0).u(0).u(0).u(0) }
     /// A lit (0), unlit (1) or toon (2) material with nothing but a colour and roughness.
     fn material(&mut self, ty: u32, color: [f32; 4]) -> &mut Self {
         self.common(ty, color, 0).lit(0)
@@ -93,7 +93,7 @@ fn decodes_a_scene_stream() {
     // one environment, not a background: a studio at 0.5 with a white floor and one panel; neither air nor effects
     w.u(0).f(f32::NAN).u(1).u(0).f(0.5).f(f32::NAN).f(0.0).f(0.0).f(0.0).f(f32::NAN).color(Some([1.0; 4])).color(None);
     w.u(1).f(0.0).f(3.0).f(1.0).f(2.0).f(1.0).f(f32::NAN).color(Some([1.0, 0.0, 0.0, 1.0])).f(12.0);
-    w.u(1).f(f32::NAN).u(0).u(0).u(0); // a ground under all there is, no indirect light
+    w.u(1).f(f32::NAN).u(0).u(0).u(0).u(0); // a ground under all there is, no indirect light nor motion blur
     w.u(5); // ops
     // push: position (0, 2, 0), hidden=false
     w.u(1).u(1).f(0.0).f(2.0).f(0.0);
@@ -127,6 +127,42 @@ fn decodes_a_scene_stream() {
     assert_eq!(m.kind, MaterialKind::Lit);
     assert!(m.transparent && !m.depth_write && (m.opacity - 0.5).abs() < 1e-6);
     assert!((m.roughness - 0.4).abs() < 1e-6);
+}
+
+#[test]
+fn decodes_what_moved() {
+    let mut w = W(Vec::new());
+    w.u(scene::MAGIC).u(scene::VERSION);
+    w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).nothing();
+    let blur = scene::MotionBlur { amount: 0.5, x: 1.0, y: 1.0, phase: 0.0 };
+    w.u(1).f(0.5).f(1.0).f(1.0).f(0.0).u(8);
+    let cube = |w: &mut W| { w.u(5).cube().material(0, [1.0; 4]).u(0); };
+    // stands still
+    cube(&mut w);
+    w.u(0);
+    // a node that went from x = 1 to 3, a cube on it, and one that went on it by itself
+    w.u(1).u(1 + 256).f(3.0).f(0.0).f(0.0).u(1).f(1.0).f(0.0).f(0.0);
+    cube(&mut w);
+    w.u(0);
+    cube(&mut w);
+    w.u(1 + 256).f(0.0).f(1.0).f(0.0).u(0);
+    w.u(2);
+    // a node smeared twice the frame's way, a cube on it
+    w.u(1).u(512).f(2.0).f(1.0).f(1.0).f(-1.0);
+    cube(&mut w);
+    w.u(0);
+    w.u(2);
+    w.u(0).u(0).u(0);
+    let s = scene::decode(&w.0).expect("decodes");
+    let motion = s.motion.expect("a motion blur");
+    assert_eq!(motion.blur, blur);
+    let [still, on, itself, streaky] = &s.draws[..] else { panic!("{} draws", s.draws.len()) };
+    let of = |d: &scene::Draw| motion.moves[d.motion as usize - 1];
+    assert_eq!(still.motion, 0);
+    let was = |d: &scene::Draw| of(d).back.transform_point3(d.world.w_axis.truncate());
+    assert!(was(on).abs_diff_eq(Vec3::X, 1e-6) && was(itself).abs_diff_eq(Vec3::X, 1e-6));
+    assert_eq!(of(on).blur, blur);
+    assert_eq!((of(streaky).back, of(streaky).blur), (Mat4::IDENTITY, scene::MotionBlur { amount: 2.0, phase: -1.0, ..blur }));
 }
 
 #[test]
@@ -250,7 +286,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     w.u(2);
     w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
     w.u(5).f(f32::NAN).f(6.0).f(f32::NAN);
-    w.u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0);
     let scene::Scene { settings: s, lights, .. } = scene::decode(&w.0).expect("decodes");
     let env = &s.environments[0];
     assert_eq!((&env.source, env.intensity, env.weight), (&scene::EnvSource::Image(7), 1.5, 1.0));

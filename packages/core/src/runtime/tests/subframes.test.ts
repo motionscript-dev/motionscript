@@ -149,6 +149,17 @@ describe("StateEvaluator – subframes", () => {
         expect(evaluator.shutterClasses()).toMatchObject([{ shutter: { angle: 300, phase: -1 } }]);
     });
 
+    it("holds a 3D viewport still when an object in it has a blur of its own", () => {
+        const of = (motionBlur?: number) => {
+            const clip = comp([root({ motionBlur: 180 }), node("v", "canvas3d", { width: 10, height: 10 }), node("b", "box3d", { motionBlur }, "v")] as never, []);
+            const evaluator = evaluatorFor(project([track("a", clip)]));
+            evaluator.stateAt(1);
+            return evaluator.shutterClasses();
+        };
+        expect(of()).toEqual([]);
+        expect(of(360)).toMatchObject([{ shutter: { angle: 0 } }]);
+    });
+
     it("takes each scene through its own shutter", () => {
         const evaluator = blurred(360, [probe()]);
         evaluator.stateThrough(3, 1);

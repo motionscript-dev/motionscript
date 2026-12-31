@@ -41,7 +41,7 @@ const USER: u32 = 6;
 const SKY: u32 = 7;
 const POST: u32 = 8;
 
-const TELLINGS: [Told; 4] = [Told::Object, Told::Material, Told::Share, Told::Shown];
+const TELLINGS: [Told; 5] = [Told::Object, Told::Material, Told::Share, Told::Shown, Told::Motion];
 const PASSES: [Into; 8] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through];
 
 struct Words<'a>(std::slice::Iter<'a, u32>);

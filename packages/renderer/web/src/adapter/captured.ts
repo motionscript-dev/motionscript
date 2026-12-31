@@ -1,5 +1,5 @@
-// Nodes drawn at another time than the frame around them (a subframe's own
-// shutter, see core's `runtime/subframes`): what each drew, captured from a
+// Nodes drawn at another time than the frame around them (a
+// `motionBlur` of their own, see core's `runtime/subframes`): what each drew, captured from a
 // pass of its own, takes the place of what it drew in the frame's pass.
 
 import { D, type Doc, type ImageAsset, mulX, type Node, type Xform } from "../doc";

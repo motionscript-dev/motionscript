@@ -110,12 +110,15 @@ pub enum Over {
     Bloom(&'static str),
     /// Of `post.wgsl`: what reads distances or ids.
     Post(&'static str, wgpu::TextureFormat),
+    /// Of `motion.wgsl`: motion blur.
+    Motion(&'static str),
     /// Of `present.part.txt`: the end of a frame.
     End(&'static str, wgpu::TextureFormat),
 }
 
 pub const BLOOM: [Over; 4] = [Over::Bloom("fs_bloom_bright"), Over::Bloom("fs_bloom_down"), Over::Bloom("fs_bloom_up"), Over::Bloom("fs_bloom_add")];
 pub const LENS_BLUR: [Over; 3] = [Over::Depth, Over::Post("fs_dof", HDR_FORMAT), Over::Post("fs_dof_fill", HDR_FORMAT)];
+pub const MOTION: [Over; 7] = [Over::Depth, Over::Motion("fs_moved"), Over::Motion("fs_tiles"), Over::Motion("fs_near"), Over::Motion("fs_next"), Over::Motion("fs_edges"), Over::Motion("fs_smear")];
 pub const RESOLVE: Over = Over::End("fs_resolve", HDR_FORMAT);
 
 /// What puts a frame on its canvas: from its samples or the one picture effects left, with `marks` or without.
@@ -133,7 +136,7 @@ pub fn end(picture: bool, marks: bool, format: wgpu::TextureFormat) -> Over {
 pub fn all(canvas: wgpu::TextureFormat) -> Vec<Over> {
     let ends = [(false, false), (false, true), (true, false), (true, true)].map(|(picture, marks)| end(picture, marks, canvas));
     let over = ["fs_outline", "fs_mark", "fs_around"].map(|entry| Over::Post(entry, canvas));
-    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends).chain(over).collect()
+    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends).chain(over).chain(MOTION.into_iter().skip(1)).collect()
 }
 
 /// Whether `entry` of `post.wgsl` is drawn over what is there.
@@ -148,6 +151,7 @@ pub struct Passes {
     depth: OnceCell<wgpu::ShaderModule>,
     bloom: OnceCell<wgpu::ShaderModule>,
     post: OnceCell<wgpu::ShaderModule>,
+    motion: OnceCell<wgpu::ShaderModule>,
     end: OnceCell<wgpu::ShaderModule>,
     sort: OnceCell<Sorter>,
 }
@@ -174,6 +178,7 @@ impl Passes {
             depth: OnceCell::new(),
             bloom: OnceCell::new(),
             post: OnceCell::new(),
+            motion: OnceCell::new(),
             end: OnceCell::new(),
             sort: OnceCell::new(),
         }
@@ -185,6 +190,7 @@ impl Passes {
             Over::Depth => vec![Some(Slot::Uniform), Some(Slot::Depth)],
             Over::Bloom(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Picture)],
             Over::Post(..) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)],
+            Over::Motion(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels)],
             Over::End(entry, _) => {
                 let picture = entry.starts_with("fs_picture");
                 vec![Some(Slot::Uniform), (!picture).then_some(Slot::Samples), entry.ends_with("_marked").then_some(Slot::Samples), picture.then_some(Slot::Texels)]
@@ -200,6 +206,7 @@ impl Passes {
             Over::Bloom(entry) => (self.bloom.get_or_init(|| source("r3d-passes", include_str!("shaders/passes.wgsl"))), entry, HDR_FORMAT, None),
             // A line and a mark go onto the picture, the rest in its place.
             Over::Post(entry, format) => (self.post.get_or_init(|| source("r3d-post", include_str!("shaders/post.wgsl"))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            Over::Motion(entry) => (self.motion.get_or_init(|| source("r3d-motion", include_str!("shaders/motion.wgsl"))), entry, HDR_FORMAT, None),
             Over::End(entry, format) => (self.end.get_or_init(|| source("r3d-present", PRESENT_WGSL)), entry, format, None),
         };
         fullscreen(&self.device, &self.layout(over), module, entry, format, blend, &[])

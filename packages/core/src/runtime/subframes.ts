@@ -136,23 +136,24 @@ const blurOf = (node: Node) => (node as { motionBlur?: MotionBlurResolved }).mot
 /** The shutter a scene is drawn through. */
 export const sceneShutter = (root: Node): Shutter => shutterOf(blurOf(root) ?? null);
 
+/** Whether anything in a 3D viewport blurs by an amount of its own: one picture has one time, so all of it is smeared at any quality. */
+const mixes3d = (node: Node): boolean => node._allChildren.some((child) => child.mounted && child.dimension === "3d" && (blurOf(child) !== undefined || mixes3d(child)));
+
 /** The 2D nodes under `root` whose shutter is not the one of what they are in, grouped by shutter; one may be inside another. */
 export function shutterClasses(root: Node): ShutterClass[] {
     const classes: ShutterClass[] = [];
-    const visit = (node: Node, outer: MotionBlurResolved | null) => {
+    const visit = (node: Node, outer: MotionBlurResolved | null, around: Shutter) => {
         if (!node.mounted || node.dimension !== "2d") return;
         const blur = inheritMotionBlur(blurOf(node), outer);
-        if (blur !== outer) {
-            const own = shutterOf(blur);
-            if (!sameShutter(own, shutterOf(outer))) {
-                const found = classes.find((c) => sameShutter(c.shutter, own));
-                if (found) found.nodeIds.push(node.id);
-                else classes.push({ shutter: own, nodeIds: [node.id] });
-            }
+        const own = mixes3d(node) ? CLOSED : shutterOf(blur);
+        if (!sameShutter(own, around)) {
+            const found = classes.find((c) => sameShutter(c.shutter, own));
+            if (found) found.nodeIds.push(node.id);
+            else classes.push({ shutter: own, nodeIds: [node.id] });
         }
-        for (const child of node._allChildren) visit(child, blur);
+        for (const child of node._allChildren) visit(child, blur, own);
     };
     const own = blurOf(root) ?? null;
-    for (const child of root._allChildren) visit(child, own);
+    for (const child of root._allChildren) visit(child, own, shutterOf(own));
     return classes;
 }

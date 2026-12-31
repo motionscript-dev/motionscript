@@ -4,13 +4,14 @@ import { comp, node, project, track } from "./document.fixtures";
 import { createStillRenderer, type StillRenderer } from "../src/still";
 import { snapshotPixels } from "./pixels.fixtures";
 
-/** An export's subframes through the WASM renderer on WebGPU: core's and runtime's tests cover the sequence and the loop. */
+/** A frame's motion blur and samples through the WASM renderer on WebGPU: core's and runtime's tests cover the sequence and the loop. */
 
 const VIEWPORT = { width: 80, height: 20 };
 
 // A white bar crossing a black stage at about 13 px a frame, mid-move on frame 3.
-const slide = project([track("t", comp(
+const slide = (scene: Record<string, unknown> = {}) => project([track("t", comp(
     [
+        node("", "canvas2d", scene),
         node("bg", "rect", { width: "fill", height: "fill", fill: "#000000" }),
         node("bar", "rect", { width: 10, height: "fill", fill: "#ffffff", x: -40 }, null, 1),
     ],
@@ -24,8 +25,8 @@ beforeAll(async () => {
 });
 afterAll(() => renderer.dispose());
 
-async function row(sampling?: FrameSampling): Promise<number[]> {
-    await renderer.render(slide, { frame: 3, sampling });
+async function row(scene?: Record<string, unknown>, sampling?: FrameSampling): Promise<number[]> {
+    await renderer.render(slide(scene), { frame: 3, sampling });
     const { pixels, width, height } = snapshotPixels((renderer as unknown as { renderContext: unknown }).renderContext);
     const y = height >> 1;
     return Array.from({ length: width }, (_, x) => pixels[(y * width + x) * 4]);
@@ -34,9 +35,9 @@ async function row(sampling?: FrameSampling): Promise<number[]> {
 const partial = (values: number[]) => values.filter((v) => v > 12 && v < 243).length;
 
 describe("subframes on WebGPU", () => {
-    it("blurs a moving edge across the shutter", async () => {
+    it.each([1, 16])("smears a moving edge across its way with %i samples", async (samples) => {
         const sharp = await row();
-        const blurred = await row({ samples: 16, shutter: true, shutterAngle: 360 });
+        const blurred = await row({ motionBlur: 360, samples });
         expect(partial(sharp)).toBeLessThanOrEqual(2);
         expect(partial(blurred)).toBeGreaterThanOrEqual(12);
         // Averaged in linear light: the bar's light is spread, not added to.
@@ -46,14 +47,14 @@ describe("subframes on WebGPU", () => {
     });
 
     it("draws the same pixels every time", async () => {
-        const sampling = { samples: 8, shutter: true };
-        expect(await row(sampling)).toEqual(await row(sampling));
+        const scene = { motionBlur: 180, samples: 8 };
+        expect(await row(scene)).toEqual(await row(scene));
     });
 
-    it("keeps edges sharp without a shutter, and draws once again after", async () => {
+    it("keeps edges sharp without a motion blur, and draws once again after", async () => {
         const sharp = await row();
-        expect(partial(await row({ samples: 16 }))).toBeLessThanOrEqual(4);
-        await row({ samples: 16, shutter: true });
+        expect(partial(await row({}, { samples: 16 }))).toBeLessThanOrEqual(4);
+        await row({ motionBlur: 180, samples: 16 });
         expect(await row()).toEqual(sharp);
     });
 });

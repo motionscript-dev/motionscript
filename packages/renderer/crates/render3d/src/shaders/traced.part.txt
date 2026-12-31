@@ -41,3 +41,13 @@ fn fs_share(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
     trace(in, front);
     return vec4<f32>(shares.x);
 }
+
+@fragment
+fn fs_motion(in: VsOut) -> @location(0) vec4<f32> {
+    let out = smear_of(in.world_pos, in.clip.xy);
+    // Something seen through moves what it hides at least a fourth of.
+    if (base_color(in).a < max(draw.pbr.z, draw.within.w * 0.25)) {
+        discard;
+    }
+    return out;
+}

@@ -1047,7 +1047,7 @@
     "id": "subframe-motion",
     "name": "SubframeMotion",
     "section": "Effects",
-    "description": "Fast translation, rotation, scale and letter animation through the mid frame, for exports that average subframes"
+    "description": "Fast translation, rotation, scale and letter animation through the mid frame, with a motion blur"
   },
   {
     "id": "effect-directional-blur-backdrop",
@@ -2007,7 +2007,7 @@
     "id": "subframe-3d",
     "name": "Subframe3d",
     "section": "3D",
-    "description": "A fast-spinning box under an orbiting camera with a soft sun shadow and `shutter: 180`, for exports that average subframes"
+    "description": "A fast-spinning box under an orbiting camera with a soft sun shadow and `motionBlur: 180`"
   },
   {
     "id": "texture3d-zoom",

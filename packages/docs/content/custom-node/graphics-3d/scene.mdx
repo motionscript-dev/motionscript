@@ -76,7 +76,7 @@ Canvas3D({ lens: 85, distance: 2, fStop: 2, focus: 'bottle' })
 
 `1.4` leaves little but the subject sharp, `2.8` softens the background, and from `11` on hardly anything blurs. As with a camera, a long lens and a near subject blur more, and a scene tens of metres across shows almost none: `2.8` suits a person two metres off, but a bottle at half a metre needs `8` to `16` to be sharp all through. `focus` can name a node, which stays sharp as it moves. Once it has left the stage the focus stays where it was, and nothing nearer than a twentieth of the way to the `target` comes into focus, as on a real lens. An orthographic camera has no lens, so nothing blurs.
 
-A preview blurs the finished picture, up to 6% of its height, each pixel by the nearest thing that covers most of it, glass and lines too. An export with [samples](/docs/getting-started/motion-blur) looks through each part of the lens in turn, which has no such limit and gets edges, reflections and what is seen through glass right.
+With one [sample](/docs/getting-started/motion-blur#fast-or-exact) the finished picture is blurred, up to 6% of its height, each pixel by the nearest thing that covers most of it, glass and lines too. More samples look through each part of the lens in turn, which has no such limit, and get edges, reflections and what is seen through glass right.
 
 ### Camera moves
 
