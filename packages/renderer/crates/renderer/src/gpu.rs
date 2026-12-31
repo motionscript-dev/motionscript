@@ -524,14 +524,14 @@ fn raised_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
     l
 }
 
-/// What the device is asked for, where the adapter has it: what a user shader may turn on, and natively with
+/// What the device is asked for, where the adapter has it: what a user shader may turn on, compressed pictures, and natively with
 /// `MS_GPU_TIMERS=1` the timestamps 3D passes are timed with.
 fn wanted_features() -> wgpu::Features {
-    let shaders = wgpu::Features::SHADER_F16 | wgpu::Features::SUBGROUP;
+    let wanted = wgpu::Features::SHADER_F16 | wgpu::Features::SUBGROUP | wgpu::Features::TEXTURE_COMPRESSION_BC;
     if !cfg!(target_arch = "wasm32") && std::env::var("MS_GPU_TIMERS").is_ok_and(|v| v == "1") {
-        return shaders | wgpu::Features::TIMESTAMP_QUERY;
+        return wanted | wgpu::Features::TIMESTAMP_QUERY;
     }
-    shaders
+    wanted
 }
 
 async fn shared_device() -> Result<SharedDevice, String> {
@@ -941,6 +941,7 @@ pub struct Gpu {
     bindings3d: std::collections::HashMap<u32, Vec<Binding3d>>,
     /// 3D maps by (image, sRGB).
     maps3d: std::collections::HashMap<(u32, TextureKind), Map3d>,
+    bc7: Option<crate::bc7::Bc7>,
     /// Bound when a draw run samples no image.
     no_image: wgpu::BindGroup,
     pub adapter_info: String,
@@ -1164,6 +1165,7 @@ impl Gpu {
             dirty3d: Vec::new(),
             bindings3d: Default::default(),
             maps3d: Default::default(),
+            bc7: None,
             adapter_info: format!("{} ({:?})", info.name, info.backend),
             last_passes: 0,
             prim_owner: 0,
@@ -1721,6 +1723,11 @@ impl Gpu {
         }
     }
 
+    /// The shared device's adapter (natively its PCI vendor picks the export's encoder).
+    pub fn adapter(&self) -> Option<wgpu::AdapterInfo> {
+        SHARED.with(|s| s.borrow().as_ref().map(|d| d.adapter.get_info()))
+    }
+
     /// Brings every bound map up to date with its image and rebinds the
     /// scenes whose maps changed (they redraw).
     pub fn refresh_maps3d(&mut self) {
@@ -1748,14 +1755,23 @@ impl Gpu {
                         continue;
                     }
                     let old = self.maps3d.remove(&(image, kind)).map(|m| m.tex);
-                    let tex = self.build_map3d(&mut enc, image, kind, old);
+                    let mut tex = self.build_map3d(&mut enc, image, kind, old);
+                    // A surface and a video's frame, which have no smaller levels, come anew too often to compress.
+                    let still = self.images[image as usize].as_ref().is_some_and(|i| i.mips > 1);
+                    if still && kind == TextureKind::Color && crate::bc7::compresses(&self.device, self.adapter(), tex.width(), tex.height()) {
+                        let packed = self.bc7.get_or_insert_with(|| crate::bc7::Bc7::new(&self.device)).encode(&self.device, &mut enc, &tex);
+                        // Submitted at once, so that many pictures are never all there whole.
+                        let next = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("maps3d") });
+                        self.queue.submit([std::mem::replace(&mut enc, next).finish()]);
+                        std::mem::replace(&mut tex, packed).destroy();
+                    }
                     self.maps3d.insert((image, kind), Map3d { tex, generation });
                     built = true;
                 }
                 if seen != generation {
-                    let format = map_format(kind);
-                    let view = self.maps3d[&(image, kind)].tex.create_view(&wgpu::TextureViewDescriptor {
-                        format: Some(format),
+                    let map = &self.maps3d[&(image, kind)].tex;
+                    let view = map.create_view(&wgpu::TextureViewDescriptor {
+                        format: Some(if map.format() == IMAGE_FORMAT { map_format(kind) } else { map.format() }),
                         ..Default::default()
                     });
                     if let Some(r) = self.scenes3d.get_mut(&scene) {
@@ -1846,7 +1862,7 @@ impl Gpu {
         let (w, h) = (img.w.max(1), img.h.max(1));
         let mips = 32 - w.max(h).leading_zeros();
         let tex = match old {
-            Some(t) if t.width() == w && t.height() == h && t.mip_level_count() == mips => t,
+            Some(t) if t.width() == w && t.height() == h && t.mip_level_count() == mips && t.format() == IMAGE_FORMAT => t,
             old => {
                 if let Some(t) = old {
                     t.destroy();

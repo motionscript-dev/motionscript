@@ -10,6 +10,8 @@ mod coverage_test;
 mod layout_parity_test;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]
 mod accum;
+#[cfg(any(target_arch = "wasm32", feature = "native"))]
+mod bc7;
 #[cfg_attr(not(any(target_arch = "wasm32", feature = "native")), allow(dead_code))]
 mod checked;
 #[cfg(any(target_arch = "wasm32", feature = "native"))]

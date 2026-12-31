@@ -470,6 +470,9 @@ fragment reads thirteen textures of the sixteen a stage may: **three are free**.
   (`read_apart`). A pack is keyed by its pictures and drawn again when one of them changes. One a frame didn't read goes
   at the end of it, unless the frame names all of its pictures: of those, the last read stay, up to 64 MiB (`KEPT`;
   `stats().packed3dMiB`). So an animated picture beside a still one holds one pack, not one per frame.
+- **Compression** (`crates/renderer/src/bc7.rs`, `shaders/bc7.wgsl`). A still colour picture of 2²⁰ texels or more whose
+  sides are multiples of four becomes BC7, all its levels, a quarter of the bytes, in a compute pass as its map is made. Not on a
+  software adapter, nor on a card without BC (phones), nor for normals and measurements, where it can be seen.
 - **One place** for all of them (`draw.map0`, `map1`, `spot_at` and `look` in `mesh/pattern.wgsl`): the mesh's uvs, or its
   own position or the world's projected along three axes, weighted `|n|^sharpness`.
 - **Or one of its own for the colour** (`F_FILL`, `draw.fill0`, `fill1`, `mesh/surface.wgsl`): a `fill`'s picture that
@@ -718,6 +721,7 @@ that doesn't load is logged, and reported as missing where it would be drawn.
 | glTF 2.0 into descriptors (`.glb`, `.gltf`; sparse, quantized, strips, copies) | `web/src/r3d/gltf.ts` |
 | Posing it: clips by explicit time, blending, joints, morph weights | `web/src/r3d/model.ts` |
 | meshoptimizer and Draco, each a chunk loaded the first time a file needs it | `web/src/r3d/decoders.ts`, `draco.ts` |
+| KTX2 pictures (Basis Universal), any image and not only a model's: told by their first bytes, unpacked to RGBA. Its loader is made a module by `web/basis.ts` | `web/src/r3d/ktx2.ts`, `decodeRaster` in `web/src/engine/images.ts` |
 | The sun in a panorama, and the panorama without it | `web/src/r3d/sun.ts` |
 | Every environment's map and its nine colours | `crates/render3d/src/renderer/environment.rs`, `environment.wgsl` |
 | Skins and morphs: a compute pass into the draw's own vertices | `crates/render3d/src/renderer/deform.rs`, `deform.wgsl` |

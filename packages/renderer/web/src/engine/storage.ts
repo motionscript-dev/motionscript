@@ -18,7 +18,7 @@ import { type LetterShaper, SolidStore } from "../r3d/solid-store";
 import { Sky } from "../r3d/sun";
 import type { OutlineShaper } from "../svg/text-outlines";
 import { pixelsOf } from "../native/recorder";
-import { browserImages, type DecodedSource, type ImageDecoder, type VectorImage } from "./images";
+import { browserImages, decodeRaster, type DecodedSource, type ImageDecoder, type VectorImage } from "./images";
 import { VideoReader } from "./video";
 import type { VideoOpener } from "./videos";
 
@@ -250,7 +250,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
             }
             this.vectors.set(key, { vector, edge: Math.max(bitmap.width, bitmap.height) });
         } else {
-            bitmap = await this.decoder.raster(blob, MAX_TEXTURE_EDGE);
+            bitmap = await decodeRaster(this.decoder, blob, MAX_TEXTURE_EDGE);
         }
         this.images.set(key, { bitmap, bytes: new Uint8Array(0), width: bitmap.width, height: bitmap.height });
     }
@@ -276,7 +276,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         if (kind === "hdr") this.floats.set(key, decodeHdr(bytes));
         else if (kind === "exr") this.floats.set(key, lightOnly(await decodeExr(bytes)));
         else {
-            const picture = await this.decoder.raster(blob, MAX_PANORAMA);
+            const picture = await decodeRaster(this.decoder, blob, MAX_PANORAMA);
             this.floats.set(key, linearOf(picture.width, picture.height, "data" in picture ? picture.data : pixelsOf(picture as never, {}).rgba));
             this.decoder.close(picture);
         }
@@ -303,7 +303,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
             file: (uri) => bytes(beside(src, uri)),
             image: async (index, data, mimeType) => {
                 const name = `model:${key}#${index}`;
-                const picture = await this.decoder.raster(new Blob([data as BlobPart], { type: mimeType ?? "" }), MAX_TEXTURE_EDGE);
+                const picture = await decodeRaster(this.decoder, new Blob([data as BlobPart], { type: mimeType ?? "" }), MAX_TEXTURE_EDGE);
                 this.images.set(name, { bitmap: picture, bytes: new Uint8Array(0), width: picture.width, height: picture.height });
                 return name;
             },

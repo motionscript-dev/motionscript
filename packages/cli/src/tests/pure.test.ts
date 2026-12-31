@@ -291,6 +291,8 @@ describe('the asset manifest', () => {
         fs.writeFileSync(path.join(dir, 'b.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"></svg>');
         expect(imageSize(path.join(dir, 'a.png'), '.png')).toEqual({ width: 7, height: 5 });
         expect(imageSize(path.join(dir, 'b.svg'), '.svg')).toEqual({ width: 120, height: 40 });
+        fs.writeFileSync(path.join(dir, 'e.ktx2'), Buffer.concat([Buffer.from([0xab]), Buffer.from('KTX 20'), Buffer.alloc(13), Buffer.from([0, 1, 0, 0, 128, 0, 0, 0])]));
+        expect(imageSize(path.join(dir, 'e.ktx2'), '.ktx2')).toEqual({ width: 256, height: 128 });
         // A PNG name over WebP bytes, as an editor's library may store it.
         fs.writeFileSync(path.join(dir, 'c.png'), png(7, 5));
         expect(imageSize(path.join(dir, 'c.png'), '.webp')).toEqual({ width: 7, height: 5 });
