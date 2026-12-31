@@ -5,9 +5,9 @@ sidebar_position: 5
 # RadarChart
 
 A radar (spider) chart: one spoke per row of the table, one closed polygon per
-series over a web of rings, with the spoke names around the rim and a legend. Reach
-for it to compare several measures of the same few things at a glance. It ships in
-`@motionscript/charts`; register the package's `NODES`
+series over a web of rings, with the spoke names around the rim and a legend.
+Reach for it to compare several measures of the same few things at a glance. It
+is part of the charts kit: `motionscript add charts/radarChart`
 ([overview](/docs/components/charts/overview)).
 
 ## Usage
@@ -32,7 +32,7 @@ export default {
           { field: 'beta', label: 'Beta' },
         ],
         max: 100,
-        style: { fontFamily: 'Inter', gridShape: 'circle' },
+        style: { gridShape: 'circle' },
       } },
   ],
   commands: [

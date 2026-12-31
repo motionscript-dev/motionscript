@@ -8,7 +8,6 @@
 "@motionscript/runtime": minor
 "@motionscript/cli": minor
 "@motionscript/math": patch
-"@motionscript/geography": patch
 ---
 
 **Breaking:** the shape descriptors of 3D geometry (`Geo.box()`, `{ type: "box" }` and the like) are gone; `Solid` takes their place. Some shapes look different, listed below.

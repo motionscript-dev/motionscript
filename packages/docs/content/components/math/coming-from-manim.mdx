@@ -5,11 +5,12 @@ sidebar_position: 2
 # Coming from Manim
 
 Motion Script covers the same ground as Manim's graphs, formulas and 3D scenes,
-through `@motionscript/math`. The ideas carry over; the way a scene is written
-does not. This page maps one to the other.
+through the [math kit](/docs/components/math/overview) and the
+[`latex`](/docs/components/math/latex) node. The ideas carry over; the way a scene
+is written does not. This page maps one to the other.
 
 ```bash
-npm install @motionscript/math @motionscript/sdk
+npx @motionscript/cli add math
 ```
 
 ## What changes
@@ -107,7 +108,7 @@ As a document:
 | `SurroundingRectangle`, `Underline`, `Cross` | [`emphasisMark`](/docs/components/math/emphasis-mark) |
 | `Graph`, `DiGraph`, `SampleSpace` | shapes of your own: [`ellipse`](/docs/components/basic/ellipse), [`path`](/docs/components/basic/path), [`rect`](/docs/components/basic/rect) |
 | `DecimalNumber`, `Variable` | core's [`number`](/docs/components/basic/number), bound to a variable |
-| `BarChart` | [`barChart`](/docs/components/charts/bar-chart) in `@motionscript/charts` |
+| `BarChart` | [`barChart`](/docs/components/charts/bar-chart) of the charts kit |
 
 ## Animations
 

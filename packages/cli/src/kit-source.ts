@@ -71,7 +71,7 @@ export const contentHash = (file: string, bytes: Buffer): string => hashOf(isTex
 const CODE = /\.[jt]sx?$/;
 const REACHES_OUT = /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|window|document|globalThis|self|navigator|localStorage|sessionStorage|indexedDB|postMessage|importScripts|eval|Function|process|require)\b|\bimport\s*\(|\bimport\.meta\b/;
 const IMPORT = /\b(?:import|export)\s*(?:[\w$*{][^"';]*?\bfrom\s*)?["']([^"']+)["']/g;
-const ENGINE_IMPORT = /^@motionscript\/(?:sdk|core|charts|math|code|geography|biology)(?:\/|$)/;
+const ENGINE_IMPORT = /^@motionscript\/(?:sdk|core|math|code)(?:\/|$)/;
 const SUFFIXES = ['', '.tsx', '.ts', '.jsx', '.js', '.json', '/index.tsx', '/index.ts'];
 
 /** What `files` import that is neither theirs, nor `shared`, nor the engine: a relative path nothing answers, or a package. */
@@ -95,13 +95,20 @@ export function strayImports(files: Files, shared: Files | null): Array<{ file: 
 /** The first thing in each file that reaches out of a component: the network, the page, code made as it runs. */
 export function reaching(files: Files): Array<{ file: string; word: string }> {
     return Object.entries(files).flatMap(([file, bytes]) => {
-        const found = CODE.test(file) && REACHES_OUT.exec(blankStrings(blankSource(bytes.toString('utf8'))));
+        const found = CODE.test(file) && REACHES_OUT.exec(withoutNames(blankStrings(blankSource(bytes.toString('utf8')))));
         return found ? [{ file, word: found[0] }] : [];
     });
 }
 
 /** What a string says is not what the code does. */
 const blankStrings = (source: string) => source.replace(/(["'])(?:\\.|(?!\1)[^\\\n])*\1/g, '""');
+
+/** A property may be called what it likes (`window: 0.5`, `s.window`), and so may a variable of the file's own. */
+function withoutNames(source: string): string {
+    const own = [...source.matchAll(/\b(?:const|let)\s+(\w+)\s*=/g)].map((m) => m[1]);
+    const named = source.replace(/(?<!globalThis)\??\.\s*[A-Za-z_$][\w$]*/g, '').replace(/(^|[{,(;]|\breadonly)(\s*)[A-Za-z_$][\w$]*(?=\??\s*:)/gm, '$1$2');
+    return own.length ? named.replace(new RegExp(`\\b(?:${own.join('|')})\\b`, 'g'), '') : named;
+}
 
 /** The files under `dir/`, by path in it. */
 export function under(files: Files, dir: string): Record<string, Buffer> {

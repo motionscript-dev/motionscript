@@ -22,11 +22,11 @@ afterEach(() => {
 
 describe('a project\'s data', () => {
     it('is its own file first, in any case and any form', async () => {
-        const dir = folder({ 'data/biology/structures/spike.pdb': 'ATOM', 'data/geography/regions/countries/FR.json': '{}' });
-        expect(ownDataFile(dir, 'biology/structures', 'SPIKE')).toMatch(/spike\.pdb$/);
+        const dir = folder({ 'data/biology/structures/my-enzyme.pdb': 'ATOM', 'data/geography/regions/countries/FR.json': '{}' });
+        expect(ownDataFile(dir, 'biology/structures', 'MY-ENZYME')).toMatch(/my-enzyme\.pdb$/);
         const fetched = vi.fn();
         vi.stubGlobal('fetch', fetched);
-        expect(await projectData(dir, URL_OF)('biology/structures/SPIKE')).toBe('ATOM');
+        expect(await projectData(dir, URL_OF)('biology/structures/MY-ENZYME')).toBe('ATOM');
         expect(await projectData(dir, URL_OF)('geography/regions/countries/FR')).toBe('{}');
         expect(fetched).not.toHaveBeenCalled();
     });

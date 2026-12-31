@@ -61,7 +61,7 @@ npx @motionscript/cli render                      # out/my-video.mp4
 the engine cannot build (it would draw nothing), a file missing from `public/`,
 a font that is not declared (text would fall back to another face), an italic
 with no italic face, `path` data written in pixels instead of its unit box, and
-map nodes with no map data. `still` and `render` run it first. When an object is
+a map or molecule whose data cannot be found. `still` and `render` run it first. When an object is
 missing from what they drew, they say which and exit with 3.
 
 ## Assets and fonts
@@ -74,6 +74,26 @@ family, weight and slant (`public/fonts/Lora-Bold.ttf` is `Lora` at 700,
 Google Fonts family, every weight and italic, into `public/fonts/`. Text with
 no `fontFamily` is set in Inter, which ships with the command.
 
+## Parts from a kit
+
+Charts, graphs, maps, molecules and more are kits: finished parts you copy into the
+project and change freely.
+
+```bash
+npx @motionscript/cli kits "pie chart"        # find a part
+npx @motionscript/cli add charts/pieChart     # copy it
+npx @motionscript/cli add charts              # or the whole kit
+npx @motionscript/cli update                  # what a newer version changes
+```
+
+A part goes to `components/<kit>/<part>/`, and the document names it by its type at
+once. In a code project it goes to `motionscript/<kit>/<part>/`, in `src/`, and
+`src/motionscript/index.ts` exports it and `nodes`.
+
+A kit can be anyone's: `add github:owner/repo` copies one from a public repository.
+Motionscript has not checked those, so the command lists what it would write and
+asks first.
+
 ## Node types of your own
 
 ```bash
@@ -81,7 +101,7 @@ npx @motionscript/cli init my-video --code
 ```
 
 makes a package whose `src/project.ts` exports the node types its documents may
-name: every kit, plus components you write (see [Custom nodes](../custom-node/introduction)).
+name: code blocks and formulas, the kit parts you add, and components you write (see [Custom nodes](../custom-node/introduction)).
 The command renders it with the project's own installed engine.
 
 ## Every command
@@ -94,6 +114,10 @@ on failure) and `--cwd <dir>`; `npx @motionscript/cli --help` lists the options.
 | `init [dir]` | A new project: `video.json`, `public/` |
 | `doctor` | What this machine can render, and the fix for what it lacks |
 | `nodes [type]` | The node types and commands a document may name |
+| `kits [words]` | Finds parts of the Library kits |
+| `add <part\|kit\|address>` | Copies kit parts into the project |
+| `update [kit]` | Shows what a newer version of the copies changes, then replaces what you did not edit |
+| `kit check [dir]` | Tests a kit you made and draws every part |
 | `check [file]` | Problems a render would hit |
 | `still [file]` | PNGs of chosen frames |
 | `review [file]` | A 3D model from all six sides and at an angle in plain clay, and its wireframe, on one sheet |

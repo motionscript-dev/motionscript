@@ -4,10 +4,10 @@ sidebar_position: 3
 
 # BarChart
 
-A grouped, stacked or percent bar chart, vertical or horizontal: one slot per row
-of the table, one bar per series in each slot, with a value axis, category captions
-and a legend. Reach for it to compare amounts across categories. It ships in
-`@motionscript/charts`; register the package's `NODES`
+A grouped, stacked or percent bar chart, vertical or horizontal: one slot per
+row of the table, one bar per series in each slot, with a value axis, category
+captions and a legend. Reach for it to compare amounts across categories. It is
+part of the charts kit: `motionscript add charts/barChart`
 ([overview](/docs/components/charts/overview)).
 
 ## Usage
@@ -31,7 +31,7 @@ export default {
         ],
         valueAxis: { label: 'USD (k)', format: '$#,##0' },
         // Figures at the end of each bar.
-        style: { fontFamily: 'Inter', values: 'end' },
+        style: { values: 'end' },
       } },
   ],
   commands: [
@@ -73,7 +73,9 @@ The bar chart draws the shared colour, text, grid and legend groups (see
 
 | Field | Default | |
 |---|---|---|
-| `barRadius` | `10` | Corner radius of a bar's far end, in px. Only a stack's outer end rounds |
+| `barCornerRadius` | `10` at the far end, `0` at the base | The corners of a bar, as for one standing up from the baseline: one number, or `{ topLeft, topRight, bottomRight, bottomLeft }`. Only a stack's outer end rounds |
+| `barCornerStyle` | `'rounded'` | How those corners are cut, as a shape's [`cornerStyle`](/docs/attributes/corners) |
+| `barStroke` | `[]` | The outline round every bar, a `Stroke`; `[]` draws none |
 | `barWidth` | `0.7` | The share of its category slot a group of bars fills, `0.05` to `1`; the rest is the channel between categories |
 | `barGap` | `6` | Gap between grouped bars, in px. Ignored when stacked |
 | `values` | `null` | Print each bar's figure at its `'end'` or `'inside'` it. Read once, when the node is built |

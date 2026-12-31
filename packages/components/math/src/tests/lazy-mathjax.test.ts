@@ -26,15 +26,10 @@ describe("MathJax", () => {
         expect(fresh.buildLatexPath("x^2", 16).tokens.length).toBeGreaterThan(0);
     });
 
-    it("is asked for by a formula, and by a graph only when one of its labels is a formula", () => {
+    it("is asked for by a formula", () => {
         const formula: Row = { id: "f", type: "latex", props: { latex: "x^2" } };
-        const plain: Row = { id: "a", type: "axes2d", props: { width: 400, height: 300, xLabel: "time" } };
-        const typeset: Row = { id: "b", type: "axes2d", props: { width: 400, height: 300, xLabel: "$t$" } };
-        const played = play(scene([formula, plain, typeset]));
+        const played = play(scene([formula]));
         played.at(0);
-        const loads = (id: string) => declared(played.node(id)).filter((entry) => entry === `loader:${MATHJAX_LOADER}`);
-        expect(loads("f")).toHaveLength(1);
-        expect(loads("a")).toHaveLength(0);
-        expect(loads("b")).toHaveLength(1);
+        expect(declared(played.node("f")).filter((entry) => entry === `loader:${MATHJAX_LOADER}`)).toHaveLength(1);
     });
 });

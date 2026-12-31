@@ -12,6 +12,7 @@ import { CliError, type Outcome } from '../output.js';
 import { withEngine, type EngineSession } from '../session.js';
 import { assetPublicPath, sourceTheme } from '../themes.js';
 import { themeRuleIssues } from '../theme-rules.js';
+import { addsType } from '../kit-parts.js';
 
 export interface CheckIssue {
     severity: 'error' | 'warning';
@@ -109,6 +110,8 @@ export function formatCheck(name: string, result: CheckResult): string {
 }
 
 function fixFor(message: string): { fix?: string } {
+    const add = addsType(/node type "(\w+)"/i.exec(message)?.[1] ?? '');
+    if (add) return { fix: `It is a part of our Library kits: \`${add}\`.` };
     if (/node type .* not registered|unknown node type/i.test(message)) return { fix: '`motionscript nodes` lists every type this project can name. A component is found in components/ beside the document.' };
     if (message === 'commands must be an array.') return { fix: 'Add `"commands": []`; a clip where nothing moves can be a `still` instead.' };
     if (/command/i.test(message) && /not registered|unknown|does not take|cannot/i.test(message)) return { fix: '`motionscript nodes <type>` lists the commands a type takes and their arguments.' };

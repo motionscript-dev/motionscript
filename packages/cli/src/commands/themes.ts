@@ -8,6 +8,7 @@ import {
 import type { Context } from '../context.js';
 import { CliError, type Outcome } from '../output.js';
 import { encodePng } from '@motionscript/server';
+import { scanComponents } from '../components.js';
 import { cacheFamilies } from '../font-cache.js';
 import { scanAssets } from '../manifest.js';
 import { THEMES_DIR } from '../paths.js';
@@ -15,7 +16,7 @@ import { decodePng } from '../png.js';
 import { openEngine, readDocument } from '../project.js';
 import { composeSheet, resizePicture } from '@motionscript/runtime';
 import { lastFrame, specimenDocument } from '../theme-sheet.js';
-import { baseOf, compile, loadThemes, matchesTag, PROJECT_THEMES, readRecent, resolveTheme, sourceOf, sourceTheme, themeFiles, themeGuide, tokensFor } from '../themes.js';
+import { baseOf, compile, loadThemes, matchesTag, PROJECT_THEMES, readRecent, resolveTheme, sourceOf, sourceTheme, themeFiles, themeGuide, tokensFor, type PlateFiles } from '../themes.js';
 
 /**
  * `themes [--tag t]`: the library; `themes <id>`: one theme as its guide and names, whole with `--all`, one of its
@@ -81,7 +82,7 @@ function oneTheme(ctx: Context, value: string): Outcome {
         const known = files.plates.filter((p) => p.document).map((p) => p.id);
         if (!plate?.document) throw new CliError(`${merged.name} has no plate "${flags.plate}".`, known.length ? `Its plates: ${known.join(', ')}.` : 'It has none: plates are documents in themes/<id>/.', 'INVALID_OPTION');
         return {
-            json: { id: plate.id, name: plate.name, usage: plate.usage ?? '', picture: plate.picture ?? null, file: plate.document, document: readDocument(plate.document) },
+            json: { id: plate.id, name: plate.name, usage: plate.usage ?? '', parts: plate.parts ?? [], picture: plate.picture ?? null, file: plate.document, document: readDocument(plate.document) },
             text: fs.readFileSync(plate.document, 'utf8').trimEnd(),
         };
     }
@@ -132,7 +133,11 @@ async function sheet(ctx: Context): Promise<Outcome> {
         try {
             const families = new Set(Object.values(opened.assets.manifest.font).map((f) => f.fontFamily));
             const { tokens, fallbacks } = tokensFor(theme, families, { base });
-            const plates = themeFiles(merged, dir).plates.filter((plate) => plate.document);
+            const added = new Set(scanComponents(scratch ?? root!).map(({ key }) => key));
+            const missing = (plate: PlateFiles) => (plate.parts ?? []).filter((part) => !added.has(part.slice(part.indexOf('/') + 1)));
+            const all = themeFiles(merged, dir).plates.filter((plate) => plate.document);
+            const plates = all.filter((plate) => !missing(plate).length);
+            const left = all.filter((plate) => missing(plate).length).map((plate) => ({ id: plate.id, parts: missing(plate) }));
             const scenes = [{ id: 'names', document: specimenDocument(merged, tokens) }, ...plates.map((plate) => ({ id: plate.id, document: { ...(readDocument(plate.document!) as object), theme: tokens } }))];
             const out = path.resolve(cwd, flags.out ?? (own ? path.join(dir, merged.id, 'sheet.png') : path.join('out', 'theme-sheets', `${merged.id}.png`)));
             fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -149,8 +154,8 @@ async function sheet(ctx: Context): Promise<Outcome> {
             const { sheet: image } = composeSheet(frames, SHEET_COLUMNS);
             fs.writeFileSync(out, encodePng(image.data, image.width, image.height));
             return {
-                json: { id: merged.id, sheet: out, pictures, scenes: scenes.map((s) => s.id), fallbacks },
-                text: [`${out}: ${scenes.map((s) => s.id).join(', ')}`, ...pictures, ...(plates.length ? [] : [`${merged.name} has no plates; put a finished scene in themes/${merged.id}/<plate>.json and name it in the theme's "plates".`])].join('\n'),
+                json: { id: merged.id, sheet: out, pictures, scenes: scenes.map((s) => s.id), left, fallbacks },
+                text: [`${out}: ${scenes.map((s) => s.id).join(', ')}`, ...pictures, ...left.map(({ id, parts }) => `left out ${id}: it is drawn with ${parts.join(', ')}. \`motionscript add ${parts.join(' ')}\` in the project that holds the theme.`), ...(all.length ? [] : [`${merged.name} has no plates; put a finished scene in themes/${merged.id}/<plate>.json and name it in the theme's "plates".`])].join('\n'),
             };
         } finally {
             await opened.engine.close();

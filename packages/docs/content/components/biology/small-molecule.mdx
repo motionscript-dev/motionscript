@@ -7,7 +7,25 @@ sidebar_position: 20
 `SmallMolecule` draws a small molecule, its atoms and the bonds between them:
 oxygen, glucose, ATP, caffeine, a drug. It is a node of a 3D scene, one scene
 unit to the nanometre as for [`MacroMolecule`](./macro-molecule), and reads its
-molecules [from the same place](./macro-molecule#registering-the-data).
+molecules [from the same place](./macro-molecule#where-the-data-comes-from).
+
+It is part of the biology kit. Add it, or the whole kit:
+
+```bash
+npx @motionscript/cli add biology/smallMolecule
+npx @motionscript/cli add biology
+```
+
+In a folder with a `video.json` it goes to `components/biology/` and a document
+names it as `smallMolecule`. In a code project it goes to `motionscript/biology/`, in `src/`
+when there is one, and the `index.ts` beside it exports `SmallMolecule` and `nodes`, the list
+to hand to the engine:
+
+```ts title="src/project.ts"
+export { nodes } from './motionscript';
+```
+
+The code is yours from then on: change it freely.
 
 ## Basic usage
 
@@ -29,7 +47,7 @@ export default {
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `molecule` | `string` | `'CFF'` | A Protein Data Bank compound code, a shipped name (`caffeine`, `glucose`, `aspirin`, `dopamine`, `heme`, `penicillin`…), or a name you defined from an `.sdf` file. |
+| `molecule` | `string` | `'CFF'` | A Protein Data Bank compound code, a common name (`caffeine`, `glucose`, `aspirin`, `dopamine`, `heme`, `penicillin`…), or the name of an `.sdf` file of yours. |
 | `atoms` | `number` | `0` | `0` is balls and sticks, `1` every atom at its true size. |
 | `fill` | `Fill` | `'#33406b'` | The carbon atoms. |
 | `hydrogenFill` | `Fill` | `'#fff4e2'` | The hydrogen atoms. Empty leaves them out. |

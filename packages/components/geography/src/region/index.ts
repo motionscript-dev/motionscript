@@ -1,6 +1,0 @@
-export * from "./data"
-export * from "./drawing"
-export * from "./format"
-export * from "./geo-region"
-export * from "./geometry"
-export * from "./selection"

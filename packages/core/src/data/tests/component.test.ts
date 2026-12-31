@@ -146,6 +146,14 @@ describe("a collection", () => {
 });
 
 describe("an app's answers", () => {
+    it("end at `null`: the collection's own address is not asked", async () => {
+        const fetched = vi.fn();
+        vi.stubGlobal("fetch", fetched);
+        const data = new EngineData({ "test/regions": [() => null, null] });
+        expect(await data.read("test/regions", "countries/ZZ")).toBeNull();
+        expect(fetched).not.toHaveBeenCalled();
+    });
+
     it("are asked in order, one for every collection last, then the collection's own address", async () => {
         const fetched = vi.fn(async (_url: string) => new Response("null", { status: 404 }));
         vi.stubGlobal("fetch", fetched);

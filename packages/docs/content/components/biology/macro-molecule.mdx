@@ -10,7 +10,23 @@ it sits under a `canvas3d`. A structure is named by its Protein Data Bank code
 or a common name, and shown as a ribbon along each chain, as every atom, or
 anywhere between.
 
-It ships in `@motionscript/biology`, with [`SmallMolecule`](./small-molecule).
+It is part of the biology kit. Add it, or the whole kit:
+
+```bash
+npx @motionscript/cli add biology/macroMolecule
+npx @motionscript/cli add biology
+```
+
+In a folder with a `video.json` it goes to `components/biology/` and a document
+names it as `macroMolecule`. In a code project it goes to `motionscript/biology/`, in `src/`
+when there is one, and the `index.ts` beside it exports `MacroMolecule` and `nodes`, the list
+to hand to the engine:
+
+```ts title="src/project.ts"
+export { nodes } from './motionscript';
+```
+
+The code is yours from then on: change it freely.
 
 ## Basic usage
 
@@ -33,34 +49,43 @@ export default {
 One scene unit is one nanometre. Hemoglobin is 7 across and a rhinovirus 32, so
 move the camera (`distance`) or `scale` the node to fit.
 
-## Registering the data
+## Where the data comes from
 
-With the command line there is nothing to set up: it reads the molecules the
-package ships, and any file you put in `public/bio/`. In your own host, register
-where they come from before rendering; until then the node draws nothing.
+There is nothing to set up. A node loads only the molecule it draws, from
+`files.motionscript.dev`, and the frame waits for it: a preview says what is missing,
+and an export stops instead of leaving a blank. The structures come from the
+[Protein Data Bank](https://www.rcsb.org/).
+
+Hosted, by name: `hemoglobin`, `myoglobin`, `lysozyme`, `insulin`, `collagen`,
+`antibody`, the coronavirus `spike`, `atp synthase`, `dna`, `trna`, `nucleosome`,
+`crispr`, the `ribosome`, `rhinovirus`, `poliovirus`, `zika virus` and more. The
+kit's `shared/data/catalogue.ts` lists them all, with their codes.
+
+For any other, bring its file. With the command line, put a `.cif` or `.pdb` file in
+the project's `public/data/biology/structures/` and name it by the file's name:
+`my-enzyme.pdb` is `structure: 'my-enzyme'`. A small molecule is an `.sdf` file in
+`public/data/biology/compounds/`.
+
+In your own host, answer for the collections `biology/structures` and
+`biology/compounds` in the engine's [`data`](/docs/custom-node/data#your-own-server)
+option, with an address or a function that brings the file's text. The id is the
+code, or your name for it in capitals:
 
 ```ts
-import { bioRegistry, bioUrlSource } from '@motionscript/biology';
-
-// Serves the contents of @motionscript/biology/data
-bioRegistry.use(bioUrlSource('https://data.example.com/bio'));
+createBrowserEngine({
+  nodes,
+  data: {
+    'biology/structures': async (id) =>
+      id === 'MY-ENZYME' ? (await fetch('/my-enzyme.pdb')).text() : null, // not ours: the hosted file
+  },
+});
 ```
-
-A node fetches only the file it needs. A `.cif`, `.pdb` or `.sdf` file works as
-it is: `bioRegistry.define({ spike: text })`, then `structure: 'spike'`.
-`bioRegistry.use(rcsbSource())` reads any entry of the Protein Data Bank from its
-own servers.
-
-Shipped: `hemoglobin`, `myoglobin`, `lysozyme`, `insulin`, `collagen`,
-`antibody`, the coronavirus `spike`, `atp synthase`, `trna`, `nucleosome`,
-`crispr`, the `ribosome`, `rhinovirus`, `poliovirus`, `zika virus` and more;
-`bioRegistry.index()` lists them all.
 
 ## Props
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `structure` | `string` | `'2DN2'` | A Protein Data Bank code, a shipped name, or a name you defined. |
+| `structure` | `string` | `'2DN2'` | A Protein Data Bank code, a [name from the list](#where-the-data-comes-from), or the name of a file of yours. |
 | `atoms` | `number` | `0` | `0` is a ribbon along each chain, `1` every atom at its true size. |
 | `apart` | `number` | `0` | How far the chains have moved out from the middle. |
 | `open` | `number` | `0` | How much of the side facing the camera is cut away, up to half at `1`. What the chains carry stays. |

@@ -1,7 +1,7 @@
 /**
  * The tree is compiled into closures once rather than walked per read, which matters when a hundred props read
- * the same variable every frame. `@motionscript/math` compiles the same AST its own way and shares the front
- * end, not this file.
+ * the same variable every frame. The math kit compiles the same AST its own way and shares the front end,
+ * not this file.
  */
 import { DOCUMENT_FUNCTIONS } from "./parse";
 import { ExpressionError } from "./types";

@@ -6,14 +6,30 @@ sidebar_position: 17
 
 `GeoGlobe` paints the whole world on a sphere, the circle inscribed in the
 node's box, turned so a longitude and latitude face the viewer. There is no list
-of countries to give it: it reads every country file the data ships
-(`GEO_WORLD`). It turns with commands, so a globe that swings round to a place,
+of countries to give it: it reads every country's file. It turns with commands, so a globe that swings round to a place,
 or spins slowly behind a title, is one node and two rows.
 
-It ships in `@motionscript/geography` beside [`GeoRegion`](./geo-region), and
-draws nothing until the data is registered the same way (see
-[Registering the data](./geo-region#registering-the-data)). Like `GeoRegion`, it
-draws once every file it needs has loaded.
+It is part of the geography kit. Add it, or the whole kit:
+
+```bash
+npx @motionscript/cli add geography/geoGlobe
+npx @motionscript/cli add geography
+```
+
+In a folder with a `video.json` it goes to `components/geography/` and a document
+names it as `geoGlobe`. In a code project it goes to `motionscript/geography/`, in `src/`
+when there is one, and the `index.ts` beside it exports `GeoGlobe` and `nodes`, the list
+to hand to the engine:
+
+```ts title="src/project.ts"
+export { nodes } from './motionscript';
+```
+
+The code is yours from then on: change it freely.
+
+Its outlines are those of [`GeoRegion`](./geo-region), from
+[the same place](./geo-region#where-the-data-comes-from), and it draws once every
+file has loaded.
 
 ## Basic usage
 

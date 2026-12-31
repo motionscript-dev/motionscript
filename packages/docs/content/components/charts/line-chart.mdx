@@ -5,9 +5,10 @@ sidebar_position: 2
 # LineChart
 
 A multi-series line or area chart: one curve per series over a shared x column,
-with a value axis, an x axis and a legend. Reach for it for anything measured over
-time or over a continuous x. Area charts are the same node with `style.area` set.
-It ships in `@motionscript/charts`; register the package's `NODES`
+with a value axis, an x axis and a legend. Reach for it for anything measured
+over time or over a continuous x. Area charts are the same node with
+`style.area` set. It is part of the charts kit:
+`motionscript add charts/lineChart`
 ([overview](/docs/components/charts/overview)).
 
 ## Usage
@@ -33,7 +34,7 @@ export default {
         ],
         yAxis: { label: 'USD (k)', format: '$#,##0' },
         // An area chart: a gradient under each line.
-        style: { fontFamily: 'Inter', area: 'gradient' },
+        style: { area: 'gradient' },
       } },
   ],
   commands: [

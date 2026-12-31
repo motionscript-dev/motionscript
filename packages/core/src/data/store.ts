@@ -12,9 +12,9 @@ export type DataAnswer = string | ((id: string) => Promise<DataFile> | DataFile)
 
 /**
  * By collection: its answers, asked in order. The last word is the collection's own address, unless one here is an
- * address. `"*"` is asked for what no other answer has, with the collection before the id (`geography/regions/countries/FR`).
+ * address or the list ends with `null`: then nobody else is asked. `"*"` is asked for what no other answer has, with the collection before the id (`geography/regions/countries/FR`).
  */
-export type DataAnswers = Readonly<Record<string, DataAnswer | readonly DataAnswer[]>>;
+export type DataAnswers = Readonly<Record<string, DataAnswer | readonly (DataAnswer | null)[]>>;
 
 /** Data a frame draws from that is not there. */
 export class DataNotLoadedError extends Error {
@@ -50,7 +50,7 @@ const published = new WeakMap<DataCollection, Map<string, Promise<unknown>>>();
 
 /** An engine's data: where its collections come from, and what has been read. */
 export class EngineData {
-    private readonly answers = new Map<string, readonly DataAnswer[]>();
+    private readonly answers = new Map<string, readonly (DataAnswer | null)[]>();
     private readonly own = new Map<string, Promise<unknown>>();
     private readonly said = new Set<string>();
 
@@ -118,9 +118,10 @@ export class EngineData {
         if (!validItemId(id)) throw new DataNotLoadedError(`"${id}" is not the name of an item of ${collection.key}`);
         const own = this.answers.get(collection.key) ?? [];
         const others = (this.answers.get("*") ?? []).map((answer) =>
-            typeof answer === "string" ? answer.replace("{id}", `${collection.key}/{id}`) : () => answer(`${collection.key}/${id}`));
+            typeof answer !== "function" ? answer?.replace("{id}", `${collection.key}/{id}`) ?? null : () => answer(`${collection.key}/${id}`));
         const asked: DataAnswer[] = [];
         for (const answer of [...own, ...others, collection.spec.url]) {
+            if (answer === null) break;
             asked.push(answer);
             if (typeof answer === "string") break;
         }

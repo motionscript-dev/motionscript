@@ -1,5 +1,0 @@
-export { PieChart, isSliceSelected } from "./pie-chart"
-export type { PieChartValues } from "./pie-chart"
-export { PieRing } from "./pie-ring"
-export { PIE_STYLE_GROUPS, pieArcs, relaxLabels, resolvePieSlices, sliceTotal, sliceValue } from "./shared"
-export type { LabelConfig, PieArc, PieLabelMode, PieLabelPlacement, PieStyle, RingConfig } from "./shared"

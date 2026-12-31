@@ -1,7 +1,7 @@
 
 import { PathCommand } from '@motionscript/sdk';
 
-import { createBoundedCache } from '../kit/cache';
+import { createBoundedCache } from './cache';
 
 type MathJaxRuntime = typeof import('./mathjax');
 

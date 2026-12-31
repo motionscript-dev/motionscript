@@ -4,7 +4,7 @@ import path from 'node:path';
 import { motionscriptHome } from './paths.js';
 
 // Where a kit's hosted data comes from for a command: the project's `public/data/` first, in any form the kit reads
-// (`public/data/biology/structures/spike.pdb` is the structure `SPIKE`), then a copy of what was downloaded before, then
+// (`public/data/biology/structures/my-enzyme.pdb` is the structure `SPIKE`), then a copy of what was downloaded before, then
 // the collection's own address. A published file never changes, so a copy is good for ever and a second render needs no
 // network.
 

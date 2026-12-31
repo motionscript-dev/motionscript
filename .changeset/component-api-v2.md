@@ -1,10 +1,7 @@
 ---
 "@motionscript/core": minor
 "@motionscript/sdk": minor
-"@motionscript/biology": minor
-"@motionscript/charts": minor
 "@motionscript/code": minor
-"@motionscript/geography": minor
 "@motionscript/math": minor
 "@motionscript/cli": minor
 ---

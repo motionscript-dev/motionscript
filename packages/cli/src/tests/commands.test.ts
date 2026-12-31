@@ -494,32 +494,32 @@ describe('motionscript', () => {
         expect((await run(['nodes', 'fuelGauge', '--cwd', dir])).json).toMatchObject({ key: 'fuelGauge', origin: 'components/fuel-gauge' });
     });
 
-    it('bundles a component of several files, one wrapping a kit chart, and draws the chart itself', async (context) => {
+    it('bundles a component of several files, one wrapping a formula, and draws the formula itself', async (context) => {
         const dir = path.join(root, 'parts');
-        writeFiles(path.join(dir, 'components', 'sales-pie'), {
+        writeFiles(path.join(dir, 'components', 'big-square'), {
             'node.tsx': [
                 'import { component2d } from "@motionscript/sdk/v1";',
-                'import { PieChart } from "@motionscript/charts/v1";',
-                'import { SLICES } from "./lib/data";',
+                'import { Latex } from "@motionscript/math/v1";',
+                'import { FORMULA } from "./lib/data";',
                 'import palette from "./palette.json";',
                 '',
                 'export default component2d({',
-                '    key: "salesPie",',
-                '    children: () => [PieChart({ width: "fill", height: "fill", data: SLICES, categoryField: "label", valueField: "value", style: { seriesFills: [palette.slice] } })],',
+                '    key: "bigSquare",',
+                '    children: () => [Latex({ latex: FORMULA, fontSize: 300, fill: palette.ink })],',
                 '});',
             ].join('\n'),
-            'lib/data.ts': 'export const SLICES = [{ label: "All", value: 1 }];\n',
-            'palette.json': '{ "slice": "#ff0000" }\n',
+            'lib/data.ts': 'export const FORMULA = "\\\\blacksquare";\n',
+            'palette.json': '{ "ink": "#ff0000" }\n',
         });
-        const doc = withNodes(dir, 'pie.json', [{ id: 'pie', type: 'salesPie', parentId: null, layerOrder: 3, props: { width: 400, height: 400, x: 500, y: 0 } }]);
+        const doc = withNodes(dir, 'square.json', [{ id: 'square', type: 'bigSquare', parentId: null, layerOrder: 3, props: { width: 400, height: 400, x: 500, y: 0 } }]);
         expect(await run(['check', doc, '--cwd', dir])).toMatchObject({ code: 0, json: { ok: true } });
         expect(fs.readdirSync(path.join(dir, '.motionscript', 'cache', 'components')).length).toBeGreaterThanOrEqual(2);
         if (!canRender) context.skip();
         const stills = await run(['still', doc, '--at', 'last', '--scale', '0.5', '--cwd', dir, ...SOFTWARE]);
         expect(stills.code).toBe(0);
         const file = (stills.json as { stills: Array<{ file: string }> }).stills[0].file;
-        // A chart built on a second copy of core would draw as a bare placeholder: the slice is red, the box's corner is not.
-        const [r, g, b] = pixelOf(file, 705, 215);
+        // A formula built on a second copy of core would draw as a bare placeholder: the glyph is red, the box's corner is not.
+        const [r, g, b] = pixelOf(file, 730, 270);
         expect(r).toBeGreaterThan(200);
         expect(Math.max(g, b)).toBeLessThan(60);
         expect(pixelOf(file, 636, 176)[0]).toBeLessThan(60);
@@ -709,7 +709,7 @@ describe('motionscript', () => {
             'typo/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\n\nexport default component2d({ key: "typo", render: (ctx) => { ctx.draw( });\n',
             'lonely/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\nimport { missing } from "./nowhere";\n\nexport default component2d({ key: "lonely", render: () => missing });\n',
             'stranger/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\nimport _ from "lodash";\n\nexport default component2d({ key: "stranger", render: () => _ });\n',
-            'clash/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\n\nexport default component2d({ key: "barChart" });\n',
+            'clash/node.tsx': 'import { component2d } from "@motionscript/sdk/v1";\n\nexport default component2d({ key: "latex" });\n',
         });
         const checked = await run(['check', '--cwd', dir]);
         expect(checked.code).toBe(1);
@@ -717,7 +717,7 @@ describe('motionscript', () => {
         expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: expect.stringMatching(/^components\/typo\/node\.tsx:3:\d+$/) }));
         expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: expect.stringMatching(/^components\/lonely\/node\.tsx:2:\d+$/), message: expect.stringMatching(/not a file of this component/) }));
         expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: 'components/stranger/node.tsx:2', message: expect.stringMatching(/lodash/) }));
-        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: 'components/clash/node.tsx', message: expect.stringMatching(/"barChart" is already a node type/) }));
+        expect(issues).toContainEqual(expect.objectContaining({ severity: 'error', path: 'components/clash/node.tsx', message: expect.stringMatching(/"latex" is already a node type/) }));
         expect(issues.filter((i) => i.path.startsWith('components/stranger')).length).toBe(1);
     });
 
@@ -967,9 +967,11 @@ describe('themes', () => {
             for (const preset of Object.values(doc.theme.typography) as Array<{ fontFamily: string }>) expect(['Inter', 'JetBrains Mono']).toContain(preset.fontFamily);
             const checked = await run(['check', '--cwd', dir, '--no-layout', ...SOFTWARE]);
             expect(checked.json).toMatchObject({ ok: true, errors: 0, warnings: 0 });
-            // Its sheet and plates come with it, and a plate checks in the project though it only names its theme.
+            // Its sheet and plates come with it.
             expect(files).toEqual(expect.arrayContaining([path.join('themes', theme.id, 'sheet.jpg'), path.join('themes', theme.id, 'data.json')]));
-            expect((await run(['check', path.join('themes', theme.id, 'data.json'), '--cwd', dir, '--no-layout', ...SOFTWARE])).json).toMatchObject({ ok: true, errors: 0, warnings: 0 });
+            // A plate checks in the project though it only names its theme, and one drawn with a kit's part says which.
+            expect((await run(['check', path.join('themes', theme.id, 'diagram.json'), '--cwd', dir, '--no-layout', ...SOFTWARE])).json).toMatchObject({ ok: true, errors: 0, warnings: 0 });
+            expect(fs.readFileSync(path.join(dir, 'THEME.md'), 'utf8')).toContain('- `data`: `motionscript add charts/barChart`');
         }
         expect(new Set(ids).size).toBe(3);
         const recent = JSON.parse(fs.readFileSync(path.join(home, 'themes-recent.json'), 'utf8')) as { picks: Array<{ id: string }> };

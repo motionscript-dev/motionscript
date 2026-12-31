@@ -224,8 +224,10 @@ export async function registerComponents(engine: MotionScriptServerEngine, compo
 // The design rules, as warnings: one object, few props, paint with fills and strokes, named commands, /v1 imports.
 // ---------------------------------------------------------------------------------------------------------------
 
-const STABLE = /^@motionscript\/(?:sdk\/v[12](?:\/component)?|(?:biology|charts|code|geography|math)\/v[12])$/;
-const LINKED = /^@motionscript\/(?:sdk(?:\/component)?|core(?:\/component|\/sdk)?|(?:biology|charts|code|geography|math)(?:\/kit)?|math\/tex)$/;
+const STABLE = /^@motionscript\/(?:sdk\/v[12](?:\/component)?|(?:code|math)\/v[12])$/;
+const LINKED = /^@motionscript\/(?:sdk(?:\/component)?|core(?:\/component|\/sdk)?|(?:code|math)(?:\/kit)?|math\/tex)$/;
+/** What was a package and is a Library kit now. */
+const KIT = /^@motionscript\/(biology|charts|geography)(?:\/|$)/;
 const IMPORT = /\bfrom\s*(["'])([^"'\n]+)\1|\bimport\s*\(?\s*(["'])([^"'\n]+)\3|\brequire\s*\(\s*(["'])([^"'\n]+)\5/g;
 const COLOUR_PROP = /colou?r$/i;
 const WEIGHT_PROP = /^(?:line|stroke|border|outline|edge)(?:width|weight)$|thickness$|^(?:label|text|title|font)size$/i;
@@ -352,10 +354,13 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
                 if (specifier.startsWith('.') || STABLE.test(specifier)) continue;
                 const at = `${file}:${lineOf(text, m.index ?? 0)}`;
                 if (LINKED.test(specifier)) {
-                    const versioned = specifier.replace(/^(@motionscript\/(?:sdk|biology|charts|code|geography|math))(\/component)?$/, '$1/v1$2').replace(/^@motionscript\/core(?:\/sdk)?$/, '@motionscript/sdk/v1').replace(/^@motionscript\/core\/component$/, '@motionscript/sdk/v1/component');
+                    const versioned = specifier.replace(/^(@motionscript\/(?:sdk|code|math))(\/component)?$/, '$1/v1$2').replace(/^@motionscript\/core(?:\/sdk)?$/, '@motionscript/sdk/v1').replace(/^@motionscript\/core\/component$/, '@motionscript/sdk/v1/component');
                     issues.push({ severity: 'warning', path: at, message: `Imports "${specifier}", which moves with every release.`, ...(STABLE.test(versioned) && { fix: `Import "${versioned}".` }) });
+                } else if (KIT.test(specifier)) {
+                    const kit = KIT.exec(specifier)![1];
+                    issues.push({ severity: 'error', path: at, message: `Imports "${specifier}", which is the Library kit "${kit}" now, not a package.`, fix: `Run \`motionscript add ${kit}\`, then change the copy in ${COMPONENTS_DIR}/${kit}/.` });
                 } else {
-                    issues.push({ severity: 'error', path: at, message: `Imports "${specifier}", which a component cannot load: nothing is installed beside it.`, fix: 'Import the engine from "@motionscript/sdk/v1" and a kit from its "/v1"; put anything else in a file of the component.' });
+                    issues.push({ severity: 'error', path: at, message: `Imports "${specifier}", which a component cannot load: nothing is installed beside it.`, fix: 'Import the engine from "@motionscript/sdk/v1", formulas from "@motionscript/math/v1"; put anything else in a file of the component.' });
                 }
             }
         }

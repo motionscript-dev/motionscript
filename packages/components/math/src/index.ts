@@ -1,23 +1,5 @@
 // The public surface, named one by one; everything else is `./kit` (`unstable.ts`).
 export { Latex } from './tex/node';
+export { Formulas } from './tex/formulas';
 export { loadMathJax } from './tex/geometry';
-export { NumberLine } from './systems/number-line';
-export { Axes2d } from './systems/axes2d';
-export { PolarPlane } from './systems/polar-plane';
-export { FunctionPlot } from './plots/function-plot';
-export { PointsPlot } from './plots/points-plot';
-export { VectorField } from './plots/vector-field';
-export { StreamLines } from './plots/stream-lines';
-export { PlotPoint } from './marks/plot-point';
-export { VectorArrow } from './marks/vector-arrow';
-export { CurveArea } from './marks/curve-area';
-export { RiemannSum } from './marks/riemann-sum';
-export { TangentLine } from './marks/tangent-line';
-export { CurlyBrace } from './annotate/curly-brace';
-export { EmphasisMark } from './annotate/emphasis-mark';
-export { Axes3d } from './three/axes3d';
-export { SurfacePlot3d } from './three/surface-plot3d';
-export { CurvePlot3d } from './three/curve-plot3d';
-export { PlotPoint3d } from './three/plot-point3d';
-export { VectorArrow3d } from './three/vector-arrow3d';
 export { NODES } from "./nodes";

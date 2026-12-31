@@ -3,6 +3,6 @@
   "position": 4,
   "link": {
     "type": "generated-index",
-    "description": "Components in @motionscript/charts: animated line, area, bar, pie, radar and radial charts."
+    "description": "The charts kit: animated line, area, bar, pie and radar charts."
   }
 }

@@ -5,8 +5,8 @@ sidebar_position: 4
 # PieChart
 
 A pie or donut chart: one wedge per row of the table, sized by its share of the
-total, with labels and a legend. Reach for it to show parts of a whole. It ships in
-`@motionscript/charts`; register the package's `NODES`
+total, with labels and a legend. Reach for it to show parts of a whole. It is
+part of the charts kit: `motionscript add charts/pieChart`
 ([overview](/docs/components/charts/overview)).
 
 ## Usage
@@ -31,7 +31,7 @@ export default {
         // Keep the hole clear until revealCenter lands the conclusion.
         showCenter: false,
         // A donut, with the legend on the right.
-        style: { fontFamily: 'Inter', innerRadius: 0.6, legend: 'right' },
+        style: { innerRadius: 0.6, legend: 'right' },
       } },
   ],
   commands: [

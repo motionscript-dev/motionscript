@@ -107,11 +107,12 @@ themes used last.
 ## Projects
 
 - **A document project** (what `init` makes) is a folder with a document and a
-  `public/` folder. It renders on this package's own engine with every kit
-  (`biology`, `charts`, `code`, `geography`, `math`). Nothing is installed in the folder.
+  `public/` folder. It renders on this package's own engine, which has
+  code blocks and formulas (`code`, `latex`) built in. Everything else is a kit's part, copied in with `add`.
+  Nothing is installed in the folder.
 - **A code project** (`init --code`) is a package depending on
   `@motionscript/server`; its `src/project.ts` exports the node types its
-  documents name, kits and its own. It renders on the project's engine, never
+  documents name: packages', kits' and its own. It renders on the project's engine, never
   this package's: a node class from a second copy of core is not an instance of
   the first copy's classes and draws as an empty placeholder. Rendering a code
   project runs its code, so read a project you were sent before rendering it.
@@ -130,10 +131,10 @@ Every command compiles them with esbuild (cached in
 A component keeps its own pictures, video, sound and models in `assets/` beside
 `node.tsx` and imports them (`import logo from "./assets/logo.png"`): the import is
 a string to give a media prop or a fill's `src`, and the file is declared for you.
-A component imports the engine from `@motionscript/sdk/v1` and a kit from its
-`/v1` (`@motionscript/charts/v1`), which link to the very modules the command
-loaded, so a component wrapping a chart draws the kit's own chart. `check`
-reports each one that does not compile or link, a key a kit already has, and
+A component imports the engine from `@motionscript/sdk/v1`, and formulas or code
+blocks from `@motionscript/math/v1` or `@motionscript/code/v1`, which link to the
+very modules the command loaded. `check`
+reports each one that does not compile or link, a key a built-in node already has, and
 warns where it breaks the design rules: an import that is not versioned (`/v1`) or relative,
 a command named `to`/`set` or after one every shape takes, a switch or colour or
 line-weight prop where a fill or stroke belongs, more than eight props, and a
@@ -196,7 +197,8 @@ that exact commit (or, for a website, those exact files). With nobody at the ter
 kit.json            { "id": "realism", "name": "Realism", "line": "Worn, real things.", "items": ["brick"] }
 brick/part.json     { "name": "Brick", "line": "One brick." }
 brick/node.tsx      or shader.json with shader.wgsl, look.json, brush.json, path.json, easing.json
-brick/still.json    how its picture is set, if not as it comes: { "props": {}, "view": {} }
+brick/still.json    how its picture is set, if not as it comes: { "props": {}, "view": {} }, with "parent" and
+                    "beside" for a part that needs others: a curve in its axes
 shared/             code its parts import as ../shared/<file>
 ```
 

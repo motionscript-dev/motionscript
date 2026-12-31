@@ -5,20 +5,45 @@ sidebar_position: 1
 
 # Math
 
-`@motionscript/math` draws mathematics: coordinate systems, plots of equations,
-the marks that go on a graph, formulas and 3D graphs. Its components
-are composable. An `axes2d` is a container, and whatever you put inside it sits
-in its graph coordinates.
+Mathematics comes in two halves. The math kit draws coordinate systems, plots of
+equations, the marks that go on a graph and 3D graphs. Formulas are the
+[`latex`](/docs/components/math/latex) node, from the `@motionscript/math` package.
+The components are composable. An `axes2d` is a container, and whatever you put
+inside it sits in its graph coordinates.
+
+## Adding the kit
+
+```bash
+npx @motionscript/cli add math          # every part
+npx @motionscript/cli add math/axes2d   # or one part
+```
+
+The parts are copied into your project, and the code is yours from then on:
+change it freely. `motionscript update` shows what a newer version changes, and
+keeps what you edited.
+
+**In a folder with a `video.json`** they go to `components/math/`. Nothing is
+imported: the document names a part by its type.
+
+**In a code project** they go to `motionscript/math/`, in `src/` when there is
+one. The `index.ts` beside them exports each component by name, and `nodes`, the
+list to hand to the engine:
+
+```ts title="src/project.ts"
+import { NODES } from '@motionscript/math/v1'; // [Latex]
+import { nodes as kits } from './motionscript';
+
+export const nodes = [...NODES, ...kits];
+```
+
+The kit typesets its labels with `@motionscript/math`, so a code project needs the
+package too. One made by `motionscript init --code` has it:
 
 ```bash
 npm install @motionscript/math @motionscript/sdk
 ```
 
-```ts title="src/project.ts"
-import { NODES } from '@motionscript/math/v1';
-
-export const nodes = NODES;
-```
+A folder with a `video.json` does not need it: `latex` is built into the command.
 
 Coming from Manim? [Coming from Manim](/docs/components/math/coming-from-manim)
 maps its classes and animations to these components.
@@ -86,7 +111,7 @@ field have no outline trim.
 
 | Group | Components |
 |---|---|
-| Formulas | [Latex](/docs/components/math/latex) |
+| Formulas (the package) | [Latex](/docs/components/math/latex) |
 | Coordinate systems | [NumberLine](/docs/components/math/number-line), [Axes2d](/docs/components/math/axes2d), [PolarPlane](/docs/components/math/polar-plane) |
 | Plots | [FunctionPlot](/docs/components/math/function-plot), [PointsPlot](/docs/components/math/points-plot), [VectorField](/docs/components/math/vector-field), [StreamLines](/docs/components/math/stream-lines) |
 | Marks | [PlotPoint](/docs/components/math/plot-point), [VectorArrow](/docs/components/math/vector-arrow), [CurveArea](/docs/components/math/curve-area), [RiemannSum](/docs/components/math/riemann-sum), [TangentLine](/docs/components/math/tangent-line) |

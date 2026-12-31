@@ -19,6 +19,10 @@ interface Scene {
     props?: Record<string, unknown>;
     /** A canvas3d's props. */
     view?: Record<string, unknown>;
+    /** What a part that only draws inside another node is in: a curve in its axes. */
+    parent?: { type: string; props?: Record<string, unknown> };
+    /** What stands next to it, by the ids its props name. */
+    beside?: Array<{ id: string; type: string; props?: Record<string, unknown> }>;
 }
 
 /** `kit check [dir]`: whether a kit can be given away: the rules ours are held to, and a picture of every part. */
@@ -29,7 +33,7 @@ export async function kit(ctx: Context): Promise<Outcome> {
     const files = Object.fromEntries(ofTheKit(readFolder(dir)));
     const { kit: found, problems } = readKitSource(files, at);
     const out = path.resolve(cwd, flags.out ?? path.join(dir, 'out', 'kit'));
-    const pictures = problems.some((problem) => !problem.minor && problem.path.endsWith('.json')) ? [] : await draw(found, files, out, Boolean(flags.software), problems);
+    const pictures = problems.some((problem) => !problem.minor && problem.path.endsWith('.json')) ? [] : await draw(cwd, found, files, out, Boolean(flags.software), problems);
     const ok = problems.every((problem) => problem.minor);
     const pack = flags.pack && ok;
     if (pack) {
@@ -61,8 +65,14 @@ function readFolder(dir: string, under = ''): Array<readonly [string, Buffer]> {
 }
 
 /** Draws every part that can be seen, each a scene of one document, and says which cannot be drawn or come out empty. */
-async function draw(kit: SourceKit, files: Record<string, Buffer>, out: string, software: boolean, problems: KitProblem[]): Promise<Array<{ id: string; file: string }>> {
+async function draw(cwd: string, kit: SourceKit, files: Record<string, Buffer>, out: string, software: boolean, problems: KitProblem[]): Promise<Array<{ id: string; file: string }>> {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'motionscript-kit-'));
+    // Data this project has of its own stands in for what is hosted, as it does for any document here.
+    const data = path.join(cwd, 'public', 'data');
+    if (fs.existsSync(data)) {
+        fs.mkdirSync(path.join(root, 'public'));
+        fs.symlinkSync(data, path.join(root, 'public', 'data'), 'junction');
+    }
     const target: CopyTarget = { mode: 'document', root, dir: 'components', publicDir: 'public' };
     try {
         for (const part of kit.parts) for (const change of changesTo(target, filesOf(target, kit.id, part))) apply(target, change);
@@ -133,12 +143,18 @@ const page = (nodes: Node[]) => ({
 const VIEW = { orbit: 35, elevation: 22, distance: 5, fov: 32 };
 
 /** The nodes that show a part, or `null` for one nothing is seen of. */
-function scene(part: SourcePart, { fill, props = {}, view }: Scene): Node[] | null {
+function scene(part: SourcePart, { fill, props = {}, view, parent, beside = [] }: Scene): Node[] | null {
     const flat = (...nodes: Node[]) => [node('', 'canvas2d', 0, { width: WIDTH, height: HEIGHT, fill: fill ?? PAPER }), ...nodes];
-    const stage = (of: Record<string, unknown>, ...nodes: Node[]) => [node('', 'canvas2d', 0, { width: WIDTH, height: HEIGHT, fill: fill ?? '#2a2c30' }), node('view', 'canvas3d', 1, { width: WIDTH, height: HEIGHT, ...VIEW, ...of }), ...nodes.map((each) => ({ ...each, parentId: 'view' }))];
+    const stage = (of: Record<string, unknown>, ...nodes: Node[]) => [node('', 'canvas2d', 0, { width: WIDTH, height: HEIGHT, fill: fill ?? '#2a2c30' }), node('view', 'canvas3d', 1, { width: WIDTH, height: HEIGHT, ...VIEW, ...of }), ...nodes.map((each) => ({ ...each, parentId: each.parentId ?? 'view' }))];
     if (part.kind === 'component') {
         const in3d = /\bcomponent3d\s*\(/.test(part.files['node.tsx'].toString('utf8'));
-        return in3d || view ? stage(view ?? {}, node('it', part.key, 0, props)) : flat(node('it', part.key, 1, { width: 320, height: 240, ...props }));
+        const inside = parent ? 'in' : null;
+        const nodes = [
+            ...(parent ? [node('in', parent.type, 1, parent.props ?? {})] : []),
+            ...beside.map((each, i) => node(each.id, each.type, i, each.props ?? {}, inside)),
+            node('it', part.key, beside.length + 1, in3d || view || parent ? props : { width: 320, height: 240, ...props }, inside),
+        ];
+        return in3d || view ? stage(view ?? {}, ...nodes) : flat(...nodes);
     }
     const value = valueOf(part)?.value as Record<string, unknown> | undefined;
     if (!value) return null;

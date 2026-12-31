@@ -1,6 +1,0 @@
-export * from "./catalogue"
-export * from "./chemistry"
-export * from "./cif"
-export * from "./collections"
-export * from "./format"
-export * from "./parse"

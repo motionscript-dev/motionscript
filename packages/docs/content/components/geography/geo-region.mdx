@@ -8,34 +8,56 @@ sidebar_position: 16
 fitted into the node's box, with every shape prop a `Rect` has: fill, stroke,
 shadow, effects, and `start`/`end` to draw the outline on.
 
-It ships in `@motionscript/geography`, along with the outlines it draws: every
-country and every first-level subdivision, derived from
-[Natural Earth](https://www.naturalearthdata.com/) (public domain). They are
-loaded on demand from wherever you register them.
+It is part of the geography kit. Add it, or the whole kit:
 
-## Registering the data
-
-The node draws nothing until a source can answer for its files. Register one
-per process, before rendering:
-
-```ts
-import { geoRegistry, geoUrlSource, geoLoaderSource } from '@motionscript/geography/v1';
-
-// Fetched over HTTP: serve `@motionscript/geography/data` from your own host.
-geoRegistry.use(geoUrlSource('https://cdn.example.com/geo'));
-
-// Read from disk in Node.
-import { readFile } from 'node:fs/promises';
-geoRegistry.use(geoLoaderSource((key) =>
-  readFile(`node_modules/@motionscript/geography/data/${key}.json`, 'utf8').catch(() => null),
-));
-
-// Or pass shapes by hand, as GeoJSON in longitude and latitude.
-geoRegistry.define({ 'XX-ATLANTIS': { type: 'Polygon', coordinates: [[[-30, 30], [-25, 30], [-25, 35], [-30, 30]]] } });
+```bash
+npx @motionscript/cli add geography/geoRegion
+npx @motionscript/cli add geography
 ```
 
-Sources are asked in the order they were registered; the first that has a file
-wins. A defined shape is used before any source.
+In a folder with a `video.json` it goes to `components/geography/` and a document
+names it as `geoRegion`. In a code project it goes to `motionscript/geography/`, in `src/`
+when there is one, and the `index.ts` beside it exports `GeoRegion` and `nodes`, the list
+to hand to the engine:
+
+```ts title="src/project.ts"
+export { nodes } from './motionscript';
+```
+
+The code is yours from then on: change it freely.
+
+## Where the data comes from
+
+There is nothing to set up. The outlines are every country and every first-level
+subdivision, derived from [Natural Earth](https://www.naturalearthdata.com/) (public
+domain), and a map loads only the files it draws from `files.motionscript.dev`. The
+frame waits for them: a preview says what is missing, and an export stops instead of
+leaving a blank.
+
+They are the collection `geography/regions`, with a file for each country
+(`countries/FR`) and one for each country's subdivisions (`states/US`). To use your
+own, answer for it in the engine's [`data`](/docs/custom-node/data#your-own-server)
+option. An answer is one of our files or GeoJSON in longitude and latitude:
+
+```ts
+createBrowserEngine({
+  nodes,
+  data: {
+    'geography/regions': (id) =>
+      id === 'countries/XA'
+        ? { type: 'Polygon', coordinates: [[[-30, 30], [-25, 30], [-25, 35], [-30, 30]]] }
+        : null, // not ours: the hosted file
+  },
+});
+```
+
+`iso: 'XA'` then draws that shape. An address in place of the function,
+`'https://my.site/geo/{id}.json'`, is asked for every file, and the hosted ones are
+left alone.
+
+With the command line, a file in the project's `public/data/geography/regions/`
+comes first: `public/data/geography/regions/countries/XA.json`. What was downloaded
+is kept in `~/.motionscript/cache/data/`, so a second render needs no network.
 
 ## Basic usage
 

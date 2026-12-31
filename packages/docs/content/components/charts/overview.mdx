@@ -5,23 +5,36 @@ sidebar_position: 1
 
 # Charts
 
-`@motionscript/charts` draws animated data charts: a line chart (which is also the
-area chart), a bar chart, a pie chart, a radar chart and a radial chart. They are
-five ways of drawing a table, so they share one kit underneath (the value axis, the
-legend, the plot panel, number formatting) and one look: every chart is dressed by
-a single [`style`](/docs/components/charts/styling) entry.
+The charts kit draws animated data charts: a line chart (which is also the area
+chart), a bar chart, a pie chart and a radar chart. They are four ways of drawing a
+table, so they share their code (the value axis, the legend, the plot panel, number
+formatting) and one look: every chart is dressed by a single
+[`style`](/docs/components/charts/styling) entry.
+
+## Adding the kit
 
 ```bash
-npm install @motionscript/charts @motionscript/sdk
+npx @motionscript/cli add charts            # all four charts
+npx @motionscript/cli add charts/barChart   # or one part
 ```
+
+The parts are copied into your project, and the code is yours from then on:
+change it freely. `motionscript update` shows what a newer version changes, and
+keeps what you edited.
+
+**In a folder with a `video.json`** they go to `components/charts/`. Nothing is
+imported: the document names a part by its type.
+
+**In a code project** they go to `motionscript/charts/`, in `src/` when there is
+one. The `index.ts` beside them exports each component by name, and `nodes`, the
+list to hand to the engine:
 
 ```ts title="src/project.ts"
-import { NODES } from '@motionscript/charts/v1';
-
-export const nodes = NODES; // [LineChart, BarChart, PieChart, RadarChart]
+export { nodes } from './motionscript';
 ```
 
-Importing the package registers nothing; the host hands `NODES` to the engine.
+To hand over one part, import its default export:
+`import BarChart from './motionscript/charts/bar-chart/node'`.
 
 ## A chart
 
@@ -42,7 +55,7 @@ export default {
           { field: 'revenue', label: 'Revenue' },
           { field: 'cost', label: 'Cost' },
         ],
-        style: { fontFamily: 'Inter' },
+        style: { values: 'end' },
       } },
   ],
   commands: [
@@ -76,7 +89,7 @@ value. A chart names the columns it reads.
 
 A series is `{ field, label, fill?, enabled? }`: the column it plots, its legend
 caption, a paint override, and whether it shows at first (`true` unless set).
-Without a `fill` a series takes the style palette's entry for its index (a pie's
+Without a `fill` a series takes the entry of `style.seriesFills` for its index (a pie's
 row takes it the same way), so an unstyled chart comes out in distinct
 colours.
 
@@ -110,7 +123,7 @@ the marks follow it:
 ### The legend
 
 The legend is part of the style: `style.legend` is `bottom` (the default),
-`top`, `right` or `none`, and `style.swatch` shapes
+`top`, `right` or `null` for none, and `style.swatch` shapes
 the small marker before each caption (`square`, `circle` or `line`). The per-series
 commands (`showSeries`, `hideSeries`, `spotlightSeries`) move a series' legend
 entry in step with its marks, and a spotlit series' entry dims with it.
@@ -136,10 +149,11 @@ own animated signals are live.
 
 ## Text
 
-The chart's face is `style.fontFamily`; left empty, it takes the nearest
-`default-text-style` node or the clip's `typography.default`, as a
-[Text](/docs/components/basic/text#font-family) without its own family does. Size
-and weight are `style.fontSize` and `style.fontWeight`.
+Each run of text a chart draws has a field of its own in the style, such as
+`xLabelText`, `valueText` and `legendText`, set the way a text node is:
+`{ fontFamily, fontSize, fontWeight, fill }`. One without a `fontFamily` takes the
+nearest `default-text-style` node or the clip's `typography.default`, as a
+[Text](/docs/components/basic/text#font-family) without its own family does.
 
 ## Components
 

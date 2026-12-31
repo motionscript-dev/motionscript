@@ -15,6 +15,13 @@ function bind(root: Node2D): void {
 }
 
 describe("createContext / ContextMap", () => {
+    it("is one context for every one made with its name", () => {
+        const map = ContextMap.EMPTY.with(createContext<number>(0, "bank/money"), 5);
+        expect(map.get(createContext<number>(1, "bank/money"))).toBe(5);
+        expect(map.get(createContext<number>(1, "bank/coins"))).toBe(1);
+        expect(ContextMap.EMPTY.with(createContext<number>(0), 5).get(createContext<number>(1))).toBe(1);
+    });
+
     it("returns the default when a token is unset", () => {
         const Money = createContext<number>(7);
         expect(ContextMap.EMPTY.get(Money)).toBe(7);

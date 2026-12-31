@@ -4,7 +4,6 @@
 "@motionscript/renderer": minor
 "@motionscript/runtime": patch
 "@motionscript/math": patch
-"@motionscript/biology": patch
 ---
 
 **Breaking:** meshes you compute come out right without switches. `computeNormals`, `staticData` and `vertexColors` are gone: a lit mesh without normals has them worked out, one with colours is drawn in them, and the same arrays are sent to the GPU once.

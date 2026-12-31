@@ -1,7 +1,4 @@
 ---
-"@motionscript/biology": minor
-"@motionscript/charts": minor
-"@motionscript/geography": minor
 "@motionscript/math": minor
 ---
 

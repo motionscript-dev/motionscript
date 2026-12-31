@@ -18,7 +18,7 @@ defaults, or at whatever the style was before.
 { id: 'chart', type: 'lineChart', parentId: null, layerOrder: 0,
   props: {
     // ...data, xField, series
-    style: { fontFamily: 'Inter', fontSize: 32, area: 'gradient', legend: 'top' },
+    style: { legendText: { fontFamily: 'Inter', fontSize: 32 }, area: 'gradient', legend: 'top' },
   } },
 ```
 
@@ -27,45 +27,55 @@ Restyle with a `to` command: colours, sizes and weights tween, and everything el
 
 ```tsx
 { id: 'restyle', type: 'to', targetId: 'chart', at: 3, duration: 1,
-  args: { style: { palette: ['#f97316', '#ef4444'], foreground: '#fff7ed' } } },
+  args: { style: { seriesFills: ['#f97316', '#ef4444'], legendText: { fill: '#fff7ed' } } } },
 ```
 
 ## Presets
 
-`CHART_STYLE_PRESETS` holds eight colour-only looks: `midnight` (the default),
-`paper`, `ember`, `neon`, `ocean`, `sunset`, `pastel` and `mono`. Each states every
-colour, so applying one replaces the last. Spread one into a style and add to it:
+`CHART_STYLE_PRESETS`, in the kit's `shared/kit/style.ts`, holds eight colour-only
+looks: `midnight` (the default), `paper`, `ember`, `neon`, `ocean`, `sunset`,
+`pastel` and `mono`. Each states every colour, so applying one replaces the last.
+Spread one into a style and add to it:
 
 ```ts
-import { CHART_STYLE_PRESETS } from '@motionscript/charts/v1';
+import { CHART_STYLE_PRESETS } from './motionscript/charts/shared/kit/style';
 
-const style = { ...CHART_STYLE_PRESETS.paper, fontSize: 32 };
+const style = { ...CHART_STYLE_PRESETS.paper, legend: 'top' };
 ```
 
 A preset is an ordinary style, so it works in a `to` command too, and the same one
-dresses a line, bar, pie, radar or radial chart. A host can save a style and reuse
+dresses a line, bar, pie or radar chart. A host can save a style and reuse
 it across charts and projects.
 
 ## Fields
 
-Fields are grouped, but written flat: `style: { palette, fontSize, curve }`.
+Fields are grouped, but written flat: `style: { seriesFills, legendText, curve }`.
 
 ### Colours
 
 | Field | Default | |
 |---|---|---|
-| `palette` | blue, green, amber, rose, violet | A colour per series (per row in a pie or radial chart), cycled by index. A series' own `fill` wins |
-| `foreground` | `#f4f4f5` | Values, legend captions, centre text |
-| `muted` | `#a1a1aa` | Axis markers and captions, spoke and slice labels |
-| `background` | none | Behind the plot. Empty, so the chart reads against the stage |
+| `seriesFills` | blue, green, amber, rose, violet | A `Fill` per series (per row in a pie chart), cycled by index. A series' own `fill` wins. A theme's `series-1` to `series-5` take their place |
+| `background` | none | Behind the whole chart, legend and axes included. Empty, so the chart reads against the stage |
+| `gridBackground` | the theme's `surface`, else clear | Behind the plot only, under the grid lines. Not on a pie |
 
 ### Text
 
+Each is set the way a text node is, `{ fontFamily, fontSize, fontWeight, fill }` and
+the rest of its type. Give only what you change. Without a `fontFamily` it takes the
+scene's default face.
+
 | Field | Default | |
 |---|---|---|
-| `fontFamily` | `''` | Empty takes the scene's default face |
-| `fontSize` | `28` | Marker and legend size in px at 1080p; titles and values scale from it |
-| `fontWeight` | `500` | `100` to `900` |
+| `xLabelText`, `yLabelText` | 28 px, `500`, muted | The markers along each axis of a line or bar chart |
+| `xTitleText`, `yTitleText` | 31 px, `600`, muted | The caption of each axis |
+| `valueText` | 24 px, `600`, ink | The figures printed by lines and bars. On a pie, each slice's share, 28 px and `700` |
+| `legendText` | 28 px, `500`, ink | The legend's captions; the swatch is sized from it |
+| `labelText` | 28 px, `500`, muted | Each slice's name on a pie |
+| `centerText` | 50 px, `800`, ink | The summary in a donut's hole |
+| `spokeText` | 28 px, `500`, muted | The category names round a radar |
+
+Ink is the theme's `ink`, else `#f4f4f5`; muted is its `muted`, else `#a1a1aa`.
 
 ### Legend
 
@@ -95,7 +105,9 @@ Fields are grouped, but written flat: `style: { palette, fontSize, curve }`.
 | | `area` | `null` | `null` for none, `'solid'` or `'gradient'` fill under each line |
 | | `areaOpacity` | `0.4` | The fill's opacity at the line |
 | | `values` | `null` | Each point's value `'above'` or `'below'` it. Read once |
-| Bar | `barRadius` | `10` | Corner radius of a bar's far end, px |
+| Bar | `barCornerRadius` | `10` at the far end | A bar's corners, px: one number or one per corner |
+| | `barCornerStyle` | `'rounded'` | How those corners are cut |
+| | `barStroke` | `[]` | The outline round every bar, a `Stroke`; `[]` draws none |
 | | `barWidth` | `0.7` | Share of the category slot a group fills |
 | | `barGap` | `6` | Gap between grouped bars, px |
 | | `values` | `null` | Each figure at the `'end'` of a bar or `'inside'` it. Read once |
@@ -112,13 +124,6 @@ Fields are grouped, but written flat: `style: { palette, fontSize, curve }`.
 | | `areaOpacity` | `0.25` | Polygon fill strength |
 | | `dots` | `true` | A dot on each value |
 | | `dotSize` | `10` | Dot diameter, px |
-| Radial | `innerRadius` | `0.3` | Where the innermost ring starts, `0` to `0.9` |
-| | `ringGap` | `8` | Space between rings, px |
-| | `sweep` | `360` | Degrees a full ring spans, `30` to `360` |
-| | `startAngle` | `0` | Degrees clockwise from 12 o'clock |
-| | `track` | `'white/10'` | The empty ring under each arc, a `Fill`; `[]` draws none |
-| | `roundCaps` | `true` | Round the arc ends |
-| | `ringLabels` | `false` | Each category written at its ring's start |
 
 Fields marked read once shape which parts are built, so a `to` steps them rather
 than tweens, and a document edit rebuilds the chart.
