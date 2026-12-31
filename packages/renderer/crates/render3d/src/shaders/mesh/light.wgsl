@@ -9,11 +9,14 @@ struct Incident {
 // A light other than an even one or a sky's at `p`, before shadows: a soft box's is all of its light there, from where most of it
 // comes.
 fn incident_light(light: LightU, p: vec3<f32>) -> Incident {
-    var out = plain_light(light, p);
-    if (SHINES && light.info.z > 0.0) {
-        out = author_light(light, p, out);
+    if (SHINES) {
+        let plain = plain_light(light, p);
+        if (light.info.z > 0.0) {
+            return author_light(light, p, plain);
+        }
+        return plain;
     }
-    return out;
+    return plain_light(light, p);
 }
 
 fn plain_light(light: LightU, p: vec3<f32>) -> Incident {

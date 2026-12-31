@@ -256,13 +256,13 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             }
         }
 
-        var light_end = light_count;
-        if (RESPONDS) {
-            // An author answers for a studio's panels as for any light; they come after the scene's own.
-            light_end = light_end + u32(max(frame.places.w, 0.0));
-        }
         for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
-            if (i >= light_end) {
+            if (RESPONDS) {
+                // An author answers for a studio's panels as for any light; they come after the scene's own.
+                if (i >= light_count + u32(max(frame.places.w, 0.0))) {
+                    break;
+                }
+            } else if (i >= light_count) {
                 break;
             }
             let light = frame.lights[i];
@@ -278,8 +278,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             let slot = i32(light.info.y);
             var incident = incident_light(light, in.world_pos);
             // The environment has a panel's mirror image already.
-            let mirrored = RESPONDS && lk == 6u;
-            if (mirrored) {
+            if (RESPONDS && lk == 6u) {
                 incident.color = incident.color * PI;
             }
             let l = incident.direction;
@@ -294,12 +293,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             let dot_nl = saturate(dot(n, l));
             var irr = dot_nl * color;
             if (LIT) {
-                if (COATED && coat > 0.0 && !(AREA && lk == 5u) && !mirrored) {
+                if (COATED && coat > 0.0 && !(RESPONDS && (lk == 6u || (AREA && lk == 5u)))) {
                     coat_direct = coat_direct + saturate(dot(coat_n, l)) * color * brdf_coat(l, v, coat_n, coat_roughness);
                 }
                 var under = 1.0;
                 // @maps
-                if (SHEENED && feat(G_SHEEN) && !mirrored) {
+                if (SHEENED && feat(G_SHEEN) && !(RESPONDS && lk == 6u)) {
                     under = under_sheen_light(irr, l, v, n);
                     irr = irr * under;
                 }
