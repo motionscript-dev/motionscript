@@ -2,7 +2,9 @@
 //! is far from a place can be left out there (`field.rs`), and a blend is as wide as it says.
 
 use super::quick::*;
+use super::tris::Tris;
 use crate::math::{Bounds, D2, D3, cross, unit, unit_or};
+use std::sync::Arc;
 
 /// A distance, below zero inside, and which way it grows.
 pub type Far = (f64, D3);
@@ -41,6 +43,7 @@ pub enum Form {
     /// Rings from -z to z, and how far the rounding of the rim goes across and through.
     Flat { rings: Vec<Vec<D2>>, half: f64, round: D2 },
     Line(Line),
+    Mesh(Arc<Tris>),
 }
 
 /// Exactly, as a guess would be off by half between the axes, and blends would be too.
@@ -670,7 +673,7 @@ impl Form {
         self.ringed(p, soft).0
     }
 
-    /// And how far its outline is, which `faces` asks for.
+    /// And how far its outline is, which `faces` asks for, or the part of a mesh there.
     pub fn ringed(&self, p: D3, soft: f64) -> (Far, (f64, D2)) {
         let mut outline = (0.0, [0.0; 2]);
         let far = match self {
@@ -708,6 +711,11 @@ impl Form {
                 if d > z { (d, [n[0], n[1], 0.0]) } else { (z, [0.0, 0.0, sign]) }
             }
             Form::Line(l) => l.far(&l.nearest(p, l.all(), 0), 0),
+            Form::Mesh(m) => {
+                let (far, part) = m.far(p);
+                outline.0 = part as f64;
+                far
+            }
         };
         (far, outline)
     }
@@ -717,6 +725,7 @@ impl Form {
         match self {
             Form::Turned(points, _) => points.len(),
             Form::Flat { rings, .. } => rings.iter().map(Vec::len).sum(),
+            Form::Mesh(_) => 90,
             _ => 0,
         }
     }
@@ -778,6 +787,7 @@ impl Form {
             Form::Ball(r) => ([0.0; 3], r[0].max(r[1]).max(r[2])),
             Form::Box(half, _) => ([0.0; 3], len(*half)),
             Form::Torus(r, t) => ([0.0; 3], r + t),
+            Form::Mesh(m) => m.bounds.ball(),
             Form::Turned(points, grown) => middle(points.iter().map(|p| [0.0, p[1], 0.0]), |c| points.iter().map(|p| len(sub([p[0], p[1], 0.0], c))).fold(0.0, f64::max) + grown),
             Form::Flat { rings, half, .. } => middle(rings.iter().flatten().map(|p| [p[0], p[1], 0.0]), |c| {
                 let l = rings.iter().flatten().map(|p| len(sub([p[0], p[1], 0.0], c))).fold(0.0, f64::max);
@@ -795,6 +805,7 @@ impl Form {
             Form::Ball(r) => wide(*r),
             Form::Box(half, _) => wide(*half),
             Form::Torus(r, t) => wide([r + t, r + t, *t]),
+            Form::Mesh(m) => m.bounds,
             Form::Turned(points, grown) => Bounds::of(&points.iter().flat_map(|p| [-1.0, 1.0].map(|s| [s * (p[0].abs() + grown), p[1] + s * grown, s * (p[0].abs() + grown)])).collect::<Vec<_>>()),
             Form::Flat { rings, half, .. } => Bounds::of(&rings.iter().flatten().flat_map(|p| [[p[0], p[1], -half], [p[0], p[1], *half]]).collect::<Vec<_>>()),
             Form::Line(l) => {
@@ -819,6 +830,7 @@ impl Form {
                 ((b.hi[0] - b.lo[0]) / 2.0).min((b.hi[1] - b.lo[1]) / 2.0) + grown
             }
             Form::Flat { half, .. } => *half,
+            Form::Mesh(m) => (0..3).map(|k| (m.bounds.hi[k] - m.bounds.lo[k]) / 2.0).fold(f64::MAX, f64::min),
             Form::Line(l) => l.thickest(),
         }
     }
@@ -833,6 +845,7 @@ impl Form {
             Form::Torus(_, t) => 0.5 * t,
             Form::Turned(points, grown) => 0.5 * (points.iter().map(|p| p[0]).fold(0.0, f64::max) + grown),
             Form::Flat { round, .. } => edge(round[1]),
+            Form::Mesh(_) => f64::MAX,
             // The rim of a flat one is as sharp as it is thin, and its ends are often thinner than the rest.
             Form::Line(l) => 0.5 * if l.facing.is_some() { l.thinnest() } else { l.most_radius() },
         }

@@ -238,7 +238,7 @@ const INK = `
 struct Params { grit: f32 }
 fn brush(in: BrushIn) -> vec4f {
     let edge = 1.0 - smoothstep(0.7, 1.0, abs(in.across));
-    return in.paint * edge * (1.0 - u.grit * fract(sin(in.distance * 0.7) * 43758.5));
+    return in.paint * edge * (1.0 - u.grit * hash(vec2f(floor(in.distance), 0.0)));
 }`;
 
 Path({ data, stroke: { weight: 20, fill: '#23262b', brush: Brushes.shader(INK, { uniforms: { grit: 0.3 } }) } })

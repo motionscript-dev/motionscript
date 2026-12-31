@@ -127,10 +127,13 @@ struct Finish {
     // 1 where the surface is a plane (a flat shape, a box's face), 0 where it curves.
     plane: f32,
 }
+// Each step as rounded to 32 bits, for every card to agree.
+fn fx_exact(v: vec3f) -> vec3f { return bitcast<vec3f>(min(bitcast<vec3u>(v), vec3u(0xff7fffffu))); }
 fn fx_hash(p: vec3f) -> f32 {
-    var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));
-    q += dot(q, q.yxz + 33.33);
-    return fract((q.x + q.y) * q.z);
+    let q = fract(fx_exact(fx_exact(p) * vec3f(0.1031, 0.1030, 0.0973)));
+    let m = fx_exact(q * fx_exact(q.yxz + 33.33));
+    let r = fx_exact(q + fx_exact(vec3f(fx_exact(vec3f(m.x + m.y)).x + m.z)));
+    return fract(fx_exact(vec3f(fx_exact(vec3f(r.x + r.y)).x * r.z)).x);
 }
 /** Smooth noise, 0 to 1, one lump per unit. */
 fn lumps(p: vec3f) -> f32 {

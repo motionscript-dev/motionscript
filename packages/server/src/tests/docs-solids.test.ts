@@ -12,7 +12,7 @@ import { BOOT_TIMEOUT_MS, decodePng } from './server.fixtures.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.resolve(here, '../../../docs/content/custom-node/graphics-3d/solids.mdx');
 const examples = [...fs.readFileSync(page, 'utf8').matchAll(/```ts\n([\s\S]*?)```/g)].map((m) => m[1]!.replace(/^import .*\n/m, ''));
-const IMPORT = 'import { Graphics3D, Solid, Types, component3d } from "@motionscript/core/sdk";\n';
+const IMPORT = 'import { Graphics3D, Mask, Solid, Types, component3d } from "@motionscript/core/sdk";\n';
 
 interface Row { id: string; type: string; parentId: string; layerOrder: number; props: object }
 interface Example { nodes?: Row[]; [component: string]: unknown }

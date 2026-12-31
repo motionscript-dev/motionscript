@@ -1,9 +1,11 @@
 //! From edits as they are written to edits in their places: mirrored, laid on the surface as it is by then, and with
 //! what wasn't said.
 
-use super::{Drawn, Edit, Onto, Sculpt, Solid, Spot};
+use super::{Drawn, Edit, Mask as Looked, Onto, Sculpt, Solid, Spot, Start};
 use ms_solid::sculpt::field::*;
 use ms_solid::sculpt::form::{Form, Line};
+use ms_solid::sculpt::tris::Tris;
+use ms_solid::sculpt::mask::{Around, Mask, On};
 use ms_solid::sculpt::stitch::{Kept, LOOK, Laid, Placed, costliest, on, weight};
 use crate::decimal::{decimal, short, triple};
 use crate::fast::Fnv;
@@ -11,6 +13,7 @@ use crate::fields::{list, nearest};
 use crate::math::*;
 use super::What as Said;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Triangles that are aimed for where nobody says how fine it is, before those that small forms and narrow seams add,
 /// which are often more again.
@@ -22,15 +25,22 @@ const MOST_LARGER: f64 = 4.0;
 /// Edges come in these times a power of ten, so that a small edit doesn't change all triangles.
 const LADDER: [u64; 7] = [10, 15, 20, 30, 40, 60, 80];
 const FINEST: u8 = 3;
+/// A solid may be large for the crack or the letters on it, where a figure is as large as its parts ask for.
+const FINEST_ON_SOLIDS: u8 = ms_solid::sculpt::blocks::FINEST;
 
 /// How fine it is where nobody says.
-pub fn usual(s: &Sculpt) -> f64 {
-    under((2.0 * area(s) / AIM).sqrt())
+pub fn usual(s: &Sculpt, start: &[(Arc<Tris>, u128)]) -> f64 {
+    under((2.0 * area(s, start) / AIM).sqrt())
 }
 
 /// How long triangles are in a model with so much surface in all.
 pub fn shared(area: f64) -> f64 {
     (2.0 * area / (IN_ALL * AIM)).sqrt()
+}
+
+/// How much longer than usual they are where there are so many that nobody knows the size of.
+pub fn shared_by(count: f64) -> f64 {
+    (count / IN_ALL).sqrt()
 }
 
 /// The usual ones, or longer ones up to `least`.
@@ -42,8 +52,9 @@ fn under(most: f64) -> f64 {
     ladder().take_while(|s| *s <= most).last().unwrap_or(1e-9)
 }
 
-pub fn area(s: &Sculpt) -> f64 {
+pub fn area(s: &Sculpt, start: &[(Arc<Tris>, u128)]) -> f64 {
     let mut b = extent(&s.edits, s.symmetry, false);
+    start.iter().for_each(|t| b.join(&t.0.bounds));
     if b.is_empty() {
         b = extent(&s.edits, s.symmetry, true);
     }
@@ -80,10 +91,10 @@ impl Laying {
     }
 }
 
-pub fn place(s: &Sculpt, cell: f64, laying: &mut Laying, kept: &mut Kept) -> Result<Placed, String> {
-    let mut p = Placer { kept, parts: vec![None], notes: Vec::new(), told: [0; 6], coarse: Vec::new(), thin: Vec::new(), asked: Vec::new(), lumps: Vec::new(), said: Vec::new(), now: 0, under: None, cost: laying.cost(), next: 0, laying, cell };
-    let (acts, bounds) = p.list(&s.edits, s.symmetry)?;
-    let Placer { parts, notes, told, coarse, thin, lumps, asked, cost, said, laying, .. } = p;
+pub fn place(s: &Sculpt, start: &Start, cell: f64, laying: &mut Laying, kept: &mut Kept) -> Result<Placed, String> {
+    let mut p = Placer { finest: if start.pieces.is_empty() { FINEST } else { FINEST_ON_SOLIDS }, kept, parts: if start.parts.is_empty() { vec![None] } else { start.parts.clone() }, notes: Vec::new(), told: [0; 6], coarse: Vec::new(), thin: Vec::new(), asked: Vec::new(), lumps: Vec::new(), said: Vec::new(), now: 0, under: None, arounds: Vec::new(), raised: 0.0, cost: laying.cost(), next: 0, laying, cell };
+    let (acts, bounds) = p.list(&s.edits, s.symmetry, start)?;
+    let Placer { finest, parts, notes, told, coarse, thin, lumps, asked, cost, said, laying, .. } = p;
     let mut notes: Vec<String> = notes
         .into_iter()
         .map(|(kind, nth, note)| if nth == TOLD && told[kind] > TOLD { format!("{note} ({} more like it)", told[kind] - TOLD) } else { note })
@@ -93,19 +104,20 @@ pub fn place(s: &Sculpt, cell: f64, laying: &mut Laying, kept: &mut Kept) -> Res
         let least = all.iter().min_by(|a, b| a.1.total_cmp(&b.1))?;
         Some((said[least.0].clone(), least.1, if all.len() > 1 { format!(" (and {} more like it)", all.len() - 1) } else { String::new() }))
     };
-    let finest = short(cell / (1u32 << FINEST) as f64);
+    let most = finest;
+    let finest = short(cell / (1u32 << most) as f64);
     notes.extend(worst(&thin).map(|(name, wide, more)| {
         format!("{name}: it is only {} thick{more}, and the finest triangles here are {finest}, so some of it may be missing; make it thicker, or give the sculpture a smaller `detail`", short(wide))
     }));
     notes.extend(worst(&coarse).map(|(name, wants, more)| {
-        let whole = short((1u32 << FINEST) as f64 * wants);
+        let whole = short((1u32 << most) as f64 * wants);
         format!("{name}: it is too small for the triangles there{more}, which are {finest} and should be {}; make it wider, or give the sculpture a `detail` of {whole}, where it now has {}", short(wants), short(cell))
     }));
     notes.extend(worst(&lumps).map(|(name, wide, more)| {
         format!("{name}: its lumps are {} wide{more}, and the triangles there are too large to show much of it; give it a larger `size`, or a `detail` of {}", short(wide), short(wide / 3.0))
     }));
     notes.extend(worst(&asked).map(|(name, wants, more)| {
-        let whole = short((1u32 << FINEST) as f64 * wants);
+        let whole = short((1u32 << most) as f64 * wants);
         format!("{name}: its `detail` is {}{more}, but the finest triangles here are {finest}; give the sculpture a `detail` of {whole} too, where it now has {}", short(wants), short(cell))
     }));
     let lost = asked.len() + lumps.len() + thin.len() + coarse.len();
@@ -144,6 +156,8 @@ fn mirror(axis: usize) -> Affine {
 }
 
 struct Placer<'a> {
+    /// How often blocks are halved at most.
+    finest: u8,
     kept: &'a mut Kept,
     parts: Vec<Option<String>>,
     /// Of which kind, which one of that kind, and what it says.
@@ -164,6 +178,9 @@ struct Placer<'a> {
     laying: &'a mut Laying,
     /// What the edit at hand is laid on, if it names that.
     under: Option<Rc<Base>>,
+    arounds: Vec<Arc<Around>>,
+    /// How far anything was raised where it looks up.
+    raised: f64,
     /// How many places it has asked for.
     next: usize,
     cost: u64,
@@ -253,8 +270,26 @@ enum Where {
 }
 
 impl Placer<'_> {
-    fn list(&mut self, edits: &[Edit], symmetry: Option<usize>) -> Result<(Vec<Act>, Bounds), String> {
+    fn list(&mut self, edits: &[Edit], symmetry: Option<usize>, start: &Start) -> Result<(Vec<Act>, Bounds), String> {
         let mut base = Base { acts: Vec::with_capacity(edits.len()), bounds: Bounds::EMPTY, hash: 0, beyond: 0.0, names: Vec::new() };
+        if !start.pieces.is_empty() {
+            self.said.push("the solid it starts from".into());
+            if self.laying.costs.is_empty() {
+                self.laying.costs.push(0);
+            }
+        }
+        for (tris, hash) in &start.pieces {
+            let form = Form::Mesh(tris.clone());
+            let seam = whole_power(form.around().1 / 4.0);
+            let hash = on(*hash, seam.to_bits() as u128);
+            base.bounds.join(&tris.bounds);
+            base.hash = on(base.hash, hash);
+            let around = Some(form.around());
+            let act = Act { what: What::Form { shape: Shape::of(form, vec![Place::of(&Affine::HOME)]), mode: Mode::Add, blend: [0.0; 2] }, part: 0, hash, own: hash, edit: 0, level: 0, around, seam };
+            base.beyond = base.beyond.max(act.beyond());
+            base.names.push(None);
+            base.acts.push(act);
+        }
         for e in edits {
             let outer = self.now;
             self.now = self.said.len();
@@ -279,7 +314,7 @@ impl Placer<'_> {
 
     /// How many times finer than the whole it is where something is so small, in halves. None if that isn't enough.
     fn level(&self, size: f64) -> Option<u8> {
-        (0..=FINEST).find(|l| self.cell / (1u32 << l) as f64 <= size * 1.001)
+        (0..=self.finest).find(|l| self.cell / (1u32 << l) as f64 <= size * 1.001)
     }
 
     /// The level for work on the surface: by how wide it is, and how steep it makes the surface there, as light shows
@@ -309,7 +344,7 @@ impl Placer<'_> {
         let size = size.max((self.cell / 4.0).min(wide * soft / 2.0));
         self.level(size).unwrap_or_else(|| {
             self.coarse.push((self.now, size));
-            FINEST
+            self.finest
         })
     }
 
@@ -325,7 +360,7 @@ impl Placer<'_> {
         let mut level = match e.detail {
             Some(d) => self.level(d).unwrap_or_else(|| {
                 self.asked.push((self.now, d));
-                FINEST
+                self.finest
             }),
             None => 0,
         };
@@ -364,7 +399,7 @@ impl Placer<'_> {
                     Solid::Group { edits, symmetry: own } => {
                         // One that sits in the middle has its two sides inside.
                         let inside = symmetry.filter(|k| m.is_some() && own.is_none_or(|o| o == *k) && commutes(&place, *k));
-                        let (acts, b) = self.list(edits, inside.or(*own))?;
+                        let (acts, b) = self.list(edits, inside.or(*own), &Start::default())?;
                         if acts.is_empty() || b.is_empty() {
                             // Unless a slider brought what it holds to 0.
                             if !edits.iter().any(|e| matches!(e.what, Said::Inflate { amount: 0.0, .. })) {
@@ -393,7 +428,7 @@ impl Placer<'_> {
                             places.iter().for_each(|p| number(h, p));
                         }
                         own_hash = Some(g.0);
-                        What::Group { acts: Rc::new(acts), places, mode: *mode, blend }
+                        What::Group { acts: Arc::new(acts), places, mode: *mode, blend }
                     }
                     Solid::Form(form) => {
                         let p = Place::of(&place);
@@ -477,7 +512,7 @@ impl Placer<'_> {
                     reach.join(&other);
                 }
                 let dot = (size[0] / picture.rows[0].len() as f64).min(size[1] / picture.rows.len() as f64);
-                level = level.max(self.level(dot).unwrap_or(FINEST).min(2));
+                level = level.max(self.level(dot).unwrap_or(2).min(2));
                 around = Some(reach.ball());
                 places.iter().for_each(|p| number(&mut h, p));
                 base.bounds.grow(depth.max(0.0));
@@ -487,8 +522,8 @@ impl Placer<'_> {
                 let at = self.region(e, at, base, m.as_ref(), false, &mut around, &mut level, &mut h)?;
                 base.bounds.grow(amount.abs());
                 let least = size[0].min(size[1]).min(size[2]);
-                if at.shape.is_some() {
-                    level = level.max(self.level(least / 2.1).unwrap_or(FINEST).min(2));
+                if at.shape.is_some() || !at.masks.is_empty() {
+                    level = level.max(self.level(least / 2.1).unwrap_or(2).min(2));
                 }
                 let edge = self.cell / (1u32 << level) as f64;
                 if least < 2.0 * edge {
@@ -498,7 +533,7 @@ impl Placer<'_> {
                 let grain = if by == [1.0; 3] {
                     Grain::Even
                 } else if let Some(Shape { form: Form::Line(l), places, .. }) = &at.shape {
-                    Grain::Along([by[0], by[2]], Rc::new(l.grain(places.len())))
+                    Grain::Along([by[0], by[2]], Arc::new(l.grain(places.len())))
                 } else {
                     let flip = symmetry.filter(|_| !e.once);
                     h.word(flip.map_or(0, |k| k as u32 + 1));
@@ -580,8 +615,7 @@ impl Placer<'_> {
         };
         h.word(level as u32);
         let seam = match (&e.what, &what) {
-            // To a whole power of two, so that not every change in a group is one of all of it.
-            (Said::Solid { solid, .. }, What::Form { .. } | What::Group { .. }) => f64::from_bits((self.reach_of(solid, &e.place) / 4.0).to_bits() & !((1 << 52) - 1)),
+            (Said::Solid { solid, .. }, What::Form { .. } | What::Group { .. }) => whole_power(self.reach_of(solid, &e.place) / 4.0),
             _ => 0.0,
         };
         h.number(seam);
@@ -593,7 +627,7 @@ impl Placer<'_> {
     fn hold(&mut self, thin: f64) -> u8 {
         self.level(1.3 * thin).unwrap_or_else(|| {
             self.thin.push((self.now, 2.0 * thin));
-            FINEST
+            self.finest
         })
     }
 
@@ -801,8 +835,9 @@ impl Placer<'_> {
     #[allow(clippy::too_many_arguments)]
     fn region(&mut self, e: &Edit, at: &Spot, base: &Base, m: Option<&Affine>, snaps: bool, around: &mut Option<(D3, f64)>, level: &mut u8, h: &mut Fnv) -> Result<Region, String> {
         let soft = at.soft;
+        let masks = at.masks.iter().map(|m| self.mask(e, m, base, level, h)).collect::<Vec<_>>();
         let shape = match self.spot(e, at, base, snaps)? {
-            Where::All => return Ok(Region::of(None, soft)),
+            Where::All => return Ok(Region::of(None, soft).with(masks)),
             Where::Ball(a) => {
                 let long = [0, 1, 2].map(|k| len(a.column(k)));
                 // By the middle one of its three, as one flat to the surface is as wide as the others.
@@ -829,7 +864,73 @@ impl Placer<'_> {
             }
         };
         *around = Some(shape.ball());
-        Ok(Region::of(Some(shape), soft))
+        Ok(Region::of(Some(shape), soft).with(masks))
+    }
+
+    fn mask(&mut self, e: &Edit, m: &Looked, base: &Base, level: &mut u8, h: &mut Fnv) -> Mask {
+        let moved = match &e.what {
+            Said::Inflate { amount, .. } | Said::Noise { amount, .. } => amount.abs(),
+            _ => 0.0,
+        };
+        let sharp = matches!(e.what, Said::Paint { .. });
+        let b = &base.bounds;
+        let sides: D3 = std::array::from_fn(|k| b.hi[k] - b.lo[k]);
+        let middle = sides[0].max(sides[1]).min(sides[0].min(sides[1]).max(sides[2]));
+        // A length of the ladder, so that what grows a little keeps what was measured.
+        let usual = under(middle / 50.0);
+        let noise = |size: f64| m.noise.map(|(scale, seed)| (scale.map_or(size, |s| 1.0 / s), seed));
+        let on = [On::Edges, On::Creases, On::Top, On::Bottom(b.hi[1], b.lo[1]), On::All][m.kind];
+        let mask = match on {
+            On::Bottom(..) => {
+                // As a layer has it: all of it at 0.4 of what it reaches.
+                let s = m.spread.unwrap_or(0.5).max(0.001);
+                Mask { on, around: None, low: 1.0 - s, soft: 0.6 * s, noise: None }
+            }
+            On::All => Mask { on, around: None, low: -0.24, soft: 0.48, noise: noise(0.25) },
+            _ => {
+                let up = on == On::Top;
+                // What is laid on top grows past where it was looked for, so it is looked for as far off, and by the edits
+                // after it too, or they would find other places.
+                if up {
+                    self.raised = self.raised.max(moved);
+                }
+                let width = m.width.unwrap_or(if up { usual.max(self.raised / 1.5) } else { usual });
+                *level = (*level).max(self.work(e, &Spot { at: None, soft: 1.0, masks: Vec::new() }, if up { 2.0 * width } else { width }));
+                let (spread, soft) = match on {
+                    On::Edges => (0.4, 1.0),
+                    On::Creases => (0.6, 1.0),
+                    _ => (0.5, 0.6),
+                };
+                let spread = m.spread.unwrap_or(spread);
+                let soft = m.softness.unwrap_or(if sharp { 0.05 } else { soft }).max(0.02);
+                let low = if up { (cos_deg(90.0 * spread) - soft / 2.0).max(0.02) } else { (1.0 - spread) * (1.0 - spread) * (1.0 - soft / 2.0) };
+                Mask { on, around: Some(self.around(base, width, unit_or(e.place.column(1), [0.0, 1.0, 0.0]))), low, soft, noise: noise(2.0 * width) }
+            }
+        };
+        h.word(m.kind as u32 + 1);
+        if let Some(a) = &mask.around {
+            h.bytes(&a.key.to_le_bytes());
+        }
+        [b.lo[1], b.hi[1]].iter().filter(|_| m.kind == 3).chain([&mask.low, &mask.soft]).for_each(|v| h.number(*v));
+        mask.noise.iter().for_each(|n| {
+            h.number(n.0);
+            h.word(n.1);
+        });
+        mask
+    }
+
+    /// The forms so far, for a mask to look at. Those of the last one if they are the same.
+    fn around(&mut self, base: &Base, width: f64, up: D3) -> Arc<Around> {
+        let is_form = |a: &&Act| matches!(a.what, What::Form { .. } | What::Group { .. } | What::Flatten { .. });
+        let mut h = Fnv::default();
+        base.acts.iter().filter(is_form).for_each(|a| h.0 = on(h.0, a.hash));
+        [width].iter().chain(&up).for_each(|v| h.number(*v));
+        if let Some(a) = self.arounds.iter().find(|a| a.key == h.0) {
+            return a.clone();
+        }
+        let a = Arc::new(Around { acts: base.acts.iter().filter(is_form).cloned().collect(), width, up, key: h.0 });
+        self.arounds.push(a.clone());
+        a
     }
 
     fn spot(&mut self, e: &Edit, at: &Spot, base: &Base, snaps: bool) -> Result<Where, String> {
@@ -1054,6 +1155,11 @@ fn first(acts: &Acts, among: Option<&List>, on: &dyn Fn(f64) -> D3, (a, b): (f64
         }
     }
     Some((x + y) / 2.0)
+}
+
+/// To a whole power of two, so that not every change in a group is one of all of it.
+fn whole_power(v: f64) -> f64 {
+    f64::from_bits(v.to_bits() & !((1 << 52) - 1))
 }
 
 fn commutes(a: &Affine, axis: usize) -> bool {

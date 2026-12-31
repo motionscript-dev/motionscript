@@ -299,9 +299,14 @@ fn linear_to_srgb(c: vec3f) -> vec3f {
 }
 
 fn hash(p: vec2f) -> f32 {
-    let q = fract(p * vec2f(0.1031, 0.1030));
-    let r = q + dot(q, q.yx + 33.33);
-    return fract((r.x + r.y) * r.x);
+    // pcg2d: integers, which every card works out alike.
+    var v = vec2u(p) * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    v ^= v >> vec2u(16u);
+    v.x += v.y * 1664525u;
+    v ^= v >> vec2u(16u);
+    return f32(v.x >> 8u) / 16777216.0;
 }
 
 @fragment
