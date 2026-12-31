@@ -297,14 +297,13 @@ impl Renderer3D {
         passes.into_iter().filter(|p| p.2).map(|(into, reflections, _)| (how(into), reflections)).collect()
     }
 
-    /// Whether all that draws `it` by clusters in `passes`, and for what is `told` of it, is compiled, which the host is asked for
-    /// where it isn't.
-    pub(super) fn clustered_ready(&self, f: &Frame, it: &Item, passes: &[(How, bool)], told: impl Iterator<Item = Told>) -> bool {
+    /// Asks the host for all that draws `it` by clusters in `passes`, and for what is `told` of it, where it isn't compiled.
+    pub(super) fn want_clustered(&self, f: &Frame, it: &Item, passes: &[(How, bool)], told: impl Iterator<Item = Told>) {
         let told = told.map(|asked| match it.user.filter(|_| it.own).and_then(|u| f.users[u].as_ref()) {
             Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Told(asked, asked.key(it.pipe.clustered(true), false))),
             None => compiled::Program::Told(asked, asked.key(it.pipe.clustered(true), true)),
         });
-        self.made_or_wanted(told.chain(passes.iter().map(|(how, reflections)| {
+        self.want_all(told.chain(passes.iter().map(|(how, reflections)| {
             let key = f.key(it, *how, *reflections).clustered(true);
             match it.shader(how.into).and_then(|u| f.users[u].as_ref()) {
                 Some(d) => compiled::Program::User(Of(d.program.clone()), Stage::Draw(key)),
@@ -314,28 +313,19 @@ impl Renderer3D {
     }
 
     /// The same of its shadow.
-    pub(super) fn clustered_shadow_ready(&self, f: &Frame, c: &draws::ShadowCaster) -> bool {
+    pub(super) fn want_clustered_shadow(&self, f: &Frame, c: &draws::ShadowCaster) {
         let shape = c.shape.by_clusters(true);
-        self.made_or_wanted(std::iter::once(match (c.user.and_then(|u| f.users[u.0].as_ref()), c.dressed) {
+        self.want_all(std::iter::once(match (c.user.and_then(|u| f.users[u.0].as_ref()), c.dressed) {
             (Some(d), _) => compiled::Program::User(Of(d.program.clone()), Stage::Shadow(shape)),
             (None, Some((_, _, holes))) => compiled::Program::DressedShadow(holes, shape),
             (None, None) => compiled::Program::Shadow(shape),
         }))
     }
 
-    fn made_or_wanted(&self, programs: impl Iterator<Item = compiled::Program>) -> bool {
-        let mut ready = true;
-        for program in programs {
-            match self.shared.known(&program) {
-                Some(made) => ready &= made.is_ok(),
-                None if !self.shared.hosted() => {}
-                None => {
-                    self.shared.want(program);
-                    ready = false;
-                }
-            }
+    fn want_all(&self, programs: impl Iterator<Item = compiled::Program>) {
+        for program in programs.filter(|p| self.shared.hosted() && self.shared.known(p).is_none()) {
+            self.shared.want(program);
         }
-        ready
     }
 
     /// The depth of what the scene's first pass covers without holes, so that pass shades only what is in front. Says whether it did.

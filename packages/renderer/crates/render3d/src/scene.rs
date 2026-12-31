@@ -16,7 +16,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 38;
+pub const VERSION: u32 = 39;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -79,6 +79,8 @@ pub struct BufferDesc {
     pub morphs: Vec<MorphDesc>,
     /// It is of a kind that never changes: a model file's or a solid's.
     pub stays: bool,
+    /// Its clusters came with it, in its model file.
+    pub prepared: bool,
 }
 
 /// What a morph target adds, empty where it adds nothing.
@@ -1202,6 +1204,7 @@ fn read_geometry(r: &mut Reader) -> Result<GeometryDesc, String> {
                 b.parts = r.list(|r| Ok(Group { start: r.u()?, count: r.u()?, part: r.text()? }))?;
             }
             b.stays = flags & 512 != 0;
+            b.prepared = flags & 1024 != 0;
             GeometryDesc::Buffer(b)
         }
         14 => {
@@ -1420,6 +1423,8 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32
             4 => DrawKind::Particles,
             // Copies of a mesh, as the shape they come in says.
             5 => DrawKind::Mesh,
+            // One drawn by its clusters.
+            6 => DrawKind::Mesh,
             k => return Err(format!("look {k}")),
         };
         let material = read_material(&mut r)?;

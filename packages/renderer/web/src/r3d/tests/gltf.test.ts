@@ -334,6 +334,8 @@ describe("withClusters", () => {
         expect(saved.length % 4).toBe(0);
         const { clusters, ...rest } = await readGltf(saved, source), was = await readGltf(file, source);
         expect(clusters).toEqual([{ key: "k3", list: Uint32Array.from([7, 3]) }]);
+        expect(rest.meshes.flatMap((m) => m.primitives).every((p) => p.geometry.prepared)).toBe(true);
+        for (const { geometry } of rest.meshes.flatMap((m) => m.primitives)) delete geometry.prepared;
         expect(rest).toEqual(was);
         expect(new TextDecoder().decode(saved)).toContain('"OTHER":1');
         expect(await withClusters(saved, kept)).toBe(saved);

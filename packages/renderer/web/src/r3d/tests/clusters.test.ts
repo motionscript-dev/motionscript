@@ -60,34 +60,30 @@ describe("Clusters3D", () => {
     /** A renderer that draws `keys`. */
     function renderer(...keys: string[]) {
         const wanted = [...keys], had = new Map<string, Uint32Array | null | undefined>();
-        let exact = false, freed = 0;
+        let freed = 0;
         const r: ClusterRenderer = {
-            set_exact3d: (e) => { exact = e; },
             wanted_clusters3d: () => {
                 const key = wanted.pop();
                 if (key === undefined) return undefined;
                 const [p, n, u, c, i] = mesh(key).lists();
                 return { key: () => key, part: () => false, positions: () => p, normals: () => n, uvs: () => u, colors: () => c, indices: () => i, free: () => { freed++; } };
             },
-            awaits_clusters3d: () => exact && had.size < keys.length,
+            awaits_clusters3d: () => had.size < keys.length,
             put_clusters3d: (key, l) => { had.set(key, l); },
         };
         return { r, had, freed: () => freed };
     }
 
-    it("has an exact frame wait until all are there, and a preview go on", async () => {
+    it("has a frame wait until all are there", async () => {
         const arrive = new Map<string, (l: Uint32Array | null) => void>();
         const get = ({ key }: ClusterMesh) => new Promise<Uint32Array | null>((done) => arrive.set(key, done));
         const { r, had, freed } = renderer("a", "b"), c = over(r, get);
-        c.begin(false);
-        expect(asked(c)).toBeNull();
-        expect(freed()).toBe(2);
-        c.begin(true);
         const first = asked(c);
+        expect(first).not.toBeNull();
+        expect(freed()).toBe(2);
         arrive.get("b")!(list(1));
         await first;
         expect([...had.keys()]).toEqual(["b"]);
-        c.begin(true);
         const second = asked(c);
         // It can't be had: the mesh is drawn whole, and nothing waits any more.
         arrive.get("a")!(null);
@@ -98,7 +94,6 @@ describe("Clusters3D", () => {
 
     it("is prepared again at once with what the page has already", async () => {
         const { r, had } = renderer("a"), c = over(r, () => list(1));
-        c.begin(true);
         expect(asked(c)).toBeNull();
         expect(had.size).toBe(1);
     });
@@ -107,14 +102,12 @@ describe("Clusters3D", () => {
         const { r, had } = renderer("a");
         let arrive = (_: Uint32Array) => {};
         const c = over(r, () => new Promise((done) => (arrive = done)));
-        c.begin(false);
         asked(c);
         c.stop();
         arrive(list(1));
         await new Promise((done) => setTimeout(done, 0));
         expect(had.size).toBe(0);
         const none = new Clusters3D({});
-        none.begin(true);
         expect(asked(none)).toBeNull();
     });
 });

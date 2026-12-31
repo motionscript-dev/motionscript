@@ -19,10 +19,8 @@ const LEAST_SCATTERED: u32 = 2_000;
 const MANY: u64 = 2_000_000;
 /// Of that, what a part with a material of its own has to have.
 const PARTS: u64 = 4;
-/// An exact frame waits for them. So many copies and triangles are worth it even for a mesh the next frame may not have again.
-const EXACT: (u32, u64) = (16, 16_000_000);
-/// Frames a mesh has to stay the same for, where nothing says that it will.
-const STAYED: u64 = 30;
+/// A frame waits for them. So many copies and triangles are worth it even for a mesh the next frame may not have again.
+const MOVING: (u32, u64) = (16, 16_000_000);
 /// Numbers sent to the card at a time, lest a page needs room for all of them twice.
 const PIECE: usize = 4 << 20;
 /// How many items a block of sums has, and how many groups a row of them (`shaders/clusters.wgsl`).
@@ -133,10 +131,10 @@ pub(super) struct Clustered {
     /// What is drawn whole for good.
     never: HashSet<Drawn>,
     wanted: Vec<WantedClusters>,
-    /// This frame is exact, and lacks some.
+    /// It had a mesh to draw by them, now or before.
+    any: bool,
+    /// This frame lacks some.
     awaited: bool,
-    /// It draws a mesh that is large enough, by its clusters or whole.
-    asks: bool,
     /// Large meshes built this frame, in case it wants their clusters.
     built: HashMap<u64, MeshData>,
     /// What is chosen now is for a grid of a script (`aside.rs`): the picture comes after it.
@@ -423,9 +421,15 @@ fn sides(view_proj: Mat4) -> [[f32; 4]; 5] {
 impl Renderer3D {
     /// Keeps a large mesh that was built for this frame until its end.
     pub(super) fn built_mesh(&mut self, geom: u64, mesh: MeshData) {
-        if self.shared.cluster_pixels.is_some() && mesh.indices.as_ref().is_some_and(|i| i.len() as u32 / 3 >= LEAST_SCATTERED) {
+        if self.may_cluster(geom) && mesh.indices.as_ref().is_some_and(|i| i.len() as u32 / 3 >= LEAST_SCATTERED) {
             self.clusters.built.insert(geom, mesh);
+            self.clusters.any = true;
         }
+    }
+
+    /// Whether the mesh `geom` may be drawn by clusters at all.
+    fn may_cluster(&self, geom: u64) -> bool {
+        self.shared.cluster_pixels.is_some() && (self.shared.clusters_for_all || self.geoms.get(&geom).is_some_and(|g| g.prepared))
     }
 
     /// Whether vertices of this kind come by clusters, in any order; `user`: whose shader reads them.
@@ -453,34 +457,31 @@ impl Renderer3D {
     fn many(&self, (geom, range): Drawn, instances: u32, scattered: bool) -> bool {
         let drawn = |corners: u32| (corners / 3) as u64 * instances as u64;
         let g = &self.geoms[&geom];
-        !g.line && range.1 / 3 >= if scattered { LEAST_SCATTERED } else { LEAST } && drawn(g.count) >= MANY && drawn(range.1) >= MANY / PARTS
+        (self.shared.clusters_for_all || g.prepared && !scattered) && !g.line && range.1 / 3 >= if scattered { LEAST_SCATTERED } else { LEAST } && drawn(g.count) >= MANY && drawn(range.1) >= MANY / PARTS
     }
 
-    /// Whether clusters pay for what has `many`. In an exact frame that hangs on the frame alone.
+    /// Whether clusters pay for what has `many`. It hangs on the frame alone, so that whoever draws it, and after what, gets the same picture.
     fn worth_clusters(&self, of: Drawn, instances: u32) -> bool {
         let g = &self.geoms[&of.0];
         let drawn = (of.1.1 / 3) as u64 * instances as u64;
-        let stays = if self.shared.exact.get() { g.stays || instances >= EXACT.0 && drawn >= EXACT.1 } else { g.stays || self.frame_no - g.made >= STAYED };
-        stays && !self.clusters.never.contains(&of)
+        (g.prepared || g.stays || instances >= MOVING.0 && drawn >= MOVING.1) && !self.clusters.never.contains(&of)
     }
 
     /// Before a frame chooses anything.
     pub(super) fn begin_clusters(&mut self) {
-        (self.clusters.awaited, self.clusters.asks) = (false, false);
+        self.clusters.awaited = false;
     }
 
     /// Chooses what each of `views` and the shadow maps draws by clusters, and asks for those there are none of. `moves`: what is drawn
     /// for how it moves beside `plan.motion`.
     pub(super) fn cut_clusters(&mut self, f: &Frame, plan: &Plan, moves: Option<&Motion>, placed: &[Placed], views: &[Seen], maps: &[shadows::Layer]) -> Cuts {
         let mut cuts = Cuts::default();
-        let Some(pixels) = self.shared.cluster_pixels else { return cuts };
+        let Some(pixels) = self.shared.cluster_pixels.filter(|_| self.clusters.any) else { return cuts };
         let many = |field, instances| self.copies_in(f.draws, field, instances);
         let mut items: Vec<(usize, &Item)> = f.draws.items().enumerate().filter(|(_, it)| self.many(drawn_of(it), many(it.field, it.instances), it.field.is_some()) && self.fits_clusters(f.draws, it, f.users)).collect();
         let mut casters: Vec<(usize, &draws::ShadowCaster)> = f.draws.casters.iter().enumerate().filter(|(_, c)| self.many((c.geom, c.range), many(c.field, c.instances), c.field.is_some()) && self.casts_by_clusters(f.draws, c, f.users)).collect();
-        let asks = !(items.is_empty() && casters.is_empty());
         items.retain(|(_, it)| self.worth_clusters(drawn_of(it), many(it.field, it.instances)));
         casters.retain(|(_, c)| self.worth_clusters((c.geom, c.range), many(c.field, c.instances)));
-        self.clusters.asks |= asks;
         for of in items.iter().map(|(_, it)| drawn_of(it)).chain(casters.iter().map(|(_, c)| (c.geom, c.range))) {
             if !self.clusters.meshes.contains_key(&of) {
                 self.want_clusters(of);
@@ -489,9 +490,8 @@ impl Renderer3D {
         if !self.clusters.aside {
             self.clusters.built.clear();
         }
-        let shared = self.shared.clone();
-        // Their pipelines are asked for beside them. A preview doesn't wait for those either.
-        casters.retain(|(_, c)| self.clustered_shadow_ready(f, c) || shared.exact.get());
+        // Their pipelines are asked for beside them, before they are there.
+        casters.iter().for_each(|(_, c)| self.want_clustered_shadow(f, c));
         let mut sizes: Vec<[u64; 8]> = Vec::new();
         let mut pick = |view: View, p: Picked| {
             let picked = cuts.picked.entry(view.index()).or_default();
@@ -507,13 +507,14 @@ impl Renderer3D {
         let picture = views.iter().find(|v| v.0 == View::Picture).map(|(_, frame, _)| Pixels::of(frame, frame.viewport[1] / frame.wide[3]));
         for (view, frame, lines) in views {
             for (at, it) in &items {
-                let (Some(placed), Some(m)) = (it.placed.map(|p| &placed[p]), self.clusters.meshes.get(&drawn_of(it))) else { continue };
                 let passes = self.passes_of(plan, it, *view);
-                let moved = plan.motion.is_some_and(|m| m.draws(*at)) || moves.is_some_and(|m| m.draws(*at));
-                let told = [(Told::Motion, moved), (Told::Seen, plan.told && it.solid)].into_iter().filter(|(_, on)| *on && *view == View::Picture).map(|(asked, _)| asked);
-                if passes.is_empty() || !(self.clustered_ready(f, it, &passes, told) || shared.exact.get()) {
+                if passes.is_empty() {
                     continue;
                 }
+                let moved = plan.motion.is_some_and(|m| m.draws(*at)) || moves.is_some_and(|m| m.draws(*at));
+                let told = [(Told::Motion, moved), (Told::Seen, plan.told && it.solid)].into_iter().filter(|(_, on)| *on && *view == View::Picture).map(|(asked, _)| asked);
+                self.want_clustered(f, it, &passes, told);
+                let (Some(placed), Some(m)) = (it.placed.map(|p| &placed[p]), self.clusters.meshes.get(&drawn_of(it))) else { continue };
                 let through = Through::frame(frame, *lines, pixels);
                 let all = [Run { first: 0, count: it.instances }];
                 let runs = f.draws.seen(it.field, it.placed, *view).unwrap_or(&all);
@@ -596,7 +597,7 @@ impl Renderer3D {
                 self.clusters.wanted.push(WantedClusters { key, mesh, part });
             }
         }
-        self.clusters.awaited |= self.shared.exact.get();
+        self.clusters.awaited = true;
     }
 
     /// A mesh whose clusters are to be made, each once.
@@ -604,18 +605,13 @@ impl Renderer3D {
         self.clusters.wanted.pop()
     }
 
-    /// Whether the last frame was exact and drew a mesh whole that is to be drawn by its clusters: it is no frame to show.
+    /// Whether the last frame drew a mesh whole that is to be drawn by its clusters: it is no frame to show.
     pub fn awaits_clusters(&self) -> bool {
         self.clusters.awaited
     }
 
     pub fn cluster_bytes(&self) -> u64 {
         self.clusters.bytes()
-    }
-
-    /// Whether the last frame could look otherwise once it is exact, or no longer.
-    pub fn asks_for_clusters(&self) -> bool {
-        self.clusters.asks
     }
 
     /// Takes the clusters of the mesh `key` as `ms_clusters::pack` has them: how many numbers, and what gives a part of them. Without

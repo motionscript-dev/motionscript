@@ -456,7 +456,7 @@ impl Kept {
         let live = self.three.borrow().upgrade();
         live.unwrap_or_else(|| {
             let mut three = ms_render3d::Shared3D::new(device, queue, IMAGE_FORMAT);
-            three.cluster_pixels = cluster_pixels();
+            (three.cluster_pixels, three.clusters_for_all) = clusters();
             let three = std::sync::Arc::new(three);
             *self.three.borrow_mut() = std::sync::Arc::downgrade(&three);
             three
@@ -537,16 +537,17 @@ fn wanted_features() -> wgpu::Features {
     wanted
 }
 
-/// How large an error of a mesh's clusters may be in pixels, once they are drawn by themselves (0.25). Until then every mesh is drawn whole.
-const CLUSTER_PIXELS: f32 = 0.0;
+/// How large an error of a mesh's clusters may be in pixels.
+const CLUSTER_PIXELS: f32 = 0.25;
 
-/// For tests `MS_CLUSTERS` says another, or 0 to draw every mesh whole: natively in the environment, in a page of its globals.
-fn cluster_pixels() -> Option<f32> {
+/// How large, and whether every large mesh is drawn by them, or only one of a model file that has them. `MS_CLUSTERS`, natively in the
+/// environment and in a page of its globals, says another error, for every mesh, or 0 to draw them all whole.
+fn clusters() -> (Option<f32>, bool) {
     #[cfg(target_arch = "wasm32")]
     let said = js_sys::Reflect::get(&js_sys::global(), &"MS_CLUSTERS".into()).ok().and_then(|v| v.as_f64()).map(|v| v as f32);
     #[cfg(not(target_arch = "wasm32"))]
     let said = std::env::var("MS_CLUSTERS").ok().and_then(|v| v.parse::<f32>().ok());
-    Some(said.unwrap_or(CLUSTER_PIXELS)).filter(|p| *p > 0.0)
+    (Some(said.unwrap_or(CLUSTER_PIXELS)).filter(|p| *p > 0.0), said.is_some())
 }
 
 async fn shared_device() -> Result<SharedDevice, String> {
@@ -990,7 +991,6 @@ pub struct Gpu {
     /// What the scenes last drawn went without.
     lacks3d: ms_render3d::Lacking,
     awaits_clusters: bool,
-    exact3d: bool,
     /// What they have been drawn with, all of them.
     drawn3d: ms_render3d::Drawn,
     kept: std::rc::Rc<Kept>,
@@ -1206,7 +1206,6 @@ impl Gpu {
             shared3d: None,
             lacks3d: Default::default(),
             awaits_clusters: false,
-            exact3d: !cfg!(target_arch = "wasm32"),
             drawn3d: Default::default(),
             kept,
             issues3d: Vec::new(),
@@ -1991,8 +1990,6 @@ impl Gpu {
         }
         let Some(shared) = self.shared3d.clone() else { return true };
         shared.leave_to_host(hosted);
-        // Other surfaces share it.
-        shared.exact.set(self.exact3d);
         self.lacks3d = Default::default();
         self.awaits_clusters = false;
         self.drawn3d.next_frame();
@@ -2039,15 +2036,6 @@ impl Gpu {
             }
         }
         self.lacks3d.is_empty() && !self.awaits_clusters
-    }
-
-    /// Whether what is drawn from now on is an export's, whose frames hang on nothing but their time.
-    pub fn set_exact3d(&mut self, exact: bool) {
-        if std::mem::replace(&mut self.exact3d, exact) != exact {
-            let asks = self.scenes3d.iter().filter(|(id, r)| r.asks_for_clusters() && !self.dirty3d.contains(id)).map(|(id, _)| *id);
-            let asks: Vec<u32> = asks.collect();
-            self.dirty3d.extend(asks);
-        }
     }
 
     /// A mesh the host is to make the clusters of, for `put_clusters3d`.
