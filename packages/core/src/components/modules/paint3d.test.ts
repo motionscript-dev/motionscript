@@ -69,6 +69,21 @@ describe("Paint3D.lines", () => {
         expect(op!.shape).toEqual({ weight: 0.002, weightUnit: "m", dash: [0.1, 0.05], dashOffset: 0.025, cap: "round", startCap: "square", endCap: "round", join: "bevel", miterLimit: 4 });
     });
 
+    it("counts a weight in the unit the stroke has, and the dashes in metres", () => {
+        const ops = draw([{ weight: 0.05, weightUnit: "m", fill: "white", dash: 0.2 }, { weight: 3, weightUnit: "px", fill: "black", dash: 0.2, dashOffset: 0.1 }]);
+        expect(ops.map((op) => [op.shape.weight, op.shape.weightUnit, op.shape.dash, op.shape.dashOffset])).toEqual([[0.05, "m", [0.2, 0.2], 0], [3, "px", [0.2, 0.2], 0.1]]);
+    });
+
+    it("tweens between units", () => {
+        const resolve = (stroke: Stroke) => strokeOps.resolve(stroke);
+        const between = (from: Stroke, to: Stroke, t: number) => draw(strokeOps.lerp(resolve(from), resolve(to), t)).map((op) => [op.shape.weight, op.shape.weightUnit])[0];
+        expect(between({ weight: 30, fill: "red" }, { weight: 0.05, weightUnit: "m", fill: "red" }, 0.5)).toEqual([expect.closeTo(0.04), "m"]);
+        expect(between({ weight: 30, fill: "red" }, { weight: 4, weightUnit: "px", fill: "red" }, 0.25)).toEqual([0.03, "m"]);
+        expect(between({ weight: 30, fill: "red" }, { weight: 4, weightUnit: "px", fill: "red" }, 0.75)).toEqual([4, "px"]);
+        expect(strokeOps.resolve({ weight: 5 }, resolve({ weightUnit: "px" }))[0]).toMatchObject({ weight: 5, weightUnit: "px" });
+        expect(resolve({ weight: 5 })[0]).not.toHaveProperty("weightUnit");
+    });
+
     it("joins the segments that meet where nothing is dashed, or where it is told to", () => {
         expect(draw({ weight: 2, fill: "black" })[0]!.joined).toBe(true);
         expect(draw({ weight: 2, fill: "black", dash: 100 })[0]!.joined).toBeUndefined();
