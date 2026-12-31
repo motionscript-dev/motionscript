@@ -10,6 +10,7 @@ import { assetKey, type Decoded } from "../adapter/driver";
 import type { Panorama } from "../doc";
 import { modelDecoders } from "../r3d/decoders";
 import { decodeExr } from "../r3d/exr";
+import { clusters } from "../r3d/clusters";
 import { type ModelFile, readGltf } from "../r3d/gltf";
 import { decodeHdr, type FloatImage, floatKind, lightOnly, linearOf, panoramaOf } from "../r3d/hdr";
 import { readLook3D, type ReadLook3D } from "../r3d/looks";
@@ -137,6 +138,7 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
     private floats = new Map<string, FloatImage | Sky>();
     private cubes = new Map<string, Sky>();
     private models = new Map<string, ModelFile>();
+    private modelClusters = new Map<string, () => void>();
     readonly solids: SolidStore;
     /** Set by `shaperFor`, whose fonts are this adapter's. */
     letters: LetterShaper | null = null;
@@ -310,10 +312,13 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
             },
         });
         this.models.set(key, file);
+        if (file.clusters) this.modelClusters.set(key, clusters.file(file.clusters));
     }
 
     private dropModel(key: string): void {
         this.models.delete(key);
+        this.modelClusters.get(key)?.();
+        this.modelClusters.delete(key);
         for (const [name, image] of this.images) {
             if (!name.startsWith(`model:${key}#`)) continue;
             this.images.delete(name);
@@ -509,6 +514,8 @@ export class WgpuStorageAdapter extends StorageAdapter implements VideoFrames {
         this.floats.clear();
         this.cubes.clear();
         this.models.clear();
+        this.modelClusters.forEach((drop) => drop());
+        this.modelClusters.clear();
         this.coming.clear();
         this.fontListeners.clear();
         this.imageLoads.clear();

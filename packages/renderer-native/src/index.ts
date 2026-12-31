@@ -1,6 +1,6 @@
-import { native, type BuiltSolid, type NativeRendererHandle, type NativeText, type PassTime, type Pixels, type VideoEncoderChoice, type VideoExportAudio, type VideoExportOptions } from "./native.js";
+import { native, type BuiltSolid, type MeshClusters, type NativeRendererHandle, type NativeText, type PassTime, type Pixels, type VideoEncoderChoice, type VideoExportAudio, type VideoExportOptions } from "./native.js";
 
-export type { BuiltSolid, PassTime, Pixels, VideoEncoderChoice, VideoExportAudio, VideoExportOptions } from "./native.js";
+export type { BuiltSolid, MeshClusters, PassTime, Pixels, VideoEncoderChoice, VideoExportAudio, VideoExportOptions } from "./native.js";
 
 const INITIAL_DELTA_WORDS = 1 << 16;
 
@@ -55,6 +55,11 @@ export class NativeRenderer {
 
     adapter_info(): string {
         return this.r.adapterInfo();
+    }
+
+    /** Clusters that came with a model file, by the key of their mesh; without a list, that they are gone with it. */
+    keep_clusters3d(key: string, list?: Uint32Array): void {
+        this.r.keepClusters3D(key, list);
     }
 
     gpu_device(): null {
@@ -316,6 +321,11 @@ export function buildSolid(recipe: string): BuiltSolid {
  */
 export function measureUvs(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array, unit: readonly [number, number, number] = [1, 1, 1]): Float32Array {
     return native.measureUvs(positions, normals, uvs, indices, [...unit]);
+}
+
+/** The clusters of a large mesh, for `prepareModel3D` (`@motionscript/renderer`) to keep in its file: `words` are a geometry of the scene stream. */
+export function meshClusters3D(words: Uint32Array): MeshClusters | null {
+    return native.meshClusters3D(words);
 }
 
 /** The WASM `validate_shader`: user WGSL (`kind` 0 = fill, 1 = effect, 11 = brush) checked without a device, as JSON. */

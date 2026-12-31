@@ -19,6 +19,17 @@ export interface ClusterRenderer {
     put_clusters3d(key: string, list?: Uint32Array | null): void;
 }
 
+/** One that makes clusters itself, where it draws, and takes those there are. */
+interface OwnClusters {
+    keep_clusters3d(key: string, list?: Uint32Array): void;
+}
+
+/** The clusters of one mesh, as a model file has them (`model-file.ts`). */
+export interface KeptClusters {
+    key: string;
+    list: Uint32Array;
+}
+
 /** The workers are let go when they had nothing to do for this long. */
 const IDLE_MS = 20_000;
 /** An instance whose memory grew past this is replaced, since WASM never gives any back. */
@@ -230,6 +241,10 @@ export class ClusterCache {
     private readonly kept = new Map<string, Uint32Array>();
     private readonly coming = new Map<string, Promise<Uint32Array | null>>();
     private held = 0;
+    /** Those of files that are loaded, and by how many. */
+    private readonly filed = new Map<string, { list: Uint32Array; files: number }>();
+    /** Goes up when `files` has others. */
+    changes = 0;
 
     constructor(private readonly build: BuildClusters, private readonly most: number) {}
 
@@ -239,7 +254,8 @@ export class ClusterCache {
 
     /** Those of `mesh`, or a promise of them: of null where they can't be had, which is tried again when they are next asked for. */
     get(mesh: ClusterMesh): Uint32Array | Promise<Uint32Array | null> {
-        const { key } = mesh, known = this.kept.get(key);
+        const { key } = mesh, filed = this.filed.get(key), known = this.kept.get(key);
+        if (filed) return filed.list;
         if (known) {
             this.kept.delete(key);
             this.kept.set(key, known);
@@ -257,7 +273,28 @@ export class ClusterCache {
         return coming;
     }
 
-    put(key: string, list: Uint32Array): void {
+    get files(): ReadonlyMap<string, { list: Uint32Array }> {
+        return this.filed;
+    }
+
+    /** Those a file came with, until what this gives is called. */
+    file(all: readonly KeptClusters[]): () => void {
+        for (const { key, list } of all) {
+            const at = this.filed.get(key);
+            if (at) at.files++;
+            else this.filed.set(key, { list, files: 1 });
+        }
+        this.changes++;
+        return () => {
+            for (const { key } of all) {
+                const at = this.filed.get(key);
+                if (at && --at.files === 0) this.filed.delete(key);
+            }
+            this.changes++;
+        };
+    }
+
+    private put(key: string, list: Uint32Array): void {
         this.held += list.byteLength - (this.kept.get(key)?.byteLength ?? 0);
         this.kept.delete(key);
         this.kept.set(key, list);
@@ -275,11 +312,16 @@ export const clusters = new ClusterCache(new ClusterWorkers(async () => (await l
 export class Clusters3D {
     private readonly coming = new Set<Promise<void>>();
     private readonly r: ClusterRenderer | null;
+    private readonly own: OwnClusters | null;
     private stopped = false;
+    /** What `own` was told of, and when. */
+    private readonly told = new Set<string>();
+    private toldAt = 0;
 
-    constructor(r: object, private readonly cache: Pick<ClusterCache, "get"> = clusters) {
-        // One that records what is drawn has none.
+    constructor(r: object, private readonly cache: Pick<ClusterCache, "get" | "files" | "changes"> = clusters) {
+        // One that records what is drawn has neither.
         this.r = "wanted_clusters3d" in r ? r as ClusterRenderer : null;
+        this.own = "keep_clusters3d" in r ? r as OwnClusters : null;
     }
 
     /** Before a frame is prepared. An exact one waits for clusters; any other draws a mesh whole until they are there. */
@@ -287,10 +329,27 @@ export class Clusters3D {
         this.r?.set_exact3d(exact);
     }
 
-    /** After it was: asks for what it lacks. A promise where it is no frame to show, once it may be. */
-    end(): Promise<void> | null {
+    /** Before scenes are sent: a renderer that makes clusters itself hears of those that came with a file. */
+    tell(): void {
+        const { own, told, cache } = this;
+        if (!own || this.toldAt === cache.changes) return;
+        this.toldAt = cache.changes;
+        for (const key of told) {
+            if (cache.files.has(key)) continue;
+            told.delete(key);
+            own.keep_clusters3d(key);
+        }
+        for (const [key, { list }] of cache.files) {
+            if (told.has(key)) continue;
+            told.add(key);
+            own.keep_clusters3d(key, list);
+        }
+    }
+
+    /** After it was: asks for what it lacks. Whether some was at hand, so that it is worth preparing it again. */
+    take(): boolean {
         const { r } = this;
-        if (!r || this.stopped) return null;
+        if (!r || this.stopped) return false;
         let had = false;
         for (let w = r.wanted_clusters3d(); w; w = r.wanted_clusters3d()) {
             const wanted = w, key = w.key();
@@ -307,8 +366,13 @@ export class Clusters3D {
             });
             this.coming.add(put);
         }
-        if (!r.awaits_clusters3d()) return null;
-        return had || this.coming.size === 0 ? Promise.resolve() : Promise.race(this.coming);
+        return had;
+    }
+
+    /** Null, or where it is no frame to show yet, a promise that it may be. */
+    wait(): Promise<void> | null {
+        if (!this.r || this.stopped || !this.r.awaits_clusters3d()) return null;
+        return this.coming.size === 0 ? Promise.resolve() : Promise.race(this.coming);
     }
 
     /** The renderer is going: nothing is asked of it again. */

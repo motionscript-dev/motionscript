@@ -61,7 +61,13 @@ renderer's own file has none of it.
 - One worker holds the mesh and hands its tiles to up to six more, started once there is more than one tile. Meshes go one after the other. The workers go
   after 20 idle seconds; those of the next mesh are the same. A page that allows no such worker, or a mesh that kills one, is drawn whole.
 - What comes back is one list of numbers (`pack.rs`): a head for whoever picks chunks, then the two parts the graphics card reads as they are,
-  sent to it in pieces of 16 MB, so the renderer's own memory doesn't grow by them. It is the same list natively, and what is to be saved with a model.
+  sent to it in pieces of 16 MB, so the renderer's own memory doesn't grow by them. It is the same list natively, and what a model file keeps.
+- **A model file can have them saved in it**: `prepareModel3D(file)` of `@motionscript/browser` and of `@motionscript/server` gives the `.glb` back with them, for a host to
+  call when a file is imported (`web/src/r3d/model-file.ts`). They are found by the mesh's key, so a mesh that was edited since has none in the file and gets new ones, as
+  after a change of the builder (`FORM` is in the key). A list that says what can't be is refused (`Head::read`), and its mesh is drawn whole. It has
+  each primitive with normals and no joints or morphs of 20,000 triangles or more; not a node's primitives taken as one (`Geo.model`).
+- Such lists stay in the page's memory while the file is loaded, beside the cache's. A preview then draws by clusters from its first frame. A native renderer is told
+  of them before scenes are sent (`keep_clusters3d`) and reads them where they lie; the stream of a native export has none, so its replay makes them.
 - The cache keeps 256 MB of lists, least recently used first out, or one larger than that. On the card they are as large again.
 
 **A preview** draws a mesh whole until its clusters are there; then the next frame is drawn by them. At 0.25 pixels that is no jump, as below.
@@ -121,6 +127,15 @@ PSNR is against the whole mesh drawn at four times the size and shrunk: far off,
 truth than the mesh itself, which flickers with triangles smaller than a pixel. Close by (50 statues, 10 million triangles) the mesh has 38.3 dB in 1.93 ms, clusters 38.1 in 1.50;
 by distance alone they had 37.1, with ripples in the marble visibly flattened.
 
+**A model file with its clusters** takes about 16 bytes more for a triangle, 0.6 of its size, and its first frame natively, all of the load in it:
+
+| | File | First frame, made then | Saved |
+|---|---|---|---|
+| 2 million triangles | 53 to 84 MiB | 1.52 s | 0.77 s |
+| 8 million triangles | 214 to 336 MiB | 4.02 s | 1.51 s |
+
+Preparing them took 1.0 and 3.1 s.
+
 **With shadows and indirect light**, which a scene has unless it says otherwise, every view counts:
 
 | | Whole | Clusters | Memory for clusters |
@@ -173,13 +188,19 @@ Of the bench's 43 pictures only `b2` (statues) changes by it, and `b1` (land) at
 - **Groups of 8 or 24 clusters.** 16 was kept after trying them; the figures weren't, so measure again before changing it.
 - **Threads with shared memory.** They need headers a host may not send, and workers that share nothing are as fast as native threads.
 
+## One coarse cut of a mesh
+
+What needs a mesh once and from everywhere, such as geometry for rays to hit, can ask the same clusters: `ms_clusters::pack::coarse(list, error)` gives the triangles
+of the cut that is off by `error` at most, as the mesh has its lengths, three of its own vertices each. A closed mesh stays closed, and the vertices are those already
+on the card. `error` counts how the normal turns and a picture slides as well, so the surface itself is nearer than it says. The list is what `put_clusters` is given:
+it isn't kept there once the card has it, so take the cut then.
+
 ## What it doesn't do yet
 
 In the order to take them. Size is of the work: small is a file, large is a part of the renderer.
 
 | Step | Why | What it costs, by estimate | Size |
 |---|---|---|---|
-| Save them with an asset | A model would be ready when loaded. | 1.08x its size | small |
 | What is hidden | Draw some, make a depth pyramid, ask the rest of it. Which are first must come from this frame alone, or be shown never to change the picture. | A second cut and draw, and the pyramid, before it gains | large |
 | Skinned meshes | A pose moves a cluster's vertices apart, so its sphere and error need bounds from its joints. | A pass over the clusters for each pose | medium |
 | Copies picked on the GPU | The CPU goes through the copies in view. A thousand are 0.8 ms, so 100 thousand don't fit. | One more pass | medium |

@@ -87,7 +87,7 @@ use packs::Packs;
 use pipelines::{Into, PipeKey, Switches, Told};
 use plan::{Plan, SceneGroups};
 use scene_passes::Frame;
-pub use shared::Shared3D;
+pub use shared::{KeptClusters, Shared3D};
 use sight::{Culled, Run, View, Views};
 use shared::upload_rgba;
 use stack::Stacks;

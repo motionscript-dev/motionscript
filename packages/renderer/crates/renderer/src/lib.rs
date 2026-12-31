@@ -154,6 +154,13 @@ mod api {
         }
     }
 
+    /// What the clusters of a model file's mesh are made of, for keeping them in the file; `words` as the scene stream has a buffer
+    /// geometry. Nothing for one that is always drawn whole.
+    #[wasm_bindgen]
+    pub fn mesh_for_clusters3d(words: &[u32]) -> Option<WantedClusters3D> {
+        ms_render3d::WantedClusters::of(words).map(WantedClusters3D)
+    }
+
     /// See `paths::merged_rings`.
     #[wasm_bindgen]
     pub fn merge_rings(points: &[f32], counts: &[u32]) -> Vec<f32> {

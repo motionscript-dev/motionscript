@@ -59,16 +59,23 @@ pub struct Head {
 impl Head {
     /// How many numbers `read` takes, of the first [`Head::FIRST`]. Nothing where it is of another form.
     pub fn len(first: &[u32]) -> Option<usize> {
-        (first.len() >= FIXED && first[0] == FORM).then(|| FIXED + first[8] as usize * 2 + first[9] as usize * 5)
+        (first.len() >= FIXED && first[0] == FORM).then(|| (first[8] as usize).saturating_mul(2).saturating_add((first[9] as usize).saturating_mul(5)).saturating_add(FIXED))
     }
 
     pub const FIRST: usize = FIXED;
 
+    /// Nothing where it says what can't be: a list may come from a file.
     pub fn read(list: &[u32]) -> Option<Head> {
         let len = Head::len(list).filter(|n| *n <= list.len())?;
         let f = f32::from_bits;
         let (chunks, levels) = list[FIXED..len].split_at(list[8] as usize * 2);
-        let mesh = len..len + list[10] as usize;
+        let mesh = len..len.checked_add(list[10] as usize)?;
+        let corners = mesh.end..mesh.end.checked_add(list[11] as usize)?;
+        let (clusters, groups_at, triangles_at) = (list[1] as u64, list[2] as u64, list[3] as u64);
+        let whole = clusters == list[8] as u64 * CHUNK as u64 && clusters * 10 <= groups_at && groups_at <= triangles_at && triangles_at <= mesh.len() as u64;
+        if !whole || !levels.chunks_exact(5).all(|l| l[2] <= l[3] && l[3] <= list[8] && (l[4] as u64) <= mesh.len() as u64 - triangles_at) {
+            return None;
+        }
         Some(Head {
             clusters: list[1],
             groups_at: list[2],
@@ -76,7 +83,7 @@ impl Head {
             sphere: [4, 5, 6, 7].map(|i| f(list[i])),
             chunks: chunks.chunks_exact(2).map(|c| Span { made: f(c[0]), parent: f(c[1]) }).collect(),
             levels: levels.chunks_exact(5).map(|l| Level { span: Span { made: f(l[0]), parent: f(l[1]) }, chunks: l[2]..l[3], triangles: l[4] }).collect(),
-            corners: mesh.end..mesh.end + list[11] as usize,
+            corners,
             mesh,
         })
     }
@@ -163,4 +170,25 @@ pub fn pack(mesh: &Mesh, made: &Clusters) -> Vec<u32> {
     out.extend(made.triangles.chunks_exact(3).map(|t| u32::from_le_bytes([t[0], t[1], t[2], 0])));
     out.extend_from_slice(&made.vertices);
     out
+}
+
+/// The mesh as triangles no farther off than `error`, for what needs it once and from everywhere, such as rays: three of its own
+/// vertices each, closed where it is. Nothing where the list is none.
+pub fn coarse(list: &[u32], error: f32) -> Option<Vec<u32>> {
+    let head = Head::read(list).filter(|h| h.corners.end == list.len())?;
+    let (mesh, corners) = (&list[head.mesh.clone()], &list[head.corners.clone()]);
+    let fine = |g: u32| mesh.get(head.groups_at as usize + g as usize * 5 + 4).is_some_and(|e| f32::from_bits(*e) <= error);
+    let mut out = Vec::new();
+    for c in mesh[..head.clusters as usize * 10].chunks_exact(10) {
+        if (c[5] != NONE && !fine(c[5])) || (c[6] != NONE && fine(c[6])) {
+            continue;
+        }
+        let first = head.triangles_at as usize + c[8] as usize;
+        for t in mesh.get(first..first + (c[9] >> 8 & 0xff) as usize)? {
+            for k in 0..3 {
+                out.push(*corners.get(c[7] as usize + (t >> (k * 8) & 0xff) as usize)?);
+            }
+        }
+    }
+    Some(out)
 }

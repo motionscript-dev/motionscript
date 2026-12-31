@@ -1121,6 +1121,11 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[u32], DrawKind, M
     Ok(does)
 }
 
+/// One geometry by itself.
+pub(crate) fn decode_geometry(words: &[u32]) -> Result<GeometryDesc, String> {
+    read_geometry(&mut Reader { refs: Vec::new(), w: words, i: 0 })
+}
+
 pub fn decode(words: &[u32]) -> Result<Scene, String> {
     let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
     if r.u()? != MAGIC {

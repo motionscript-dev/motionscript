@@ -34,6 +34,10 @@ impl Gpu {
         shared.cluster_pixels = pixels;
         shared.clusters_by_host = by_host;
         shared.exact.set(exact);
+        self.renderer_with(shared)
+    }
+
+    fn renderer_with(&self, shared: Shared3D) -> Renderer3D {
         #[allow(clippy::arc_with_non_send_sync)]
         Renderer3D::with_shared(&Arc::new(shared), FORMAT)
     }
@@ -274,6 +278,34 @@ fn made(w: &ms_render3d::WantedClusters) -> Vec<u32> {
     let m = ms_clusters::Mesh { positions: &w.mesh.positions, normals: &w.mesh.normals, uvs: &w.mesh.uvs, colors: w.mesh.colors.as_deref().unwrap_or(&[]), indices: w.mesh.indices.as_ref().unwrap(), part: w.part() };
     assert_eq!(ms_clusters::pack::key(&m), w.key);
     ms_clusters::pack::pack(&m, &ms_clusters::build(&m, 6))
+}
+
+#[test]
+fn clusters_that_came_with_a_file_are_taken() {
+    let Some(gpu) = gpu() else { return };
+    let ball = ball();
+    let indices = ball.indices.clone().unwrap();
+    // Indices, and normals worked out.
+    let mut words = vec![9, 8 | 16, ball.positions.len() as u32 / 3, indices.len() as u32];
+    words.extend(ball.positions.iter().map(|v| v.to_bits()));
+    words.extend(&indices);
+    let own = ms_render3d::WantedClusters::of(&words).unwrap();
+    assert!(ms_render3d::WantedClusters::of(&words[..100]).is_none());
+    let list = own.build();
+    let pictures = [Some(list.clone()), Some(vec![1; 40]), None].map(|kept| {
+        let mut shared = Shared3D::new(&gpu.device, &gpu.queue, FORMAT);
+        shared.cluster_pixels = Some(0.25);
+        shared.clusters_by_host = false;
+        if let Some(kept) = kept {
+            shared.kept_clusters.borrow_mut().insert(own.key, std::rc::Rc::new(kept));
+        }
+        let mut r = gpu.renderer_with(shared);
+        let mut scene = scene(lit(), 0.3, CameraKind::Perspective);
+        scene.draws[0].geometry = GeometryDesc::Buffer(BufferDesc { positions: ball.positions.clone(), compute_normals: true, indices: ball.indices.clone(), stays: true, ..Default::default() });
+        (gpu.picture(&mut r, scene, &Programs3D::new()), r.stats.clustered)
+    });
+    assert_eq!(pictures.each_ref().map(|p| p.1), [1, 0, 1]);
+    assert!(pictures[0].0 == pictures[2].0);
 }
 
 #[test]

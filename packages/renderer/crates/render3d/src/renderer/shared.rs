@@ -3,6 +3,9 @@
 use super::*;
 use crate::trimmed::Modules;
 
+/// What `ms_clusters::pack` wrote, wherever its numbers are held.
+pub type KeptClusters = dyn std::ops::Deref<Target = [u32]>;
+
 /// GPU state every [`Renderer3D`] on one device shares: shader modules,
 /// bind group and pipeline layouts, pipelines, the DFG
 /// LUT and samplers. Whoever made the device keeps it with the device, so
@@ -70,6 +73,8 @@ pub struct Shared3D {
     pub cluster_pixels: Option<f32>,
     /// The host makes the clusters, on time of its own.
     pub clusters_by_host: bool,
+    /// Those that came with a file, by their mesh's key: taken before any are made here.
+    pub kept_clusters: RefCell<HashMap<u64, Rc<KeptClusters>>>,
     /// A frame hangs on nothing but its time, and waits for what it lacks: an export's.
     pub exact: std::cell::Cell<bool>,
     pub(super) clusters: std::cell::OnceCell<clusters::Passes>,
@@ -304,6 +309,7 @@ impl Shared3D {
             depth_first: !draws_tiles(device),
             cluster_pixels: None,
             clusters_by_host: cfg!(target_arch = "wasm32"),
+            kept_clusters: Default::default(),
             exact: std::cell::Cell::new(!cfg!(target_arch = "wasm32")),
             clusters: Default::default(),
             device: device.clone(),

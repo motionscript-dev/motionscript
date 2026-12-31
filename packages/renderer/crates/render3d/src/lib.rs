@@ -31,6 +31,6 @@ mod wasm;
 
 pub use programs::{Program3D, ProgramSource, Programs3D};
 pub use record::PassTime;
-pub use renderer::{WantedClusters, Drawn, Lacking, Mark3D, Outline3D, Picked, Renderer3D, Shared3D, Stats, TextureKind};
+pub use renderer::{KeptClusters, WantedClusters, Drawn, Lacking, Mark3D, Outline3D, Picked, Renderer3D, Shared3D, Stats, TextureKind};
 pub use sample::Sample3D;
 pub use scene::{Scene, decode};

@@ -956,6 +956,7 @@ export class WgpuBackend {
     }
 
     sync(doc: Doc) {
+        this.clusters3d.tell();
         this.generation++;
         if (doc !== this.doc) {
             this.doc = doc;
@@ -1096,7 +1097,8 @@ export class WgpuBackend {
             }
             if (wanted.length > 0) whole = this.r.prepare();
         }
-        const clusters = this.clusters3d.end();
+        if (this.clusters3d.take()) whole = this.r.prepare();
+        const clusters = this.clusters3d.wait();
         this.pipelines3d.compile();
         const compiling = [...this.drawnWith].filter((p) => p.state === "compiling");
         const effects = this.effectPrograms.lacking();

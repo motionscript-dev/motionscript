@@ -84,6 +84,24 @@ impl WantedClusters {
         self.part
     }
 
+    /// The buffer geometry `words` say (`BUFFER` in `encode.ts`), for keeping its clusters beside it. Nothing where it is never drawn by any.
+    pub fn of(words: &[u32]) -> Option<WantedClusters> {
+        let desc = crate::scene::decode_geometry(words).ok()?;
+        let mesh = Renderer3D::build_mesh(&desc, true);
+        (mesh.indices.as_ref().map_or(mesh.positions.len(), Vec::len) as u32 / 3 >= LEAST && WantedClusters::sound(&mesh))
+            .then(|| WantedClusters { key: ms_clusters::pack::key(&WantedClusters::mesh(&mesh, false)), mesh, part: false })
+    }
+
+    /// Its clusters, made here.
+    pub fn build(&self) -> Vec<u32> {
+        let of = WantedClusters::mesh(&self.mesh, self.part);
+        ms_clusters::pack::pack(&of, &ms_clusters::build(&of, 6))
+    }
+
+    fn sound(m: &MeshData) -> bool {
+        m.normals.len() == m.positions.len() && m.positions.iter().flatten().all(|v| v.is_finite())
+    }
+
     fn mesh(m: &MeshData, part: bool) -> ms_clusters::Mesh<'_> {
         fn all<'a, T>(m: &MeshData, list: &'a [T]) -> &'a [T] {
             if list.len() == m.positions.len() { list } else { &[] }
@@ -485,9 +503,7 @@ impl Renderer3D {
                 Some(mesh) if part => piece(mesh, range).unzip(),
                 _ => (self.clusters.built.remove(&geom), None),
             };
-            let fits = |m: &MeshData| {
-                m.normals.len() == m.positions.len() && m.positions.iter().flatten().all(|v| v.is_finite()) && m.positions.len() as u64 * 32 <= self.device.limits().max_storage_buffer_binding_size
-            };
+            let fits = |m: &MeshData| WantedClusters::sound(m) && m.positions.len() as u64 * 32 <= self.device.limits().max_storage_buffer_binding_size;
             let Some(mesh) = built.filter(fits) else {
                 self.clusters.never.insert(of);
                 return;
@@ -496,9 +512,14 @@ impl Renderer3D {
             self.clusters.asked.insert(of, Asked { key, names });
             #[cfg(not(target_arch = "wasm32"))]
             if !self.shared.clusters_by_host {
-                let of = WantedClusters::mesh(&mesh, part);
-                let list = ms_clusters::pack::pack(&of, &ms_clusters::build(&of, 6));
-                self.put_clusters(key, Some((list.len(), &mut |r| list[r].to_vec())));
+                let kept = self.shared.kept_clusters.borrow().get(&key).cloned();
+                match kept {
+                    Some(list) => self.put_clusters(key, Some((list.len(), &mut |r| list[r].to_vec()))),
+                    None => {
+                        let list = WantedClusters { key, mesh, part }.build();
+                        self.put_clusters(key, Some((list.len(), &mut |r| list[r].to_vec())))
+                    }
+                };
                 return;
             }
             if !self.clusters.wanted.iter().any(|w| w.key == key) {

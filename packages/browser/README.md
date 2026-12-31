@@ -41,6 +41,9 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   `closeUp` enlarges a part of one under a grid of its pixels, to mark points by,
   `formOfPhotos3D` finds a thing's form in them, and `wrapStage3D` lays them on the
   model.
+- **Models**: `prepareModel3D(file)` saves in a `.glb` what its large meshes are drawn
+  by (levels of detail, made in workers), so that it is ready as soon as it is loaded.
+  Call it once when a file is imported.
 - **Concat**: `concatVideoSegments` joins separately encoded MP4 (or WebM)
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
   `exportVideo({ frames: { start, end } })` (or `session.export({ frames })`):

@@ -187,8 +187,7 @@ function shortOf(b: BufferGeometry3D): (keyof typeof EACH)[] {
     return (Object.keys(EACH) as (keyof typeof EACH)[]).filter((k) => b[k] && b[k].length < n * EACH[k]);
 }
 
-/** `lit`: its normals are worked out where it has none. */
-/** `stays`: it is of a kind that never changes, a model file's or a solid's. */
+/** `lit`: its normals are worked out where it has none. `stays`: it is of a kind that never changes, a model file's or a solid's. */
 function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true, stays = false): void {
     const n = Math.floor(b.position.length / 3);
     const { skin, morphs } = b as ModelGeometry;
@@ -216,6 +215,13 @@ function writeBuffer(w: Writer, b: BufferGeometry3D, lit = true, stays = false):
         }
     }
     if (b.parts?.length) writeParts(w, b.parts);
+}
+
+/** One geometry by itself, as a scene has it. */
+export function geometryWords(b: BufferGeometry3D): Uint32Array {
+    const w = new Writer();
+    writeBuffer(w, b);
+    return w.result();
 }
 
 const NOTHING: BufferGeometry3D = { type: "buffer", position: [] };

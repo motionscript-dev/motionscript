@@ -2015,6 +2015,15 @@ impl Gpu {
         self.awaits_clusters
     }
 
+    /// Clusters that came with a file, by their mesh's key, or that they are gone with it.
+    pub fn keep_clusters3d(&mut self, key: u64, list: Option<std::rc::Rc<ms_render3d::KeptClusters>>) {
+        let mut kept = self.shared3d().kept_clusters.borrow_mut();
+        match list {
+            Some(list) => drop(kept.insert(key, list)),
+            None => drop(kept.remove(&key)),
+        }
+    }
+
     /// See `Renderer3D::put_clusters`.
     pub fn put_clusters3d(&mut self, key: u64, mut list: Option<(usize, &mut dyn FnMut(std::ops::Range<usize>) -> Vec<u32>)>) {
         for (id, r) in &mut self.scenes3d {

@@ -4,7 +4,7 @@ mod meshes;
 mod near;
 
 use meshes::Made;
-use ms_clusters::pack::{CHUNK, Head, SLACK, key, pack};
+use ms_clusters::pack::{CHUNK, Head, SLACK, coarse, key, pack};
 use ms_clusters::{Clusters, Eye, Mesh, NONE, build, cut, faces_away};
 use std::collections::{HashMap, HashSet};
 
@@ -186,6 +186,43 @@ fn what_a_view_draws_is_always_looked_at_and_has_room() {
         spared |= looked.len() < head.chunks.len() / 2;
     }
     assert!(spared);
+}
+
+#[test]
+fn a_list_that_says_what_cannot_be_is_refused() {
+    let m = meshes::statue();
+    let list = pack(&m.mesh(), &build(&m.mesh(), 6));
+    let head = Head::len(&list).unwrap();
+    assert!(Head::read(&list).is_some() && Head::read(&list[..head - 1]).is_none() && Head::read(&[]).is_none());
+    // The head's counts, and the chunks and triangles of its last level.
+    for at in [0, 1, 2, 3, 8, 9, 10, head - 2, head - 1] {
+        let mut wrong = list.clone();
+        wrong[at] = u32::MAX - 7;
+        assert!(Head::read(&wrong).is_none_or(|h| h.corners.end != list.len()), "{at}");
+    }
+}
+
+#[test]
+fn a_coarse_cut_is_closed_and_has_few_triangles() {
+    let m = meshes::rock(300_000);
+    let list = pack(&m.mesh(), &build(&m.mesh(), 4));
+    let whole = m.indices.len();
+    let sizes = [0.0, 0.003, 0.03, f32::MAX].map(|error| {
+        let cut = coarse(&list, error).unwrap();
+        let mut sides: HashMap<_, i32> = HashMap::new();
+        for t in cut.chunks_exact(3) {
+            let p = [t[0], t[1], t[2]].map(|v| place(m.positions[v as usize]));
+            for k in 0..3 {
+                let (a, b) = (p[k], p[(k + 1) % 3]);
+                *sides.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+            }
+        }
+        assert!(sides.values().all(|n| *n == 0), "{error}");
+        cut.len()
+    });
+    println!("{sizes:?} of {whole}");
+    assert!(sizes.is_sorted_by(|a, b| a > b) && sizes[0] <= whole && sizes[2] * 20 < whole);
+    assert!(coarse(&list[1..], 0.0).is_none());
 }
 
 #[test]
