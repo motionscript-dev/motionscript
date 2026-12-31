@@ -1066,6 +1066,9 @@ pipeline, layout or pass knows of it, and [the world](#the-world-rays-go-through
   edge of a triangle is asked beside it, above or under the next one.
 - **From both sides.** A closed thing is met from inside as well, which other rays don't do, so that a script can ask how thick it is.
 - **While the world is being made** (`fs_cells`, which asks a script what it cuts out) `trace` meets nothing, and a `fn vertex` that calls it is refused.
+- **A frame in tiles** (`pace.rs`). A system resets a GPU that is busy with one submission for seconds, and sixteen rays a pixel take a processor's own that long. So the
+  scene's passes and a script's over the picture are drawn tile by tile, each sent by itself: by the picture's size for the first frame, then as many as the last frame's
+  time asks for: 15 ms each, or 100 on a card of its own, so a frame that is quick is whole. How many never shows in the picture. Passes that aren't sent apart don't help: the limit is on a submission.
 - **Without a world**, on a GPU that has no room for it, it meets nothing and an issue says so.
 - **It takes one of the eight buffers a stage may read.** The renderer has four of them, and two more in the passes that shade what rays met. A program whose own don't fit
   (`Program3D::has_room`) is refused there with a reason: making its layout would end the device.

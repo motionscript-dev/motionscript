@@ -15,6 +15,7 @@
 use crate::charts;
 use crate::dfg::{AREA_TABLES, DFG_LUT};
 use crate::geometry::{self, Group, MeshData};
+use crate::pace::{Pace, Tile};
 use crate::passes::{Passes, Present};
 use crate::recipe::{Fragment, Making, Module, Recipe, Working, at_once};
 use crate::record::{PassTime, Recorder, Timers};
@@ -242,6 +243,8 @@ pub struct Renderer3D {
     /// Material layer stacks: this frame's blocks and the pictures' atlases.
     stacks: Stacks,
     timers: Option<Timers>,
+    /// How long frames take whose scripts send rays.
+    pace: Pace,
     rays: bounced::Rays,
 }
 
@@ -409,6 +412,7 @@ impl Renderer3D {
             outline_frames: Vec::new(),
             stacks,
             timers: Timers::new(device),
+            pace: Pace::new(device),
             rays: Default::default(),
         }
     }
@@ -460,6 +464,7 @@ impl Renderer3D {
         let gone = self.packs.retire(self.frame_no, &mut self.textures);
         self.forget_textures(&gone);
         self.environments.submitted();
+        self.pace.sent(&self.queue);
     }
 
     /// Where the last frame's GPU time went, once its encoder is submitted; empty on a device without timestamp queries.
@@ -623,6 +628,9 @@ impl Renderer3D {
         let f = Frame { draws: &draws, users: &users, standins, shadows: plan.shadows, areas: plan.areas, first };
 
         let around_rays = bounced::Sky { shadow: &shadow, view: &sky, around: around.as_ref() };
+        if self.sent_through.is_some() {
+            encoder.part(&self.device, &self.queue, self.pace.begin(width, height));
+        }
         // Before anything a script is asked in.
         self.stand_world(&rays.world, encoder, &f, &around_rays);
         self.draw_shadow_maps(encoder, &f, &lighting.layers, lighting.count, &mut stats);

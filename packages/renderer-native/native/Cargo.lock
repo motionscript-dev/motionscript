@@ -667,6 +667,7 @@ version = "0.0.1"
 dependencies = [
  "bytemuck",
  "glam",
+ "js-sys",
  "ms-model",
  "wgpu",
 ]

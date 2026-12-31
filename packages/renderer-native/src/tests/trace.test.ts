@@ -116,6 +116,26 @@ describe.skipIf(!adapter)("a script's own rays", () => {
         expect(await stood(shade("let trace = in.world; return vec4f(trace, 1.0);"))).toBe(false);
     });
 
+    it("are one picture, whether a frame is drawn in tiles or whole", async () => {
+        const large = lab(900);
+        const wax = Mat.shader("fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); let r = trace(in.world, -in.normal); s.emission = vec3f(0.2, 0.05, 0.0) * exp(-r.distance * 3.0); return s; }", { transparent: false });
+        const g = new Graphics3D()
+            .plane({ width: 6, height: 6, rotation: [-90, 0, 0], position: [0, -1, 0], material: Mat.lit({ fill: "#8899aa", roughness: 0.1 }) })
+            .sphere({ radius: 0.7, position: [-0.8, 0, 0], material: wax })
+            .box({ width: 1, height: 1.4, depth: 0.2, position: [0.7, 0, 0.6], material: Mat.lit({ fill: "#ffffff", roughness: 0, glass: { amount: 1, thickness: 0.2 } } as never) })
+            .box({ width: 0.8, height: 0.8, depth: 0.8, position: [0.6, -0.4, -0.8], material: Mat.lit({ fill: "#cc4422", opacity: 0.6 }) });
+        const dim = Post.shader("fn post(in: PostIn) -> vec4f { let r = trace(vec3f(in.uv.x * 3.0 - 1.5, 3.0, in.uv.y * 3.0 - 1.5), vec3f(0.0, -1.0, 0.0)); return vec4f(in.color.rgb * (0.7 + 0.3 * f32(r.distance < 3.5)), in.color.a); }");
+        const scene = () => new Scene3D().perspective({ position: [1, 1, 4], target: [0, 0, 0], fov: 45 }).light({ type: "sun", elevation: 40, orbit: 30, shadow: true }).shadows().post([Post.ssr(), dim]).draw(g);
+        const first = (await large.draw(scene())).slice();
+        const tiles = large.passes();
+        if (tiles.length) expect(["r3d-scene", "r3d-readers", "r3d-post"].map((name) => tiles.filter((p) => p.includes(name.slice(4))).length >= 2)).toEqual([true, true, true]);
+        for (let k = 0; k < 2; k++) expect(Buffer.compare(first, await large.draw(scene()))).toBe(0);
+        // Quick enough by now, but on a GPU made of software.
+        if (tiles.length) expect(large.passes().length).toBeLessThanOrEqual(tiles.length);
+        expect(large.issues()).toEqual([]);
+        large.free();
+    });
+
     it("leave room for a script's own buffers, and say where there is none", async () => {
         const buffers = Object.fromEntries(["a", "b", "c", "d"].map((name) => [name, Buf.compute(`struct Element { value: f32 }\nfn element(i: u32, time: f32) -> Element { return Element(0.25); } // ${name}`, { count: 4 })]));
         const reads = (n: number, ray = "trace(in.world, vec3f(0.0, 0.0, 1.0)).color.x") => {

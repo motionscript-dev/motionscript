@@ -66,6 +66,15 @@ struct Begin<'a> {
     store_depth: wgpu::StoreOp,
 }
 
+impl Begin<'_> {
+    /// Tile `k` of `count`: what the first finds and what the last leaves is the whole pass's.
+    fn of(&self, k: usize, count: usize) -> Begin<'_> {
+        let last = k + 1 == count;
+        let kept = |store| if last { store } else { wgpu::StoreOp::Store };
+        Begin { onto: self.onto || k > 0, resolve: self.resolve.filter(|_| last), store: kept(self.store), store_depth: kept(self.store_depth), ..*self }
+    }
+}
+
 /// `r3d-wide`'s distance where there is nothing (`WIDE_FAR` in mesh/indirect.wgsl).
 const WIDE_FAR: f64 = 60000.0;
 
@@ -317,6 +326,15 @@ impl Renderer3D {
     }
 
     fn scene_pass(&self, encoder: &mut Recorder, f: &Frame, begin: Begin, group: &wgpu::BindGroup, items: &[&Item], how: How, reflects: impl Fn(&Item) -> bool) {
+        let tiles = encoder.tiles();
+        for (k, tile) in tiles.iter().enumerate() {
+            encoder.next();
+            self.scene_tile(encoder, f, begin.of(k, tiles.len()), *tile, group, items, how, &reflects);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn scene_tile(&self, encoder: &mut Recorder, f: &Frame, begin: Begin, tile: Option<Tile>, group: &wgpu::BindGroup, items: &[&Item], how: How, reflects: impl Fn(&Item) -> bool) {
         let t = self.target.as_ref().unwrap();
         let load = if begin.onto { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) };
         let into = |view, resolve_target| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target, ops: wgpu::Operations { load, store: begin.store } });
@@ -330,6 +348,9 @@ impl Renderer3D {
             stencil_ops: None,
         };
         let mut pass = encoder.render(begin.label, &color, Some(depth));
+        if let Some([x, y, w, h]) = tile {
+            pass.set_scissor_rect(x, y, w, h);
+        }
         pass.set_bind_group(0, group, &[]);
         for it in items {
             if it.bent {

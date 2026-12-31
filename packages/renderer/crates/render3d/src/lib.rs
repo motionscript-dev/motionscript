@@ -16,6 +16,7 @@ mod gather;
 pub mod geometry;
 pub mod hooks;
 mod material;
+mod pace;
 pub mod parts;
 mod passes;
 pub mod programs;
