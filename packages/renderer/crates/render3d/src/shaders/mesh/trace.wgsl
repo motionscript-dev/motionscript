@@ -149,7 +149,8 @@ fn meet_in(top: u32, origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) ->
             let b1 = (e.xyz - o) * over;
             let near = vec2<f32>(max3_of(min(a0, a1)), max3_of(min(b0, b1)));
             let far = vec2<f32>(min3_of(max(a0, a1)), min3_of(max(b0, b1)));
-            let hit = (max(near, vec2<f32>(0.0)) <= min(far, vec2<f32>(best.t)));
+            // A little wider than it is, lest rounding hides what is as near as the nearest.
+            let hit = (max(near, vec2<f32>(0.0)) <= min(far, vec2<f32>(best.t)) * 1.000001);
             let first = bitcast<u32>(a.w);
             let second = bitcast<u32>(b.w);
             if (hit.x && hit.y) {
@@ -201,7 +202,10 @@ fn meet_in(top: u32, origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) ->
                 let u = dot(s, p) * by;
                 let v = dot(d, q) * by;
                 let t = dot(e2, q) * by;
-                if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0 && t < best.t && det * unseen <= 0.0) {
+                if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0 && t <= best.t && det * unseen <= 0.0) {
+                    if (t == best.t && !comes_before(copy, i, best)) {
+                        continue;
+                    }
                     if (cells == 0u || ray_solid(cells, side, first + k, vec2<f32>(u, v))) {
                         best = Met(t, first + k, copy);
                     }
@@ -222,6 +226,22 @@ fn meet_in(top: u32, origin: vec3<f32>, way: vec3<f32>, most: f32, only: u32) ->
         at = stack[height];
     }
     return best;
+}
+
+// Which of two things as near as each other a ray meets, whichever it came to first: that is another one in another tree over the same.
+fn comes_before(copy: u32, at: u32, best: Met) -> bool {
+    if (copy != best.copy) {
+        return copy < best.copy;
+    }
+    let other = ray_ids(best.copy).y + best.triangle * 3u;
+    for (var k = 0u; k < 3u; k = k + 1u) {
+        let a = bitcast<u32>(ray_world[at + k].w);
+        let b = bitcast<u32>(ray_world[other + k].w);
+        if (a != b) {
+            return a < b;
+        }
+    }
+    return false;
 }
 
 fn unseen_of(flags: u32) -> f32 {

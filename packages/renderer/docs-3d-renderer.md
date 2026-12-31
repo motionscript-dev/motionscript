@@ -167,22 +167,31 @@ Every scene then goes through the same passes, in linear light until the last.
 ### The world rays go through
 
 `renderer/rays.rs`, `shaders/mesh/trace.wgsl`: one storage buffer, `ray_world`. A tree over each mesh's triangles, built once and kept while the mesh is, and two
-trees over the things, built each frame: one of what is solid, one of what light goes through. A thing says where its mesh lies, what it is drawn as, and its
+trees over the things (`tree.rs`, `Kept`): one of what is solid, one of what light goes through. A thing says where its mesh lies, what it is drawn as, and its
 instance, so that whatever a ray meets is shaded by its own scripts (`mesh/hit.wgsl`), which run its vertex stage again for the three corners.
+
+Only what moved is worked out again:
+
+- **Nothing did**: the trees stay, and nothing is written.
+- **Things did**: the tree's boxes are fitted to where they are now (`refit`), and it is built anew once that makes it 2% dearer for rays than it was when it was built.
+- **A mesh is filled again** with the same triangles elsewhere (`faces`): it takes the place of the one it was, in the same words of the buffer, and its tree is fitted. Built anew at 10% dearer.
+
+So a tree goes by what was drawn before, and what a ray meets must not: a box is tested a hair larger than it is, and of two triangles as near, the one of the
+lower thing and the lower vertex is met, whichever a tree comes to first. A thing's number is its place in the scene, never in a tree.
 
 What only the GPU knows of a thing it writes there itself before any ray is sent (`renderer/stood.rs`, `shaders/stood.wgsl`):
 
 | What | How |
 |---|---|
-| Moved by its heights or a script's `vertex` | `vs_stand` writes where each vertex stands into a picture, a pixel each. From that come its triangles, and the boxes of its own copy of the mesh's tree, row by row from the leaves up, then of both trees over the things |
+| Moved by its heights or a script's `vertex`, posed by a skeleton or morphed | `vs_stand` writes where each vertex stands into a picture, a pixel each. From that come its triangles, and the boxes of its own copy of the mesh's tree, row by row from the leaves up, then of both trees over the things |
 | Cut out by `alphaTest` or a script's `discard` | `vs_cells` draws a square for each triangle, 256 cells a side or fewer where there are many triangles, and a bit for each cell says whether it is there. A ray goes through where it isn't. Copies share their squares, but for up to 64 of a script's own |
-| Its layout, its inside, its worn edges | copied from the buffers the vertex stage reads |
+| Its layout, its inside, its worn edges, its vertices in a pose | copied from the buffers the vertex stage reads |
 
 - **What light goes through** takes no part in the light that bounces. A reflection shows the four nearest in front of what a ray ends at, by the way each blends.
-- **What rays don't know** (`Item::met`): what a program moves on the GPU (`gpu` geometry, skinned and morphed meshes), scattered copies, particles, sprites, points and lines a pixel
+- **What rays don't know** (`Item::met`): what a program moves on the GPU (`gpu` geometry), scattered copies, particles, sprites, points and lines a pixel
   or so wide, and what is drawn with a `subtractive` or `multiply` blend. They are drawn as ever, but are in no reflection and block no light that bounces. A line
   as wide as it says in metres is a ribbon or a tube, which they meet.
-- **A mesh drawn by its clusters** they meet whole. What the picture shows of it is a quarter of a pixel off at most, and a ray starts half a pixel above it. The first frame that sends rays builds the tree over all its triangles: a second or more for 2 million of them.
+- **A mesh drawn by its clusters** they meet whole. What the picture shows of it is a quarter of a pixel off at most, and a ray starts half a pixel above it. The first frame that sends rays builds the tree over all its triangles: a quarter of a second for 2 million of them natively, on several threads, and longer in a browser, on one.
 - **Relief by pixels** is in no triangle, so they meet the flat wall under it, in its colours. A ray sent off such a wall starts from the relief and goes by its normal.
 
 ### Bounced light by rays

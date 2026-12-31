@@ -67,6 +67,8 @@ pub(super) struct Item {
     pub(super) solid: bool,
     /// `mesh` is its own but for what would be thinner than a pixel.
     pub(super) thickened: bool,
+    /// `mesh` is its own as a pose or morphs have it.
+    pub(super) posed: bool,
     /// It turns to whoever looks.
     pub(super) faces_eye: bool,
     /// Each of its triangles is lit as a facet.
@@ -444,6 +446,7 @@ impl Renderer3D {
                 through: false,
                 solid: false,
                 thickened: false,
+                posed: false,
                 faces_eye: false,
                 flat: false,
                 reach: 0.0,
@@ -759,6 +762,7 @@ impl Renderer3D {
                         line: band.is_some(),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                         thickened: seen.is_some() && mesh.is_none(),
+                        posed: d.deform.is_some() && mesh.is_some(),
                         faces_eye: d.kind == DrawKind::Sprite,
                     };
                     if d.unseen {

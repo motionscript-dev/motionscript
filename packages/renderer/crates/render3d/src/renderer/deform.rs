@@ -80,7 +80,7 @@ impl Renderer3D {
         let frame_no = self.frame_no;
         let laid_size = laid.map_or(16, wgpu::Buffer::size);
         if !matches!(self.deformed.get(&order), Some(d) if d.vertices.size() == size && d.laid.size() == laid_size) {
-            let made = |label, size| buffer(&self.device, label, size, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX);
+            let made = |label, size| buffer(&self.device, label, size, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC);
             let new = Deformed { vertices: made("r3d-deformed", size), laid: made("r3d-deformed-laid", laid_size), used: frame_no };
             if let Some(old) = self.deformed.insert(order, new) {
                 old.destroy();
