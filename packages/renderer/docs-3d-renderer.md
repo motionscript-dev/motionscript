@@ -353,7 +353,8 @@ Every scene then goes through the same passes, in linear light until the last.
   and its own would have come from, and takes the nearest surface that, by its own movement, is over the pixel at that
   moment: a still thing before a moving one stays sharp, and a fast one doesn't drag a slow one along. `fs_edges` finds how much of each
   edge pixel is whose, so edges stay smooth. A smear is at most half the picture's height. Nothing is known of what lies
-  behind a moving thing or past the picture's edge: there the nearest that is seen stands in. A frame that is one of
+  behind a moving thing or past the picture's edge: there the nearest that is seen stands in. What a nearer thing hides
+  of a farther one is what the farther one shows at the pixel itself, or a thin thing would leave a trail on all that is behind it. A frame that is one of
   several smears its share of the way.
   On a see-through viewport what moves leaves in a picture of its own (`MotionDesc::ghosts`, `render_apart`, `fs_picture_ghosts`),
   which the 2D scene lays over the rest as light: it covers what is behind the viewport for a part of the exposure, where a

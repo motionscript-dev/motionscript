@@ -252,6 +252,11 @@ fn fs_smear(o: Out) -> Smeared {
         let pixel = select(o.pos.xy, across, over_it);
         let here = select(own, others, over_it);
         var s = seen(here, pixel, time);
+        if (s.there < 1.0 && s.distance < here.w * 0.98) {
+            // Something nearer hides where it was, and isn't here itself: what is here stands in.
+            let its = textureSampleLevel(src, src_sampler, (pixel - select(edge.xy, vec2<f32>(0.0), over_it)) / u.size.xy, 0.0);
+            s = Seen(mix(its, s.color, s.there), s.there, here.w, step(0.5, length(here.xy)));
+        }
         if (!same(near, here)) {
             s = either(seen(near, pixel, time), s);
         }
