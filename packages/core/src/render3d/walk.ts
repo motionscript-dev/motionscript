@@ -54,6 +54,7 @@ function walk(
         scope.seen.add(of);
         program(of, scope.node, scope.time);
         inputs(of.inputs);
+        for (const pass of of.passes) if (pass.kind === "scene") material(pass.material);
     };
     const ref = (value: GpuBufferRef3D | undefined): void => {
         if (isGpuBufferRef3D(value)) enter(value.program);

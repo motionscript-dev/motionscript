@@ -166,6 +166,12 @@ impl Renderer3D {
         self.draw_mips(encoder, layer);
     }
 
+    /// The scene in linear light and one pass, into `target`, on nothing.
+    pub(super) fn draw_apart(&self, encoder: &mut Recorder, f: &Frame, group: &wgpu::BindGroup, target: &wgpu::TextureView) {
+        let begin = Begin { label: "r3d-aside", onto: false, deep: false, resolve: Some(target), store: wgpu::StoreOp::Discard, store_depth: wgpu::StoreOp::Discard };
+        self.scene_pass(encoder, f, begin, group, &f.draws.items().collect::<Vec<_>>(), How { into: Into::Scene, flip: false }, |_| false);
+    }
+
     /// The opaque scene's distances, for what reads them while it is lit.
     pub(super) fn draw_prepass(&self, encoder: &mut Recorder, f: &Frame) {
         let t = self.prepass.as_ref().unwrap();

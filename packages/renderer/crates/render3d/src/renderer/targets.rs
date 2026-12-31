@@ -13,6 +13,12 @@ pub(super) struct SceneTarget {
     textures: Vec<wgpu::Texture>,
 }
 
+impl SceneTarget {
+    pub(super) fn size(&self) -> (u32, u32) {
+        (self.w, self.h)
+    }
+}
+
 /// What passes of a frame draw for later ones to read: full-size half-float layers with mips, in one array.
 pub(super) struct Layers {
     w: u32,
@@ -123,7 +129,7 @@ fn bytes(t: &wgpu::Texture) -> u64 {
 impl Renderer3D {
     /// What the images a frame is drawn into take.
     pub fn target_bytes(&self) -> u64 {
-        let scene = self.target.iter().flat_map(|t| &t.textures);
+        let scene = self.target.iter().chain(&self.asides).flat_map(|t| &t.textures);
         let early = self.prepass.iter().flat_map(|t| &t.textures).chain(self.wide.iter().flat_map(|t| &t.textures));
         let rest = self.pictures.iter().flat_map(|t| &t.textures).chain(self.seen.iter().map(|t| &t.texture));
         let rest = rest.chain(self.moved_bytes()).chain(self.asked.iter().flat_map(traced::Asked::textures));

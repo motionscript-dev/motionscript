@@ -143,6 +143,7 @@ mod tests {
             deform: None,
             model: None,
             copies: None,
+            unseen: false,
         };
         let mut gather = Gather::default();
         let mut draws: Vec<Draw> = (0..40).map(one).collect();

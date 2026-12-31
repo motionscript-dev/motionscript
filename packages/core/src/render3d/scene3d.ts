@@ -67,7 +67,7 @@ export class Scene3D extends RenderContext3D {
 
     override begin(state: Node3DRenderState): void {
         // The node's id rides on the transform's `key` (the renderer's identity slot), so a group is cached against the node that opened it, not its index among siblings.
-        this._ops.push({ kind: "push", transform: { ...state.transform, key: state.id, ...(state.time !== undefined && { time: state.time }), ...(state.motionBlur && { motionBlur: state.motionBlur }) } });
+        this._ops.push({ kind: "push", transform: { ...state.transform, key: state.id, ...(state.name !== undefined && { name: state.name }), ...(state.time !== undefined && { time: state.time }), ...(state.motionBlur && { motionBlur: state.motionBlur }) } });
         this._shadowScopes.push(state.transform?.shadow);
         this._depth++;
     }

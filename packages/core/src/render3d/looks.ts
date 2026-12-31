@@ -4,7 +4,7 @@ import { lightScripts3D } from "./light";
 import { lightingOf, type LightingData3D } from "./lighting";
 import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
-import { isGpuTextureRef3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
+import { isGpuTextureRef3D, isWrittenPass3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D, SurfaceMaterial3D } from "./material";
 import { isBasicLit, isLitMaterial3D, onFolds3D, overSurface3D, partMaterial3D, resolveLitMaterial3D, type ResolvedLitMaterial3D } from "./material-lit";
 import { Mask, type Mask3D } from "./masks";
@@ -172,7 +172,7 @@ function bareSurface(material: SurfaceMaterial3D, scene: LightingData3D | null):
 /** A program's resource as a shader's source names it: by its type, and the structs that is made of. */
 function bareRef<R extends GpuTextureRef3D | GpuBufferRef3D>(ref: R): R {
     const { gpu, types, bufferSpecs, textureSpecs, passes, init } = ref.program;
-    const sources = (all: readonly GpuPass3D[]) => all.map(({ kind, source }) => ({ kind, source }));
+    const sources = (all: readonly GpuPass3D[]) => all.filter(isWrittenPass3D).map(({ kind, source }) => ({ kind, source }));
     const program = {
         gpu, types, inputs: {}, uniforms: {}, buffers: {}, textures: {},
         bufferSpecs: Object.fromEntries(Object.entries(bufferSpecs).map(([name, { type }]) => [name, { type, count: 1 }])),

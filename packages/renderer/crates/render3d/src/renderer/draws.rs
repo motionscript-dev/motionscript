@@ -424,6 +424,9 @@ impl Renderer3D {
         let mut numbers: (u32, HashMap<u64, u32>) = (1, HashMap::new());
         for (at, r) in placed.iter().enumerate() {
             let d = &scene.draws[r.draw];
+            if d.unseen && (d.cast_shadow == Casts::No || lighting.layers.is_empty()) {
+                continue;
+            }
             let g = &self.geoms[&r.geom];
             let list = d.list.filter(|id| self.lists.contains_key(id));
             let first = if list.is_some() { 0 } else { instances.len() as u32 };
@@ -685,6 +688,9 @@ impl Renderer3D {
                         through: look.through && !(background && m.kind == MaterialKind::Shadow),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
                     };
+                    if d.unseen {
+                        continue;
+                    }
                     stats.draws += 1;
                     if look.reads {
                         readers.push(item)

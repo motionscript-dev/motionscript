@@ -29,6 +29,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+mod aside;
 mod camera;
 mod casters;
 mod compiled;
@@ -172,6 +173,8 @@ pub struct Renderer3D {
     draw_group: wgpu::BindGroup,
     shadow_group: wgpu::BindGroup,
     target: Option<SceneTarget>,
+    /// The same in other sizes, for the grids of GPU programs the scene is drawn into.
+    asides: Vec<SceneTarget>,
     layers: Option<Layers>,
     prepass: Option<Prepass>,
     wide: Option<Wide>,
@@ -254,7 +257,7 @@ impl Drop for Renderer3D {
         self.orders.values().for_each(wgpu::Buffer::destroy);
         self.sets.values().for_each(|s| s.buf.destroy());
         self.lists.values().for_each(lists::KeptList::destroy);
-        self.target.iter().for_each(SceneTarget::destroy);
+        self.target.iter().chain(&self.asides).for_each(SceneTarget::destroy);
         self.layers.iter().for_each(Layers::destroy);
         self.prepass.iter().for_each(Prepass::destroy);
         self.wide.iter().for_each(Wide::destroy);
@@ -353,6 +356,7 @@ impl Renderer3D {
             draw_group,
             shadow_group,
             target: None,
+            asides: Vec::new(),
             layers: None,
             prepass: None,
             wide: None,
@@ -465,7 +469,7 @@ impl Renderer3D {
         let gone = self.stacks.retire(self.frame_no, None, &mut self.textures);
         self.forget_textures(&gone);
         self.stand_out(&mut scene);
-        self.run_programs(&scene, programs);
+        self.run_programs(&scene, programs, (width, height));
 
         // Geometry first: its bounds frame the camera and the shadow frustums.
         let (mut placed, mut extent) = self.place(&scene, programs);
@@ -491,11 +495,7 @@ impl Renderer3D {
         let settings = &scene.settings;
         let eye = Eye::new(&scene, &self.sample, span, width, height);
         let mirrors = scene.draws.iter().any(|d| d.materials.iter().any(|m| m.mirror.amount > 0.0 || m.surface.as_ref().is_some_and(|s| s.mirror)));
-        let filter = match () {
-            _ if self.sample.whole() => shadows::Filter::Sharp,
-            _ if settings.shadow_map_size <= FEW_SAMPLES => shadows::Filter::Few,
-            _ => shadows::Filter::Soft,
-        };
+        let filter = self.shadow_filter(settings);
         let written = Written::new(&scene.lights, programs);
         let mut lighting = Lighting::new(&scene, &written, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
@@ -505,15 +505,7 @@ impl Renderer3D {
             filter,
         });
         self.issues.append(&mut lighting.issues);
-        let maps = lighting.layers.len();
-        // Where no light needs more, the texture is only as wide as a soft box's map.
-        let halved = maps > 0 && lighting.layers.iter().all(|l| l.halved);
-        if halved {
-            lighting.layers.iter_mut().for_each(|l| (l.halved, l.uniform.blend[1]) = (false, 0.0));
-        }
-        // What light gets into is on maps of its own behind the others, which tell where it gets in.
-        let twice = maps > 0 && scene.draws.iter().any(|d| d.kind == DrawKind::Mesh && d.materials.iter().any(|m| m.visible && m.scatters(m.wireframe)));
-        self.ensure_shadow_maps(maps as u32 * (1 + twice as u32), if maps == 0 { 1 } else { settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
+        self.fit_shadow_maps(&scene, &mut lighting, filter);
         let around = self.surroundings(encoder, &settings.environments, programs);
         let background = settings.env_background && around.is_some();
         let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, &lighting, &written.uses, background, &mut stats);
@@ -626,6 +618,12 @@ impl Renderer3D {
         self.draw_outlines(encoder, target, width, height, &f, &frame);
 
         self.issues.append(self.refusals.get_mut());
+        if !self.asides.is_empty() || scene.programs.iter().flat_map(|p| &p.passes).any(|p| p.scene.is_some()) {
+            // What is drawn twice is wrong twice.
+            let (mut said, mut shapes) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+            self.issues.retain(|i| said.insert(i.clone()));
+            self.shape_errors.retain(|e| shapes.insert(e.clone()));
+        }
         self.sweep();
         stats.geometries = self.geoms.len() as u32;
         stats.pipelines = (self.shared.compiled() + programs.values().map(|p| p.compiled()).sum::<usize>()) as u32;
@@ -635,22 +633,25 @@ impl Renderer3D {
         self.scene = scene;
     }
 
-    /// The scene's GPU programs, brought to this frame's time.
-    fn run_programs(&mut self, scene: &Scene, programs: &Programs3D) {
-        let mut gpu = std::mem::take(&mut self.gpu);
-        let (textures, shared) = (&self.textures, &self.shared);
-        gpu.update(
-            &self.device,
-            &self.queue,
-            programs,
-            &scene.programs,
-            &|id| textures.get(&id).cloned(),
-            &|key| shared.sampler(key),
-            &shared.white,
-            &|t, e| Renderer3D::fill_mips(shared, t, &mut Recorder::new(e, None)),
-        );
-        self.issues.append(&mut gpu.issues);
-        self.gpu = gpu;
+    fn shadow_filter(&self, settings: &Settings) -> shadows::Filter {
+        match () {
+            _ if self.sample.whole() => shadows::Filter::Sharp,
+            _ if settings.shadow_map_size <= FEW_SAMPLES => shadows::Filter::Few,
+            _ => shadows::Filter::Soft,
+        }
+    }
+
+    /// Has the texture the scene's shadow maps are drawn into there.
+    fn fit_shadow_maps(&mut self, scene: &Scene, lighting: &mut Lighting, filter: shadows::Filter) {
+        let maps = lighting.layers.len();
+        // Where no light needs more, the texture is only as wide as a soft box's map.
+        let halved = maps > 0 && lighting.layers.iter().all(|l| l.halved);
+        if halved {
+            lighting.layers.iter_mut().for_each(|l| (l.halved, l.uniform.blend[1]) = (false, 0.0));
+        }
+        // What light gets into is on maps of its own behind the others, which tell where it gets in.
+        let twice = maps > 0 && scene.draws.iter().any(|d| d.kind == DrawKind::Mesh && d.materials.iter().any(|m| m.visible && m.scatters(m.wireframe)));
+        self.ensure_shadow_maps(maps as u32 * (1 + twice as u32), if maps == 0 { 1 } else { scene.settings.shadow_map_size >> halved as u32 }, maps > 0 && filter == shadows::Filter::Soft);
     }
 
     /// Writes what the draws read: their uniforms, layer stacks, instances and the shadow passes' projections.

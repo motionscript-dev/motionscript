@@ -1,10 +1,11 @@
 import { Solid } from '@/render3d/solid/solid';
 import { describe, expect, it } from 'vitest';
-import { Geo, Mat, Tex } from '@/render3d/builders';
+import { Geo, Mat, Post, Tex } from '@/render3d/builders';
 import { Buf, Gpu, isGpuBufferRef3D, isGpuTextureRef3D, programKey3D, simKey3D } from '@/render3d/gpu';
 import { Graphics3D } from '@/render3d/graphics3d';
 import { geometryBounds3D } from '@/render3d/bounds3d';
 import { forEachProgram3D, forEachTexture3D, isTextureLike } from '@/render3d/walk';
+import type { Material3D } from '@/render3d/material';
 import { Scene3D } from '@/render3d/scene3d';
 
 const STEP = '@compute @workgroup_size(64) fn step(@builtin(global_invocation_id) id: vec3u) { cells[id.x].height = u.rate; }';
@@ -199,5 +200,41 @@ describe('what a scene reads', () => {
         const visited: unknown[] = [];
         forEachProgram3D(scene, (_program, node, time) => visited.push([node, time]));
         expect(visited).toEqual([['a', 1], ['b', 2], ['', 9]]);
+    });
+});
+
+describe('Gpu.scene', () => {
+    const shapes = (pass: Partial<Parameters<typeof Gpu.scene>[0]> = {}, grid = Gpu.grid('frame')) =>
+        Gpu.program({ textures: { shapes: grid }, passes: [Gpu.scene({ into: 'shapes', ...pass })] });
+
+    it('is a pass with what it draws and of what, into a grid as large as the picture', () => {
+        const material = Mat.lit({ fill: 'white' });
+        const program = shapes({ only: ['hero'], material });
+        expect(program.passes).toEqual([{ kind: 'scene', into: 'shapes', only: ['hero'], material }]);
+        expect(program.textureSpecs.shapes).toEqual({ size: 'frame', format: 'rgba16float' });
+    });
+
+    it('is refused where it can not draw', () => {
+        expect(() => shapes({ into: 'forms' })).toThrow(/none of its textures/);
+        expect(() => shapes({}, Gpu.grid([8, 8], { format: 'r32float' }))).toThrow(/rgba16float/);
+        expect(() => shapes({}, Gpu.grid([8, 8, 8]))).toThrow(/two sides/);
+        expect(() => shapes({ only: 'hero' as never })).toThrow(/list of nodes/);
+        expect(() => Gpu.sim({ step: 1, textures: { shapes: Gpu.grid([8, 8]) }, passes: [Gpu.scene({ into: 'shapes' })] })).toThrow(/can't draw the scene/);
+        expect(() => Gpu.sim({ step: 1, textures: { dye: Gpu.grid('frame') }, passes: [Gpu.kernel(BAKE, { over: 'dye' })] })).toThrow(/Give it a size/);
+    });
+
+    it('keeps its key while its material changes, and shows what that reads', () => {
+        const baked = erode();
+        const of = (fill: string) => shapes({ material: Mat.lit({ fill, maps: { roughness: '/rough.png' } }) });
+        expect(programKey3D(of('red'))).toBe(programKey3D(of('blue')));
+        expect(programKey3D(shapes({ only: ['a'] }))).not.toBe(programKey3D(shapes({ only: ['b'] })));
+        const inked = (material: Material3D) => new Scene3D().post([Post.shader('fn post(in: PostIn) -> vec4f { return sample_shapes(in.uv); }', { textures: shapes({ material }).textures })]);
+        const seen: unknown[] = [];
+        forEachTexture3D(inked(Mat.lit({ maps: { roughness: '/rough.png' } })), (texture) => seen.push(texture));
+        expect(seen).toEqual(['/rough.png']);
+        const programs: unknown[] = [];
+        forEachProgram3D(inked(Mat.shader('fn shade(in: SurfaceIn) -> vec4f {}', { textures: { relief: baked.textures.relief } })), (program) => programs.push(program));
+        expect(programs).toHaveLength(2);
+        expect(programs[1]).toBe(baked);
     });
 });

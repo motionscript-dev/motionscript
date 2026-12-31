@@ -1,6 +1,6 @@
 import { lerpUniformValue, type ShaderUniformRecord } from "@/attributes/shape/shaders/uniforms";
 import type { Node } from "@/components/trees/node/node";
-import { simKey3D, type GpuProgram3D } from "./gpu";
+import { isWrittenPass3D, simKey3D, type GpuPass3D, type GpuProgram3D } from "./gpu";
 import type { ShaderUniforms3D } from "./shader";
 import type { Scene3D } from "./scene3d";
 import { forEachProgram3D } from "./walk";
@@ -53,9 +53,9 @@ export function recordedSims3D(scene: Scene3D): RecordedSim3D[] {
  */
 export function simUniforms3D(program: GpuProgram3D): ShaderUniforms3D {
     const out: Record<string, number | boolean | readonly number[]> = { ...program.uniforms };
-    const own = (passes: readonly { uniforms?: ShaderUniforms3D }[] | undefined, prefix: string): void => {
+    const own = (passes: readonly GpuPass3D[] | undefined, prefix: string): void => {
         passes?.forEach((pass, i) => {
-            for (const name in pass.uniforms) out[`${prefix}${i}.${name}`] = pass.uniforms[name];
+            if (isWrittenPass3D(pass)) for (const name in pass.uniforms) out[`${prefix}${i}.${name}`] = pass.uniforms[name];
         });
     };
     own(program.passes, "");

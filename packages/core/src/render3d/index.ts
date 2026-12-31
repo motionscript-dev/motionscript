@@ -28,10 +28,10 @@ export { lerpStudio3D, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, STUDIO_PANEL_DEFAULT
 export type { StudioData3D, StudioLayout3D, StudioOptions3D, StudioPanel3D } from "./studio";
 
 export { Buf, Gpu } from "./gpu";
-/** @internal */ export { isGpuBufferRef3D, isGpuTextureRef3D, programKey3D, simKey3D } from "./gpu";
+/** @internal */ export { isGpuBufferRef3D, isGpuTextureRef3D, isWrittenPass3D, programKey3D, simKey3D } from "./gpu";
 export type {
     GpuBufferRef3D, GpuTextureRef3D, GpuBufferSpec3D, GpuGridSpec3D, GpuGridFormat3D, GpuTopology3D,
-    GpuPass3D, GpuKernelPass3D, GpuTexelPass3D, GpuElementPass3D, GpuDrawPass3D,
+    GpuPass3D, GpuKernelPass3D, GpuTexelPass3D, GpuElementPass3D, GpuDrawPass3D, GpuScenePass3D,
     GpuInputs3D, GpuProgram3D, GpuProgramOptions3D, GpuSimOptions3D,
 } from "./gpu";
 

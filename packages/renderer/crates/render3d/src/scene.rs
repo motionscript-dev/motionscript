@@ -6,13 +6,14 @@
 
 use crate::gather::Gather;
 use crate::geometry::Group;
+use crate::programs::KIND_SCENE;
 pub use crate::material::*;
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 34;
+pub const VERSION: u32 = 35;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -220,7 +221,7 @@ pub enum Over {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassDesc {
-    /// The shader's kind (`KIND_TEXEL`, `KIND_ELEMENT`, `KIND_KERNEL`, `KIND_DRAW`).
+    /// The shader's kind (`KIND_TEXEL`, `KIND_ELEMENT`, `KIND_KERNEL`, `KIND_DRAW`), or `KIND_SCENE`, which has none.
     pub kind: u32,
     pub program: u32,
     pub over: Over,
@@ -230,6 +231,23 @@ pub struct PassDesc {
     pub inputs: Vec<PassInput>,
     /// A raw draw: vertices, blend, its targets (grids), cleared or kept.
     pub draw: Option<PassDraw>,
+    /// The scene's own objects, drawn into the grid it is `over` (v35).
+    pub scene: Option<Box<SceneUse>>,
+}
+
+/// What of a scene a pass draws.
+#[derive(Clone, Debug)]
+pub struct SceneUse {
+    /// The ops that draw what it shows; `None` for all of them.
+    pub ops: Option<Vec<u32>>,
+    /// What its meshes are made of there, in place of what they are.
+    pub material: Option<MaterialDesc>,
+}
+
+impl PartialEq for SceneUse {
+    fn eq(&self, other: &SceneUse) -> bool {
+        self.ops == other.ops && self.material.as_ref().map(|m| m.told) == other.material.as_ref().map(|m| m.told)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -250,6 +268,7 @@ pub struct PassDraw {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResourceDesc {
     Buffer { count: u32, init: Vec<u32> },
+    /// A `size` of 0 by 0 is the picture's.
     Grid { size: [u32; 3], three_d: bool, format: u32 },
 }
 
@@ -336,6 +355,8 @@ pub struct Draw {
     pub model: Option<u32>,
     /// It is drawn once for each copy of a set.
     pub copies: Option<CopiesDesc>,
+    /// It is not in the picture, though its shadow may be: a pass draws others (`renderer/aside.rs`).
+    pub unseen: bool,
 }
 
 /// A list of copies as an author gives it: where each stands, and its linear colour where they have one.
@@ -1137,7 +1158,14 @@ fn read_pass(r: &mut Reader) -> Result<PassDesc, String> {
     } else {
         None
     };
-    Ok(PassDesc { kind, program, over, repeat, params, inputs, draw })
+    let scene = if kind == KIND_SCENE {
+        let ops = if r.flag()? { Some(r.list(|r| r.u())?) } else { None };
+        let material = if r.flag()? { Some(read_material(r)?) } else { None };
+        Some(Box::new(SceneUse { ops, material }))
+    } else {
+        None
+    };
+    Ok(PassDesc { kind, program, over, repeat, params, inputs, draw, scene })
 }
 
 fn read_program(r: &mut Reader) -> Result<GpuProgramDesc, String> {
@@ -1483,6 +1511,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     deform: None,
                     model: None,
                     copies: None,
+                    unseen: false,
                 });
                 let at = scene.draws.len() - 1;
                 gather.note(at, &scene.draws[at], which);
@@ -1528,6 +1557,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     deform: None,
                     model: None,
                     copies: None,
+                    unseen: false,
                 });
                 order += 1;
             }
@@ -1562,6 +1592,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     deform: None,
                     model: None,
                     copies: None,
+                    unseen: false,
                 });
                 order += 1;
             }
@@ -1624,6 +1655,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         deform: (flags != 0).then_some(deform),
                         model: Some(first),
                         copies: None,
+                        unseen: false,
                     });
                     order += 1;
                 }
@@ -1695,6 +1727,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     deform: None,
                     model: None,
                     copies: Some(copies),
+                    unseen: false,
                 });
                 order += 1;
             }

@@ -238,14 +238,50 @@ fn wear(@builtin(global_invocation_id) id: vec3u) {
 }
 ```
 
-* **`types`** declares structs every pass sees. `Gpu.buffer({ type, count, init? })` is an array of one; it starts at zero, or at `init`. `Gpu.grid([w, h])` or `[w, h, d]` is a texture, `rgba16float` unless `format` says otherwise.
+* **`types`** declares structs every pass sees. `Gpu.buffer({ type, count, init? })` is an array of one; it starts at zero, or at `init`. `Gpu.grid([w, h])` or `[w, h, d]` is a texture, `rgba16float` unless `format` says otherwise. `Gpu.grid('frame')` is as large as the picture.
 * **`over`** runs a kernel once per element or texel of a resource, or over `[x, y, z]` workgroups. `repeat` runs it again. A kernel over a resource stops at its end by itself; one that uses a barrier checks for itself (`clock.over` is where it ends), since all of a workgroup must reach the barrier.
 * **A kernel reads and writes by name**: `cells[i]`, `load_relief(at)`, `store_relief(at, value)`, `size_relief()`. `at` is a `vec2u`, `id.xy` for one, and a `vec3u` in a grid of three. `prev_cells` is the copy the last pass left, for reading while you write. `clock` has `time`, `dt`, `index`, `seed` and `over`.
 * **`inputs`** are textures and buffers the program reads and does not own, another program's included.
 * **`program.buffers.cells`** and **`program.textures.relief`** are what you hand on.
 * **`Gpu.draw(source, { count, targets })`** is a pass with your own `@vertex` and `@fragment` functions, drawn into grids of the program. It also takes `depth`, `blend`, `indirect` and `topology`.
+* **`Gpu.scene({ into, only, material })`** is a pass that draws [the scene itself](#the-scene-in-a-grid).
 
 A program is a value like any other descriptor. The renderer knows it by everything but its uniform values and by the node that drew it, so building it inside `render` costs nothing extra and keeps its state.
+
+### The scene in a grid
+
+`Gpu.scene` draws objects of the scene into a grid, from the scene's camera. The same `uv` is the same place in the grid and in the picture, whatever the grid's size. A light that spills out from behind one object:
+
+```ts
+const GLOW = `
+fn post(in: PostIn) -> vec4f {
+  var glow = 0.0;
+  for (var i = 0; i < 24; i++) {
+    let way = f32(i) * 0.2618;
+    glow += sample_shapes(in.uv + vec2f(cos(way), sin(way)) * 0.03).a / 24.0;
+  }
+  return in.color + vec4f(1.0, 0.7, 0.3, 0.0) * glow * (1.0 - sample_shapes(in.uv).a);
+}`;
+
+const hero = Gpu.program({
+  textures: { shapes: Gpu.grid('frame') },
+  passes: [Gpu.scene({
+    into: 'shapes',
+    only: ['hero'],
+    material: Mat.lit({ fill: 'white', lighting: Lighting.unlit() }),
+  })],
+});
+
+Canvas3D({ post: [Post.shader(GLOW, { textures: hero.textures })] });
+```
+
+* **`into`** is the grid: one with two sides, in `rgba16float`.
+* **`only`** names nodes by their `key` or `id`. Each comes with all that is in it, and is drawn whole, whatever stands before it. Without `only` everything is drawn.
+* **`material`** is what their meshes are made of there. Lines, points, sprites, particles and volumes keep their own material, and a mesh loses what its own did to its shape. Without `material` each looks as it does in the picture, in the scene's light and shadows.
+
+What is drawn is linear light, premultiplied, before fog, tone mapping and post, and transparent where nothing is. The passes after it read the grid as they read any other. The grid may also go on an object of the scene, such as a screen. If that object is drawn into the same grid, it needs a `material`: made of the grid itself, it is left out.
+
+It costs what it takes to draw those objects once more, and their shadows with them unless the `material` is unlit. A `Gpu.sim` can't have it, since its steps are of other moments than the picture.
 
 ## Particles and GPU geometry
 

@@ -515,6 +515,7 @@ export type {
     GpuTexelPass3D,
     GpuElementPass3D,
     GpuDrawPass3D,
+    GpuScenePass3D,
     GpuInputs3D,
     GpuProgram3D,
     GpuProgramOptions3D,
