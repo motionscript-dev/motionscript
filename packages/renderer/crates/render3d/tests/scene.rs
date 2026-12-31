@@ -97,9 +97,9 @@ fn decodes_a_scene_stream() {
     w.u(5); // ops
     // push: position (0, 2, 0), hidden=false
     w.u(1).u(1).f(0.0).f(2.0).f(0.0);
-    // a sun from (3, 4, 0), 2 strong, casting; a lamp a metre up
-    w.u(3).u(2).f(2.0).f(2.0).f(2.0).f(0.0).f(0.0).f(0.0).f(3.0).f(4.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).u(1).f(2.0).f(0.0).f(0.0);
-    w.u(3).u(3).f(1.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).u(0).f(0.1).f(0.0).f(0.0);
+    // a sun from (3, 4, 0), 2 strong, casting; a lamp a metre up; neither written
+    w.u(3).u(2).f(2.0).f(2.0).f(2.0).f(0.0).f(0.0).f(0.0).f(3.0).f(4.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).u(1).f(2.0).f(0.0).f(0.0).u(0).u(0);
+    w.u(3).u(3).f(1.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(1.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).f(0.0).u(0).f(0.1).f(0.0).f(0.0).u(0).u(0);
     // mesh: box 2x1x1, plain, one part, lit translucent red, at x=1
     w.u(5).u(0).u(0).f(2.0).f(1.0).f(1.0).f(0.0).u(1).u(1).u(1);
     w.material(0, [1.0, 0.0, 0.0, 0.5]).u(0);
@@ -325,19 +325,22 @@ fn decodes_a_material_stack() {
     let mesh = |w: &mut W| {
         w.u(5).cube();
     };
-    // Bottom first: dirt (bottom, noise, a colour and roughness), then wear (rim, a picture, metal and a coat).
+    // Bottom first: dirt (bottom, noise, and what faces the camera, a colour and roughness), then wear (rim, a picture, metal and a coat).
     let stack = |w: &mut W, layers: u32| {
         w.u(layers);
         for i in 0..layers {
             if i % 2 == 0 {
-                w.u(3 | (1 << 4)).f(0.8).f(0.5).f(3.0).f(0.0);
-                w.u(0);
-                w.f(0.0).f(0.0).f(0.0).f(0.0).u(2047).color(Some([1.0; 4]));
+                w.f(0.8).f(0.0);
+                w.u(3 | (1 << 4)).f(0.5).f(3.0).f(0.0).u(0).f(0.0).f(0.0).f(0.0);
+                // And of that, what faces the camera.
+                w.u(1).u(2).f(0.4).f(1.0).f(0.0).u(0).f(0.0).f(0.0).f(0.0);
+                w.u(2047).color(Some([1.0; 4]));
                 w.f(1.0).f(0.6).f(0.0).color(None).f(1.0).f(1.0).f(1.5).u(0);
             } else {
-                w.u(1 | (2 << 4)).f(1.0).f(0.7).f(2.0).f(0.0);
+                w.f(1.0).f(-0.001);
+                w.u(1 | (2 << 4)).f(0.7).f(2.0).f(0.0);
                 w.u(1).u(9).u(1 | (1 << 2) | 16).f(2.0).f(0.0).f(0.0).f(0.0).f(2.0).f(0.0);
-                w.f(0.01).f(0.25).f(0.05).f(-0.001).u(2 * (scene::STATES_METALNESS | scene::STATES_COAT)).color(None);
+                w.f(0.01).f(0.25).f(0.05).u(0).u(2 * (scene::STATES_METALNESS | scene::STATES_COAT)).color(None);
                 w.f(1.0).f(1.0).f(1.0).color(None).f(1.0).f(1.0).f(1.5).u(4).f(0.5).f(0.1);
             }
         }
@@ -354,17 +357,18 @@ fn decodes_a_material_stack() {
     let layers = &s.draws[0].materials[0].layers;
     assert_eq!(layers.len(), 2);
     let dirt = &layers[0];
-    assert_eq!((dirt.place, dirt.pattern), (scene::LayerWhere::Bottom, scene::LayerPattern::Noise));
-    assert_eq!((dirt.strength, dirt.spread, dirt.scale, dirt.seed), (0.8, 0.5, 3.0, 0.0));
+    assert_eq!((dirt.mask.place, dirt.mask.pattern), (scene::LayerWhere::Bottom, scene::LayerPattern::Noise));
+    assert_eq!((dirt.strength, dirt.mask.spread, dirt.mask.scale, dirt.mask.seed), (0.8, 0.5, 3.0, 0.0));
+    assert_eq!(dirt.also.iter().map(|k| (k.place, k.pattern, k.spread)).collect::<Vec<_>>(), [(scene::LayerWhere::Facing, scene::LayerPattern::Even, 0.4)]);
     assert_eq!((dirt.whole, dirt.states, dirt.material.color, dirt.material.roughness, dirt.material.metalness), (true, 1023, Vec3::ONE, 0.6, 0.0));
-    assert_eq!(dirt.picture, None);
+    assert_eq!(dirt.mask.picture, None);
     let wear = &layers[1];
-    assert_eq!((wear.place, wear.pattern, wear.strength, wear.spread, wear.scale), (scene::LayerWhere::Rim, scene::LayerPattern::Picture, 1.0, 0.7, 2.0));
-    let (picture, rows) = wear.picture.expect("a picture");
+    assert_eq!((wear.mask.place, wear.mask.pattern, wear.strength, wear.mask.spread, wear.mask.scale), (scene::LayerWhere::Rim, scene::LayerPattern::Picture, 1.0, 0.7, 2.0));
+    let (picture, rows) = wear.mask.picture.expect("a picture");
     assert_eq!(rows, [2.0, 0.0, 0.0, 0.0, 2.0, 0.0]);
     assert_eq!((picture.texture, picture.wrap_s, picture.wrap_t, picture.flip_y), (9, 1, 1, true));
     assert_eq!((wear.whole, wear.states, wear.material.metalness, wear.material.coat.amount), (false, scene::STATES_METALNESS | scene::STATES_COAT, 1.0, 0.5));
-    assert_eq!((wear.width, wear.sized, wear.softness, wear.height), (0.01, 0.25, 0.05, -0.001));
+    assert_eq!((wear.mask.width, wear.mask.sized, wear.mask.softness, wear.height), (0.01, 0.25, 0.05, -0.001));
 
     // Past eight layers the stream is refused.
     let mut w = W(Vec::new());
