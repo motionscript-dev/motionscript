@@ -1,46 +1,11 @@
 // Which clusters of a mesh a view draws, of every copy it may see, and the indices that draw them all at once. As
 // `ms_clusters::cut` does it. What comes out hangs on the view alone, in the same order every time.
 
-struct CutU {
-    // the planes around the view, which is on the positive side of them
-    sides: array<vec4<f32>, 5>,
-    eye: vec3<f32>,
-    // pixels a length of one takes up at a distance of one, or anywhere in an orthographic view
-    scale: f32,
-    // the largest error drawn
-    pixels: f32,
-    across: u32,
-    items: u32,
-    clusters: u32,
-    // where in `mesh` they begin
-    groups_at: u32,
-    triangles_at: u32,
-    // how far its shader may move a vertex, as the mesh counts
-    moved: f32,
-    pad0: u32,
-};
-
-struct Place {
-    // the first three rows of its matrix
-    x: vec4<f32>,
-    y: vec4<f32>,
-    z: vec4<f32>,
-    // the eye as the mesh has it
-    eye: vec3<f32>,
-    // its longest axis
-    size: f32,
-    instance: u32,
-    // what faces away from the eye isn't drawn
-    one_sided: u32,
-    pad0: u32,
-    pad1: u32,
-};
-
 @group(0) @binding(0) var<uniform> u: CutU;
 @group(0) @binding(1) var<storage, read> places: array<Place>;
-// a place, and which 64 clusters of it are looked at
+// how many there are; then a place, and which 64 clusters of it are looked at
 @group(0) @binding(2) var<storage, read> items: array<vec2<u32>>;
-// `ms_clusters::Cluster`s, then `Group`s, then the corners of each triangle in a word
+// `ms_clusters::Cluster`s, then `Group`s and the longest edge of each, then the corners of each triangle in a word
 @group(0) @binding(3) var<storage, read> mesh: array<u32>;
 // four words an item: which of its clusters are drawn, and how many clusters and triangles that is, then how many come before them in
 // their block of 256; then the same two words before each block
@@ -50,8 +15,6 @@ struct Place {
 @group(0) @binding(6) var<storage, read_write> indices: array<u32>;
 @group(0) @binding(7) var<storage, read_write> args: array<u32, 5>;
 
-const ACROSS = 32768u;
-const BLOCK = 256u;
 const NONE = 0xffffffffu;
 const CLUSTER = 10u;
 
@@ -63,14 +26,15 @@ fn sphere(at: u32) -> vec4<f32> {
 
 fn placed(p: Place, s: vec4<f32>) -> vec4<f32> {
     let at = vec4<f32>(s.xyz, 1.0);
-    return vec4<f32>(dot(p.x, at), dot(p.y, at), dot(p.z, at), (s.w + u.moved) * p.size);
+    return vec4<f32>(dot(p.x, at), dot(p.y, at), dot(p.z, at), (s.w + u.moved + u.swayed) * p.size);
 }
 
 // Asked of a group both by what it was made into and by what it was made from: one answer, or there is a hole.
 fn fine(p: Place, group: u32) -> bool {
-    let at = u.groups_at + group * 5u;
+    let at = u.groups_at + group * 6u;
     // What was between two vertices is no longer moved, or not as it was.
-    let error = (bitcast<f32>(mesh[at + 4u]) + u.moved) * p.size * u.scale;
+    let long = bitcast<f32>(mesh[at + 5u]);
+    let error = (bitcast<f32>(mesh[at + 4u]) * u.stretch + u.bent * long * long + u.moved) * p.size * u.scale;
     let s = placed(p, sphere(at));
     return error <= u.pixels * select(max(distance(s.xyz, u.eye) - s.w, 1e-6 * s.w), 1.0, u.across != 0u);
 }
@@ -107,14 +71,14 @@ fn triangles_of(c: u32) -> u32 {
 @compute @workgroup_size(64)
 fn mark(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_index) i: u32) {
     let k = w.x + w.y * ACROSS;
-    if (k < u.items) {
-        let c = items[k].y * 64u + i;
-        if (c < u.clusters && drawn(places[items[k].x], c)) {
+    if (k < items[0].x) {
+        let c = items[k + 1u].y * 64u + i;
+        if (c < u.clusters && drawn(places[items[k + 1u].x], c)) {
             found[i] = triangles_of(c);
         }
     }
     workgroupBarrier();
-    if (i == 0u && k < u.items) {
+    if (i == 0u && k < items[0].x) {
         var here = vec2<u32>(0u);
         var count = vec2<u32>(0u);
         for (var j = 0u; j < 64u; j++) {
@@ -133,13 +97,13 @@ fn mark(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_index) i:
 @compute @workgroup_size(1)
 fn add(@builtin(workgroup_id) w: vec3<u32>) {
     var before = vec2<u32>(0u);
-    for (var k = w.x * BLOCK; k < min((w.x + 1u) * BLOCK, u.items); k++) {
+    for (var k = w.x * BLOCK; k < min((w.x + 1u) * BLOCK, items[0].x); k++) {
         let here = vec2<u32>(tally[k * 4u + 2u], tally[k * 4u + 3u]);
         tally[k * 4u + 2u] = before.x;
         tally[k * 4u + 3u] = before.y;
         before += here;
     }
-    let at = u.items * 4u + w.x * 2u;
+    let at = items[0].x * 4u + w.x * 2u;
     tally[at] = before.x;
     tally[at + 1u] = before.y;
 }
@@ -147,7 +111,8 @@ fn add(@builtin(workgroup_id) w: vec3<u32>) {
 @compute @workgroup_size(1)
 fn total() {
     var before = vec2<u32>(0u);
-    for (var at = u.items * 4u; at < u.items * 4u + (u.items + BLOCK - 1u) / BLOCK * 2u; at += 2u) {
+    let count = items[0].x;
+    for (var at = count * 4u; at < count * 4u + (count + BLOCK - 1u) / BLOCK * 2u; at += 2u) {
         let here = vec2<u32>(tally[at], tally[at + 1u]);
         tally[at] = before.x;
         tally[at + 1u] = before.y;
@@ -165,9 +130,9 @@ fn write(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_index) i
     let k = w.x + w.y * ACROSS;
     var here = vec2<u32>(0u);
     var c = 0u;
-    if (k < u.items) {
+    if (k < items[0].x) {
         here = vec2<u32>(tally[k * 4u], tally[k * 4u + 1u]);
-        c = items[k].y * 64u + i;
+        c = items[k + 1u].y * 64u + i;
         if (((here[i >> 5u] >> (i & 31u)) & 1u) != 0u) {
             found[i] = triangles_of(c);
         }
@@ -177,14 +142,14 @@ fn write(@builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_index) i
     if (count == 0u) {
         return;
     }
-    let block = u.items * 4u + k / BLOCK * 2u;
+    let block = items[0].x * 4u + k / BLOCK * 2u;
     var slot = tally[block] + tally[k * 4u + 2u];
     var at = tally[block + 1u] + tally[k * 4u + 3u];
     for (var j = 0u; j < i; j++) {
         slot += u32(found[j] > 0u);
         at += found[j];
     }
-    slots[slot] = vec2<u32>(places[items[k].x].instance, mesh[c * CLUSTER + 7u]);
+    slots[slot] = vec2<u32>(places[items[k + 1u].x].instance, mesh[c * CLUSTER + 7u]);
     let first = u.triangles_at + mesh[c * CLUSTER + 8u];
     for (var t = 0u; t < count; t++) {
         let corners = mesh[first + t];

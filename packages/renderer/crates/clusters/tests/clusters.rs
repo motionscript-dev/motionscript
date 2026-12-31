@@ -4,7 +4,7 @@ mod meshes;
 mod near;
 
 use meshes::Made;
-use ms_clusters::pack::{CHUNK, Head, SLACK, coarse, key, pack};
+use ms_clusters::pack::{Bend, CHUNK, Head, SLACK, coarse, key, pack};
 use ms_clusters::{Clusters, Eye, Mesh, NONE, build, cut, faces_away};
 use std::collections::{HashMap, HashSet};
 
@@ -173,16 +173,21 @@ fn what_a_view_draws_is_always_looked_at_and_has_room() {
     let chunk_of: HashMap<u32, u32> = list[head.mesh.clone()].chunks_exact(10).take(head.clusters as usize).enumerate().filter(|(_, c)| c[9] >> 8 & 0xff > 0).map(|(i, c)| (c[8], (i / CHUNK) as u32)).collect();
     assert_eq!(chunk_of.len(), made.clusters.len());
     let [x, y, z, reach] = head.sphere;
+    let most = head.most(Bend::NONE);
     let mut spared = false;
     for eye in eyes(&m) {
         let off = (0..3).map(|k| (eye.at[k] - [x, y, z][k]).powi(2)).sum::<f32>().sqrt();
         let worth = |far: f32| 0.25 / eye.scale * far.max(0.0);
-        let mut looked = HashSet::new();
-        let room = head.chosen(worth(off - reach) / SLACK, worth(off + reach) * SLACK, |k| assert!(looked.insert(k)));
+        let (least, farthest) = (worth(off - reach) / SLACK, worth(off + reach) * SLACK);
+        let looked: HashSet<u32> = head.chosen(least, farthest).collect();
         let cut = cut(&made, eye, 0.25);
         assert!(cut.iter().all(|c| looked.contains(&chunk_of[&made.clusters[*c as usize].first_triangle])));
         let drawn: u32 = cut.iter().map(|c| made.clusters[*c as usize].triangles as u32).sum();
-        assert!(drawn > 0 && drawn <= room, "{drawn} of {room}");
+        let [chunks, triangles, clusters] = most.of(least, farthest);
+        assert!(looked.len() == chunks as usize && cut.len() <= clusters as usize && drawn > 0 && drawn <= triangles, "{drawn} of {triangles}");
+        // Little more than there are at an error of the nearest all over.
+        let all: u32 = made.clusters.iter().filter(|c| (c.made == ms_clusters::NONE || made.groups[c.made as usize].error <= least) && (c.parent == ms_clusters::NONE || made.groups[c.parent as usize].error > least)).map(|c| c.triangles as u32).sum();
+        assert!(triangles >= all && triangles as f32 <= all as f32 * 1.05 + 2000.0, "{triangles} for {all}");
         spared |= looked.len() < head.chunks.len() / 2;
     }
     assert!(spared);
@@ -194,8 +199,8 @@ fn a_list_that_says_what_cannot_be_is_refused() {
     let list = pack(&m.mesh(), &build(&m.mesh(), 6));
     let head = Head::len(&list).unwrap();
     assert!(Head::read(&list).is_some() && Head::read(&list[..head - 1]).is_none() && Head::read(&[]).is_none());
-    // The head's counts, and the chunks and triangles of its last level.
-    for at in [0, 1, 2, 3, 8, 9, 10, head - 2, head - 1] {
+    // The head's counts.
+    for at in [0, 1, 2, 3, 8, 9, 10, 12, 13, 14] {
         let mut wrong = list.clone();
         wrong[at] = u32::MAX - 7;
         assert!(Head::read(&wrong).is_none_or(|h| h.corners.end != list.len()), "{at}");

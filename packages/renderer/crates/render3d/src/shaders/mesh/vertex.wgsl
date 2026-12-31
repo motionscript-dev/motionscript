@@ -70,7 +70,7 @@ fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {
 // The clusters a view draws (`clusters.wgsl`): of which copy each is, and where its vertices are named.
 @group(1) @binding(4) var<storage, read> cluster_slots: array<vec2<u32>>;
 @group(1) @binding(5) var<storage, read> cluster_corners: array<u32>;
-// what the vertex buffers hold: positions, normals and uvs; colours; and eight a copy
+// what the vertex buffers hold: positions, normals and uvs; colours; and eight a copy, or three of a scattered one
 @group(1) @binding(6) var<storage, read> cluster_vertices: array<f32>;
 @group(1) @binding(7) var<storage, read> cluster_colors: array<vec4<f32>>;
 @group(1) @binding(8) var<storage, read> cluster_copies: array<vec4<f32>>;
@@ -94,20 +94,26 @@ fn cluster_vertex(at: u32) -> VsIn {
     vertex_here = cluster_corners[slot.y + (at & 0xffu)];
     copy_here = slot.x;
     let p = vertex_here * 8u;
-    let c = copy_here * 8u;
     var v: VsIn;
     v.position = vec3<f32>(cluster_vertices[p], cluster_vertices[p + 1u], cluster_vertices[p + 2u]);
     v.normal = vec3<f32>(cluster_vertices[p + 3u], cluster_vertices[p + 4u], cluster_vertices[p + 5u]);
     v.uv = vec2<f32>(cluster_vertices[p + 6u], cluster_vertices[p + 7u]);
     v.color = cluster_colors[vertex_here];
-    v.m0 = cluster_copies[c];
-    v.m1 = cluster_copies[c + 1u];
-    v.m2 = cluster_copies[c + 2u];
-    v.m3 = cluster_copies[c + 3u];
-    v.n0 = cluster_copies[c + 4u];
-    v.n1 = cluster_copies[c + 5u];
-    v.n2 = cluster_copies[c + 6u];
-    v.icolor = cluster_copies[c + 7u];
+    if (COPIES) {
+        v.m0 = cluster_copies[copy_here * 3u];
+        v.m1 = cluster_copies[copy_here * 3u + 1u];
+        v.m2 = cluster_copies[copy_here * 3u + 2u];
+    } else {
+        let c = copy_here * 8u;
+        v.m0 = cluster_copies[c];
+        v.m1 = cluster_copies[c + 1u];
+        v.m2 = cluster_copies[c + 2u];
+        v.m3 = cluster_copies[c + 3u];
+        v.n0 = cluster_copies[c + 4u];
+        v.n1 = cluster_copies[c + 5u];
+        v.n2 = cluster_copies[c + 6u];
+        v.icolor = cluster_copies[c + 7u];
+    }
     // @maps
     let l = min(vertex_here, arrayLength(&cluster_lays) / 6u - 1u) * 6u;
     v.lay = bitcast<vec4<f32>>(vec4<u32>(cluster_lays[l], cluster_lays[l + 1u], cluster_lays[l + 2u], cluster_lays[l + 3u]));

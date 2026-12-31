@@ -260,6 +260,88 @@ fn indirect_light_and_mirrors_by_clusters_look_the_same() {
     }
 }
 
+/// A number from 0 to 1 that looks drawn at random.
+fn chance(k: u32) -> f32 {
+    (k as f32 * 12.9898).sin().abs() * 43758.547 % 1.0
+}
+
+/// More than a processor picks for are the same picture as draws of fewer, which it does.
+#[test]
+fn a_crowd_picked_on_the_card_is_the_one_a_processor_picks() {
+    let Some(gpu) = gpu() else { return };
+    let all: Vec<Mat4> = (0..260)
+        .map(|i| {
+            let scale = Vec3::new(1.0, 1.0 + chance(i), if i % 6 == 5 { -1.0 } else { 1.0 }) * (0.1 + 0.2 * chance(i + 900));
+            Mat4::from_scale_rotation_translation(scale, Quat::from_rotation_y(i as f32), Vec3::new((i % 20) as f32 * 3.0 - 30.0, 3.0 * chance(i + 70) - 1.0, (i / 20) as f32 * -4.0 + 9.0))
+        })
+        .collect();
+    for (kind, light) in [(CameraKind::Perspective, LightKind::Directional), (CameraKind::Orthographic, LightKind::Directional), (CameraKind::Perspective, LightKind::Point), (CameraKind::Orthographic, LightKind::Point)] {
+        let picture = |parts: usize| {
+            let mut s = on_a_floor(lit(), light);
+            let camera = s.camera.as_mut().unwrap();
+            (camera.kind, camera.frustum_height) = (kind, 40.0);
+            let ball = s.draws.remove(0);
+            s.draws.extend(all.chunks(all.len() / parts).enumerate().map(|(k, some)| Draw { instances: some.to_vec(), order: 2 + k as u32, made: (2 + k as u32, 0), render_order: k as f32, ..ball.clone() }));
+            let mut r = gpu.renderer(Some(0.25));
+            (gpu.picture(&mut r, s, &Programs3D::new()), r.stats.clustered, r.stats.clustered_shadows)
+        };
+        let ((one, by_one, casts_one), (two, by_two, casts_two)) = (picture(1), picture(2));
+        eprintln!("{kind:?}: {:.1} dB, {by_one} and {by_two} draws, {casts_one} and {casts_two} casters", compared(&two, &one).0);
+        assert_eq!((by_one, by_two), (1, 2));
+        assert!(one == two, "{kind:?}: {:.1} dB", compared(&two, &one).0);
+    }
+}
+
+/// `count` copies in cells of 32, as `web/src/r3d/scatter.ts` has them.
+fn scattered(count: u32, copies: CopiesDesc, material: MaterialDesc, light: LightKind) -> Scene {
+    let mut s = on_a_floor(material, light);
+    let (mut data, mut cells) = (Vec::new(), Vec::new());
+    for first in (0..count).step_by(32) {
+        let many = (count - first).min(32);
+        let corner = Vec3::new((first / 32 % 8) as f32 * 8.0 - 32.0, -3.0, (first / 256) as f32 * -12.0 + 2.0);
+        let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+        for k in 0..many {
+            let n = first + k;
+            let (at, size) = (corner + Vec3::new(chance(n) * 8.0, 0.0, chance(n + 5000) * 12.0), 0.2 + 0.3 * chance(n + 9000));
+            let q = Quat::from_rotation_y(n as f32) * Quat::from_rotation_x(0.2 * chance(n + 3));
+            data.extend([at.x, at.y, at.z, size]);
+            data.extend(q.to_array());
+            data.extend([0.4 + 0.6 * chance(n + 11), 0.7, 0.5, k as f32 / many as f32]);
+            (lo, hi) = (lo.min(at - size * 2.5), hi.max(at + size * 2.5));
+        }
+        cells.push(CopyCell { first, count: many, lo, hi });
+    }
+    let bounds = cells.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |b, c| (b.0.min(c.lo), b.1.max(c.hi)));
+    s.copy_refs.push(copies.set);
+    s.copy_sets.push((copies.set, CopySetDesc { data, cells, bounds }));
+    s.draws[0] = Draw { instances: Vec::new(), world: Mat4::from_rotation_y(0.1), copies: Some(copies), ..s.draws[0].clone() };
+    s
+}
+
+#[test]
+fn scattered_copies_look_the_same_by_their_clusters() {
+    let Some(gpu) = gpu() else { return };
+    let source = "fn surface(in: SurfaceIn) -> Surface {\n    var s = new_surface(in);\n    s.color = 0.5 + 0.5 * sin(in.local * 6.0 + f32(in.instance));\n    return s;\n}\nfn vertex(in: VertexIn) -> Vertex {\n    var v = new_vertex(in);\n    v.position += in.normal * 0.003 * sin(in.position.y * 9.0);\n    return v;\n}";
+    let program = ms_renderer::user_shader::compile(ms_render3d::programs::KIND_SURFACE, source).unwrap().program(ms_render3d::programs::KIND_SURFACE);
+    let programs = Programs3D::from([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
+    let own = MaterialDesc { surface: Some(SurfaceDesc { shader: ShaderUse { program: 3, time: 0.0, params: Vec::new(), textures: Vec::new(), buffers: Vec::new() }, mirror: false, reach: 0.003, steps: 0, volume: false }), ..lit() };
+    let copies = |tall: bool, strength: f32| CopiesDesc { set: 5, error: 0.0, simpler: 0.0, base: -1.0, height: 2.0, high: 0.7, fine: 0.05, tall, blades: 0.0, grow: 1.0, wind: WindDesc { way: 30.0, strength, speed: 2.0, gust: 5.0, time: 1.3 } };
+    for (name, material) in [("lit", lit()), ("own", own)] {
+        for (tall, wind, light) in [(false, 0.0, LightKind::Directional), (true, 0.0, LightKind::Point), (true, 0.7, LightKind::Directional), (false, 0.3, LightKind::Point)] {
+            let of = |pixels| {
+                let mut r = gpu.renderer(pixels);
+                (gpu.picture(&mut r, scattered(600, copies(tall, wind), material.clone(), light), &programs), r.stats.clustered, r.stats.clustered_shadows)
+            };
+            let ((whole, ..), (cut, by, shadows)) = (of(None), of(Some(0.25)));
+            let (near, holes) = compared(&whole, &cut);
+            eprintln!("{name}, tall {tall}, wind {wind}: {near:.1} dB, {holes} holes, {shadows} casters");
+            // Bent as much, more of them has to be fine in a map than a buffer of this device holds.
+            assert!(by == 1 && (shadows > 0 || wind > 0.5), "{name} is drawn whole");
+            assert!(holes == 0 && near > 34.0, "{name}, tall {tall}, wind {wind}: {near} dB, {holes} holes");
+        }
+    }
+}
+
 #[test]
 fn a_frame_hangs_on_its_view_alone() {
     let Some(gpu) = gpu() else { return };

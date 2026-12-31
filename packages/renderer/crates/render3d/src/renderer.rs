@@ -34,6 +34,7 @@ mod casters;
 mod clusters;
 mod compiled;
 mod copies;
+mod crowd;
 mod deform;
 mod drawn;
 mod draws;

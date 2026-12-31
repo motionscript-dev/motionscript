@@ -1,7 +1,8 @@
 # Mesh clusters
 
 A mesh of many triangles, split into clusters of 64 at every level of detail, so that a view draws each part of it as fine as its pixels
-show. `crates/clusters` makes them, `renderer/clusters.rs` and `shaders/clusters.wgsl` draw them. **It is off for now**: `CLUSTER_PIXELS` in
+show. `crates/clusters` makes them, `renderer/clusters.rs`,
+`renderer/crowd.rs`, `shaders/stands.wgsl` and `shaders/clusters.wgsl` draw them. **It is off for now**: `CLUSTER_PIXELS` in
 `crates/renderer/src/gpu.rs` is 0, and 0.25 turns it on where a mesh is large or drawn many times. An author has nothing to set. For tests
 `MS_CLUSTERS` is another error in pixels, or 0 to draw every mesh whole (an environment variable natively, `globalThis.MS_CLUSTERS` in a page, read
 when the renderer starts). Everything below is about it being on.
@@ -84,8 +85,13 @@ preview also takes a mesh that has stayed for 30 frames; one a component fills a
 
 ## How they are drawn
 
-- **On the CPU**, for each copy in view, chunks of 64 clusters whose errors lie between those a pixel is worth at the copy's nearest and
-  farthest point. The other chunks cannot be drawn.
+- **For each copy in view**, chunks of 64 clusters whose errors lie between those a pixel is worth at the copy's nearest and farthest point. The other
+  chunks cannot be drawn. Up to 256 copies the CPU does this. For more, and for scattered copies, the card does (`stands.wgsl`): `stand` places each copy and counts its
+  chunks, `gather` says how many come before each group of 64 copies, `spread` writes them down. Both ways give the same picture to the last bit.
+- The CPU still leaves out copies no view sees, box by box, and works out how many chunks and triangles there may be at most, for the buffers (`Head::most`). For
+  scattered copies that goes by the cell they stand in, a quarter of its copies at a time by size, and one by one only near the eye.
+- Where the card picks, but may have to draw more than half of the triangles in view, the view draws them whole: by clusters a triangle costs about
+  twice as much. That hangs on the view alone, like the rest.
 - **One compute pass**, four steps: `mark` asks each cluster (its level, the picture's sides, whether it faces away), `add` and `total` say how
   many come before each, `write` writes a slot for each cluster and the indices. The order is the same every time.
 - **One indirect draw for an item.** `vs_clusters` reads the vertex from storage buffers and goes on where `vs` does, so the material and an
@@ -111,7 +117,12 @@ The picture picks twice where a pass before the wide view draws it too.
 - Heights, and `fn vertex` where the material says its `reach`, move a vertex by at most so much. That is added to every error and to every sphere, and what faces
   away is not left out. So such a mesh is thinned only where its heights are under the error themselves.
 
-Drawn whole as before: small meshes and few copies, as above; blended, skinned or bending ones, scattered copies, `fn vertex` that says no `reach`, the surface of a
+- Scattered copies are placed by the vertex stage's own functions, `stood_in` among them, which `hooks::stands` puts in front of the picking: so what is thinned out, grown,
+  made larger far off or bent is the same in both. They count from 2,000 triangles, not 20,000, as the CPU has nothing to do for each. Wind moves a cluster's vertices by at most the
+  force times the height. A triangle also stays flat where the mesh under it bends, which adds up to its longest edge squared times that bend (`Sway`, `Bend`): each group keeps its
+  longest edge for this. In a storm near copies are drawn almost whole, and where that is more than a buffer holds, all of them are.
+
+Drawn whole as before: small meshes and few copies, as above; blended, skinned or bending ones, scattered solids and grass, which have simpler versions of their own, `fn vertex` that says no `reach`, the surface of a
 planar mirror, a material lit facet by facet (`flat`), and outlines.
 
 ## What it gives
@@ -147,6 +158,15 @@ Preparing them took 1.0 and 3.1 s.
 
 That memory is on the graphics card, most of it room for the indices of the finest cut. Without shadows and indirect light it is 100, 198 and 282 MiB.
 
+**Many copies of a smaller mesh**, a shrub of 20,000 triangles, most of them in view, without shadows or indirect light:
+
+| | Whole | Clusters | Memory for clusters |
+|---|---|---|---|
+| 1,000 to 5,000 near by | 2.2 to 2.4 | drawn whole | 0 |
+| 5,000 scattered | 8.7 | 4.7 | 519 MiB |
+| 20,000 scattered | 26.1 | 6.7 | 780 MiB |
+| 20,000 plain instances | 26.7 | 7.3 | 413 MiB |
+
 **One big mesh gains less.** The land of 10 million goes from 2.0 ms a frame to 0.94 (on the GPU 1.8 to 0.52), the one of 4 million
 from 1.14 to 0.77 (0.78 to 0.48). The one of 1 million loses: 0.66 to 0.86 (0.35 to 0.40).
 
@@ -170,7 +190,8 @@ the next, root mean square of 255:
 The bound is broken by up to 1.8 times, as errors are asked at points and not everywhere.
 
 Tests: `crates/clusters/tests` (no cracks, the same bytes on any number of threads, levels, cones, all that is drawn is looked at and has room),
-`crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, the same frame twice, who waits), and
+`crates/renderer/tests/clusters.rs`, which draws on the machine's own GPU (no holes, an author's surface, scattered copies, a crowd picked
+on the card against one picked by the processor, the same frame twice, who waits), and
 `packages/browser/test/clusters-3d.test.ts`, which has a page's own workers make them.
 
     cargo test --release -p ms-renderer --features native --test clusters
@@ -207,7 +228,6 @@ In the order to take them. Size is of the work: small is a file, large is a part
 | Step | Why | What it costs, by estimate | Size |
 |---|---|---|---|
 | Skinned meshes | A pose moves a cluster's vertices apart, so its sphere and error need bounds from its joints. | A pass over the clusters for each pose | medium |
-| Copies picked on the GPU | The CPU goes through the copies in view. A thousand are 0.8 ms, so 100 thousand don't fit. | One more pass | medium |
 | Far trees | Separate leaves don't simplify into fewer. Needs pictures of a tree from many sides. | Memory for each kind of tree, and a level that is not a mesh | large |
 | Tiny triangles in compute | Under two pixels the card's own rasterizer wastes most of its work. Needs 64-bit atomics, which WebGPU lacks, or two passes of 32 bits, and materials read from ids. | Every material a second way | large |
 

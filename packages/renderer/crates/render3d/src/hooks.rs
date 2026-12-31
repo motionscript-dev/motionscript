@@ -169,6 +169,26 @@ pub fn told() -> String {
     source.lines().filter(|line| !line.starts_with("override ")).flat_map(|line| [line, "\n"]).collect()
 }
 
+/// What picks clusters (`renderer/clusters.rs`).
+pub const CLUSTERS_WGSL: &str = concat!(include_str!("shaders/cut.wgsl"), include_str!("shaders/clusters.wgsl"));
+
+/// What picks the copies whose clusters a view draws (`renderer/crowd.rs`): where they stand is asked of what the vertex stage asks.
+pub fn stands() -> String {
+    stands_in(include_str!("shaders/mesh/frame.wgsl"), include_str!("shaders/mesh/vertex.wgsl"))
+}
+
+fn stands_in(frame: &str, vertex: &str) -> String {
+    let vertex = without_maps_in(vertex);
+    let part = |from: &str, to: &str| {
+        let after = vertex.split_once(from).unwrap_or_else(|| panic!("the mesh shaders changed under a hook: {from}")).1;
+        format!("{from}{}{to}", after.split_once(to).unwrap_or_else(|| panic!("the mesh shaders changed under a hook: {to}")).0)
+    };
+    // The section is the file's last but for what is between `@maps`.
+    let (input, copies) = (part("struct VsIn {", "\n};\n"), vertex.split_once("// The least share of tall things").expect("the mesh shaders changed under a hook: the copies").1);
+    let frame: String = lf(frame).lines().filter(|line| !line.starts_with("override ") || line.contains("COPIES")).flat_map(|line| [line, "\n"]).collect();
+    [&frame, &input, "// ", copies, &lf(include_str!("shaders/cut.wgsl")), &lf(include_str!("shaders/stands.wgsl"))].concat()
+}
+
 /// The mesh module whose fragments write which of their materials shows, or how much of one (`traced.part.txt`): only its
 /// stack keeps count.
 pub fn traced() -> String {

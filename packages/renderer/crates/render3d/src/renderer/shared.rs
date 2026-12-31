@@ -78,6 +78,7 @@ pub struct Shared3D {
     /// A frame hangs on nothing but its time, and waits for what it lacks: an export's.
     pub exact: std::cell::Cell<bool>,
     pub(super) clusters: std::cell::OnceCell<clusters::Passes>,
+    pub(super) stands: [std::cell::OnceCell<crowd::Stands>; 2],
 }
 
 /// Whether the GPU draws a tile at a time, as Apple's and phones' do. Such a one finds out by itself what is in front before it shades.
@@ -312,6 +313,7 @@ impl Shared3D {
             kept_clusters: Default::default(),
             exact: std::cell::Cell::new(!cfg!(target_arch = "wasm32")),
             clusters: Default::default(),
+            stands: Default::default(),
             device: device.clone(),
             queue: queue.clone(),
             modules: Default::default(),
