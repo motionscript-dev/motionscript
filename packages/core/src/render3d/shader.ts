@@ -1,6 +1,6 @@
 import { WGSL_CONTRACT } from "@/attributes/shape/shaders/language";
 import type { ShaderTexture } from "@/attributes/shape/fill/implementations/shader";
-import { normalizeUniforms, type ShaderUniform, type ShaderUniformRecord } from "@/attributes/shape/shaders/uniforms";
+import { lerpUniformRecord, normalizeUniforms, type ShaderUniform, type ShaderUniformRecord } from "@/attributes/shape/shaders/uniforms";
 import type { GpuBufferRef3D, GpuTextureRef3D } from "./gpu";
 import type { Texture3D } from "./texture";
 
@@ -56,6 +56,32 @@ export function shaderOptions(shader: StageShader3D): ShaderOptions3D {
 
 export function hasSource(shader: { readonly source?: unknown }): boolean {
     return typeof shader.source === "string" && shader.source.trim() !== "";
+}
+
+/** What a script in a document carries besides what it is a script of. */
+export const SCRIPT_FIELDS: readonly string[] = ["source", "language", "contract", "uniforms", "textures", "buffers", "shaderId"];
+
+/** By what was written: a stage asks every frame. */
+const built = new WeakMap<object, ShaderSource3D | string>();
+
+/** What `value` holds as `where` would have made it, or what is wrong with it. */
+export function script3D(where: string, value: StageShader3D): ShaderSource3D | string {
+    let out = built.get(value);
+    if (out === undefined) {
+        try {
+            out = hasSource(value) ? shaderSource3D(where, value.source, shaderOptions(value)) : `${where} needs its WGSL \`source\`, a string.`;
+        } catch (error) {
+            out = (error as Error).message;
+        }
+        built.set(value, out);
+    }
+    return out;
+}
+
+/** One program's uniforms blend; anything else changes at the end. */
+export function lerpScript3D<T extends ShaderSource3D>(from: T, to: T, t: number): T {
+    if (t >= 1 || from.source !== to.source) return t >= 1 ? to : from;
+    return { ...to, uniforms: lerpUniformRecord((from.uniforms ?? {}) as ShaderUniformRecord, (to.uniforms ?? {}) as ShaderUniformRecord, t) };
 }
 
 /** Bindings a shader may name of each kind: what one WebGPU stage is guaranteed. */

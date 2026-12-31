@@ -1974,6 +1974,12 @@
     "description": "A stage written as data: thick fog that clears, a WGSL sky behind, bloom, and glass, lacquer, toon and WGSL surfaces"
   },
   {
+    "id": "view3d-look-scripts",
+    "name": "View3dLookScripts",
+    "section": "3D",
+    "description": "A stage whose light, lighting and tone are WGSL scripts, a ball with a layer where one says, and a box in real light among them"
+  },
+  {
     "id": "view3d-materials",
     "name": "View3dMaterials",
     "section": "3D",

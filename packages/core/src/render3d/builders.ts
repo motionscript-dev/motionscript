@@ -9,7 +9,7 @@ import type { Color } from "@/attributes/shape/fill/color/parser";
 import { shaderTexture3D, type GpuTextureRef3D } from "./gpu";
 import type {
     DepthMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D, LitMaterial3D, MaterialCommon3D, NormalMaterial3D,
-    PointsMaterial3D, ShadowMaterial3D, SpriteMaterial3D, SurfaceMaterial3D, VolumeMaterial3D,
+    PointsMaterial3D, ShadowMaterial3D, SpriteMaterial3D, SurfaceMaterial3D, SurfaceOver3D, VolumeMaterial3D,
 } from "./material";
 import { materialKindIssue3D } from "./material-lit";
 import { MOVED_KINDS } from "./material-table";
@@ -45,7 +45,7 @@ export const Geo = {
 } as const;
 
 /** What {@link Mat.shader} takes beside its source. */
-export type SurfaceOptions3D = ShaderOptions3D & MaterialCommon3D & Pick<SurfaceMaterial3D, "mirror" | "reach" | "coat" | "glass" | "ior">;
+export type SurfaceOptions3D = ShaderOptions3D & MaterialCommon3D & Pick<SurfaceMaterial3D, SurfaceOver3D | "mirror" | "reach" | "lighting">;
 
 /** A builder's options split from what the shader reads. */
 function withoutInputs<T extends ShaderOptions3D>(o: T | undefined): Omit<T, keyof ShaderOptions3D> {

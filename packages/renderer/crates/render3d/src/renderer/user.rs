@@ -28,6 +28,41 @@ pub(super) struct UserDraw {
     pub engine: u32,
 }
 
+/// What a material is drawn with by its authors: one program with all their scripts in it, and what each is given.
+pub(super) struct Scripts<'a> {
+    pub program: Rc<Program3D>,
+    pub uses: Vec<&'a ShaderUse>,
+}
+
+impl<'a> Scripts<'a> {
+    /// None for a material that is all the renderer's; an error where the program of what it is made of isn't there, without which
+    /// nothing is drawn. What else isn't there the renderer does by itself. `lights`: the scripts of what may light it.
+    pub fn of(device: &wgpu::Device, m: &'a MaterialDesc, lines: bool, programs: &Programs3D, lights: &'a Uses) -> Result<Option<Scripts<'a>>, ()> {
+        let mut found: Vec<(&'a ShaderUse, Rc<Program3D>)> = Vec::new();
+        let mut lit = m.lit(lines);
+        let mut asks = lit || !lines && matches!(m.kind, MaterialKind::Toon | MaterialKind::Shadow);
+        if let Some(surface) = &m.surface {
+            let program = programs.get(&surface.shader.program).ok_or(())?;
+            lit = program.uses(IS_LIT);
+            asks = program.uses(IS_LIT | READS_LIGHTS);
+            found.push((&surface.shader, program.clone()));
+        }
+        if let Some(shader) = m.lighting.as_ref().filter(|_| lit)
+            && let Some(program) = programs.get(&shader.program)
+        {
+            found.push((shader, program.clone()));
+        }
+        if lit {
+            found.extend(m.masks.iter().filter_map(|shader| Some((shader, programs.get(&shader.program)?.clone()))));
+        }
+        if asks {
+            found.extend(lights.0.iter().map(|(shader, program)| (shader, program.clone())));
+        }
+        let (uses, mut all): (Vec<_>, std::collections::VecDeque<_>) = found.into_iter().unzip();
+        Ok(all.pop_front().map(|first| Scripts { program: first.with(device, all.into()), uses }))
+    }
+}
+
 /// A mesh whose buffers a GPU program fills.
 pub(super) struct GpuMesh {
     pub vertices: wgpu::Buffer,
@@ -63,13 +98,13 @@ pub(super) fn key_of(key: impl Hash) -> u64 {
 
 impl Shared3D {
     pub(super) fn make_user_pipeline(&self, program: &Program3D, key: PipeKey) -> wgpu::RenderPipeline {
-        self.make_pipeline(key, &self.user_pipe_layout(program), Some(program))
+        self.make_pipeline(key, &self.user_pipe_layout(program, key.slots()), Some(program))
     }
 
     pub(super) fn make_user_shadow(&self, program: &Program3D, shape: VertexShape) -> wgpu::RenderPipeline {
-        let layout = self.user_pipe_layout(program);
+        let layout = self.user_pipe_layout(program, OWN_SLOTS);
         let layouts = vertex_layouts(shape);
-        let told = Switches::colour(shape).told("ms_");
+        let told = Switches::place(shape).told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         let module = program.module(&self.device, &told, &["ms_vs_shadow"]);
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -91,10 +126,10 @@ impl Shared3D {
         })
     }
 
-    pub(super) fn user_pipe_layout(&self, program: &Program3D) -> wgpu::PipelineLayout {
+    pub(super) fn user_pipe_layout(&self, program: &Program3D, slots: u16) -> wgpu::PipelineLayout {
         self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("user-3d"),
-            bind_group_layouts: &[Some(&self.frame_layout), Some(&self.draw_layout), Some(&self.map_layout), Some(&program.layout)],
+            bind_group_layouts: &[Some(&self.frame_layout), Some(&self.draw_layout), Some(&self.some_maps(slots)), Some(&program.layout)],
             immediate_size: 0,
         })
     }
@@ -120,17 +155,20 @@ pub(super) fn engine_bytes(e: &EngineU) -> &[u8] {
 }
 
 impl Renderer3D {
-    /// Everything `shader` binds, as a bind group on its program; `None` when something it reads isn't there.
-    pub(super) fn user_group(&self, program: &Program3D, shader: &ShaderUse, uniforms: &wgpu::Buffer, engine_size: u64, order: &wgpu::Buffer) -> Option<wgpu::BindGroup> {
+    /// Everything the scripts of `program` bind, `uses` them in its order with where the parameters of all but the first lie; `None`
+    /// when something one reads isn't there.
+    pub(super) fn user_group(&self, program: &Program3D, uses: &[(&ShaderUse, u32)], uniforms: &wgpu::Buffer, engine_size: u64, order: &wgpu::Buffer) -> Option<wgpu::BindGroup> {
         enum Slot {
             View(wgpu::TextureView),
             Sampler(wgpu::Sampler),
             Buffer(wgpu::Buffer),
         }
         let mut slots: Vec<(u32, Slot)> = Vec::new();
-        // Textures come first among the declared inputs, then buffers (`web/src/r3d/programs.ts`).
-        let textures = shader.textures.len();
-        for b in &program.source.bindings {
+        let own = program.source.bindings.iter().map(|b| (uses[0].0, b));
+        let theirs = program.parts.iter().zip(&uses[1..]).flat_map(|(part, (shader, _))| part.bindings.iter().map(move |b| (*shader, b)));
+        for (shader, b) in own.chain(theirs) {
+            // Textures come first among the declared inputs, then buffers (`web/src/r3d/programs.ts`).
+            let textures = shader.textures.len();
             let i = b.input as usize;
             let slot = match b.kind {
                 BindingKind::Texture { three_d, .. } => {
@@ -162,12 +200,14 @@ impl Renderer3D {
             };
             slots.push((b.binding, slot));
         }
-        let uniform = |size: u64| wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: uniforms, offset: 0, size: wgpu::BufferSize::new(size) });
+        let uniform_at = |offset: u64, size: u64| wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: uniforms, offset, size: wgpu::BufferSize::new(size) });
+        let uniform = |size: u64| uniform_at(0, size);
         let mut entries = vec![
-            wgpu::BindGroupEntry { binding: 0, resource: uniform(program.source.params_size.max(16) as u64) },
+            wgpu::BindGroupEntry { binding: 0, resource: uniform(program.source.given()) },
             wgpu::BindGroupEntry { binding: 1, resource: uniform(engine_size) },
         ];
-        if matches!(program.source.kind, KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR) {
+        entries.extend(program.parts.iter().zip(&uses[1..]).map(|(part, (_, at))| wgpu::BindGroupEntry { binding: part.params, resource: uniform_at(*at as u64, part.size) }));
+        if matches!(program.source.kind, KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT | KIND_MASK) {
             entries.push(wgpu::BindGroupEntry { binding: 30, resource: order.as_entire_binding() });
         }
         for (binding, slot) in &slots {
@@ -219,7 +259,7 @@ impl Shared3D {
         let layout = if sky {
             self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-sky"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 })
         } else {
-            self.user_pipe_layout(program)
+            self.user_pipe_layout(program, OWN_SLOTS)
         };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(entry),
@@ -255,40 +295,52 @@ impl Renderer3D {
             self.queue.write_buffer(&self.user_buf, 0, &draws.staged.data);
         }
         // Of many draws of one program most bind the same.
-        let mut made: HashMap<*const Program3D, Vec<(&ShaderUse, wgpu::BindGroup)>> = HashMap::new();
+        type Uses<'a> = [(&'a ShaderUse, u32)];
+        let mut made: HashMap<*const Program3D, Vec<(&Uses, wgpu::BindGroup)>> = HashMap::new();
         let users: Vec<Option<UserDraw>> = draws
             .pending
             .iter()
             .map(|p| {
                 let order = p.sorted.and_then(|o| self.orders.get(&o)).unwrap_or(&self.no_order);
                 let alike = made.entry(Rc::as_ptr(&p.program)).or_default();
-                let same = |s: &ShaderUse| s.textures == p.shader.textures && s.buffers == p.shader.buffers;
+                let same = |uses: &Uses| uses.iter().zip(&p.uses).enumerate().all(|(i, ((a, at), (b, bt)))| a.textures == b.textures && a.buffers == b.buffers && (i == 0 || at == bt));
                 let group = match alike.iter().rev().take(8).find(|(s, _)| p.sorted.is_none() && same(s)) {
                     Some((_, group)) => group.clone(),
                     None => {
-                        let group = self.user_group(&p.program, p.shader, &self.user_buf, ENGINE_SIZE, order)?;
+                        let group = self.user_group(&p.program, &p.uses, &self.user_buf, ENGINE_SIZE, order)?;
                         if p.sorted.is_none() {
-                            alike.push((p.shader, group.clone()));
+                            alike.push((&p.uses, group.clone()));
                         }
                         group
                     }
                 };
-                Some(UserDraw { program: p.program.clone(), group, params: p.params, engine: p.engine })
+                Some(UserDraw { program: p.program.clone(), group, params: p.uses[0].1, engine: p.engine })
             })
             .collect();
         for list in [&mut draws.opaque, &mut draws.readers, &mut draws.transparent] {
-            list.retain(|it| it.user.is_none_or(|u| users[u].is_some()));
+            list.retain_mut(|it| {
+                let there = it.user.is_none_or(|u| users[u].is_some());
+                if !there && !it.own {
+                    // Without what lights it, it is lit as the renderer lights it.
+                    it.user = None;
+                }
+                there || !it.own
+            });
         }
         users
     }
 
-    /// The uniforms of a shader that runs over a whole target: the buffer, and where its parameters and `engine` lie.
-    pub(super) fn full_uniforms(&self, program: &Program3D, shader: &ShaderUse, engine: &[u8]) -> (wgpu::Buffer, [u32; 2]) {
+    /// The uniforms of a shader that runs over a whole target, with `lights` in it: the buffer, where its parameters and `engine` lie,
+    /// and where each script's do.
+    pub(super) fn full_uniforms<'a>(&self, program: &Program3D, shader: &'a ShaderUse, lights: &'a Uses, engine: &[u8]) -> (wgpu::Buffer, [u32; 2], Vec<(&'a ShaderUse, u32)>) {
         let mut u = UserUniforms::default();
-        let params = u.push(bytemuck::cast_slice(&shader.params), program.source.params_size.max(16) as u64);
+        let params = u.push(bytemuck::cast_slice(&shader.params), program.source.given());
         let at = u.push(engine, engine.len() as u64);
+        let theirs = program.parts.iter().zip(&lights.0).map(|(part, (s, _))| (s, u.push(bytemuck::cast_slice(&s.params), part.size)));
+        let mut uses: Vec<(&ShaderUse, u32)> = std::iter::once((shader, 0)).chain(theirs).collect();
         let slice = self.scratch.push(&u.data);
-        (slice.buffer, [slice.offset + params, slice.offset + at])
+        uses[1..].iter_mut().for_each(|(_, at)| *at += slice.offset);
+        (slice.buffer, [slice.offset + params, slice.offset + at], uses)
     }
 
     /// Orders what the scene's sorted particles draw, back to front, into each one's own buffer.

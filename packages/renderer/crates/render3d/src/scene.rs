@@ -12,7 +12,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 28;
+pub const VERSION: u32 = 33;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -112,6 +112,14 @@ pub struct ShaderUse {
     pub params: Vec<u32>,
     pub textures: Vec<TextureUse>,
     pub buffers: Vec<Option<ResourceRef>>,
+}
+
+impl ShaderUse {
+    /// With its clock before its values, for a script that isn't the draw's own (`programs::uses_at_once`).
+    pub(crate) fn timed(mut self) -> ShaderUse {
+        self.params.splice(0..0, [self.time.to_bits(), 0, 0, 0]);
+        self
+    }
 }
 
 /// An environment, and how it is seen.
@@ -422,6 +430,11 @@ pub struct Light {
     /// `halfWidth`/`halfHeight`, rotation only).
     pub half_width: Vec3,
     pub half_height: Vec3,
+    /// An author's `fn light`, and `fn shadow` of its shadow.
+    pub script: Option<ShaderUse>,
+    pub shade: Option<ShaderUse>,
+    /// How much of the light that was written this is.
+    pub share: f32,
 }
 
 impl Light {
@@ -441,6 +454,9 @@ impl Light {
             size: 0.53,
             half_width: Vec3::ZERO,
             half_height: Vec3::ZERO,
+            script: None,
+            shade: None,
+            share: 1.0,
         }
     }
 }
@@ -526,6 +542,8 @@ pub enum ToneMapping {
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub tone: ToneMapping,
+    /// An author's curve in its place, wherever its program is there.
+    pub toned: Option<ShaderUse>,
     pub exposure: f32,
     pub shadows: bool,
     pub shadow_map_size: u32,
@@ -554,6 +572,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             tone: ToneMapping::Neutral,
+            toned: None,
             exposure: 1.0,
             shadows: false,
             shadow_map_size: 2048,
@@ -740,7 +759,7 @@ impl Reader<'_> {
         let (program, resource) = (self.u()?, self.u()?);
         Ok((program != NONE).then_some(ResourceRef { program, resource }))
     }
-    fn list<T>(&mut self, read: impl Fn(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
+    pub(crate) fn list<T>(&mut self, read: impl Fn(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
         let n = self.u()? as usize;
         // Every entry is at least a word, so a count past the stream is a broken one, not an allocation.
         if n > self.w.len() - self.i.min(self.w.len()) {
@@ -1186,9 +1205,12 @@ fn read_camera(r: &mut Reader, parent: &Mat4) -> Result<CameraDesc, String> {
 
 /// Decodes a scene stream (see `docs-3d-renderer.md`).
 /// What is going to be drawn (`Shared3D::prepare`): each kind of drawable with a material, and what the frame does with them all.
-pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[u32], DrawKind, MaterialDesc)) -> Result<u32, String> {
+/// `lights`: the scripts of the scene's lights, in the order a frame has them.
+pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32], DrawKind, MaterialDesc)) -> Result<(u32, Vec<ShaderUse>), String> {
     let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
     let does = r.u()?;
+    let lights = r.list(|r| Ok(read_shader(r)?.timed()))?;
+    let tones = r.list(read_shader)?;
     for _ in 0..r.u()? {
         let from = r.i;
         let kind = match r.u()? {
@@ -1202,9 +1224,9 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[u32], DrawKind, M
             k => return Err(format!("look {k}")),
         };
         let material = read_material(&mut r)?;
-        each(&words[from..r.i], kind, material);
+        each(&lights, &words[from..r.i], kind, material);
     }
-    Ok(does)
+    Ok((does, tones))
 }
 
 pub fn decode(words: &[u32]) -> Result<Scene, String> {
@@ -1218,7 +1240,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     }
     let mut scene = Scene::default();
     let s = &mut scene.settings;
-    s.tone = match r.u()? {
+    let tone = r.u()?;
+    s.tone = match tone {
         0 => ToneMapping::None,
         1 => ToneMapping::Linear,
         2 => ToneMapping::Reinhard,
@@ -1227,6 +1250,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         5 => ToneMapping::AgX,
         _ => ToneMapping::Neutral,
     };
+    if tone == 7 {
+        s.toned = Some(read_shader(&mut r)?);
+    }
     s.exposure = or(r.f()?, 1.0);
     s.shadows = r.u()? != 0;
     s.shadow_map_size = match r.u()? {
@@ -1298,6 +1324,8 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 let (distance, angle, penumbra) = (r.f()?, r.f()?, r.f()?);
                 let casts = r.u()? != 0;
                 let (size, width, height) = (r.f()?, r.f()?, r.f()?);
+                let mut written = || Ok::<_, String>(if r.u()? != 0 { Some(read_shader(&mut r)?.timed()) } else { None });
+                let (script, shade) = (written()?, written()?);
                 if !top.1 {
                     continue;
                 }
@@ -1347,6 +1375,9 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                     },
                     half_width: facing * Vec3::new(width * 0.5, 0.0, 0.0),
                     half_height: facing * Vec3::new(0.0, height * 0.5, 0.0),
+                    script,
+                    shade,
+                    share: 1.0,
                 });
             }
             4 => {

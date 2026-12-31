@@ -1,0 +1,177 @@
+---
+sidebar_position: 10
+---
+
+# Looks
+
+A look is what a picture does with light: a drawing hatches its shadows, a print has two inks, clay glows at its edges. You write it in WGSL, as a [shader](./shaders), and only the part that is yours: the rest of the renderer keeps working around it.
+
+## Lighting
+
+`Lighting.shader` says how surfaces answer light. Give it to the stage for the whole scene, or to a material for that one:
+
+```ts
+import { Canvas3D, Lighting } from '@motionscript/sdk/v1';
+
+const SOFT = `
+struct Params { shade: vec3f }
+
+fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f {
+  let facing = dot(s.normal, l.direction) * 0.5 + 0.5;
+  return s.color * mix(u.shade, vec3f(1.0), facing * l.shadow) * l.color;
+}`;
+
+Canvas3D({ lighting: Lighting.shader(SOFT, { uniforms: { shade: [0.1, 0.1, 0.4] } }) });
+Sphere3D({ fill: 'coral', lighting: Lighting.shader(SOFT, { uniforms: { shade: [0.4, 0.1, 0.1] } }) });
+```
+
+The functions you write say which step is yours. What you leave out stays as in real light:
+
+| Write | What it answers | |
+|---|---|---|
+| `fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f` | What goes back to the camera of one light. Asked for each light, and the answers are added | instead of the diffuse light and highlight |
+| `fn bounce(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f` | What goes back of the light from all around: the environment, the even lights, what bounces off nearby things | instead of soft fill and reflections |
+| `fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f` | Everything, in one answer. For a look that needs the sum of the light, as bands or hatching do | instead of both |
+
+All answers are linear light: `1` is the white of the page.
+
+- **`in`** is the place: `world`, `local`, `normal` (of the shape), `view`, `uv`, `screen`, `pixel`, `time` and the rest of [`SurfaceIn`](./shaders#surfaces).
+- **`s`** is what the surface is there, pictures, noise and layers worked out: `color`, `alpha`, `normal` (with its relief), `roughness`, `metalness`, `emission`.
+- **`l`** is the light at this place: `direction` (towards it), `color` (what a white surface that faces it sends back) and `shadow` (`0` in full shadow to `1` in none). `l.color * l.shadow` is what arrives. Nothing has been taken off for a surface that faces away.
+- **`around`** is what a white matt surface sends back of the light all around, with what stands near already taken off it. `s.color * around` is the plain answer.
+
+In `fn lighting` the lights are yours to walk:
+
+```ts
+const BANDS = `
+struct Params { bands: f32 }
+
+fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f {
+  var sum = around;
+  for (var i = 0u; i < light_count(); i++) {
+    let l = light_here(i);
+    sum += l.color * l.shadow * max(dot(s.normal, l.direction), 0.0);
+  }
+  let bright = dot(sum, vec3f(0.2126, 0.7152, 0.0722));
+  return s.color * (floor(bright * u.bands) + 0.5) / u.bands;
+}`;
+```
+
+A soft box counts as one light, that shines from its middle, and so does each panel of a studio.
+
+### To copy from
+
+`node_modules/@motionscript/sdk/looks/` has whole scripts, each with its numbers named and a line on how to use it: `hatching`, `risograph` and `clay`, and `realistic`, `toon` and `unlit` as they are written in this way, for a look that is one of those with something changed. A script costs a frame no more than those do, but the renderer's own three know more, as the shape of a soft box, so use them where nothing is to change.
+
+### What stays the renderer's
+
+Shadows, pictures, noise, layers, relief, glass, emission, fog and tone mapping are there without a word from you. A `coat` and a `sheen` lie over what you answer and take their share of the light. A surface written with [`Mat.shader`](./shaders#surfaces) and `fn surface` is lit by it too; one with `fn shade` has its colour already.
+
+Only what is written is replaced, and only where it is used: a scene without a script draws as it always did.
+
+## Lights
+
+`Light.shader` is a light in a stage's `lights`, beside the others. It stands and aims as a `spot` does, with the same fields, and its script says what comes out of it:
+
+```ts
+import { Canvas3D, Light } from '@motionscript/sdk/v1';
+
+const BLINDS = `
+struct Params { slats: f32, open: f32 }
+
+fn light(in: LightIn) -> Light {
+  var l = new_light(in);
+  let across = fract(in.local.y / in.local.z * u.slats);
+  l.color *= smoothstep(0.0, 0.05, u.open - across);
+  return l;
+}`;
+
+Canvas3D({ lights: [
+  Light.shader(BLINDS, { position: [4, 3, 2], intensity: 1.5, temperature: 3500, uniforms: { slats: 8, open: 0.5 } }),
+] });
+```
+
+| Write | What it answers |
+|---|---|
+| `fn light(in: LightIn) -> Light` | What gets to a point: its shape, colour and falloff |
+| `fn shadow(in: ShadowIn) -> vec3f` | What is left of it there, once what stands in the way is known |
+
+Write either, or both. **`new_light(in)`** is what a spot like it gives, so begin there and change what is yours.
+
+- **`LightIn`** has `world` (the point it lights), `direction` and `distance` (from there to the light), `color` (what that spot gives there, `1` the white of the page), `time`, and `local`: the point as the light sees it, `x` to its right, `y` up and `z` along where it is aimed. `in.local.xy / in.local.z` is a place in its beam, whatever the distance, which is where a slide, a gobo or a pattern goes: `sample_slide(in.local.xy / in.local.z + 0.5)`.
+- **`Light`** has `direction`, `color` and `shadow`. A `color` of your own needs no falloff, and one that is `0` gives nothing.
+- **`angle`** is the cone, as a spot's. `180` lights every way, with nothing cut: a lamp, that is still as strong as it says at its `target`.
+- **`orbit`** and **`elevation`** in place of `position` make it parallel, as a `sun` is. `in.local` is then measured from the middle of the stage, and `in.distance` is `0`. The light of leaves, of water, or of clouds that go by.
+
+A shadow is `in.lit` until you say otherwise: `0` where the light is hidden, `1` where nothing is in its way. A script with only a `fn shadow` is also what another light's shadow looks like:
+
+```ts
+const INK = `
+struct Params { ink: vec3f }
+
+fn shadow(in: ShadowIn) -> vec3f {
+  let dots = length(fract(in.pixel / 6.0) - 0.5) * 1.6;
+  return mix(u.ink, vec3f(1.0), smoothstep(-0.1, 0.1, in.lit - dots));
+}`;
+
+Canvas3D({ lights: [{ type: 'sun', shadow: Light.shader(INK, { uniforms: { ink: [0.2, 0.1, 0.5] } }) }] });
+```
+
+`ShadowIn` has `lit`, `world`, `direction`, `distance`, `local`, `screen`, `pixel` and `time`. What you return is multiplied into the light, so it is the colour of what is left of it.
+
+A light's script lights everything a light does: realistic, toon and written surfaces, and the air. A light is worked out before what it lights, so it can't ask for the other lights or the picture behind.
+
+## Masks
+
+A [layer](./materials#layers) lies where its `mask` says. `Mask.shader` says it in WGSL, for a place no other mask has: below a waterline, along a crack, where a wave has been.
+
+```ts
+import { Mask, Sphere3D } from '@motionscript/sdk/v1';
+
+const TIDE = `
+struct Params { level: f32 }
+
+fn mask(in: SurfaceIn) -> f32 {
+  let shore = u.level + 0.05 * fbm(in.world.xz * 3.0);
+  return 1.0 - smoothstep(-0.02, 0.02, in.world.y - shore);
+}`;
+
+Sphere3D({ radius: 1, fill: '#c9b79a', material: { layers: [
+  { mask: Mask.shader(TIDE, { uniforms: { level: 0.2 } }), material: { coat: {}, roughness: 0.2 } },
+  { mask: [Mask.shader(TIDE, { uniforms: { level: 0.3 } }), Mask.noise()], height: 0.004, material: { fill: '#3d5a2a' } },
+] } });
+```
+
+`fn mask(in: SurfaceIn) -> f32` answers `0` where the layer isn't and `1` where all of it is. `in` is the place on the surface, as for [`Mat.shader`](./shaders#surfaces), and what lies on it comes before the light, so a mask can't ask for that. Beside other masks in a list it is one more that has to say so, and with a `height` the layer stands out where the answer changes.
+
+It goes on a lit material and on a surface shader. Two layers with one source and other `uniforms` are one program.
+
+## Tone
+
+The last step of a frame turns the scene's light, which has no brightest, into what a screen can show. `Tone.shader` on a stage's `tone` is that step in your words:
+
+```ts
+import { Canvas3D, Tone } from '@motionscript/sdk/v1';
+
+const TWO_INKS = `
+struct Params { paper: vec3f, ink: vec3f }
+
+fn tone(in: ToneIn) -> vec3f {
+  let light = dot(new_tone(in), vec3f(0.2126, 0.7152, 0.0722));
+  return mix(to_linear(u.ink), to_linear(u.paper), smoothstep(0.05, 0.6, light));
+}`;
+
+Canvas3D({ tone: Tone.shader(TWO_INKS, { uniforms: { paper: [0.96, 0.93, 0.86], ink: [0.1, 0.16, 0.35] } }) });
+```
+
+`fn tone(in: ToneIn) -> vec3f` answers in linear light, `1` the white of the page. **`new_tone(in)`** is what a stage without a `tone` has. `ToneIn` has `color` (the light, with the stage's `exposure` in it), `uv`, `pixel` and `time`. What is drawn with its own colour keeps it: an `unlit` surface, a material with `toneMapped: false`, the colour of the fog.
+
+At an edge it is asked for each side, and the two are blended after. For what reads its neighbours, use a [`Post.shader`](./shaders#post-passes) pass.
+
+## Animate it
+
+Put what changes in `uniforms`. They blend from one value to the next in a tween, and nothing is compiled again. Two scripts of different source change at the end of a tween.
+
+## When it is wrong
+
+A script that does not compile is reported with its line and what to do. The scene is then lit as real light would light it without that lighting, without that light, without the layer of that mask, and with the tone a stage has by itself. While one compiles, the frame waits: no other look is ever shown in its place.

@@ -344,8 +344,9 @@ impl Renderer3D {
     fn paint_sky(&self, enc: &mut Recorder, target: &wgpu::TextureView, shader: &ShaderUse, programs: &Programs3D) -> bool {
         let Some(program) = programs.get(&shader.program) else { return false };
         let engine: [f32; 8] = [shader.time, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-        let (buf, at) = self.full_uniforms(program, shader, bytemuck::cast_slice(&engine));
-        let Some(group) = self.user_group(program, shader, &buf, 32, &self.no_order) else { return false };
+        let lights = Uses::default();
+        let (buf, at, uses) = self.full_uniforms(program, shader, &lights, bytemuck::cast_slice(&engine));
+        let Some(group) = self.user_group(program, &uses, &buf, 32, &self.no_order) else { return false };
         let Some(pipeline) = self.user_pipe(program, Stage::Sky) else { return false };
         let mut pass = enc.over("r3d-sky", target, false);
         pass.set_pipeline(&pipeline);

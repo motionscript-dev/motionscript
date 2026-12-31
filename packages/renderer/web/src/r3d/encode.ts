@@ -10,12 +10,12 @@
 
 import {
     bladeFoot3D, partMaterial3D, evaluateParametric, parseColor, solidOf,
-    cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, NO_PASS, resolveCameraPlacement, sunPlace3D, TWO_LENSES,
+    cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, isParallel3D, lightColor3D, lightIssues3D, lightScripts3D, NO_PASS, resolveCameraPlacement, sunPlace3D, TWO_LENSES, wholeLight3D,
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
     identity4, invert4, multiply4, onFolds3D, transformMatrix4,
     type Matrix4, type ScatterOp3D,
-    resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneType3D, type Transform3D,
+    resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneData3D, type Transform3D,
 } from "@motionscript/core";
 import { CopyTable } from "./copies";
 import type { ModelFile, ModelGeometry } from "./gltf";
@@ -23,7 +23,7 @@ import { lowestAtRest } from "./ground";
 import { type Motion3D, type Move3D, Moves } from "./moves";
 import { materialIssue, uvsOf, writeMaterial, type MaterialContext } from "./materials";
 import { modelGeometry, poseModel } from "./model";
-import { type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
+import { castsWritten, type ProgramHost, type ProgramTable, type ShaderScope3D, ShaderWriter } from "./programs";
 import { namesHave, partNames, writeParts, writePlain, writeText, type SolidMesh } from "./solids";
 import { rowsPicture, type MaskPicture } from "./scatter";
 import { levelsOf, meshIn, posed, ScatterTable, stand, through, type Drawn, type KeptCopies, type Reading } from "./scattered";
@@ -31,7 +31,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 28;
+export const VERSION = 33;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -46,10 +46,10 @@ function vec(v: VecIn): Vec {
 
 const EULER: Record<string, number> = { XYZ: 0, YXZ: 1, ZXY: 2, ZYX: 3, YZX: 4, XZY: 5 };
 const NO_TONE = 0;
-const TONE: Record<ToneType3D, number> = { linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6 };
+const TONE: Record<ToneData3D["type"], number> = { linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6, shader: 7 };
 const BUFFER = 9, EDGES = 14, WIREFRAME = 15, REF = 16, GPU = 17;
 const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "outline", "ssr"]);
-const LIGHT: Record<LightType3D, number> = { ambient: 0, sky: 1, sun: 2, lamp: 3, spot: 4, softBox: 5 };
+const LIGHT: Record<LightType3D, number> = { ambient: 0, sky: 1, sun: 2, lamp: 3, spot: 4, softBox: 5, shader: 4 };
 
 /** What a scene recorded that this encoder or the renderer does not draw yet. */
 export interface EncodeReport {
@@ -476,12 +476,13 @@ export class GeometryTable {
 /** Whether there is a light to write; one that is written wrong is said, and what of it makes sense is drawn. */
 function lit(l: LightData3D, node: string, report: EncodeReport): boolean {
     for (const message of lightIssues3D(l)) report.issues?.push({ kind: "data", feature: `3d:light:${String((l as { type?: unknown } | null)?.type)}`, message, ...(node && { nodeId: node }) });
-    return Object.hasOwn(LIGHT, (l as { type?: string } | null)?.type ?? "");
+    const type = (l as { type?: string } | null)?.type ?? "";
+    return Object.hasOwn(LIGHT, type) && (type !== "shader" || lightScripts3D(l).light !== undefined);
 }
 
-function writeLight(w: Writer, written: LightData3D): void {
+function writeLight(w: Writer, written: LightData3D, shaders: ShaderWriter, at: ShaderScope3D, report: EncodeReport): void {
     const l = fitLight3D(written);
-    const all = { ...LIGHT_DEFAULTS[l.type], ...l } as Record<string, unknown>;
+    const all = wholeLight3D(l), parallel = isParallel3D(l);
     const num = (key: string) => Number(all[key] ?? 0);
     const strength = Math.max(num("intensity"), 0);
     const colour = (key: string) => {
@@ -490,18 +491,26 @@ function writeLight(w: Writer, written: LightData3D): void {
         const rgb = value === undefined ? [0, 0, 0] : lightColor3D(typeof value === "string" ? parseColor(value) : value, kelvin);
         for (const v of rgb) w.f(v * strength);
     };
-    w.u(LIGHT[l.type]);
+    w.u(parallel ? LIGHT.sun : LIGHT[l.type]);
     colour(l.type === "sky" ? "sky" : "color");
     colour("ground");
-    w.v3(l.type === "sun" ? sunPlace3D(num("orbit"), num("elevation")) : vec(all.position as VecIn));
+    w.v3(parallel ? sunPlace3D(num("orbit"), num("elevation")) : vec(all.position as VecIn));
     w.vec(all.target as VecIn);
     w.f(num("distance"));
     w.f(num("angle"));
     w.f(num("penumbra"));
-    w.u(all.shadow === true ? 1 : 0);
+    w.u(all.shadow ? 1 : 0);
     w.f(num("size"));
     w.f(num("width"));
     w.f(num("height"));
+    const { light, shadow } = lightScripts3D(written);
+    for (const script of [light, shadow]) {
+        w.u(script ? 1 : 0);
+        const p = script && shaders.shader("light", script, at);
+        if (p && script === shadow && !castsWritten(p)) {
+            report.issues?.push({ kind: "data", feature: "3d:light:shadow", message: "A light's `shadow` takes a script with a `fn shadow(in: ShadowIn) -> vec3f`, and this one has none: the shadow is as it is without.", ...(at.node && { nodeId: at.node }) });
+        }
+    }
 }
 
 function writeCamera(w: Writer, written: CameraData3D, node: string, report: EncodeReport): void {
@@ -693,7 +702,7 @@ export function encodeScene3D(
     const glass: NonNullable<MaterialContext["glass"]> = { any: false }, lighting = scene.lightingDescriptor();
     const root: ShaderScope3D = { node: "", time: scene.elapsed ?? 0 };
     const at: ShaderScope3D[] = [root];
-    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, lighting, report, glass, here: (t) => isHere(t, host) });
+    const ctx = (): MaterialContext => ({ shaders, at: at[at.length - 1], textures, lighting, root, report, glass, here: (t) => isHere(t, host) });
     // The node scopes the ops sit in (core puts the node id on a push's `key`).
     const scopes: string[] = [""];
     let within: NodeScope = { node: "", above: null, names: new Set(), solid: false, unknown: false, depth: 0, drew: [] };
@@ -805,8 +814,9 @@ export function encodeScene3D(
     w.u(MAGIC);
     w.u(VERSION);
 
-    const tone = scene.toneSettings();
-    w.u(tone?.mapping === null ? NO_TONE : TONE[toneOf(tone?.mapping)?.type ?? "neutral"]);
+    const tone = scene.toneSettings(), curve = toneOf(tone?.mapping);
+    w.u(curve === null ? NO_TONE : TONE[curve?.type ?? "neutral"]);
+    if (curve?.type === "shader") shaders.shader("tone", curve, root);
     w.f(2 ** (tone?.exposure ?? 0));
     const shadows = scene.shadowSettings() || null;
     w.u(shadows ? 1 : 0);
@@ -1014,7 +1024,7 @@ export function encodeScene3D(
                 w.u(2);
                 break;
             case "light":
-                w.u(3); writeLight(w, op.light);
+                w.u(3); writeLight(w, op.light, shaders, ctx().at, report);
                 break;
             case "camera": {
                 w.u(4); w.f(op.shot ?? 0); writeCamera(w, op.camera, ctx().at.node, report);

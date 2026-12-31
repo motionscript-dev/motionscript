@@ -2,11 +2,12 @@
 // material has, then what its kind has, and of a lit one's groups only those that are there.
 
 import {
-    LAYER_STATES, depthNudge3D, isLitMaterial3D, isNoiseTexture3D, isPlain3D, materialKindIssue3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
+    LAYER_STATES, depthNudge3D, isLitMaterial3D, isNoiseTexture3D, isPlain3D, lightingIssue3D, lightingOf, materialKindIssue3D, overSurface3D, parseColor, resolveLitMaterial3D, toneMapped3D, unknownInMaterial3D,
     type Color, type FillPlacement3D, type LightingData3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialPlacement3D, type NoiseTexture3D, type RenderIssue,
-    type ResolvedLitMaterial3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
+    type ResolvedLitMaterial3D, type ResolvedMask3D, type ResolvedMaterialLayer3D, type SurfaceMaterial3D, type Texture3D, type VolumeMaterial3D,
 } from "@motionscript/core";
-import type { ShaderScope3D, ShaderWriter, WordWriter } from "./programs";
+import type { UserProgram } from "../user-shaders";
+import { isLitSurface, type ShaderScope3D, type ShaderWriter, type WordWriter } from "./programs";
 import { colorTexels, greenIsUp, isPicture3D, writePicture, type Picture3D, type Texels, type TextureTable } from "./textures";
 
 type AnyMaterial = Material3D | VolumeMaterial3D;
@@ -23,6 +24,8 @@ export interface MaterialContext {
     readonly textures: TextureTable | undefined;
     /** The scene's, for what says none of its own. */
     readonly lighting?: LightingData3D | null;
+    /** Whose clock and programs those of the scene are. */
+    readonly root?: ShaderScope3D;
     /** Whether a picture is loaded. */
     readonly here?: (texture: Picture3D) => boolean;
     readonly report: { unsupported: Set<string>; issues?: RenderIssue[] };
@@ -30,14 +33,14 @@ export interface MaterialContext {
     readonly glass?: { any: boolean; /** The node of the first that colours what is seen through it. */ tinted?: string };
 }
 
-const LIGHTING: Record<LightingData3D["type"], number> = { realistic: 0, unlit: 1, toon: 2 };
+const LIGHTING: Record<LightingData3D["type"], number> = { realistic: 0, unlit: 1, toon: 2, shader: 0 };
 const KIND: Record<Exclude<Kind, "lit">, number> = { normal: 3, depth: 4, points: 5, lineBasic: 6, lineDashed: 6, sprite: 7, shadow: 8, surface: 9, volume: 10 };
 const FACES: Record<string, number> = { front: 0, back: 1, both: 2 };
 const BLEND: Record<string, number> = { normal: 0, additive: 1, subtractive: 2, multiply: 3, none: 4 };
 const PROJECTION: Record<MaterialPlacement3D["projection"], number> = { uv: 0, object: 1, world: 2 };
 const NOISE_KIND: Record<string, number> = { fbm: 0, ridged: 1, turbulence: 2, cells: 3 };
 const WHERE: Record<string, number> = { all: 0, rim: 1, facing: 2, bottom: 3, top: 4, edges: 5, creases: 6 };
-const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2 };
+const PATTERN: Record<string, number> = { even: 0, noise: 1, picture: 2, shader: 3 };
 
 const bits = (...on: (boolean | undefined)[]) => on.reduce<number>((all, bit, i) => all | (bit ? 1 << i : 0), 0);
 
@@ -62,11 +65,7 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
         for (const { at, message } of lit.issues) issue(at, message);
         writeCommon(w, LIGHTING[lit.lighting.type], material as LitMaterial3D, lit.color, lit.opacity, { flat: lit.flat, lighting: lit.lighting });
         writeLit(w, lit, ctx);
-        for (const m of ctx.glass && lit.lighting.type === "realistic" ? [lit, ...lit.layers.map((l) => l.material)] : []) {
-            if (!ctx.glass || m.glass.amount <= 0) continue;
-            ctx.glass.any = true;
-            if (m.glass.tint !== undefined || m.maps.color || !isWhite(m.color)) ctx.glass.tinted ??= ctx.at.node;
-        }
+        if (inRealLight(lit.lighting)) noteGlass(lit, ctx, (m) => m.glass.tint !== undefined || m.maps.color !== undefined || !isWhite(m.color));
         return;
     }
     for (const { at, message } of unknownInMaterial3D(material as Material3D)) issue(at, message);
@@ -82,26 +81,49 @@ export function writeMaterial(w: MaterialWriter, material: AnyMaterial, ctx: Mat
     if (m.type === "points" || m.type === "sprite") writeOwnPicture(w, m.map, ctx);
     if (m.type === "surface" || m.type === "volume") {
         const s = m as SurfaceMaterial3D | VolumeMaterial3D;
-        ctx.shaders.shader(s.type, s, ctx.at);
+        const program = ctx.shaders.shader(s.type, s, ctx.at);
         w.u(s.type === "surface" && s.mirror ? 1 : 0);
         w.f(s.type === "surface" ? s.reach : undefined);
         w.u(s.type === "volume" ? s.steps ?? 64 : 0);
-        if (s.type === "surface") writeClear(w, s, ctx, issue);
+        if (s.type === "surface") writeOver(w, s, ctx, issue, program);
     }
 }
 
-/** What a surface shader shares with a lit material: a coat over it, and light passing through. */
-function writeClear(w: MaterialWriter, { coat, glass, ior }: SurfaceMaterial3D, ctx: MaterialContext, issue: (at: string, message: string) => void): void {
-    const lit = resolveLitMaterial3D({ ...(coat && { coat }), ...(glass && { glass }), ...(ior !== undefined && { ior }) });
-    for (const { at, message } of lit.issues) issue(at, message);
-    w.f(lit.ior);
-    w.f(lit.coat.amount); w.f(lit.coat.roughness);
-    w.f(lit.glass.amount); w.f(lit.glass.thickness); w.color(lit.glass.tint); w.f(lit.glass.tint === undefined ? 0 : lit.glass.tintDepth);
-    if (ctx.glass && lit.glass.amount > 0) {
-        ctx.glass.any = true;
-        // Its colour is the shader's to say, so it is taken to have one.
-        ctx.glass.tinted ??= ctx.at.node;
+function noteGlass(lit: ResolvedLitMaterial3D, { glass, at }: MaterialContext, tints: (m: ResolvedLitMaterial3D) => boolean): void {
+    if (!glass) return;
+    for (const m of [lit, ...lit.layers.map((l) => l.material)]) {
+        if (m.glass.amount <= 0) continue;
+        glass.any = true;
+        if (tints(m)) glass.tinted ??= at.node;
     }
+}
+
+const inRealLight = (lighting: LightingData3D) => lighting.type === "realistic" || lighting.type === "shader";
+
+/** The shader that says what a material does with light: its own, on its own clock, or the scene's. */
+function writeLighting(w: MaterialWriter, own: LightingData3D & { type: "shader" }, ctx: MaterialContext): void {
+    ctx.shaders.shader("lighting", own, own === ctx.lighting ? ctx.root ?? ctx.at : ctx.at);
+}
+
+/** What lies over a surface shader and gets into it, as on a lit material, and what is done with light there. */
+function writeOver(w: MaterialWriter, material: SurfaceMaterial3D, ctx: MaterialContext, issue: (at: string, message: string) => void, program: UserProgram | null): void {
+    const { lighting } = material, shades = program !== null && !isLitSurface(program);
+    let over = overSurface3D(material);
+    if (shades && Object.keys(over).length > 0) {
+        const names = Object.keys(over).map((name) => `\`${name}\``).join(", ");
+        issue("shade", `${names}: a \`fn shade\` is a surface's final colour, with nothing over it and no light inside. Write \`fn surface\` for a lit one, or leave ${names.includes(",") ? "them" : "it"} out.`);
+        over = {};
+    }
+    const lit = resolveLitMaterial3D(over);
+    for (const { at, message } of lit.issues) issue(at, message);
+    // The shader says its colour, so it is taken to have one.
+    noteGlass(lit, ctx, (m) => m === lit || m.glass.tint !== undefined || m.maps.color !== undefined || !isWhite(m.color));
+    const wrong = lightingIssue3D(lighting), said = lightingOf(lighting);
+    if (wrong) issue("lighting", `\`lighting\`: ${wrong}`);
+    else if (said && !inRealLight(said)) issue("lighting", `A surface shader takes real light or a \`Lighting.shader(SOURCE)\`, not \`Lighting.${said.type}()\`: for a colour of its own write \`fn shade\`.`);
+    else if (said && shades) issue("lighting", "`fn shade` is a surface's final colour, so no `lighting` is asked about it: write `fn surface` for a lit one, or leave `lighting` out.");
+    const own = said ?? ctx.lighting;
+    writeLit(w, own?.type === "shader" ? { ...lit, lighting: own } : lit, ctx);
 }
 
 /** Says what is wrong with a node's material, once: a mesh's parts are made of what it is, mistakes and all. */
@@ -125,7 +147,7 @@ function writeCommon(w: MaterialWriter, kind: number, m: MaterialCommon3D, color
 }
 
 function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialContext): void {
-    const lit = m.lighting.type === "realistic", ramp = m.lighting.type === "toon" ? m.lighting.ramp : undefined;
+    const lit = inRealLight(m.lighting), ramp = m.lighting.type === "toon" ? m.lighting.ramp : undefined;
     const { relief, coat, sheen, subsurface, glass, brushed, film, mirror } = m;
     const maps: Pictures = lit ? { ...m.maps, brushed: brushed.amount !== 0 ? brushed.map : undefined, film: film.amount > 0 ? film.map : undefined } : m.maps;
     const layers = lit ? m.layers : [];
@@ -142,6 +164,7 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
         layers: layers.length > 0,
         ramp: toon,
         subsurface: lit && subsurface.amount > 0 && subsurface.radius > 0,
+        lighting: m.lighting.type === "shader",
     };
     w.f(m.strength);
     w.f(m.roughness);
@@ -162,12 +185,13 @@ function writeLit(w: MaterialWriter, m: ResolvedLitMaterial3D, ctx: MaterialCont
     if (groups.layers) writeLayers(w, layers, ctx);
     if (toon) writePicture(w, ramp, "data", ctx.textures);
     if (groups.subsurface) { w.f(subsurface.amount); w.color(subsurface.color); w.f(subsurface.radius); }
+    if (m.lighting.type === "shader") writeLighting(w, m.lighting, ctx);
 }
 
 /** Where the pictures of `material` lie on uvs: whether it needs any, and whether it measures them. */
 export function uvsOf(material: AnyMaterial): { readonly read: boolean; readonly measured: boolean } {
-    if (!isLitMaterial3D(material as Material3D)) return { read: false, measured: false };
-    const lit = resolveLitMaterial3D(material as LitMaterial3D);
+    if (material.type !== "surface" && !isLitMaterial3D(material as Material3D)) return { read: false, measured: false };
+    const lit = resolveLitMaterial3D(material.type === "surface" ? overSurface3D(material) : material as LitMaterial3D);
     const all = [lit, ...lit.layers.map((l) => l.material)].map(({ maps, brushed, film, placement, fillPlace }) => {
         const placed = Object.entries(maps).flatMap(([key, map]) => (fillPlace && key === "color" ? [] : [map]));
         const read = placement.projection === "uv" && [...placed, brushed.map, film.map].some(isPicture3D);
@@ -236,24 +260,29 @@ function writeOwnPicture(w: MaterialWriter, map: Texture3D | undefined, ctx: Mat
     if (map) writeMaps(w, { color: map }, placeOf(map), "clamp", ctx);
 }
 
+function writeMask(w: MaterialWriter, m: ResolvedMask3D, { textures, report, shaders, at, here = () => true }: MaterialContext): void {
+    w.u(WHERE[m.where] | (PATTERN[m.pattern] << 4));
+    for (const v of [m.spread, m.scale, m.seed]) w.f(v);
+    const picture = isPicture3D(m.picture) && here(m.picture) ? m.picture : undefined;
+    if (picture && !textures) report.unsupported.add("texture:map");
+    w.u(picture && textures ? 1 : 0);
+    if (picture && textures) {
+        writePicture(w, picture, "data", textures, "repeat");
+        placementRows(placeOf(picture)).forEach((v) => w.f(v));
+    }
+    for (const v of [m.width, m.sized, m.softness]) w.f(v);
+    if (m.shader) shaders.shader("mask", m.shader, at);
+}
+
 /** Bottom first: where and pattern, strength, spread, scale, seed, the picture and its place, width, softness, height; then what its material states, and that. */
 function writeLayers(w: MaterialWriter, layers: readonly ResolvedMaterialLayer3D[], ctx: MaterialContext): void {
-    const { textures, report, here = () => true } = ctx;
     w.u(layers.length);
     for (const l of layers) {
-        w.u(WHERE[l.where] | (PATTERN[l.pattern] << 4));
         w.f(l.strength);
-        w.f(l.spread);
-        w.f(l.scale);
-        w.f(l.seed);
-        const picture = isPicture3D(l.picture) && here(l.picture) ? l.picture : undefined;
-        if (picture && !textures) report.unsupported.add("texture:map");
-        w.u(picture && textures ? 1 : 0);
-        if (picture && textures) {
-            writePicture(w, picture, "data", textures, "repeat");
-            placementRows(placeOf(picture)).forEach((v) => w.f(v));
-        }
-        for (const v of [l.width, l.sized, l.softness, l.height]) w.f(v);
+        w.f(l.height);
+        writeMask(w, l, ctx);
+        w.u(l.also?.length ?? 0);
+        l.also?.forEach((mask) => writeMask(w, mask, ctx));
         w.u(bits(l.whole, ...LAYER_STATES.map((state) => l.states[state])));
         w.color(l.material.color);
         // A packed picture brings an occlusion that a layer has no use for.

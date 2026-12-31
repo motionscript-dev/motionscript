@@ -74,4 +74,17 @@ describe('motionBlur', () => {
             expect(partly((await light({ samples }, [v!, own(360), b!], moves)).row(33))).toBeGreaterThan(12);
         }
     });
+
+    it('is the same for what an author wrote as for ours: a surface, a mask, and a tone curve over what is behind the canvas', async () => {
+        const back: Row = ['back', 'rect', { width: WIDTH, height: HEIGHT, fill: '#8a8a8a' }];
+        const drawn = (stage: object, material: object): Row[] => [back, ['v', 'canvas3d', { ...view, ...stage }], box('a', { x: -5, y: 1, material }), box('b', { x: 1, y: -1 })];
+        const surface = { type: 'surface', source: 'fn surface(in: SurfaceIn) -> Surface { return new_surface(in); }' };
+        const layered = { layers: [{ mask: { type: 'shader', source: 'fn mask(in: SurfaceIn) -> f32 { return 1.0; }' }, material: { fill: '#ffffff' } }] };
+        const tone = { type: 'shader', source: 'fn tone(in: ToneIn) -> vec3f { return new_tone(in); }' };
+        const ours = await light({ motionBlur: 360 }, drawn({}, {}), passing[1]);
+        expect(partly(ours.row(33).map((v) => Math.abs(v - 0.254)))).toBeGreaterThan(12);
+        for (const [stage, material] of [[{}, surface], [{}, layered], [{ tone }, {}]] as const) {
+            expect(apart((await light({ motionBlur: 360 }, drawn(stage, material), passing[1])).all, ours.all)).toBeLessThan(0.002);
+        }
+    });
 });

@@ -109,6 +109,9 @@ all supported. See the
   a sheet of them all (`<id>/sheet.jpg`); `index.json` lists the ids. They are
   written in `themes/<id>/` and built by `scripts/build-themes.mjs`; after
   changing one, redraw its pictures with `pnpm theme-pictures <id>` in the cli.
+- **Lightings to copy from**: `looks/*.wgsl`, scripts for `Lighting.shader`
+  ([`looks/README.md`](looks/README.md)). `look-scripts.test.ts` in `renderer-native`
+  draws each.
 - **Theme rules**: `checkThemeRules({ theme, base?, nodes, frames? })`
   checks a document against its theme's `rules` (`maxPerFrame`, `onlyFonts`,
   `noRawColors`, `namedStyles`, `contrast`, `safeArea`, `textLength`) and answers warnings,

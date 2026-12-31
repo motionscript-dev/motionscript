@@ -20,8 +20,8 @@ export type {
 /** @internal */ export type { ScatterPlan3D, ScatterStancePlan3D } from "./scatter";
 
 export { Env, Fog, Geo, Mat, Post, Tex } from "./builders";
-export { Lighting } from "./lighting";
-export type { LightingData3D, RealisticLighting3D, ToonLighting3D, UnlitLighting3D } from "./lighting";
+export { Lighting, lightingIssue3D, lightingOf } from "./lighting";
+export type { LightingData3D, RealisticLighting3D, ShaderLighting3D, StageShaderLighting3D, ToonLighting3D, UnlitLighting3D } from "./lighting";
 export type { SurfaceOptions3D } from "./builders";
 
 export { lerpStudio3D, STUDIO_LAYOUT_NAMES, STUDIO_LAYOUTS, STUDIO_PANEL_DEFAULTS, studioData3D, studioPanel3D } from "./studio";
@@ -81,7 +81,7 @@ export { shadowCasts, shadowReceives } from "./transform";
 /** @internal */ export { shadowIssue3D } from "./transform";
 export { Tone } from "./tone";
 /** @internal */ export { TONE_TYPES, toneOf } from "./tone";
-export type { ToneData3D, ToneType3D } from "./tone";
+export type { CurveTone3D, ShaderTone3D, StageShaderTone3D, ToneData3D, ToneType3D } from "./tone";
 /** @internal */ export { environmentData3D } from "./environment";
 export type { Environment3D, EnvironmentLook3D, ImageEnvironment3D, ShaderEnvironment3D, StudioEnvironment3D } from "./environment";
 export type { Transform3D, Shadow3D, ShadowParts3D, Faces3D, Blend3D } from "./transform";
@@ -111,13 +111,13 @@ export type { FillPlacement3D, MaterialIssue3D, MaterialPlacement3D, ResolvedLit
 /** @internal */ export { BASIC_FIELDS, GROUP_NAMES, MATERIAL_GROUPS, MOVED_FROM_MESH, MOVED_KINDS, OWN_FIELDS, materialProperties } from "./material-table";
 export { LAYER_STATES, MAX_MATERIAL_LAYERS } from "./material-layers";
 export { Mask, MASK_FIELDS, MASK_TYPES } from "./masks";
-/** @internal */ export { flatMask, writtenMask, type FlatMask3D, type LayerPattern3D, type LayerRegion3D } from "./masks";
-export type { FoldMask3D, Mask3D, MaskNoise3D, MaskType3D, NoiseMask3D, PictureMask3D, RegionMask3D, TopMask3D } from "./masks";
+/** @internal */ export { flatMasks, maskScripts3D, writtenMask, type FlatMask3D, type LayerPattern3D, type LayerRegion3D } from "./masks";
+export type { FoldMask3D, Mask3D, MaskNoise3D, MaskType3D, NoiseMask3D, PictureMask3D, RegionMask3D, ShaderMask3D, StageShaderMask3D, TopMask3D } from "./masks";
 export { checkMaterialLayers3D, lerpMaterialLayers3D } from "./material-lit";
-/** @internal */ export { onFolds3D } from "./material-lit";
+/** @internal */ export { onFolds3D, overSurface3D } from "./material-lit";
 export type {
     MaterialLayer3D,
-    ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
+    ResolvedMask3D, ResolvedMaterialLayer3D, CheckedMaterialLayers3D,
 } from "./material-layers";
 export type {
     Material3D, MaterialCommon3D, MaterialBasics3D, MaterialOptions3D, LitMaterial3D, LayerMaterial3D, Uniform3D, FillSpan3D,
@@ -135,10 +135,10 @@ export type {
 
 export type {
     LightData3D, LightType3D,
-    AmbientLight3D, SunLight3D, SkyLight3D, LampLight3D, SpotLight3D, SoftBoxLight3D,
+    AmbientLight3D, SunLight3D, SkyLight3D, LampLight3D, SpotLight3D, SoftBoxLight3D, ShaderLight3D, ShaderShadow3D, StageShaderLight3D,
 } from "./light";
-export { kelvin3D } from "./light";
-/** @internal */ export { fitLight3D, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, sunPlace3D } from "./light";
+export { kelvin3D, Light } from "./light";
+/** @internal */ export { fitLight3D, isParallel3D, LIGHT_DEFAULTS, lightColor3D, lightIssues3D, lightScripts3D, sunPlace3D, wholeLight3D } from "./light";
 
 export { fieldOfView3D, isOrbitCamera3D, lensOf3D, resolveCameraPlacement } from "./camera";
 /** @internal */ export { LENS_DEFAULTS, sensorHeight3D } from "./camera";

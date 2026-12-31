@@ -1,6 +1,7 @@
 //! The passes around a scene: the depth shaders read, the effects, the end of the frame, and sorting.
 
 use crate::hooks::PRESENT_WGSL;
+use crate::programs::Program3D;
 use crate::record::Recorder;
 use crate::renderer::HDR_FORMAT;
 use crate::scratch::Scratch;
@@ -47,11 +48,15 @@ pub fn layout(device: &wgpu::Device, label: &str, slots: &[Option<Slot>]) -> wgp
 
 /// A pipeline that draws `entry` over the whole of a target.
 pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entry), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
+    over_all(device, &[Some(layout)], module, ["vs", entry], formats, blend, constants)
+}
+
+fn over_all(device: &wgpu::Device, layouts: &[Option<&wgpu::BindGroupLayout>], module: &wgpu::ShaderModule, [vs, entry]: [&str; 2], formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
+    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entry), bind_group_layouts: layouts, immediate_size: 0 });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(entry),
         layout: Some(&pl),
-        vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+        vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
@@ -72,17 +77,21 @@ pub fn module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderM
 
 /// Draws `pipeline` over `target` with `bindings`.
 pub fn cover(device: &wgpu::Device, enc: &mut Recorder, label: &str, target: &wgpu::TextureView, keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)]) {
-    cover_all(device, enc, label, &[target], keep, layout, pipeline, bindings, None);
+    cover_all(device, enc, label, &[target], keep, layout, pipeline, bindings, None, None);
 }
 
-/// [`cover`], over several targets at once, or a part of them (x, y, width, height).
+/// [`cover`], over several targets at once, or a part of them (x, y, width, height); `own`: what an author's script is given,
+/// with where in it.
 #[allow(clippy::too_many_arguments)]
-pub fn cover_all(device: &wgpu::Device, enc: &mut Recorder, label: &str, targets: &[&wgpu::TextureView], keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)], area: Option<[u32; 4]>) {
+pub fn cover_all(device: &wgpu::Device, enc: &mut Recorder, label: &str, targets: &[&wgpu::TextureView], keep: bool, layout: &wgpu::BindGroupLayout, pipeline: &wgpu::RenderPipeline, bindings: &[(u32, wgpu::BindingResource)], area: Option<[u32; 4]>, own: Option<&(wgpu::BindGroup, [u32; 2])>) {
     let entries: Vec<_> = bindings.iter().map(|(binding, resource)| wgpu::BindGroupEntry { binding: *binding, resource: resource.clone() }).collect();
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &entries });
     let mut pass = enc.over_all(label, targets, keep);
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, &group, &[]);
+    if let Some((given, at)) = own {
+        pass.set_bind_group(1, given, at);
+    }
     if let Some([x, y, w, h]) = area {
         pass.set_scissor_rect(x, y, w, h);
     }
@@ -228,6 +237,14 @@ impl Passes {
         // A smear also says how much of it is of what moves.
         let targets = if entry == "fs_smear" { 2 } else { 1 };
         fullscreen(&self.device, &self.layout(over), module, entry, &vec![format; targets], blend, &[])
+    }
+
+    /// An end of a frame by an author's tone curve.
+    pub fn make_toned(&self, over: Over, tone: &Program3D) -> wgpu::RenderPipeline {
+        let Over::End(entry, format) = over else { unreachable!() };
+        let entry = format!("ms_{entry}");
+        let module = tone.module(&self.device, &[], &["ms_vs", &entry]);
+        over_all(&self.device, &[Some(&self.layout(over)), Some(&tone.layout)], &module, ["ms_vs", &entry], &[format], None, &[])
     }
 
     fn sorter(&self) -> &Sorter {

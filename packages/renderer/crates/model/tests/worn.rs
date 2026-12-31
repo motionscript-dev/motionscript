@@ -150,6 +150,7 @@ fn what_cannot_be_done_is_told() {
     for (edits, wanted) in [
         (r#"{"op":"paint","part":"x","mask":{"type":"rim"}}"#, "camera"),
         (r#"{"op":"paint","part":"x","mask":{"type":"picture"}}"#, "`stamp`"),
+        (r#"{"op":"paint","part":"x","mask":{"type":"shader","source":"fn mask"}}"#, "`layers`"),
         (r#"{"op":"paint","part":"x","mask":{"type":"edge"}}"#, "edges"),
         (r#"{"op":"paint","part":"x","mask":{"type":"top","width":1}}"#, "width"),
         (r#"{"op":"paint","part":"x","mask":"edges"}"#, "object"),

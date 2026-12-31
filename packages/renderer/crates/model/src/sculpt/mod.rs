@@ -133,10 +133,11 @@ const FORMS: [&str; 9] = ["sphere", "box", "capsule", "cylinder", "torus", "lath
 const WORK: [&str; 10] = ["pull", "inflate", "flatten", "pinch", "groove", "crease", "smooth", "noise", "stamp", "paint"];
 const MASKS: [&str; 5] = ["edges", "creases", "top", "bottom", "noise"];
 /// Masks of a layer that a solid can't have.
-const UNSEEN: [(&str, &str); 3] = [
+const UNSEEN: [(&str, &str); 4] = [
     ("rim", "goes by the camera, and a solid is the same from everywhere"),
     ("facing", "goes by the camera, and a solid is the same from everywhere"),
     ("picture", "lies on UVs, which a solid has none of yet; press it on with a `stamp`"),
+    ("shader", "is worked out where a pixel is drawn, after the solid is made; use it in a material's `layers`"),
 ];
 /// Work that takes a `mask`.
 const MASKED: [&str; 4] = ["inflate", "noise", "smooth", "paint"];

@@ -148,7 +148,7 @@ impl Renderer3D {
             let Some(pipeline) = self.pipe(Program::Over(pass)) else { return };
             use wgpu::BindingResource::{Sampler, TextureView};
             let targets = std::iter::once(target).chain(moving).collect::<Vec<_>>();
-            cover_all(&self.device, enc, entry, &targets, false, &passes.layout(pass), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data)), (4, TextureView(over)), (5, TextureView(next)), (6, TextureView(edges))], None);
+            cover_all(&self.device, enc, entry, &targets, false, &passes.layout(pass), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data)), (4, TextureView(over)), (5, TextureView(next)), (6, TextureView(edges))], None, None);
         };
         let none = [&sh.white; 3];
         draw(enc, "fs_moved", &to.smears, &sh.white, distance, none, None);

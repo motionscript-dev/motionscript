@@ -128,6 +128,8 @@ Canvas3D({ lights: [
 | `'sky'` | `sky` (white), `ground` (`#807a70`), `intensity` (`0.4`) | anywhere | Outdoor light: one colour from above and one from below |
 | `'ambient'` | `intensity` (`0.3`) | anywhere | An even floor of light, so nothing is pure black. Flat, and casts no shadow |
 
+| `Light.shader(SOURCE)` | As a `spot`; or `orbit` and `elevation`, and it is parallel | at `target` | A light as you write it in WGSL: a slide, blinds, leaves. See [Looks](./looks#lights) |
+
 All but the sky also take `color` (white) and `temperature`, the white of a lamp in **kelvin** as its box says it: `2700` is a warm bulb, `3200` a studio lamp, `5600` daylight and `9000` shade. It changes the colour and not the brightness.
 
 * **A spot and a soft box are as strong as they say at their `target`**, however far away they stand and however large they are. A soft box twice as large is as bright there and softer. Nearer than the target they are brighter, farther away darker, by the square of the distance.
@@ -135,6 +137,7 @@ All but the sky also take `color` (white) and `temperature`, the white of a lamp
 * **Positions are points in the stage's space.** A sun has only a direction: it shines from where the camera would stand at its `orbit` and `elevation`, so the default sun comes from the direction of `[4, 6, 3]`.
 * **A soft box shows in what it lights** as a rectangle: crisp in polished metal, glass and lacquer, wide and soft as the surface gets rougher, a long strip down a bottle. Place it where you want to see it mirrored: what stands upright, seen a little from above, mirrors what is low, so for a bottle or a tin let the box reach down to the table (`position: [-0.75, 0.25, 0.35]`, `width: 0.5`, `height: 0.9` beside things 20 cm high). Nothing behind it is lit, and what of it is inside a wall or under the floor sends nothing: where that is much of it, the scene reports an issue. The camera doesn't see the panel itself: draw a plane with `emission` in its place where it should.
 * **`size`** is how wide a light is, and softens [its shadow](#shadows). A soft box's is its `width` and `height`. `distance` ends a lamp's or a spot's light; `0` is never.
+* **`shadow`** is `true`, `false`, or [what a shadow looks like](./looks#lights): `Light.shader(SOURCE)` with a `fn shadow`.
 
 **Unset, `lights` is empty** and the [studio](#environment) lights the scene. With lights of your own the studio gives way: it dims by as much as they light the subject, and is a fill of about a third beside lights that add up to `1` or more. So one key light is already enough, and a light that comes up from `0` brings no step. State an `intensity` on the environment to have it at that strength beside them, or `null` for none, where what no light reaches is black. Bare metal shows its surroundings and little else, so give it all of the studio: `environment: { type: 'studio', intensity: 1 }`.
 
@@ -389,7 +392,7 @@ It sees what the picture shows and a little past its edges. What is hidden behin
 Canvas3D({ lighting: Lighting.toon({ ramp: 'bands.png' }) })
 ```
 
-`Lighting.realistic()` is the default and `Lighting.unlit()` draws every colour as it is. A [material's own `lighting`](./materials#drawn-surfaces) wins.
+`Lighting.realistic()` is the default `Lighting.unlit()` draws every colour as it is, and `Lighting.shader(SOURCE)` does what [you write](./looks). A [material's own `lighting`](./materials#drawn-surfaces) wins.
 
 ## Tone mapping
 
@@ -407,6 +410,7 @@ Canvas3D({ tone: { type: 'agx' }, exposure: 0.5 })
 | `'reinhard'` | Gentle rolloff |
 | `'cineon'` | Film-style curve |
 | `'linear'` | Straight scale |
+| `Tone.shader(SOURCE)` | [Your own](./looks#tone), in WGSL |
 | `null` | The colours as they are; what is brighter than white is cut off |
 
 `exposure` brightens or darkens the whole picture before the mapping, in **stops** as on a camera: `1` is twice as bright, `-1` half, `0` the default. Fog keeps its exact colour whatever the exposure is.

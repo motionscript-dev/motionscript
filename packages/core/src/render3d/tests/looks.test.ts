@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ManifestAssetCatalog } from "@/assets/catalog";
 import { AssetManager } from "@/assets/manager";
 import { Env, Fog, Mat, Post } from "@/render3d/builders";
+import { Mask, type Mask3D } from "@/render3d/masks";
 import { Gpu } from "@/render3d/gpu";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { depthNudge3D, looksOf3D } from "@/render3d/looks";
@@ -68,9 +69,21 @@ describe("what a renderer compiles for a scene", () => {
         expect(layers({ fill: "red" }, { roughness: 0.2 })).toBe(layers({ fill: "blue", metalness: 1 }));
         expect(new Set([layers({ fill: "red" }), layers({ coat: {} }), layers({ glass: {} }), layers({ maps: { color: "a.png" } })]).size).toBe(4);
         expect(lit({ strength: 0.5, layers: [{ material: { fill: "red" } }] })).not.toBe(layers({ fill: "red" }));
+        const under = (mask: unknown, more: object = {}) => lit({ layers: [{ mask, material: { metalness: 1 }, ...more }] } as LitMaterial3D);
+        expect(new Set([under(null), under([Mask.rim(), Mask.facing()]), under([Mask.top(), Mask.edges(), Mask.rim()]), under(Mask.top())]).size).toBe(4);
+        expect(under([Mask.rim(), Mask.facing(), Mask.bottom()])).toBe(under(Mask.noise(), { height: 0.01 }));
         const wall = (maps: object) => lit({ maps: { color: "a.png", size: 1, ...maps } });
         expect(wall({ breakup: true })).toBe(wall({ breakup: true, breakupGrid: [5, 7] }));
         expect(wall({ breakup: true })).not.toBe(wall({}));
+    });
+
+    it("has each script of its layers' masks once, whatever it is given", () => {
+        const spot = (a: number, more = "") => Mask.shader(`fn mask${more}`, { uniforms: { a } });
+        const under = (...masks: Mask3D[]) => lit({ layers: masks.map((mask) => ({ mask, material: { metalness: 1 } })) });
+        expect(under(spot(1))).toBe(under(spot(2), spot(3), Mask.rim()));
+        expect(new Set([under(spot(1)), under(spot(1), spot(1, "2")), under(Mask.top(), spot(1)), under(Mask.rim())]).size).toBe(4);
+        expect(under(spot(1))).toContain("fn mask");
+        expect(under(spot(1))).not.toContain("uniforms");
     });
 
     it("is the same for basics alone and for basics beside a group that is off", () => {

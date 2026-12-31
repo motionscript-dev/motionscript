@@ -1,33 +1,42 @@
 /** What a renderer has to compile before it can draw a scene, told apart from the values that only feed it: a {@link Look3D} is the same for every frame of a tween but the one where a coat or a picture first appears, so it can be loaded ahead like a picture. */
 
-import type { LightingData3D } from "./lighting";
+import { lightScripts3D } from "./light";
+import { lightingOf, type LightingData3D } from "./lighting";
 import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
 import type { Graphics3D, MaterialParts3D } from "./graphics3d";
 import { isGpuTextureRef3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
 import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D, SurfaceMaterial3D } from "./material";
-import { isBasicLit, isLitMaterial3D, onFolds3D, partMaterial3D, resolveLitMaterial3D, type ResolvedLitMaterial3D } from "./material-lit";
-import { Mask } from "./masks";
-import type { MaterialLayer3D } from "./material-layers";
+import { isBasicLit, isLitMaterial3D, onFolds3D, overSurface3D, partMaterial3D, resolveLitMaterial3D, type ResolvedLitMaterial3D } from "./material-lit";
+import { Mask, type Mask3D } from "./masks";
+import { masksOfLayer, type MaterialLayer3D } from "./material-layers";
 import type { Scene3D } from "./scene3d";
+import type { ShaderSource3D } from "./shader";
 import { isNoiseTexture3D, type Texture3D } from "./texture";
 
-export type Look3D =
+/** What the scene lights it by of an author's (`Light.shader`), in the order a frame has them. */
+interface LitBy3D {
+    readonly lights?: readonly ShaderSource3D[];
+}
+
+export type Look3D = LitBy3D & (
     /** A drawable, with a material that has every group and picture the real one has, and none of their values. */
     | { readonly kind: "mesh" | "points" | "line" | "sprite" | "particles" | "copies"; readonly material: Material3D }
     /** A model's own materials, with what is different in them; `copies` of it, for `scatter`. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D; readonly copies?: true; readonly lighting?: LightingData3D }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean };
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean; readonly tone?: ShaderSource3D }
+);
 
 const PICTURE = "picture";
 
 /** The distinct looks of a drawable list or a scene. */
 export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     const looks = new Map<string, Look3D>();
-    const add = (look: Look3D) => looks.set(JSON.stringify(look), look);
+    const lights = bareLights(g3);
+    const add = (look: Look3D) => looks.set(JSON.stringify(look), lights.length > 0 && look.kind !== "frame" ? { ...look, lights } : look);
     const meshes = new Set<Material3D>();
     const lighting = "lightingDescriptor" in g3 ? g3.lightingDescriptor() : null;
-    const lit = lighting && lighting.type !== "realistic" ? { lighting: { type: lighting.type } } : {};
+    const lit = bareLighting(lighting);
     for (const op of g3.ops()) {
         switch (op.kind) {
             case "mesh":
@@ -68,7 +77,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     if ("postEffects" in g3) {
         const post = new Set(g3.postEffects().map((p) => p.type));
         const lights = g3.ops().flatMap((op) => (op.kind === "light" ? [op.light.type] : []));
-        const indirect = g3.indirectSettings();
+        const indirect = g3.indirectSettings(), tone = g3.toneSettings()?.mapping;
         const frame = {
             ...(g3.fogDescriptor() && { fog: true }),
             ...(indirect && { indirect: true, bounce: (indirect.bounce ?? 1) > 0 }),
@@ -79,6 +88,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             // Said to have none, too: a clip may draw the same things with them.
             ...(g3.shadowSettings() !== null && { shadows: g3.shadowSettings() !== false }),
             ...(lights.length > 0 && { softBoxes: lights.includes("softBox") }),
+            ...(tone?.type === "shader" && { tone: bareInputs(tone) }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });
         // The renderer draws the ground, as a shadow catcher.
@@ -97,33 +107,66 @@ export function bareMaterial3D(material: Material3D, lighting: LightingData3D | 
     if (material === null || typeof material !== "object" || material.visible === false) return null;
     if (isLitMaterial3D(material)) return bareLit(material, lighting);
     const { type } = material;
-    if (type === "surface") return bareSurface(material);
+    if (type === "surface") return bareSurface(material, lighting);
     const seeThrough = below1(material.opacity) || ("color" in material && seesThrough(material.color));
     return { type, ...common(material), ...(seeThrough && { opacity: 0.5 }), ...("map" in material && material.map && { map: PICTURE }) } as Material3D;
 }
 
 // By source, then by all else that tells: a mesh asks every frame, and a source is long.
-const surfaces = new Map<string, Map<string, SurfaceMaterial3D>>();
-const MOST_SURFACES = 256;
+const scripts = new Map<string, Map<string, object>>();
+const MOST_SCRIPTS = 256;
 
-/** What a surface's program is made from: its source, and the kind of each thing it names. */
-function bareSurface(material: SurfaceMaterial3D): SurfaceMaterial3D {
-    const { source, language, contract, textures, buffers, mirror, coat, glass } = material;
-    const rest = {
-        ...common(material), ...(below1(material.opacity) && { opacity: 0.5 }), ...(mirror === true && { mirror }),
-        ...(coat && (coat.amount ?? 1) > 0 && { coat: {} }), ...(glass && (glass.amount ?? 1) > 0 && { glass: {} }),
-        ...(textures && { textures: Object.fromEntries(Object.entries(textures).map(([name, t]) => [name, isGpuTextureRef3D(t) ? bareRef(t) : PICTURE])) }),
-        ...(buffers && { buffers: Object.fromEntries(Object.entries(buffers).map(([name, b]) => [name, bareRef(b)])) }),
-    };
-    let of = surfaces.get(source);
+/** `rest` with what `make` adds to it, the same object each time that `source` comes with the same `rest`. */
+function kept<T extends object>(source: string, rest: object, make: () => T): T {
+    let of = scripts.get(source);
     if (!of) {
-        if (surfaces.size >= MOST_SURFACES) surfaces.clear();
-        surfaces.set(source, (of = new Map()));
+        if (scripts.size >= MOST_SCRIPTS) scripts.clear();
+        scripts.set(source, (of = new Map()));
     }
     const key = JSON.stringify(rest);
     let bare = of.get(key);
-    if (!bare) of.set(key, (bare = { type: "surface", language, contract, source, ...rest }));
-    return bare;
+    if (!bare) of.set(key, (bare = make()));
+    return bare as T;
+}
+
+/** What a shader's program is made from: its source, and the kind of each thing it names. */
+function bareInputs({ language, contract, source, textures, buffers }: ShaderSource3D): ShaderSource3D {
+    return {
+        language, contract, source,
+        ...(textures && { textures: Object.fromEntries(Object.entries(textures).map(([name, t]) => [name, isGpuTextureRef3D(t) ? bareRef(t) : PICTURE])) }),
+        ...(buffers && { buffers: Object.fromEntries(Object.entries(buffers).map(([name, b]) => [name, bareRef(b)])) }),
+    };
+}
+
+/** `scripts` without their values, each once however many have it: as the renderer counts them. */
+function bareScripts(scripts: Iterable<ShaderSource3D>): ShaderSource3D[] {
+    const seen: ShaderSource3D[] = [];
+    const same = (a: object | undefined, b: object | undefined) => {
+        const [x, y] = [Object.values(a ?? {}), Object.values(b ?? {})];
+        return x.length === y.length && x.every((v, i) => v === y[i] || isGpuTextureRef3D(v) && JSON.stringify(v) === JSON.stringify(y[i]));
+    };
+    for (const script of scripts) {
+        if (!seen.some((s) => s.source === script.source && same(s.textures, script.textures) && same(s.buffers, script.buffers))) seen.push(script);
+    }
+    return seen.map(bareInputs);
+}
+
+const bareLights = (g3: Graphics3D | Scene3D): ShaderSource3D[] =>
+    bareScripts(g3.ops().flatMap((op) => (op.kind === "light" && typeof op.light === "object" && op.light !== null ? Object.values(lightScripts3D(op.light)) : [])));
+
+/** A lighting without its values; nothing for real light, which is what there is without one. */
+function bareLighting(lighting: LightingData3D | null | undefined): { lighting?: LightingData3D } {
+    if (!lighting || lighting.type === "realistic") return {};
+    return { lighting: lighting.type === "shader" ? { type: "shader", ...bareInputs(lighting) } : { type: lighting.type } };
+}
+
+function bareSurface(material: SurfaceMaterial3D, scene: LightingData3D | null): SurfaceMaterial3D {
+    const { mirror } = material, { source, ...inputs } = bareInputs(material);
+    const rest = {
+        ...common(material), ...(below1(material.opacity) && { opacity: 0.5 }), ...(mirror === true && { mirror }),
+        ...bareLit(overSurface3D(material), null), ...inputs, ...bareLighting(lightingOf(material.lighting) ?? scene),
+    };
+    return kept(source, rest, () => ({ ...rest, type: "surface", source }));
 }
 
 /** A program's resource as a shader's source names it: by its type, and the structs that is made of. */
@@ -165,10 +208,9 @@ function bareLit(material: LitMaterial3D, scene: LightingData3D | null): LitMate
         if (m.placement.size || m.placement.projection !== "uv") maps.size = 1;
         if (m.placement.breakup) maps.breakup = true;
     }
-    return {
+    const bare = {
         ...common(material),
         ...(m.roughness < ROUGHEST_MIRRORING && SMOOTH),
-        ...(m.lighting.type !== "realistic" && { lighting: { type: m.lighting.type } }),
         ...((below1(m.opacity) || seesThrough(m.color)) && { opacity: 0.5 }),
         ...(m.strength < 1 && { strength: 0.5 }),
         ...(tint && { fill: bareTexture(tint) }),
@@ -183,6 +225,10 @@ function bareLit(material: LitMaterial3D, scene: LightingData3D | null): LitMate
         ...(m.mirror.amount > 0 && { mirror: m.mirror.fade > 0 ? { fade: 1 } : {} }),
         ...(m.layers.length > 0 && { layers: [bareLayers(material, m.layers)] }),
     } as LitMaterial3D;
+    const { lighting } = bareLighting(m.lighting);
+    if (lighting?.type !== "shader") return lighting ? { ...bare, lighting } : bare;
+    const { source, ...inputs } = lighting;
+    return kept(source, { ...bare, inputs }, () => ({ ...bare, lighting }));
 }
 
 /** One layer with all that any of them has: what a stack compiles is the union of its layers. */
@@ -197,8 +243,7 @@ function bareLayers(material: LitMaterial3D, layers: ResolvedLitMaterial3D["laye
     // Pictures that lie by metres ask the mesh how its uvs do.
     if (Object.keys(maps).length > 0 && any((m) => m.placement.projection === "uv" && m.placement.size !== null)) maps.size = 1;
     return {
-        // What lands on edges and on top is painted by another program than the rest.
-        ...(onFolds3D(material) ? { mask: Mask.edges() } : layers.some((l) => l.where === "top") ? { mask: Mask.top() } : {}),
+        ...bareMasks(material, layers),
         material: {
             ...(layers.some((l) => l.whole) && { fill: "#ffffff" }),
             roughness: 1,
@@ -213,6 +258,16 @@ function bareLayers(material: LitMaterial3D, layers: ResolvedLitMaterial3D["laye
             ...(any((m) => m.film.amount > 0) && { film: {} }),
         },
     };
+}
+
+/** What lands on edges and on top is painted by another program than the rest, and what is under many masks or stands out where another ends. */
+function bareMasks(material: LitMaterial3D, layers: ResolvedLitMaterial3D["layers"]): Pick<MaterialLayer3D, "mask"> {
+    const masks = layers.flatMap(masksOfLayer);
+    const scripts = bareScripts(masks.flatMap(({ shader }) => shader ?? [])).map((shader): Mask3D => ({ type: "shader", ...shader }));
+    const place = onFolds3D(material) ? [Mask.edges()] : masks.some((mask) => mask.where === "top") ? [Mask.top()] : [];
+    const many = scripts.length === 0 && layers.some((l) => l.also || l.height !== 0 && !["top", "edges", "creases"].includes(l.where));
+    const mask = [...place, ...scripts, ...(many ? [Mask.rim(), Mask.facing()] : [])];
+    return mask.length > 0 ? { mask } : {};
 }
 
 /** A part states a change to a material of the file's, which only the renderer has read. */

@@ -98,15 +98,24 @@ These functions are there to call:
 | `to_linear(c)`, `to_srgb(c)` | Colour conversion. Colour entries arrive in sRGB; shade in linear |
 | `hash`, `noise`, `fbm`, `hash3`, `noise3`, `fbm3`, `voronoi`, `curl`, `fresnel`, `rotate`, `palette`, `sd_sphere`, `sd_box`, `smin` | A small library. A function of yours with the same name wins |
 
-A surface with `fn surface` may also be coated or of glass, with `coat`, `glass` and `ior` as on a [lit material](./materials):
+What `fn surface` returns is the body of a [lit material](./materials), and everything such a material takes over it and into it goes with it: `layers`, `coat`, `sheen`, `brushed`, `film`, `subsurface`, `glass`, `mirror`, `strength`, `ior` and `environment`.
 
 ```ts
-Mat.shader(source, { glass: { thickness: 0.3 } })
+import { Mask, Mat } from '@motionscript/sdk/v1';
+
+// Rust of your own, wet, with moss on top of it.
+Mat.shader(RUST, {
+  uniforms: { amount: 0.8 },
+  coat: { roughness: 0.1 },
+  layers: [{ mask: Mask.top(), material: { fill: '#4d6b2f', roughness: 1 } }],
+})
 ```
 
-Glass is tinted by the colour `fn surface` returns, and bends what the scene has behind it: it shows the background and other solid things, not other glass. A shader with `fn shade` draws neither.
+Its colour, pictures and heights are yours to say, so it has no `fill`, `maps` or `relief`; its layers may have them. Glass is tinted by the colour `fn surface` returns, and bends what the scene has behind it: it shows the background and other solid things, not other glass. A shader with `fn shade` says the final colour, so nothing lies over it.
 
-Two more options go with them. `mirror: true` draws the scene reflected in the mesh's own plane, one plane per scene. `reach` is how far `vertex` may move a point, which keeps a displaced mesh from being culled and its shadow whole. The [common material fields](./materials#common-fields) work as they do on any material.
+What a `fn surface` does with light is the scene's `lighting`, or the material's own, where that is [a shader too](./looks).
+
+Two more options go with them. `mirror: true` draws the scene reflected in the mesh's own plane, one plane per scene, for you to read with `reflection(uv)`; a `mirror` with an `amount` is a lit material's, which reads it for you. `reach` is how far `vertex` may move a point, which keeps a displaced mesh from being culled and its shadow whole. The [common material fields](./materials#common-fields) work as they do on any material.
 
 ## Skies
 

@@ -374,7 +374,7 @@ export const OldPillar = component3d({
 | `Mask.bottom()` | The lower part of it |
 | `Mask.noise({ scale })` | Patches |
 
-In a list, all of them have to say so, and a `position` or `points` with a `radius` narrows it further. `noise: null` makes a clean border. `Mask.rim`, `Mask.facing` and `Mask.picture` are for materials only: a shape is the same from everywhere, and a picture is pressed on with `stamp`.
+In a list, all of them have to say so, and a `position` or `points` with a `radius` narrows it further. `noise: null` makes a clean border. `Mask.rim`, `Mask.facing`, `Mask.picture` and `Mask.shader` are for materials only: a shape is the same from everywhere and made before a pixel is drawn, and a picture is pressed on with `stamp`.
 
 The other edits work too: a carved `box` with a turn is a bite, `crease` with `onto: 'nearest'` a crack, `stamp` a relief. Small ones get small triangles of their own, however large the solid is. Smoothing the edges first, as above, keeps a chipped edge from showing a line down its middle.
 

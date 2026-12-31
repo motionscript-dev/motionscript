@@ -113,6 +113,7 @@ fn read_key(w: &mut Words) -> Option<PipeKey> {
         broken: has(23),
         scatter: has(24),
         cuts: has(25),
+        masked: has(26),
         cull: w.u()? as u8,
         blend: w.u()? as u8,
         into: w.of(&PASSES)?,
@@ -160,6 +161,7 @@ fn write(program: &Program, overs: &[Over], shader: &impl Fn(&Of) -> Option<u32>
                 }
                 Stage::Sky => out.push(SKY),
                 Stage::Post => out.push(POST),
+                Stage::End(over) => out.extend([OVER, place(overs, over)?]),
             }
         }
     }
@@ -182,6 +184,7 @@ fn read(w: &mut Words, overs: &[Over], shader: &impl Fn(u32) -> Option<Of>) -> O
                 TOLD => Stage::Told(w.of(&TELLINGS)?, read_key(w)?),
                 SKY => Stage::Sky,
                 POST => Stage::Post,
+                OVER => Stage::End(w.of(overs)?),
                 _ => return None,
             };
             Program::User(of, stage)

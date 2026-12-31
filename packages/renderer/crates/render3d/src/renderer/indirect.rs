@@ -154,7 +154,7 @@ impl Renderer3D {
         for (label, pass, from, into) in [("r3d-gather", gather, light, found), ("r3d-even", even, found, light), ("r3d-even", wider, light, found)] {
             let Some(pipeline) = self.pipe(Program::Indirect(pass)) else { continue };
             let bindings = [(0, u.binding()), (1, TextureView(shape)), (2, TextureView(from)), (3, Sampler(&self.shared.passes.linear)), (4, TextureView(&wide.far_sides))];
-            cover_all(&self.device, encoder, label, &[into], false, &made.layout, &pipeline, &bindings, area);
+            cover_all(&self.device, encoder, label, &[into], false, &made.layout, &pipeline, &bindings, area, None);
         }
     }
 }
