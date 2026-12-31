@@ -467,6 +467,9 @@ fragment reads thirteen textures of the sixteen a stage may: **three are free**.
   (`read_apart`). A pack is keyed by its pictures and drawn again when one of them changes. One a frame didn't read goes
   at the end of it, unless the frame names all of its pictures: of those, the last read stay, up to 64 MiB (`KEPT`;
   `stats().packed3dMiB`). So an animated picture beside a still one holds one pack, not one per frame.
+- **Compression** (`crates/renderer/src/bc7.rs`, `shaders/bc7.wgsl`). A still colour picture of 2²⁰ texels or more whose
+  sides are multiples of four becomes BC7, all its levels, a quarter of the bytes, in a compute pass as its map is made. Not on a
+  software adapter, nor on a card without BC (phones), nor for normals and measurements, where it can be seen.
 - **One place** for all of them (`draw.map0`, `map1`, `spot_at` and `look` in `mesh/pattern.wgsl`): the mesh's uvs, or its
   own position or the world's projected along three axes, weighted `|n|^sharpness`.
 - **Or one of its own for the colour** (`F_FILL`, `draw.fill0`, `fill1`, `mesh/surface.wgsl`): a `fill`'s picture that
