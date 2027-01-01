@@ -18,7 +18,7 @@ function run(code: string, blocks: readonly string[]): Record<string, unknown> {
     const exports = {};
     // What the page has in an example of its own, such as a long shader.
     const elsewhere = blocks.filter((b) => b !== code).flatMap((b) => [...b.matchAll(/^const (\w+) = `[^`]*`;?$/gm)]).filter(([, name]) => new RegExp(`\\b${name}\\b`).test(js) && !new RegExp(`const ${name}\\b`).test(js));
-    new Function('exports', 'edges', ...Object.keys(sdk), `${elsewhere.map(([text]) => text).join('\n')}\n${js}`)(exports, [[[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5]]], ...Object.values(sdk));
+    new Function('exports', ...Object.keys(sdk), `${elsewhere.map(([text]) => text).join('\n')}\n${js}`)(exports, ...Object.values(sdk));
     return exports;
 }
 
