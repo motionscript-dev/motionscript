@@ -195,8 +195,8 @@ export class GeometryTable {
     private nodes = new Map<number, string>();
     private nth = new Map<string, number>();
     private defs = new Writer();
-    /** The vertices that belong between the words of `defs`: many, so they are written once, at the end. */
-    private moved: { at: number; b: BufferGeometry3D; n: number }[] = [];
+    /** What belongs between the words of `defs`, of about `size` words: many, so they are written once, at the end. */
+    private later: { at: number; size: number; write: (w: Writer) => void }[] = [];
     /** What the scenes that draw these are written with, one after another. */
     readonly words = new Writer();
     private count = 0;
@@ -216,7 +216,7 @@ export class GeometryTable {
         this.nodes.clear();
         this.nth.clear();
         this.defs.n = 0;
-        this.moved.length = 0;
+        this.later.length = 0;
         this.count = 0;
     }
 
@@ -236,13 +236,13 @@ export class GeometryTable {
         this.scatters.end();
         this.copies.end();
         w.u(this.count);
+        w.room(this.later.reduce((size, l) => size + l.size, this.defs.n));
         let from = 0;
-        for (const { at, b, n } of this.moved) {
+        for (const { at, write } of this.later) {
             w.append(this.defs, from, from = at);
-            w.floats(b.position, n * 3);
-            if (b.normal) w.floats(b.normal, n * EACH.normal);
+            write(w);
         }
-        this.moved.length = 0;
+        this.later.length = 0;
         w.append(this.defs, from);
         for (const [k, defs] of this.byWords) {
             if (defs.every((d) => this.live.has(d.id))) continue;
@@ -301,7 +301,10 @@ export class GeometryTable {
                 // The last frame's def, with these vertices.
                 const n = Math.floor(buffer.position.length / 3);
                 d.u(MOVED); d.u(slot!.id); d.u(n); d.u(buffer.normal ? 1 : 0);
-                this.moved.push({ at: d.n, b: buffer, n });
+                this.later.push({ at: d.n, size: n * 6, write: (w) => {
+                    w.floats(buffer.position, n * 3);
+                    if (buffer.normal) w.floats(buffer.normal, n * EACH.normal);
+                } });
                 misses = 0;
             } else {
                 writeGeometry(d, g, report, lit);
@@ -319,7 +322,10 @@ export class GeometryTable {
 
     /** The def id for a mesh that never changes: a model file's, or a solid's. */
     model(g: BufferGeometry3D, kind = "mesh"): number {
-        return this.once(g, "", () => writeBuffer(this.defs, g, takesLight(kind), true));
+        return this.once(g, "", () => {
+            const size = [g.position, g.normal, g.uv, g.color, g.index].reduce((all, a) => all + (a?.length ?? 0), 0);
+            this.later.push({ at: this.defs.n, size, write: (w) => writeBuffer(w, g, takesLight(kind), true) });
+        });
     }
 
     private once(of: BufferGeometry3D, as: string, write: () => void): number {

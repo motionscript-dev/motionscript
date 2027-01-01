@@ -91,6 +91,14 @@ pub(super) struct Kept {
     pub(super) folds: Option<FoldsKey>,
 }
 
+/// `of` as groups of `N`, without what is left over.
+fn whole<const N: usize>(of: &[f32]) -> Vec<[f32; N]>
+where
+    [f32; N]: bytemuck::Pod,
+{
+    bytemuck::cast_slice(&of[..of.len() / N * N]).to_vec()
+}
+
 impl Renderer3D {
     pub(super) fn geometry_key(desc: &GeometryDesc, mode: Mode) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -176,19 +184,19 @@ impl Renderer3D {
             GeometryDesc::Buffer(b) => {
                 let n = b.positions.len() / 3;
                 let mut m = MeshData {
-                    positions: b.positions.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(),
+                    positions: whole::<3>(&b.positions),
                     uvs: match &b.uvs {
-                        Some(u) => u.chunks_exact(2).map(|c| [c[0], c[1]]).collect(),
+                        Some(u) => whole::<2>(u),
                         None => vec![[0.0; 2]; n],
                     },
                     seconds: b.seconds.as_deref().map_or(Vec::new(), |u| bytemuck::cast_slice(u).to_vec()),
-                    colors: b.colors.as_ref().map(|c| c.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()),
+                    colors: b.colors.as_deref().map(|c| whole(c)),
                     indices: b.indices.clone(),
                     groups: b.parts.clone(),
                     ..Default::default()
                 };
                 if let Some(nn) = &b.normals {
-                    m.normals = nn.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+                    m.normals = whole::<3>(nn);
                 }
                 if triangles {
                     m.flaw = m.sound();
@@ -424,10 +432,10 @@ impl Renderer3D {
         };
         let v = m.vertices();
         let (verts, colors) = (v.laid().0, colors(v, bulges));
-        let (indices, groups) = if mode.lines() {
-            (Self::line_indices(m, mode), Vec::new())
+        let (indices, groups): (std::borrow::Cow<[u32]>, _) = if mode.lines() {
+            (Self::line_indices(m, mode).into(), Vec::new())
         } else {
-            (m.indices.clone().unwrap_or_else(|| (0..m.vertex_count()).collect()), m.groups.clone())
+            (m.indices.as_deref().map_or_else(|| (0..m.vertex_count()).collect(), std::borrow::Cow::Borrowed), m.groups.clone())
         };
         let (vdata, cdata, idata): (&[u8], &[u8], &[u8]) =
             (bytemuck::cast_slice(&verts), bytemuck::cast_slice(&colors), bytemuck::cast_slice(&indices));

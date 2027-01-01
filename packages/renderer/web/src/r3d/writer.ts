@@ -38,7 +38,8 @@ export class Writer {
     private f32 = new Float32Array(this.buf);
     n = 0;
 
-    private room(k: number): void {
+    /** Makes sure that `k` more words fit. */
+    room(k: number): void {
         if (this.n + k <= this.u32.length) return;
         let size = this.buf.byteLength * 2;
         while (size / 4 < this.n + k) size *= 2;

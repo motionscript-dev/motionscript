@@ -98,6 +98,11 @@ export const CLUSTERS = "MOTIONSCRIPT_mesh_clusters";
 /** The end of `FORM` in crates/clusters/src/pack.rs. The clusters of a file with another are made anew. */
 export const CLUSTERS_VERSION = 5;
 
+type Numbers = Int8Array<ArrayBuffer> | Uint8Array<ArrayBuffer> | Int16Array<ArrayBuffer> | Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer> | Float32Array<ArrayBuffer>;
+interface NumbersOf { readonly BYTES_PER_ELEMENT: number; new (length: number): Numbers; new (of: ArrayBuffer, from?: number, length?: number): Numbers }
+/** The arrays of each of glTF's kinds of number. */
+const NUMBERS: Record<number, NumbersOf> = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
 const READ = new Set([
     "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_ior",
@@ -159,29 +164,30 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
     const raw = (index: number): { data: ArrayLike<number>; width: number; count: number; scale: number } => {
         const a = json.accessors[index] as Json;
         const width = COMPONENTS[a.type], count: number = a.count;
-        const out = new ({ 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array } as Json)[a.componentType](width * count);
-        const size: number = out.BYTES_PER_ELEMENT;
-        const copy = (view: number, offset: number, n: number, w: number, stride: number | undefined, into: (i: number, c: number, v: number) => void, type: number) => {
-            const bytes = views[view];
-            const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-            const s = ({ 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 } as Record<number, number>)[type];
-            const step = stride ?? s * w;
-            for (let i = 0; i < n; i++) {
-                for (let c = 0; c < w; c++) {
-                    const p = offset + i * step + c * s;
-                    into(i, c, type === 5126 ? dv.getFloat32(p, true) : type === 5125 ? dv.getUint32(p, true) : type === 5123 ? dv.getUint16(p, true)
-                        : type === 5122 ? dv.getInt16(p, true) : type === 5121 ? dv.getUint8(p) : dv.getInt8(p));
-                }
+        /** `n` elements of `w` numbers, one after another, of a view that has them `stride` bytes apart. */
+        const packedOf = (view: number, offset: number, n: number, w: number, stride: number | undefined, type: number): Numbers => {
+            const of = NUMBERS[type], size = of.BYTES_PER_ELEMENT, bytes = views[view], from = bytes.byteOffset + offset, row = size * w;
+            if (n > 0 && offset + (n - 1) * (stride ?? row) + row > bytes.byteLength) throw new Error(`glTF: accessor ${index} reaches past the end of its data`);
+            // Files and processors with WebGPU are both little-endian.
+            if (stride === undefined || stride === row) return new of(bytes.buffer.slice(from, from + n * row) as ArrayBuffer);
+            const out = new of(n * w);
+            if (from % size === 0 && stride % size === 0) {
+                const data = new of(bytes.buffer as ArrayBuffer, from, n > 0 ? ((n - 1) * stride + row) / size : 0), step = stride / size;
+                for (let i = 0, to = 0; i < n; i++) for (let c = 0; c < w; c++) out[to++] = data[i * step + c];
+                return out;
             }
+            const to = new Uint8Array(out.buffer);
+            for (let i = 0; i < n; i++) to.set(bytes.subarray(offset + i * stride, offset + i * stride + row), i * row);
+            return out;
         };
-        if (a.bufferView !== undefined) {
-            const view = json.bufferViews[a.bufferView] as Json, packed = view.extensions?.EXT_meshopt_compression ?? view.extensions?.KHR_meshopt_compression;
-            copy(a.bufferView, a.byteOffset ?? 0, count, width, packed ? packed.byteStride : view.byteStride, (i, c, v) => { out[i * width + c] = v; }, a.componentType);
-        }
+        const view = json.bufferViews?.[a.bufferView] as Json | undefined, packed = view?.extensions?.EXT_meshopt_compression ?? view?.extensions?.KHR_meshopt_compression;
+        const out = view ? packedOf(a.bufferView, a.byteOffset ?? 0, count, width, packed ? packed.byteStride : view.byteStride, a.componentType) : new NUMBERS[a.componentType](width * count);
+        const size = out.BYTES_PER_ELEMENT;
         if (a.sparse) {
-            const at: number[] = [];
-            copy(a.sparse.indices.bufferView, a.sparse.indices.byteOffset ?? 0, a.sparse.count, 1, undefined, (i, _, v) => { at[i] = v; }, a.sparse.indices.componentType);
-            copy(a.sparse.values.bufferView, a.sparse.values.byteOffset ?? 0, a.sparse.count, width, undefined, (i, c, v) => { out[at[i] * width + c] = v; }, a.componentType);
+            const { indices, values, count: n } = a.sparse;
+            const at = packedOf(indices.bufferView, indices.byteOffset ?? 0, n, 1, undefined, indices.componentType);
+            const given = packedOf(values.bufferView, values.byteOffset ?? 0, n, width, undefined, a.componentType);
+            for (let i = 0; i < n; i++) out.set(given.subarray(i * width, (i + 1) * width), at[i] * width);
         }
         const scale = a.normalized ? { 1: a.componentType === 5120 ? 127 : 255, 2: a.componentType === 5122 ? 32767 : 65535 }[size] ?? 1 : 1;
         return { data: out, width, count, scale };

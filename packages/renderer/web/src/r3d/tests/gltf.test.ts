@@ -87,6 +87,29 @@ describe("readGltf", () => {
         expect(materials[material].material).not.toHaveProperty("flat");
     });
 
+    it("reads numbers wherever in memory the file lies, and keeps none of it", async () => {
+        const g = new Glb();
+        const mixed = new Uint8Array(48), dv = new DataView(mixed.buffer);
+        triangle.forEach((v, i) => dv.setFloat32(Math.floor(i / 3) * 16 + (i % 3) * 4, v, true));
+        g.json.accessors.push({ bufferView: g.view(mixed, { byteStride: 16 }), componentType: 5126, count: 3, type: "VEC3" });
+        g.node({ mesh: g.mesh({ attributes: { POSITION: 0, NORMAL: position(g) }, indices: g.acc(Uint16Array.of(0, 1, 2), "SCALAR") }) });
+        const file = g.file();
+        for (const ahead of [0, 1, 2]) {
+            const room = new Uint8Array(file.length + ahead);
+            room.set(file, ahead);
+            const { geometry } = (await readGltf(room.subarray(ahead), source)).meshes[0].primitives[0];
+            expect([list(geometry.position), list(geometry.normal), list(geometry.index)]).toEqual([[...triangle], [...triangle], [0, 1, 2]]);
+            for (const of of [geometry.position, geometry.normal!]) expect((of as Float32Array).buffer.byteLength).toBe(36);
+        }
+    });
+
+    it("says so where an accessor reaches past its data", async () => {
+        const g = new Glb();
+        g.node({ mesh: g.mesh({ attributes: { POSITION: position(g) } }) });
+        g.json.accessors[0].count = 4;
+        await expect(read(g)).rejects.toThrow(/past the end/);
+    });
+
     it("turns strips, fans and loops into lists", async () => {
         const g = new Glb();
         const p = g.acc(Float32Array.from({ length: 12 }, (_, i) => i), "VEC3");
