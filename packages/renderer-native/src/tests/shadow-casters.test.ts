@@ -275,6 +275,30 @@ describe.skipIf(!adapter)("a wide light's shadow", { timeout: 180_000 }, () => {
         one.free();
     });
 
+    it("does not tear where a near shadow meets a far one", async () => {
+        const size = 480, one = lab(size);
+        for (const light of [{ ...sun, size: 9 }, { ...sun, size: 16 }, { ...spot, size: 1.6 }] as LightData3D[]) {
+            const scene = () => new Scene3D().orthographic({ position: [0, 5, 0], target: [0, 0, 0], up: [0, 0, -1], frustumHeight: 4, near: 0.01, far: 10 } as never).tone({ mapping: null }).shadows({ quality: "high" })
+                .light(put(light, [-4, 5, 1]))
+                .draw(new Graphics3D().plane({ width: 30, height: 30, rotation: flat, material: white }).box({ width: 3, height: 0.02, depth: 8, position: [-1.5, 0.14, 0], material: white }).sphere({ radius: 0.7, position: [-1.1, 1.5, 0], material: white }));
+            const right = await exported(one, size, scene, 64), drawn = Float32Array.from(await one.draw(scene())).filter((_, i) => i % 4 === 0).map(linear);
+            // Pixels unlike the eight around them, where the export has no edge.
+            let torn = 0;
+            for (let y = 2; y < size - 2; y++) for (let x = 2; x < size - 2; x++) {
+                let sum = 0, low = 1, high = 0;
+                for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+                    const at = (y + j) * size + x + i;
+                    sum += drawn[at]!;
+                    low = Math.min(low, right[at]!);
+                    high = Math.max(high, right[at]!);
+                }
+                if (high - low < 0.08 && Math.abs(drawn[y * size + x]! - sum / 9) > 0.05) torn++;
+            }
+            expect(torn, `${light.type} ${light.size}, of 12, 59 and 1 before`).toBeLessThan(10);
+        }
+        one.free();
+    });
+
     it("is as wide on both sides of where two faces of a lamp's maps meet, and as an export has it", async () => {
         const size = 480, one = lab(size);
         for (const width of [0.5, 1, 1.5]) {
