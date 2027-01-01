@@ -182,6 +182,12 @@ describe("3D user shaders", () => {
         expect(JSON.stringify(wrong.issues)).toContain("s.data = ");
     });
 
+    it("tell a post pass where each pixel is, and how to know there is nothing", async () => {
+        const post = [Post.shader("fn post(in: PostIn) -> vec4f { let p = scene_world(in.uv); return vec4f(select(vec3f(0.0, 0.0, 1.0), abs(in.world - p) + vec3f(step(abs(p.z), 0.01), step(0.5, length(p)), 0.0), in.object != 0u), 1.0); }")];
+        const one = await open(probe((g3) => g3.plane({ width: 1, height: 1, material: Mat.lit({ fill: "#ffffff" }) })), { post }), px = await one.frame(0);
+        expect([middle(px), at(px, 2, 2), one.issues]).toEqual([[255, 0, 0], [0, 0, 255], []]);
+    });
+
     it("read a generated texture, a computed buffer and a kernel's grid", async () => {
         const c = await open(probe((g3) => {
             const tex = Tex.shader("fn texel(in: TexelIn) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }", { width: 16, height: 16 });

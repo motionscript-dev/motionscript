@@ -1248,7 +1248,7 @@ what motion blur draws (`draw_moves`), with nothing left out for being too short
 drawn with the light (`Into::Data`, `fs_data`), since a lighting knows it only there, and only in a frame that has both a script
 that `SENDS_DATA` and a pass that `READS_DATA`; `data.wgsl` takes the mean of its samples. The page
 keeps the frame before for a scene whose post pass reads it (`readsMotion3D`), blurred or not. `scene_shadow` asks the shadow
-maps itself, at the place its distance says.
+maps itself, at the place its distance says (`ms_placed`), which is what `scene_world` gives.
 
 **A kernel runs over its resource, no further.** A dispatch is whole workgroups, and WGSL puts an index past an array's
 end on its last element, where the extra invocations would race: 60 000 agents over workgroups of 64 is 60 032, and the

@@ -284,11 +284,12 @@ Canvas3D({ post: [Post.bloom({ threshold: 1, strength: 0.6 }), Post.shader(LENS,
 | `material: u32` | `scene_material(uv)` | A number for each material, from 1. A layer has one of its own, told where it shows most. |
 | `shadow: f32` | `scene_shadow(uv)` | How much of the main light gets there, 0 to 1. What faces away from it is at 0. |
 | `motion: vec2f` | `scene_motion(uv)` | How far it moved since the frame before, in `uv`. It needs no motion blur. |
+| `world: vec3f` | `scene_world(uv)` | Where in the scene it is, as a surface's `in.world`. |
 | `data: vec4f` | `scene_data(uv)` | [What a script passed on](#values-of-your-own) there, 0 where none did. |
 | | `scene_depth(uv)` | How far it is from the camera, in scene units. |
 | | `scene_color(uv)` | The pass before, in linear light. |
 
-Where there is nothing, the numbers are 0, the direction is zero, the light is 1 and the distance is `100000`, so ask for `in.object == 0u` rather than for a distance. So before you compare normals to find a fold, ask that both places have an `object`: next to nothing, every normal is another. Something see-through tells of itself, all but its distance and its light, which are of what is behind it. A line whose width is in pixels faces the camera. The words of a `Callout3D` are an object too, all of the rectangle around them.
+Where there is nothing, the numbers are 0, the direction is zero, the light is 1 and the distance is `100000`, so ask for `in.object == 0u` rather than for a distance. `in.world` is that far away there too, in the direction the camera sees: no place, but still good for a sky. So before you compare normals to find a fold, ask that both places have an `object`: next to nothing, every normal is another. Something see-through tells of itself, all but its distance, its place and its light, which are of what is behind it. A line whose width is in pixels faces the camera. The words of a `Callout3D` are an object too, all of the rectangle around them.
 
 `in.color` and `scene_color` are smooth at an edge, a blend of what lies on both sides, and the numbers, normals and distances are those of one side.
 

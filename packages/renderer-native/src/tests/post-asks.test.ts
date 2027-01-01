@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Lighting, Mat, Post } from "@motionscript/core";
+import { Graphics3D, Lighting, Mat, Post, Scene3D } from "@motionscript/core";
 import { adapter, lab, linear, most, SIZE, type Rgb } from "./lab.js";
 
 /** What a pass over the picture may ask about each pixel. */
@@ -78,6 +78,24 @@ describe.skipIf(!adapter)("a post pass asks about a pixel", () => {
         // Of the box, as far under it as it stands in front.
         expect(at(0.45, 0)[0]).toBeLessThan(20);
         expect([at(0.45, -0.6)[0], at(-0.45, 0)[0], at(0.95, 0.95)[0]]).toEqual([255, 255, 255]);
+    });
+
+    it("where it is, through either camera", { timeout: 60_000 }, async () => {
+        const SAYS = "fn surface(in: SurfaceIn) -> Surface { return new_surface(in); }";
+        const g = () => new Graphics3D().plane({ width: 6, height: 6, rotation: [-90, 0, 0], position: [0, -1, 0], material: Mat.shader(SAYS) }).sphere({ radius: 0.8, position: [0.5, 0, 0], material: Mat.shader(SAYS) });
+        const lens = { position: [3, 2, 5] as Rgb, target: [0, 0, 0] as Rgb };
+        for (const through of [(s: Scene3D) => s.perspective({ ...lens, fov: 40 }), (s: Scene3D) => s.orthographic({ ...lens, frustumHeight: 4 })]) {
+            const one = lab(), post = Post.shader("fn post(in: PostIn) -> vec4f { let there = in.object != 0u; return vec4f(select(0.0, 1.0, there && min(abs(in.world.y + 1.0), abs(distance(in.world, vec3f(0.5, 0.0, 0.0)) - 0.8)) < 0.01), select(0.0, 1.0, there), select(0.0, 1.0, distance(scene_world(in.uv), vec3f(3.0, 2.0, 5.0)) > 9e4), 1.0); }");
+            const px = await one.draw(through(new Scene3D()).tone({ mapping: null }).draw(g()).post([post])), issues = one.issues();
+            one.free();
+            expect(issues).toEqual([]);
+            const count = (c: number, when = (_: number) => true) => Array.from({ length: SIZE * SIZE }, (_, i) => +(px[i * 4 + c]! > 128 && when(i))).reduce((a, b) => a + b);
+            expect(count(1)).toBeGreaterThan(2000);
+            // But for a few at the ball's rim.
+            expect(count(1, (i) => px[i * 4]! < 128)).toBeLessThan(count(1) * 0.01);
+            expect(count(2)).toBeGreaterThan(100);
+            expect(count(2, (i) => px[i * 4 + 1]! > 128)).toBeLessThan(count(1) * 0.02);
+        }
     });
 
     describe("what scripts pass on", () => {
