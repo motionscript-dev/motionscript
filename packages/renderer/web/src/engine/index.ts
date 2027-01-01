@@ -4,7 +4,7 @@
 import type { MeasureContext2D, PlatformDeps, PrepareShadersOptions, ShaderList, Size2D } from "@motionscript/core";
 import { HostRenderContext, type HostSurface, NativeExportContext } from "../native/context";
 import { StreamWriter } from "../native/recorder";
-import { loadRendererWasm, prewarmDevice } from "../backend-wgpu";
+import { loadRendererWasm, prewarmDevice } from "../device";
 import { mesh_for_clusters3d } from "../../pkg/ms_renderer.js";
 import { clusters } from "../r3d/clusters";
 import { withClusters } from "../r3d/model-file";

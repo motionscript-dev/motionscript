@@ -2,7 +2,7 @@
 // static stroke is the same `PathData` every frame and nothing downstream
 // measures, hashes or unions it again.
 
-import { pathKey } from "../../backend-wgpu";
+import { pathKey } from "../../path-key";
 import type { PathData } from "../../doc";
 
 const ENTRIES = 1024;

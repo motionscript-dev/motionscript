@@ -5,58 +5,33 @@
 
 import {
     activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, readsMotion3D, resolveSurfaceSource, resolveVideoTimestamp,
-    type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
-    type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type RenderSurface, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
-    type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, isUneven, type Scene3D, inheritMotionBlur, type MotionBlurResolved, type MotionTrace, type MaterialMarkDraw, type OutlineDraw,
+    type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D, type MaskOptions, type NodeRenderState,
+    type RenderContext2D, type RenderIssue, type RenderSurface, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps, type TextSegment, type TileRect,
+    type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type RenderSample, isUneven, type Scene3D, inheritMotionBlur, type MotionBlurResolved, type MotionTrace,
+    type MaterialMarkDraw, type OutlineDraw,
 } from "@motionscript/core";
-import { smearMotion, type Tracked } from "./motion";
+import {
+    BLEND_LIGHT, BLEND_MODES, type BlendMode, Doc, type ImageAsset, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, PathBuilder, type PathData,
+    pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform,
+} from "../doc";
 import type { Motion3D } from "../r3d/moves";
-import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
-import { BLEND_LIGHT, BLEND_MODES, type BlendMode, Doc, type ImageAsset, type RgbaImage, isAxisAligned, isProjective, type Mat, type Member, type MemberOp, mulX, type Node, type Paint, type Panorama, PathBuilder, type PathData, pathBounds, type Shadow, type TextRunSpec, type TextSpec, transformPath, type Xform } from "../doc";
-import type { ModelFile } from "../r3d/gltf";
-import type { SolidStore } from "../r3d/solid-store";
-import { assetKey } from "./driver";
-import { fillPaint, shadowOf } from "./paint";
-import { shaderParamIssues } from "./shader-params";
-import { isClosed, reversePath, signedArea } from "./path-measure";
-import { type KeptDrawing, noteOf, saysStill, steady, timeless } from "./kept";
-import { type NativeShape, shapeOf, type ShapeOut, textOf, type TextOut } from "./shapes";
 import { canonical } from "./brush/cache";
 import { brushReach, drawBrush } from "./brush/draw";
 import { merge } from "./brush/merge";
+import { capturedParts, type CapturedNode, invertXform, spliceCaptured } from "./captured";
+import { assetKey } from "./driver";
+import { type KeptDrawing, noteOf, saysStill, steady, timeless } from "./kept";
+import { MissingKinds } from "./missing-kinds";
+import { smearMotion, type Tracked } from "./motion";
+import { type Bounds, PIXELS_APART, leastScale, isWithin, offsetBox, apart, type Geom, textBox, membersBounds, invert, sameXform } from "./outlines";
+import { fillPaint, shadowOf } from "./paint";
+import { isClosed, reversePath, signedArea } from "./path-measure";
+import { shaderParamIssues } from "./shader-params";
+import { type NativeShape, shapeOf, type ShapeOut, textOf, type TextOut } from "./shapes";
 import { endBox, endDisc, markerInset, markerPath, type PathEnd, strokePlan, type StrokePlan } from "./stroke-ends";
+import { frameVersion, type VideoFrames } from "./video-frames";
 
 type Measure = (text: string, size: number, family: string, weight: number, letterSpacing: number, style: FontStyle | undefined) => Size2D;
-
-type Bounds = [number, number, number, number];
-
-/** The kinds the adapter could not draw this frame, and the nodes each was found on. */
-export class MissingKinds extends Set<string> {
-    readonly nodes = new Map<string, Set<string>>();
-    /** Times a kind was added. */
-    added = 0;
-
-    constructor(private readonly node: () => string | undefined) {
-        super();
-    }
-
-    override add(kind: string): this {
-        super.add(kind);
-        this.added++;
-        const id = this.node?.();
-        if (id !== undefined) {
-            let at = this.nodes.get(kind);
-            if (!at) this.nodes.set(kind, (at = new Set()));
-            at.add(id);
-        }
-        return this;
-    }
-
-    override clear(): void {
-        super.clear();
-        this.nodes.clear();
-    }
-}
 
 const SHAPE_OPS = new Set(["rect", "ellipse", "path", "line", "polygon", "polygram", "text"]);
 type LeafProps = Parameters<Doc["pathNode"]>[1];
@@ -67,84 +42,15 @@ const isSolid = (f: unknown) => (f as { type?: string }).type === "solid";
 const isPlaced = (f: unknown) => PLACED.has((f as { type?: string }).type!);
 const PLACED = new Set(["image", "linear-gradient", "radial-gradient", "conic-gradient"]);
 
-/** Device px between shapes that share no pixel, their soft edges included. */
-const PIXELS_APART = 2;
-
-/** Device px per unit along the axis that has fewer; 0 in perspective. */
-const leastScale = (m: Xform) => (isProjective(m) ? 0 : Math.min(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])));
-
-const isWithin = ([from, to]: readonly [number, number], m: Xform) => (from === 0 && to === Infinity) || (from <= leastScale(m) && leastScale(m) < to);
-
-/** `box` grown by `d` (shrunk when negative), each rounded corner with it; null where that is no longer the offset outline. */
-function offsetBox(box: NativeShape, d: number): NativeShape | null {
-    if (d === 0) return box;
-    const w = box.w + 2 * d, h = box.h + 2 * d;
-    if (!(w > 0 && h > 0)) return null;
-    if (box.kind === "ellipse") return { ...box, x: box.x - d, y: box.y - d, w, h };
-    if (box.radii.some((r) => r > 0 && !(r + d > 0))) return null;
-    return { ...box, x: box.x - d, y: box.y - d, w, h, radii: box.radii.map((r) => (r > 0 ? r + d : 0)) as NativeShape["radii"] };
-}
-
-/** The least distance between any two boxes, no further than `far`; 0 where two touch. */
-function apart(boxes: NativeShape[], far: number): number {
-    const open: NativeShape[] = [];
-    let least = far;
-    for (const b of boxes.slice().sort((p, q) => p.x - q.x)) {
-        let n = 0;
-        for (const a of open) {
-            if (a.x + a.w + least <= b.x) continue;
-            open[n++] = a;
-            least = Math.min(least, Math.max(b.x - a.x - a.w, b.y - a.y - a.h, a.y - b.y - b.h));
-            if (!(least > 0)) return 0;
-        }
-        open.length = n;
-        open.push(b);
-    }
-    return least;
-}
-
-/** What a paint covers: one path, or a compound's members (a boolean result). */
-type Geom = { path: PathData } | { members: Member[] };
-
 /** Drawn by `strokeBrush`, not by the renderer's stroker. */
 const isBrushed = (st: StrokeResolved) => !!(st.profile || st.brush);
 
 const BLACK: Paint = { kind: "solid", color: [0, 0, 0, 1] };
 const CLEAR: Paint = { kind: "solid", color: [0, 0, 0, 0] };
 
-/** A text block's box, centred on its node's origin: the space its paints resolve in. */
-const textBox = (t: TextOut): Bounds => [-t.size[0] / 2, -t.size[1] / 2, t.size[0] / 2, t.size[1] / 2];
-
 /** Strokes that draw as one text node: the k-th of their pieces, alike in everything but paint. */
 const strokeKey = (k: number, st: StrokeResolved) => `${k}|${st.weight}|${st.align}|${st.join}|${st.cap}|${st.miterLimit}|${st.dash}|${st.dashOffset}`;
 const BOOLEAN_OP: Record<BooleanOperation, MemberOp> = { union: "union", subtract: "cut", intersect: "intersect", exclude: "exclude" };
-
-/** A compound's result bounds, as its members fold: unions grow, intersections shrink, cuts keep. */
-function membersBounds(members: Member[]): Bounds | null {
-    let acc: Bounds | null = null;
-    for (const m of members) {
-        const b = pathBounds(m.path!);
-        const op = m.op ?? "union";
-        if (!acc) {
-            if (op === "union" || op === "exclude") acc = b;
-        } else if (op === "union" || op === "exclude") {
-            acc = [Math.min(acc[0], b[0]), Math.min(acc[1], b[1]), Math.max(acc[2], b[2]), Math.max(acc[3], b[3])];
-        } else if (op === "intersect") {
-            acc = [Math.max(acc[0], b[0]), Math.max(acc[1], b[1]), Math.min(acc[2], b[2]), Math.min(acc[3], b[3])];
-            if (acc[2] < acc[0] || acc[3] < acc[1]) acc = [acc[0], acc[1], acc[0], acc[1]];
-        }
-    }
-    return acc;
-}
-
-function invert(m: Xform): Mat | null {
-    const det = m[0] * m[3] - m[1] * m[2];
-    if (!det) return null;
-    const a = m[3] / det, b = -m[1] / det, c = -m[2] / det, d = m[0] / det;
-    return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
-}
-
-const sameXform = (a: Xform, b: Xform) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 let sceneVersion = 1 << 20;
 
@@ -167,36 +73,6 @@ function docBlend(b: string): BlendMode | null {
     const camel = (b === "plus-lighter" ? "plus" : b).replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
     return BLEND_MODES.includes(camel as BlendMode) ? (camel as BlendMode) : null;
 }
-// An image's version is its bitmap's: what the storage hands back for a source
-// can change (a video's nearest decoded frame, then the exact one; an SVG
-// rasterized again at a larger size).
-const frameVersions = new WeakMap<object, number>();
-let nextFrameVersion = 1 << 24;
-function frameVersion(frame: object): number {
-    let v = frameVersions.get(frame);
-    if (v === undefined) frameVersions.set(frame, (v = nextFrameVersion++));
-    return v;
-}
-
-/** Decoded video frames by source and time (a storage adapter's). */
-export interface VideoFrames {
-    videos: Map<string, { duration: number }>;
-    /** The frame of `src` at `time` s, or null (queued for warmPendingDecodes). */
-    videoFrame(src: string, time: number): ImageBitmap | RgbaImage | null;
-    /** A draw of image `src` `edge` device px along its long side. */
-    wantImageEdge?(src: string, edge: number): void;
-    /** A render starts: frames earlier ones asked for are no longer wanted. */
-    beginPass?(): void;
-    /** A 3D environment's panorama, once its files are loaded. */
-    panorama?(environment: EnvironmentData3D): Panorama | null;
-    /** A model file, once it is loaded. */
-    model?(src: string): ModelFile | null;
-    /** The meshes of solids that are more than a plain shape. */
-    readonly solids?: SolidStore;
-    /** A draw found no image `src`. */
-    lacksImage?(src: string): void;
-}
-
 interface Scope {
     /** Groups this node opened (popped on end). */
     groups: number;

@@ -5,7 +5,7 @@
 
 import type { RenderIssue } from "@motionscript/core";
 import { set_panic_listener } from "../../pkg/ms_renderer.js";
-import { forgetDevice, prewarmDevice } from "../backend-wgpu";
+import { forgetDevice, prewarmDevice } from "../device";
 
 /** What a host hears through {@link onWgpuEvent}. */
 export type WgpuEvent =

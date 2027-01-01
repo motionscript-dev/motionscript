@@ -2,23 +2,31 @@
 // deltas. Paints, paths and dash patterns are interned so each distinct value
 // crosses into WASM once.
 
+import {
+    type DrawnMaterialPlace, type EnvironmentData3D, isWgslShader, normalizeUniforms, type PrepareShadersOptions, type RenderIssue, type ShaderList, type Solid, withTheme,
+} from "@motionscript/core";
+import { breath, Compiler } from "./compiler";
+import { loadRendererWasm, prewarmDevice } from "./device";
+import {
+    BLEND_LIGHT, BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp,
+    Node, type Paint, type PathData, pathBounds,
+} from "./doc";
+import { layersOf, placeOf, outlinesOf } from "./drawn-places";
+import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
+import { EffectPrograms } from "./effects/_programs";
+import { hashPath, pathHashA, pathHashB } from "./path-key";
+import { DeltaWriter, NONE, OP } from "./protocol";
+import { Renderer } from "../pkg/ms_renderer.js";
 import { Clusters3D } from "./r3d/clusters";
 import { encodeScene3D } from "./r3d/encode";
 import { GeometryTable } from "./r3d/geometry-table";
-import type { DrawnMaterials } from "./r3d/writer";
-import { grayOf } from "./r3d/mask-picture";
-import { texelBytes, TextureTable } from "./r3d/textures";
 import { encodeLook3D, Pipelines3D, type ReadLook3D } from "./r3d/looks";
+import { grayOf } from "./r3d/mask-picture";
 import { type ProgramHost, ProgramTable, shaderLacks } from "./r3d/programs";
 import { SharedFaces } from "./r3d/shared-faces";
 import { stepIssue } from "./r3d/solid-store";
-import init, { Renderer } from "../pkg/ms_renderer.js";
-import { BLEND_LIGHT, BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp, Node, type Paint, type PathData, pathBounds } from "./doc";
-import { DeltaWriter, NONE, OP } from "./protocol";
-import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
-import { checkMaterialLayers3D, type DrawnMaterialPlace, type EnvironmentData3D, isWgslShader, type LitMaterial3D, type Material3D, normalizeUniforms, type PrepareShadersOptions, type RenderIssue, type ShaderList, type Solid, withTheme } from "@motionscript/core";
-import { breath, Compiler } from "./compiler";
-import { EffectPrograms } from "./effects/_programs";
+import { texelBytes, TextureTable } from "./r3d/textures";
+import type { DrawnMaterials } from "./r3d/writer";
 import { EFFECT_BLEND, packParams, shaderPlace, type ShaderScope, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
@@ -40,70 +48,6 @@ function pipelinesEnd(words: Uint32Array, from: number, most: number): number {
     let at = from;
     for (let n = 0; n < most && at < words.length; n++) at += 1 + words[at];
     return at;
-}
-
-let wasm: Promise<{ memory: WebAssembly.Memory }> | null = null;
-
-/** Loads the renderer's WASM once; `url` overrides where it is served from. The first call wins. */
-export function loadRendererWasm(url?: string | URL): Promise<{ memory: WebAssembly.Memory }> {
-    wasm ??= init(url ? { module_or_path: url } : undefined) as unknown as Promise<{ memory: WebAssembly.Memory }>;
-    return wasm;
-}
-
-let device: Promise<void> | null = null;
-
-/**
- * Gets the GPU device every renderer on the page shares (gpu.rs `prewarm`).
- * Every `init` waits on it, so two surfaces mounting together ask once; a
- * failure is forgotten, so the next mount asks again.
- */
-export function prewarmDevice(): Promise<void> {
-    device ??= loadRendererWasm().then(() => Renderer.prewarm()).catch((e) => {
-        device = null;
-        throw e;
-    });
-    return device;
-}
-
-/** Forgets the shared device (lost), so the next `prewarmDevice` or mount asks for a new one. */
-export function forgetDevice(): void {
-    device = null;
-    if (wasm) Renderer.forget_device();
-}
-
-/** Where each layer of `material` that is drawn is in its list, bottom first. */
-const layersOf = (material: Material3D): readonly number[] => checkMaterialLayers3D((material as LitMaterial3D).layers).places;
-
-/** What `place` is among what a scene drew, as the renderer names it; nothing where it isn't drawn. */
-function placeOf(drawn: ReadonlyMap<number, DrawnMaterials>, place: DrawnMaterialPlace): { made: Uint32Array; entry: number } {
-    const made: number[] = [];
-    let entry = 0;
-    for (const [op, { node, materials }] of drawn) {
-        if (node !== place.nodeId) continue;
-        materials.forEach(({ part, material }, nth) => {
-            if (part !== place.part) return;
-            const at = place.layer === null ? 0 : layersOf(material).indexOf(place.layer) + 1;
-            if (place.layer !== null && at === 0) return;
-            entry = at;
-            made.push(op, nth);
-        });
-    }
-    return { made: Uint32Array.from(made), entry };
-}
-
-/** What `outlines` are round and how each looks, as `scene3d_outline` takes them. */
-function outlinesOf(drawn: ReadonlyMap<number, DrawnMaterials>, outlines: NonNullable<Doc["images"][number]["outlines3d"]>): [made: Uint32Array, counts: Uint32Array, styles: Float32Array] {
-    const made: number[] = [], counts: number[] = [], styles: number[] = [];
-    for (const { nodeIds, color, width, hidden, shade, grid } of outlines) {
-        const round = new Set(nodeIds);
-        const from = made.length;
-        for (const [op, { node, materials }] of drawn) {
-            if (round.has(node)) materials.forEach((_, nth) => made.push(op, nth));
-        }
-        counts.push((made.length - from) / 2);
-        styles.push(...color, width, hidden, shade, grid);
-    }
-    return [Uint32Array.from(made), Uint32Array.from(counts), Float32Array.from(styles)];
 }
 
 const JOIN = { miter: 0, round: 1, bevel: 2 } as const;
@@ -159,33 +103,6 @@ function hashWords(words: ArrayLike<number>): number {
         h ^= h >>> 15;
     }
     return h >>> 0;
-}
-
-/** Where `hashPath` leaves its two hashes. */
-let pathHashA = 0, pathHashB = 0;
-
-/** FNV-1a over a path's verbs and point bits, twice with different seeds. */
-function hashPath(d: PathData): void {
-    const bits = new Uint32Array(d.points.buffer, d.points.byteOffset, d.points.length);
-    let a = 0x811c9dc5, b = 0x01000193 ^ d.points.length;
-    for (let i = 0; i < d.verbs.length; i++) {
-        a = Math.imul(a ^ d.verbs[i], 0x01000193);
-        b = Math.imul(b ^ d.verbs[i], 0x5bd1e995);
-    }
-    for (let i = 0; i < bits.length; i++) {
-        a = Math.imul(a ^ bits[i], 0x01000193);
-        a ^= a >>> 15;
-        b = Math.imul(b ^ bits[i], 0x5bd1e995);
-        b ^= b >>> 13;
-    }
-    pathHashA = a >>> 0;
-    pathHashB = b >>> 0;
-}
-
-/** A path by its content. */
-export function pathKey(d: PathData): string {
-    hashPath(d);
-    return `${d.verbs.length}:${d.points.length}:${pathHashA}:${pathHashB}`;
 }
 
 export class WgpuBackend {

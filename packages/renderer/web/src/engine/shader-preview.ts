@@ -6,7 +6,8 @@
 import { Env, Fog, Graphics3D, Light, Lighting, Mask, Mat, Post, resolveStroke, Scene3D, Tone } from "@motionscript/core";
 import { drawRibbon } from "../adapter/brush/ribbon";
 import { spines } from "../adapter/brush/spine";
-import { loadRendererWasm, WgpuBackend } from "../backend-wgpu";
+import { WgpuBackend } from "../backend-wgpu";
+import { loadRendererWasm } from "../device";
 import { Doc, type ImageAsset, type Node, type Paint, PathBuilder } from "../doc";
 import { packFill, type ShaderDiagnostic, type ShaderReport, type ShaderScope, validateShader as validate } from "../user-shaders";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pathKey } from "../backend-wgpu";
+import { pathKey } from "../path-key";
 
 const path = (points: number[]) => ({ verbs: new Uint8Array([0, 1]), points: new Float32Array(points) });
 

@@ -5,7 +5,7 @@
 // images through its `ImageDecoder` (the browser's by default).
 
 import { type AssetCatalog, type Canvas3DResourceKind, type DecodePolicy, type Disposer, type EnvironmentData3D, type Look3D, type Size2D, type Solid, StorageAdapter } from "@motionscript/core";
-import type { VideoFrames } from "../adapter/context";
+import type { VideoFrames } from "../adapter/video-frames";
 import { assetKey, type Decoded } from "../adapter/driver";
 import type { Panorama } from "../doc";
 import { modelDecoders } from "../r3d/decoders";
