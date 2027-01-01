@@ -88,13 +88,15 @@ function gridOf(cell: number, background: Color): BufferGeometry3D {
         position.push(x * cell, 0, z * cell);
         color.push(...linearRgb(lerpColor3D(resolveColor3D(tint), resolveColor3D(background), Math.min(1, Math.hypot(x, z) / CELLS))));
     };
-    const minor = toward(background, 0.12), major = toward(background, 0.28);
+    const faint = (axis: string) => lerpColor3D(resolveColor3D(background), resolveColor3D(axis), 0.45);
+    const axisX = faint(AXIS_X), axisZ = faint(AXIS_Z);
+    const minor = toward(background, 0.05), major = toward(background, 0.11);
     for (let i = -CELLS; i <= CELLS; i++) {
         const line = i % MAJOR === 0 ? major : minor;
         // In pieces: the fade runs between a piece's ends, and a whole line's are both at the rim.
         for (let at = -CELLS; at < CELLS; at += MAJOR) {
-            for (const end of [at, at + MAJOR]) point(end, i, i === 0 ? AXIS_X : line);
-            for (const end of [at, at + MAJOR]) point(i, end, i === 0 ? AXIS_Z : line);
+            for (const end of [at, at + MAJOR]) point(end, i, i === 0 ? axisX : line);
+            for (const end of [at, at + MAJOR]) point(i, end, i === 0 ? axisZ : line);
         }
     }
     return { type: "buffer", position: new Float32Array(position), color: new Float32Array(color) };
