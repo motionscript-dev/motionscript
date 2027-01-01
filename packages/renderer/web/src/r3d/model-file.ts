@@ -2,7 +2,7 @@
 
 import type { KeptClusters } from "./clusters";
 import { modelDecoders } from "./decoders";
-import { geometryWords } from "./encode";
+import { geometryWords } from "./geometry-table";
 import { CLUSTERS, CLUSTERS_VERSION, container, type Json, readGltf } from "./gltf";
 
 /** The clusters of a geometry of the scene stream; null for one that is always drawn whole, and for one whose key is among `had`. */

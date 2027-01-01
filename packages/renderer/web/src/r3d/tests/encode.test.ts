@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { Env, environmentData3D, Geo, Graphics3D, Mat, Post, Scene3D, Solid, type EnvironmentData3D, type Geometry3D, type MeshShorthand3D, type RenderIssue } from "@motionscript/core";
 
-import { encodeScene3D, GeometryTable, type SceneHost } from "../encode";
+import { encodeScene3D } from "../encode";
+import { GeometryTable } from "../geometry-table";
+import type { SceneHost } from "../settings";
 import { TextureTable } from "../textures";
 import { partNames, type SolidMesh } from "../solids";
 

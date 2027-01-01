@@ -4,7 +4,7 @@
 import { bareMaterial3D, isPlain3D, partMaterial3D, type LightingData3D, type Look3D, type Material3D } from "@motionscript/core";
 import type { Renderer } from "../../pkg/ms_renderer.js";
 import { Compiler } from "../compiler";
-import { Writer } from "./encode";
+import { Writer } from "./writer";
 import type { ModelFile } from "./gltf";
 import { writeMaterial, type MaterialContext } from "./materials";
 import { ownMaterial } from "./model";

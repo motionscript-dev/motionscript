@@ -1,5 +1,5 @@
 import type { Graphics3DOp } from "@motionscript/core";
-import type { EncodeReport, Writer } from "./encode";
+import type { EncodeReport, Writer } from "./writer";
 import { isAsSent } from "./still-copies";
 
 type InstancesOp = Extract<Graphics3DOp, { kind: "instances" }>;

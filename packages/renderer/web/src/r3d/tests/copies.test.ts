@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Graphics3D, Scene3D, Solid, type FlatInstances3D, type RenderIssue, type Transform3D } from "@motionscript/core";
 
-import { encodeScene3D, GeometryTable } from "../encode";
+import { encodeScene3D } from "../encode";
+import { GeometryTable } from "../geometry-table";
 
 const box = Solid.box();
 const row = (n: number, up = 0): Transform3D[] => Array.from({ length: n }, (_, i) => ({ position: [i, up, 0] }));

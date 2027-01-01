@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Graphics3D, Mat, Scene3D } from "@motionscript/core";
 
-import { encodeScene3D, GeometryTable } from "../encode";
+import { encodeScene3D } from "../encode";
+import { GeometryTable } from "../geometry-table";
 import { modelDecoders } from "../decoders";
 import { type ModelFile, type ModelSource, readGltf } from "../gltf";
 import { modelGeometry, poseModel } from "../model";

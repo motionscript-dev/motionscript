@@ -4,7 +4,8 @@ import {
     type BufferGeometry3D, type Matrix4, type RenderIssue, type ScatterGiven3D, type ScatterMask3D, type Transform3D,
 } from "@motionscript/core";
 
-import { encodeScene3D, GeometryTable } from "../encode";
+import { encodeScene3D } from "../encode";
+import { GeometryTable } from "../geometry-table";
 
 /** A closed box, its faces turned out. */
 function block(w: number, h: number, d = w): BufferGeometry3D {

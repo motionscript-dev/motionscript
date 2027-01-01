@@ -3,7 +3,9 @@
 // crosses into WASM once.
 
 import { Clusters3D } from "./r3d/clusters";
-import { type DrawnMaterials, encodeScene3D, GeometryTable } from "./r3d/encode";
+import { encodeScene3D } from "./r3d/encode";
+import { GeometryTable } from "./r3d/geometry-table";
+import type { DrawnMaterials } from "./r3d/writer";
 import { grayOf } from "./r3d/mask-picture";
 import { texelBytes, TextureTable } from "./r3d/textures";
 import { encodeLook3D, Pipelines3D, type ReadLook3D } from "./r3d/looks";
