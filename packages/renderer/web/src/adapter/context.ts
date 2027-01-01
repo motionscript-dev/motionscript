@@ -159,7 +159,7 @@ const MAX_VIEW_EDGE = 8192;
 
 const rgba = (color: Color): [number, number, number, number] => {
     const c = typeof color === "string" ? parseColor(color) : color;
-    return [c[0], c[1], c[2], 1];
+    return [c[0], c[1], c[2], c[3]];
 };
 
 /** core's kebab-case blend names to the doc's ("color-dodge" → "colorDodge"). */

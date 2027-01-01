@@ -81,6 +81,9 @@ describe("the node at a point of the frame", () => {
         image.src = (await controller.screenshot())!;
         await image.decode();
         expect(read(image, ...rim)).toEqual(plain);
+        controller.outlineNodes([{ paths: ["1.0"], color: "#00000000", width: 4 }]);
+        await shown();
+        expect(at(...rim)).toEqual(plain);
         controller.outlineNodes([]);
         expect(at(...rim)).toEqual(plain);
     });
