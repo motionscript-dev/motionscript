@@ -107,12 +107,14 @@ pub enum Input {
     Grid { name: String, three_d: bool, format: String },
     /// A kernel's buffer, readable and writable.
     State { name: String, ty: String },
+    /// `nearest_<name>(p, reach)` and `trace_<name>(origin, dir)`.
+    Surface { name: String },
 }
 
 impl Input {
     pub fn name(&self) -> &str {
         match self {
-            Input::Texture { name, .. } | Input::Buffer { name, .. } | Input::Grid { name, .. } | Input::State { name, .. } => name,
+            Input::Texture { name, .. } | Input::Buffer { name, .. } | Input::Grid { name, .. } | Input::State { name, .. } | Input::Surface { name } => name,
         }
     }
 }
@@ -139,11 +141,65 @@ pub fn unpack(packed: &str) -> Result<(Packed, &str), String> {
             "buf" => out.inputs.push(Input::Buffer { name, ty: at(2).to_string() }),
             "grid" => out.inputs.push(Input::Grid { name, three_d: at(2) == "3d", format: at(3).to_string() }),
             "state" => out.inputs.push(Input::State { name, ty: at(2).to_string() }),
+            "surface" => out.inputs.push(Input::Surface { name }),
             "types" => out.types = at(1).to_string(),
             other => return Err(format!("unknown shader input \"{other}\"")),
         }
     }
     Ok((out, source))
+}
+
+/// What a surface answers with, and what the functions of all of them share.
+const NEAREST: &str = "struct Nearest {
+    hit: bool,
+    distance: f32,
+    position: vec3f,
+    // away from the front of it, as it is shaded
+    normal: vec3f,
+    // asked from the side it faces
+    front: bool,
+}
+fn ms_unpacked(word: u32) -> vec3f {
+    let e = unpack2x16snorm(word);
+    let n = vec3f(e, 1.0 - abs(e.x) - abs(e.y));
+    return normalize(vec3f(n.xy - select(vec2f(-1.0), vec2f(1.0), n.xy >= vec2f(0.0)) * max(-n.z, 0.0), n.z));
+}
+// Where on a triangle, `a` from here, is nearest to here: the shares of its second and third corner (Ericson, 5.1.5).
+fn ms_nearest_of(a: vec3f, ab: vec3f, ac: vec3f) -> vec2f {
+    let d1 = -dot(ab, a);
+    let d2 = -dot(ac, a);
+    if (d1 <= 0.0 && d2 <= 0.0) { return vec2f(0.0); }
+    let d3 = d1 - dot(ab, ab);
+    let d4 = d2 - dot(ac, ab);
+    if (d3 >= 0.0 && d4 <= d3) { return vec2f(1.0, 0.0); }
+    let vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) { return vec2f(d1 / max(d1 - d3, 1e-37), 0.0); }
+    let d5 = d1 - dot(ab, ac);
+    let d6 = d2 - dot(ac, ac);
+    if (d6 >= 0.0 && d5 <= d6) { return vec2f(0.0, 1.0); }
+    let vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) { return vec2f(0.0, d2 / max(d2 - d6, 1e-37)); }
+    let va = d3 * d6 - d5 * d4;
+    if (va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0) {
+        let w = (d4 - d3) / max((d4 - d3) + (d5 - d6), 1e-37);
+        return vec2f(1.0 - w, w);
+    }
+    return vec2f(vb, vc) / (va + vb + vc);
+}
+";
+const ASKED: &str = include_str!("shaders/asked_surface.part.txt");
+
+/// The functions of the surface `n` that `source` calls: the `nth` of a program's.
+fn asked(n: &str, nth: usize, source: &str) -> String {
+    let text = ASKED.replace("\r\n", "\n");
+    let mut parts = text.split("//! ");
+    let shared = parts.next().unwrap_or("").to_string();
+    let wanted = parts.filter_map(|p| p.split_once('\n')).filter(|(what, _)| mentions(source, &format!("{what}_{n}"))).map(|(_, body)| body);
+    (shared + &wanted.collect::<String>()).replace('$', n).replace('#', &(nth * 3).to_string())
+}
+
+fn is_asked(n: &str, source: &str) -> bool {
+    ["nearest_", "trace_"].iter().any(|f| mentions(source, &format!("{f}{n}")))
 }
 
 /// The library blocks `source` calls and doesn't declare, with what they build on.
@@ -198,9 +254,21 @@ pub fn declare(inputs: &[Input], group: u32, first: u32, source: &str) -> Result
         bindings.push(Binding { binding: b, kind, input: input as u32 });
         b
     };
+    let mut surfaces = 0;
     for (i, input) in inputs.iter().enumerate() {
         let n = input.name();
         match input {
+            Input::Surface { .. } => {
+                if is_asked(n, source) {
+                    let b = bind(BindingKind::Buffer, i, &mut next);
+                    if !out.contains(NEAREST) {
+                        out.push_str(NEAREST);
+                    }
+                    out.push_str(&format!("@group({group}) @binding({b}) var<storage, read> ms_f_{n}: array<vec4u>;\n"));
+                    out.push_str(&asked(n, surfaces, source));
+                }
+                surfaces += 1;
+            }
             Input::Texture { three_d, filterable, .. } => {
                 let dim = if *three_d { "3d" } else { "2d" };
                 let uv = if *three_d { "vec3f" } else { "vec2f" };
@@ -275,6 +343,14 @@ pub fn surface_api() -> &'static str {
 
 /// A GPU program's clock.
 const CLOCK: &str = "struct ms_Clock { time: f32, dt: f32, index: u32, seed: f32, over: vec3u }\n@group(0) @binding(1) var<uniform> clock: ms_Clock;\n";
+
+/// It, and where each of a program's surfaces is (`SurfaceUse::places`).
+fn clock(packed: &Packed) -> String {
+    match packed.inputs.iter().filter(|i| matches!(i, Input::Surface { .. })).count() {
+        0 => CLOCK.into(),
+        n => CLOCK.replacen("over: vec3u }", &format!("over: vec3u, places: array<vec4f, {}> }}", n * 3), 1),
+    }
+}
 
 const INSTANCES: &str = "fn ms_user_instance_of(ii: u32) -> u32 {
     let i = ii - ms_engine.first_instance;
@@ -697,24 +773,22 @@ fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {{
     )
 }
 
-const AIR_BRIDGE: &str = "@fragment
-fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
-    let behind = ms_layer_at(ms_frame.places.z, in.uv, 0.0);
-    let dir_view = vec3f((in.uv.x * 2.0 - 1.0 + ms_frame.proj[2][0]) / ms_frame.proj[0][0], (1.0 - in.uv.y * 2.0 + ms_frame.proj[2][1]) / ms_frame.proj[1][1], -1.0);
-    let ray = (ms_frame.unview * vec4f(dir_view, 0.0)).xyz;
-    let toward = normalize(ray);
-    let far = min(scene_depth(in.uv) * length(ray), ms_engine.size.x);
+/// What is in the air before each pixel, premultiplied: `fs_air` in post.wgsl lays it over the picture.
+const AIR_BRIDGE: &str = "// Which ninth of each step a pixel looks at: any three by three have all, and any three in a row are as far on together.
+const ms_NINTHS = array<f32, 9>(7.5, 0.5, 5.5, 2.5, 4.5, 6.5, 3.5, 8.5, 1.5);
+fn ms_in_air(in: ms_FullOut, start: vec3f, toward: vec3f, far: f32) -> vec4f {
     let steps = clamp(ms_engine.steps, 1u, 512u);
-    let jitter = ms_interleaved_gradient_noise(in.pos.xy);
+    let at = vec2u(in.pos.xy) % 3u;
+    let jitter = ms_NINTHS[at.y * 3u + at.x] / 9.0;
     var seen = vec3f(0.0);
     var through = 1.0;
     var from_t = 0.0;
     for (var i = 0u; i < steps; i++) {
-        // Steps grow with distance: detail is near the camera.
+        // Steps grow with distance: detail is near where it is looked from.
         let k = (f32(i) + 1.0) / f32(steps);
         let to_t = far * k * k;
         let t = mix(from_t, to_t, jitter);
-        let world = ms_frame.camera.xyz + toward * t;
+        let world = start + toward * t;
         let m = medium(VolumeIn(world, world, vec3f(in.uv, k), ms_engine.time));
         let taken = 1.0 - exp(-max(m.density, 0.0) * (to_t - from_t));
         if (taken > 0.0) {
@@ -723,7 +797,23 @@ fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
         }
         from_t = to_t;
     }
-    return vec4f(behind.rgb * through + seen, 1.0 - (1.0 - behind.a) * through);
+    return vec4f(seen, 1.0 - through);
+}
+@fragment
+fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
+    let dir_view = vec3f((in.uv.x * 2.0 - 1.0 + ms_frame.proj[2][0]) / ms_frame.proj[0][0], (1.0 - in.uv.y * 2.0 + ms_frame.proj[2][1]) / ms_frame.proj[1][1], -1.0);
+    let ray = (ms_frame.unview * vec4f(dir_view, 0.0)).xyz;
+    return ms_in_air(in, ms_frame.camera.xyz, normalize(ray), min(scene_depth(in.uv) * length(ray), ms_engine.size.x));
+}
+// The same before what rays met: `fs_ways` in reflected.wgsl says where those start, which way and how far they go.
+@fragment
+fn ms_fs_hazed(in: ms_FullOut) -> @location(0) vec4f {
+    let at = vec2i(in.pos.xy);
+    let way = textureLoad(ms_layers, at, 1, 0);
+    if (way.w <= 0.0) {
+        return vec4f(0.0);
+    }
+    return ms_in_air(in, ms_frame.camera.xyz + textureLoad(ms_layers, at, 0, 0).xyz, way.xyz, way.w);
 }
 ";
 
@@ -949,7 +1039,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
         KIND_TEXEL => {
             need("texel", "(in: TexelIn) -> vec4f", "a generated texture")?;
             out.push_str("@group(0) @binding(0) var<uniform> u: Params;\n");
-            out.push_str(CLOCK);
+            out.push_str(&clock(packed));
             out.push_str("@group(0) @binding(2) var ms_out: texture_storage_2d<rgba16float, write>;\n");
             inputs(0, 3, &mut out)?;
             out.push_str(
@@ -964,7 +1054,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
                 return Err("no `struct Element`: what one entry of the buffer holds".into());
             }
             out.push_str("@group(0) @binding(0) var<uniform> u: Params;\n");
-            out.push_str(CLOCK);
+            out.push_str(&clock(packed));
             out.push_str("@group(0) @binding(2) var<storage, read_write> ms_out: array<Element>;\n");
             inputs(0, 3, &mut out)?;
             out.push_str(
@@ -974,12 +1064,12 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
         }
         KIND_KERNEL => {
             out.push_str("@group(0) @binding(0) var<uniform> u: Params;\n");
-            out.push_str(CLOCK);
+            out.push_str(&clock(packed));
             inputs(0, 2, &mut out)?;
         }
         KIND_DRAW => {
             out.push_str("@group(0) @binding(0) var<uniform> u: Params;\n");
-            out.push_str(CLOCK);
+            out.push_str(&clock(packed));
             inputs(0, 2, &mut out)?;
         }
         _ => return Err(format!("unknown shader kind {kind}")),
@@ -1189,6 +1279,17 @@ fn advect(@builtin(global_invocation_id) id: vec3u) {{
         let e = c.entry.unwrap();
         assert_eq!((e.compute.as_deref(), e.workgroup), (Some("advect"), [4, 4, 4]));
         assert_eq!(c.bindings.len(), 6);
+    }
+
+    #[test]
+    fn a_kernel_asks_a_surface() {
+        let src = |body: &str| format!("\u{1}state\u{1f}ball\u{1f}vec4f\u{1e}surface\u{1f}sea\u{1e}surface\u{1f}land\u{2}@compute @workgroup_size(1)\nfn go(@builtin(global_invocation_id) id: vec3u) {{ {body} }}");
+        let c = ok(KIND_KERNEL, &src("let s = nearest_land(ball[id.x].xyz, 0.5); if (s.hit && !s.front) { ball[id.x] = vec4f(s.position + s.normal, s.distance); }"));
+        assert!(c.wgsl.contains("places: array<vec4f, 6>"), "both have a place");
+        assert!(c.wgsl.contains("clock.places[3u]") && !c.wgsl.contains("trace_land") && !c.wgsl.contains("ms_f_sea"), "only what is asked is there");
+        let c = ok(KIND_KERNEL, &src("ball[id.x].w = trace_land(ball[id.x].xyz, vec3f(0.0, -1.0, 0.0)).distance + nearest_sea(vec3f(0.0), 1.0).distance;"));
+        assert_eq!(c.wgsl.matches("struct Nearest").count(), 1);
+        assert!(!ok(KIND_KERNEL, &src("ball[id.x].w = 1.0;")).wgsl.contains("Nearest"));
     }
 
     #[test]

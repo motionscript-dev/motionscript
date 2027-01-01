@@ -312,6 +312,25 @@ function specObject(text: string, name: string): Array<{ name: string; line: num
     return objectEntries(text, open).map((e) => ({ name: e.name, line: lineOf(text, e.value) }));
 }
 
+/** Whether the prop `name` goes into a script's `uniforms` or a light, sky or fog: those take a colour, not a fill. */
+export function feedsScript(text: string, name: string): boolean {
+    const used = new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
+    for (const call of text.matchAll(/\buniforms\s*[:=]\s*(\{)|\b(?:Light|Env|Fog)\s*\.\s*\w+\s*(\()|\.\s*(?:light|environment|fog)\s*(\()/g)) {
+        const open = (call.index ?? 0) + call[0].length - 1;
+        let depth = 0, end = open;
+        do {
+            const c = text[end];
+            if (c === '"' || c === "'" || c === '`') { end = skipString(text, end); continue; }
+            if (c === '{' || c === '(' || c === '[') depth++;
+            else if (c === '}' || c === ')' || c === ']') depth--;
+            end++;
+        } while (depth > 0 && end < text.length);
+        const given = text.slice(open, end);
+        if (used.test(given) || (call[1] && given.includes('...'))) return true;
+    }
+    return false;
+}
+
 /**
  * The line of a 2D `render` that paints nothing: it never calls a painting method on its context nor hands the
  * context on (`Paint.draw(ctx, …)`, a kit's helper), and the spec has no `children`. A Graphics2D it returns is
@@ -395,7 +414,7 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
             const at = `${where}:${prop.line}`;
             if (kind === 'boolean') {
                 issues.push({ severity: 'warning', path: at, message: `"${prop.name}" is a switch; an optional part is a fill or stroke left empty.`, fix: 'Spread `Paint.state` (fill, stroke) or give the part its own fill, empty by default.' });
-            } else if (COLOUR_PROP.test(prop.name) || kind === 'color') {
+            } else if ((COLOUR_PROP.test(prop.name) || kind === 'color') && !feedsScript(main, prop.name)) {
                 issues.push({ severity: 'warning', path: at, message: `"${prop.name}" is a colour prop; a component paints with fills and strokes.`, fix: /\bcomponent3d\b/.test(main) ? 'Declare it `Types.fill("primary")` and give it to the mesh: `fill: () => state.fill`.' : 'Use `fill`/`stroke` from `Paint.state`, or a Fill-typed prop for a second part.' });
             } else if (WEIGHT_PROP.test(prop.name)) {
                 issues.push({ severity: 'warning', path: at, message: `"${prop.name}" sets a line weight or text size; a stroke carries its own weight, and text takes its style.`, fix: 'Use a stroke (`{ weight, fill }`) or a text style instead.' });
@@ -494,7 +513,7 @@ export default component3d({
 }
 
 /** A scene of a 3D component's own: a stage lit for a small object, a table under it, and a camera that drifts. */
-export function component3dNodes(key: string): { nodes: object[]; commands: object[] } {
+export function component3dNodes(key: string, duration: number): { nodes: object[]; commands: object[] } {
     return {
         nodes: [
             {
@@ -511,8 +530,8 @@ export function component3dNodes(key: string): { nodes: object[]; commands: obje
             { id: key, type: key, parentId: 'stage', layerOrder: 0, props: {} },
         ],
         commands: [
-            { id: 'look-around', type: 'orbitTo', targetId: 'stage', at: 0, duration: 5, args: { orbit: 80 } },
-            { id: 'drink', type: 'levelTo', targetId: key, at: 1, duration: 3, args: { level: 0.55 } },
+            { id: 'look-around', type: 'orbitTo', targetId: 'stage', at: 0, duration, args: { orbit: 80 } },
+            { id: 'drink', type: 'levelTo', targetId: key, at: duration * 0.2, duration: duration * 0.6, args: { level: 0.55 } },
         ],
     };
 }

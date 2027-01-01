@@ -216,8 +216,9 @@ function initComponent(dir: string, name: string, flags: Flags): Outcome {
     }
     const scene = path.join(dir, `${slug}.json`), kept = fs.existsSync(scene) && !force;
     if (!kept) {
-        const document = starterDocument({ name, ...parseSize(flags.size), fps: numberFlag(flags.fps, 'fps') ?? 30, duration: numberFlag(flags.duration, 'duration') ?? 5 });
-        document.tracks[0].clip = { kind: 'composition', ...component3dNodes(key) } as typeof document.tracks[0]['clip'];
+        const duration = numberFlag(flags.duration, 'duration') ?? 5;
+        const document = starterDocument({ name, ...parseSize(flags.size), fps: numberFlag(flags.fps, 'fps') ?? 30, duration });
+        document.tracks[0].clip = { kind: 'composition', ...component3dNodes(key, duration) } as typeof document.tracks[0]['clip'];
         fs.writeFileSync(scene, `${JSON.stringify(document, null, 2)}\n`);
     }
     return {

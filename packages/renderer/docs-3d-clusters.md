@@ -73,7 +73,8 @@ renderer's own file has none of it.
   sent to it in pieces of 16 MB, so the renderer's own memory doesn't grow by them. It is the same list natively, and what a model file keeps.
 - **A model file can have them saved in it**: `prepareModel3D(file)` of `@motionscript/browser` and of `@motionscript/server` gives the `.glb` back with them, for a host to
   call when a file is imported (`web/src/r3d/model-file.ts`). They are found by the mesh's key, so a mesh that was edited since has none in the file and gets new ones, as
-  after a change of the builder (`FORM` is in the key). A list that says what can't be is refused (`Head::read`), and its mesh is drawn whole. It has
+  after a change of the builder (`FORM` is in the key). The extension has a `version` too, the end of `FORM`: the lists of another one aren't read, their meshes wait
+  for new ones, and `prepareModel3D` puts new ones in their place. Of a file that is up to date it makes none and gives the same bytes, so a host can call it to find out. A list that says what can't be is refused (`Head::read`), and its mesh is drawn whole. It has
   each primitive with normals and no joints or morphs of 20,000 triangles or more; not a node's primitives taken as one (`Geo.model`).
 - Such lists stay in the page's memory while the file is loaded, beside the cache's. A native renderer is told
   of them before scenes are sent (`keep_clusters3d`) and reads them where they lie; the stream of a native export has none, so its replay makes them.

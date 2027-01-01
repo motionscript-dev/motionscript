@@ -23,7 +23,8 @@ impl Renderer3D {
         let t = self.target.as_ref().unwrap();
         let marks = t.marks.as_ref().filter(|_| plan.marks);
         let toned = scene.settings.toned.as_ref().and_then(|s| Some((s, programs.get(&s.program)?)));
-        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [frame.tone, frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
+        let single = scene.settings.single;
+        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [[frame.tone[0], frame.tone[1], f32::from(plan.air.is_some()), f32::from(single)], frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
             return self.present(enc, target, Shows::Samples, &present, toned, frame);
         };
@@ -32,7 +33,7 @@ impl Renderer3D {
         let terms = [eye.proj.z_axis.z, eye.proj.w_axis.z, if eye.ortho { 1.0 } else { 0.0 }, FAR];
         let distance = match &self.prepass {
             Some(d) if plan.late_depth => {
-                self.copy_depth(enc, &t.depth, &d.distance, terms, plan.blur.is_some());
+                self.copy_depth(enc, &t.depth, &d.distance, terms, plan.blur.is_some() && !single);
                 &d.distance
             }
             _ => &self.shared.far,
@@ -45,22 +46,7 @@ impl Renderer3D {
         self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], wide: [-1.0, 0.0, 1.0, 1.0], reflections: [plan.blur.map_or(0.0, |b| b.focus), 0.0, 0.0, 0.0], ..*frame }));
         let mut cur = 0;
         let full = |enc: &mut Recorder, label: &str, shader: &ShaderUse, steps: u32, reach: f32, cur: &mut usize| {
-            let Some(program) = programs.get(&shader.program) else { return };
-            let engine = EngineU {
-                shadow_vp: mat(Mat4::IDENTITY),
-                model: mat(Mat4::IDENTITY),
-                inv_model: mat(Mat4::IDENTITY),
-                time: shader.time,
-                soft: 0.0,
-                first_instance: 0,
-                steps,
-                size: [reach, 0.0, 0.0, 0.0],
-            };
-            let program = &if program.uses(user_programs::READS_LIGHTS) { program.with(&self.device, lights.0.iter().map(|l| l.1.clone()).collect()) } else { program.clone() };
-            let (buf, at, uses) = self.full_uniforms(program, shader, lights, engine_bytes(&engine));
-            let Some(group) = self.user_group(program, &uses, &buf, ENGINE_SIZE, &self.no_order) else { return };
-            let many = plan.many && program.uses(user_programs::READS_LIGHTS);
-            let Some(pipeline) = self.user_pipe(program, Stage::Post(many)) else { return };
+            let Some(laid) = self.laid(programs, shader, Stage::Post, (steps, reach), plan.many, lights) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, asked.map_or(&self.shared.no_layers, |a| &a.view));
             for (k, tile) in enc.tiles().into_iter().enumerate() {
                 enc.next();
@@ -68,24 +54,25 @@ impl Renderer3D {
                 if let Some([x, y, w, h]) = tile {
                     pass.set_scissor_rect(x, y, w, h);
                 }
-                pass.set_pipeline(&pipeline);
-                pass.set_bind_group(0, &read, &[]);
-                pass.set_bind_group(1, &self.draw_group, &[0]);
-                pass.set_bind_group(2, &self.user_map_group(NO_MAPS, OWN_SLOTS), &[]);
-                pass.set_bind_group(3, &group, &at);
-                pass.draw(0..3, 0..1);
+                self.lay(&mut pass, &laid, &read);
             }
             *cur = 1 - *cur;
         };
         if let Some(air) = plan.air {
-            full(enc, "r3d-air", &air.shader, air.steps, if air.reach.is_nan() { reach } else { air.reach }, &mut cur);
+            let reach = if air.reach.is_nan() { reach } else { air.reach };
+            let scene = cur;
+            full(enc, "r3d-air", &air.shader, air.steps, reach, &mut cur);
+            if cur != scene {
+                self.post_by(enc, "fs_air", &p.views[scene], HDR_FORMAT, &p.views[cur], distance, Some(&t.depth), [[0.0; 4], [reach, terms[0], terms[1], terms[2]], [0.0; 4]]);
+                cur = scene;
+            }
         }
         let [width, height, ..] = frame.viewport;
         if let Some(blur) = plan.blur {
             let distance = match &self.seen {
                 Some(seen) if plan.through => {
                     self.draw_through(enc, f, &self.frame_group_for(&self.post_frame_buf, &self.shared.no_shadow, &self.shared.no_layers, distance, sky, &self.shared.no_layers));
-                    self.copy_depth(enc, &t.depth, &seen.distance, terms, true);
+                    self.copy_depth(enc, &t.depth, &seen.distance, terms, !single);
                     &seen.distance
                 }
                 _ => distance,
@@ -126,12 +113,19 @@ impl Renderer3D {
     /// there is). An outline and a mark are put onto what is there.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn post(&self, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, format: wgpu::TextureFormat, src: &wgpu::TextureView, data: &wgpu::TextureView, uniforms: [[f32; 4]; 3]) {
+        self.post_by(enc, entry, target, format, src, data, None, uniforms);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn post_by(&self, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, format: wgpu::TextureFormat, src: &wgpu::TextureView, data: &wgpu::TextureView, depth: Option<&wgpu::TextureView>, uniforms: [[f32; 4]; 3]) {
         let over = Over::Post(entry, format);
         let Some(pipeline) = self.pipe(Program::Over(over)) else { return };
         let passes = &self.shared.passes;
         let u = self.scratch.push(bytemuck::cast_slice(&uniforms));
         use wgpu::BindingResource::{Sampler, TextureView};
-        cover(&self.device, enc, entry, target, passes::onto(entry), &passes.layout(over), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data))]);
+        let mut bindings = vec![(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data))];
+        bindings.extend(depth.map(|d| (4, TextureView(d))));
+        cover(&self.device, enc, entry, target, passes::onto(entry), &passes.layout(over), &pipeline, &bindings);
     }
 
     /// Copies a multisampled depth buffer into `target` (R32Float) as view distance: a pixel's first sample, or its
@@ -175,12 +169,12 @@ impl Renderer3D {
 
     /// Draws which object each pixel shows, then a line where they change.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_outline(&mut self, enc: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, f: &Frame, color: Vec4, thickness: f32) {
+    pub(super) fn draw_outline(&mut self, enc: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, f: &Frame, color: Vec4, thickness: f32, single: bool) {
         if thickness <= 0.0 || color.w <= 0.0 {
             return;
         }
-        // Twice the picture's size, so the line's edge is smooth.
-        let k = if width.max(height) * 2 <= self.device.limits().max_texture_dimension_2d { 2 } else { 1 };
+        // Twice the picture's size, so the line's edge is smooth where it may be.
+        let k = if !single && width.max(height) * 2 <= self.device.limits().max_texture_dimension_2d { 2 } else { 1 };
         let (w, h) = (width * k, height * k);
         if !matches!(&self.ids, Some(t) if t.w == w && t.h == h) {
             if let Some(old) = self.ids.take() {
@@ -223,7 +217,7 @@ impl Renderer3D {
                 self.draw_told(&mut pass, f, it, Told::Object);
             }
         }
-        let u = [[width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, 0.0, 0.0], color.to_array()];
+        let u = [[width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, f32::from(single), 0.0], color.to_array()];
         self.post(enc, "fs_outline", target, self.format, &self.shared.white, &ids.view, u);
     }
 

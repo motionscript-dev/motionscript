@@ -491,6 +491,11 @@ impl Renderer3D {
         self.packs.bytes()
     }
 
+    /// What only the GPU knows was wrong with the last frame that was sent: natively it is waited for, in a browser it is there the next time.
+    pub fn late_issue(&self) -> Option<String> {
+        self.rays.issue(&self.device)
+    }
+
     pub fn scene(&self) -> &Scene {
         &self.scene
     }
@@ -616,7 +621,7 @@ impl Renderer3D {
             self.ensure_prepass(width, height);
         }
         if let Some(told) = plan.reflected {
-            self.ensure_reflected(&mut rays.reflected, (width, height), told, draws.uniforms.len() as u32, plan.traced, rays.world.through || told.has(Sight::Bent));
+            self.ensure_reflected(&mut rays.reflected, (width, height), told, draws.uniforms.len() as u32, plan.traced, rays.world.through || told.has(Sight::Bent), plan.air.is_some());
         } else {
             rays.reflected.take().iter().for_each(reflected::Reflected::destroy);
         }
@@ -709,7 +714,8 @@ impl Renderer3D {
         }
         let reflected = rays.reflected.take();
         let rayed = reflected.as_ref().zip(plan.reflected).zip(rays.world.buffer().cloned());
-        let beyond = reflected::Beyond { sky: &sky, seen: background };
+        let air_goes = looks + span.unwrap_or(looks) * 1.5;
+        let beyond = reflected::Beyond { sky: &sky, seen: background, air: self.air_met(&plan, programs, &written.uses, air_goes) };
         let aimed = rayed.as_ref().map(|((r, told), world)| self.aim(r, encoder, &f, &frame, &plan, *told, settings, &eye, world, &beyond));
         let mut spots = None;
         if let Some(view) = &plan.wide {
@@ -744,10 +750,10 @@ impl Renderer3D {
         if let Some(ghosts) = ghosts.filter(|_| plan.motion.is_none()) {
             drop(encoder.over("r3d-no-ghosts", ghosts, false));
         }
-        self.finish(encoder, target, ghosts, &scene, &f, &plan, moves.as_ref(), &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs, &written.uses);
+        self.finish(encoder, target, ghosts, &scene, &f, &plan, moves.as_ref(), &frame, &eye, area, &shadow, &sky, air_goes, programs, &written.uses);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
-            self.draw_outline(encoder, target, width, height, &f, *color, *thickness);
+            self.draw_outline(encoder, target, width, height, &f, *color, *thickness, scene.settings.single);
         }
         self.draw_mark(encoder, target, width, height, &f, &frame);
         self.draw_outlines(encoder, target, width, height, &f, &frame);

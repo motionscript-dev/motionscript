@@ -68,7 +68,7 @@ pub fn toned() -> String {
     let mut s = PRESENT_WGSL.to_string();
     let mut edit = |from: &str, to: &str, times: usize| hook(&mut s, from, to, times);
     edit("fn tone_map(c: vec3<f32>)", "fn our_curve(c: vec3<f32>)", 1);
-    edit("tone_map(", "user_tone(", 3);
+    edit("tone_map(", "user_tone(", 5);
     edit("(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n", "(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n    tone_at = pos;\n", 9);
     s + "\nvar<private> tone_at: vec4<f32>;\n"
 }

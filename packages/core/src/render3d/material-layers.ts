@@ -121,7 +121,7 @@ export function checkLayers(layers: unknown, materials: LayerMaterials): Checked
     return { layers: out.reverse(), places: places.reverse(), issues };
 }
 
-const LAYER_WORDS = ["name", "hidden", "strength", "material", "mask", "height"] as const satisfies readonly (keyof MaterialLayer3D)[];
+export const LAYER_WORDS = ["name", "hidden", "strength", "material", "mask", "height"] as const satisfies readonly (keyof MaterialLayer3D)[];
 const IN_MATERIAL = "it is what the layer is made of: write it in `material: { … }`.";
 const IN_MASK = "it says where the layer is: write it in `mask`, as `Mask.edges({ width: 0.01 })` or `[Mask.bottom(), Mask.noise({ scale: 3 })]`.";
 const ELSEWHERE: Readonly<Record<string, string>> = {

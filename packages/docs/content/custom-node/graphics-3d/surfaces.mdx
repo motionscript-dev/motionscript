@@ -1,5 +1,5 @@
 ---
-sidebar_position: 8
+sidebar_position: 9
 ---
 
 # 2D on 3D
@@ -106,7 +106,7 @@ Plane3D({ width, height, position: [0, 0, 0.095], material: { lighting: { type: 
 
 ## Cost
 
-The 3D renderer owns its own graphics context, so there is no shared texture. Every animated surface costs a full read back from the GPU plus an upload, once per frame. That is why the default pixel ratio is 1.
+The buffer stays on the graphics card: the 2D is drawn into it and the 3D reads it there, with nothing copied back. What a surface costs is its own drawing, at its own size, in every frame in which it changes, and its smaller copies for where it is seen from far away.
 
 Practical consequences:
 
@@ -119,6 +119,8 @@ Practical consequences:
 A rig of monitors, where the node owns the hardware and the scene owns the content:
 
 ```ts
+import { Box3D, Canvas3D, Group3D, Plane3D, Tex, type SurfaceSource3D } from '@motionscript/sdk/v1';
+
 interface Screen {
   id: string;
   source: SurfaceSource3D;

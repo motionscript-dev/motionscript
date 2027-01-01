@@ -5,10 +5,13 @@
 use crate::parts::{self, joined, Part};
 use crate::kept;
 use crate::recipe::Module;
+use crate::pace::is_card;
+use crate::tree::{Box3, Node, Tree};
 use crate::trimmed::{trimmed_later, Modules};
 use crate::scene::{GpuProgramDesc, Over, PassDesc, PassInput, ResourceDesc, ResourceRef, ShaderUse};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -487,20 +490,83 @@ struct State {
 }
 
 const ALIGN: u64 = 256;
-/// `ms_Clock`.
-const CLOCK_SIZE: u64 = 32;
 /// Steps in one submission: a long catch-up must not outlast the driver's watchdog.
 const STEPS_PER_SUBMIT: u32 = 16;
 /// Dispatches in one submission, past which it is split.
 const PASSES_PER_SUBMIT: u32 = 256;
+/// Kernel runs that ask about surfaces in one submission, on a card of its own and on a GPU in a processor, which takes a second for
+/// 2^17 where they are far off. One that is kept for seconds is taken away by the system.
+const ASKED_PER_SUBMIT: [u64; 2] = [1 << 19, 1 << 16];
 /// What one simulation's checkpoints may hold.
 const CHECKPOINT_BUDGET: u64 = 256 << 20;
 /// Invocations one dispatch may run: a kernel over more is refused, not left to hang the GPU.
 pub const MAX_INVOCATIONS: u64 = 1 << 28;
 
+/// A surface kernels ask about: one buffer of a head, a tree and its triangles (`asked_surface.part.txt`).
+struct Asked {
+    buffer: wgpu::Buffer,
+    tree: Rc<Tree>,
+    /// Of the triangles the tree is over.
+    named: u64,
+    used: u64,
+}
+
+/// The same for the same triangles in the same places.
+pub(crate) fn corners_key(corners: impl Iterator<Item = [f32; 3]>) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    for c in corners {
+        // -0 is 0.
+        c.map(|v| (v + 0.0).to_bits()).hash(&mut h);
+    }
+    h.finish()
+}
+
+impl Asked {
+    /// `words`: four for each corner, its place and its normal. `None` where the GPU can't take as many.
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue, words: &[u32]) -> Option<Asked> {
+        let corners: Vec<[u32; 4]> = words.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+        let place = |c: &[u32; 4]| [0, 1, 2].map(|k| f32::from_bits(c[k]));
+        let mut far = 0.0f32;
+        let boxes: Vec<Box3> = corners
+            .chunks_exact(3)
+            .map(|t| {
+                let [a, b, c] = [0, 1, 2].map(|k| glam::Vec3::from(place(&t[k])));
+                let (lo, hi) = (a.min(b).min(c), a.max(b).max(c));
+                far = far.max(lo.abs().max(hi.abs()).max_element());
+                (lo, hi)
+            })
+            .collect();
+        let limits = device.limits();
+        let takes = (limits.max_storage_buffer_binding_size as u64).min(limits.max_buffer_size);
+        if (1 + boxes.len() as u64 * 3) * 16 > takes {
+            return None;
+        }
+        let tree = Tree::build(&boxes, 4);
+        let first = 1 + tree.nodes.len() as u32 * 4;
+        let mut all: Vec<[u32; 4]> = Vec::with_capacity(first as usize + corners.len());
+        all.push([if boxes.is_empty() { 0 } else { tree.nodes.len() as u32 }, first, far.to_bits(), 0]);
+        all.extend_from_slice(bytemuck::cast_slice::<Node, [u32; 4]>(&tree.nodes));
+        for i in &tree.order {
+            all.extend_from_slice(&corners[*i as usize * 3..*i as usize * 3 + 3]);
+        }
+        let size = all.len() as u64 * 16;
+        if size > takes {
+            return None;
+        }
+        let buffer = create_buffer(device, "user-surface", size, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+        queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&all));
+        Some(Asked { buffer, named: corners_key(corners.iter().map(place)), tree: Rc::new(tree), used: 0 })
+    }
+}
+
 /// The GPU programs of one scene.
 #[derive(Default)]
 pub struct GpuPrograms {
+    surfaces: HashMap<u32, Asked>,
+    /// Those too large for this GPU, by how many triangles they have.
+    refused: HashMap<u32, usize>,
+    /// What is bound for a surface that isn't there.
+    no_surface: Option<wgpu::Buffer>,
     states: HashMap<u32, State>,
     frame: u64,
     /// What went wrong this frame, for the host.
@@ -570,6 +636,45 @@ impl GpuPrograms {
         self.issues.clear();
     }
 
+    /// Has the surfaces a frame brings, before any program runs.
+    pub(crate) fn take_surfaces(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &crate::scene::Scene) {
+        for (id, words) in &scene.surfaces {
+            match Asked::new(device, queue, words) {
+                Some(asked) => {
+                    self.surfaces.insert(*id, asked);
+                }
+                None => {
+                    self.refused.insert(*id, words.len() / 12);
+                }
+            }
+        }
+        let mut uses: Vec<u32> = scene.programs.iter().flat_map(|p| &p.surfaces).filter_map(|u| u.id).collect();
+        uses.sort_unstable();
+        uses.dedup();
+        self.refused.retain(|id, _| uses.binary_search(id).is_ok());
+        for id in uses {
+            if let Some(n) = self.refused.get(&id) {
+                let most = device.limits().max_storage_buffer_binding_size >> 20;
+                self.issues.push(format!("a surface of {n} triangles is more than this GPU lets a program read ({most} MB), so what asks about it finds nothing: give the program a simpler geometry as the surface"));
+            }
+            if let Some(asked) = self.surfaces.get_mut(&id) {
+                asked.used = self.frame;
+            }
+        }
+        if self.no_surface.is_none() && scene.programs.iter().any(|p| !p.surfaces.is_empty()) {
+            self.no_surface = Some(create_buffer(device, "user-no-surface", 32, wgpu::BufferUsages::STORAGE));
+        }
+    }
+
+    /// The tree over the same triangles as `corners` gives, if a program asks about them.
+    pub(crate) fn tree_over(&self, corners: impl Iterator<Item = [f32; 3]>) -> Option<Rc<Tree>> {
+        if self.surfaces.is_empty() {
+            return None;
+        }
+        let named = corners_key(corners);
+        self.surfaces.values().find(|s| s.named == named).map(|s| s.tree.clone())
+    }
+
     /// Has a program's state there for `desc`; says whether it can run.
     pub(crate) fn ensure(&mut self, with: &With, desc: &GpuProgramDesc) -> bool {
         // Every shader of it must be ready, or none of it runs: a half-run program would show a state that never was.
@@ -635,12 +740,20 @@ impl GpuPrograms {
         for k in gone {
             self.states.remove(&k).unwrap().destroy();
         }
+        self.surfaces.retain(|_, s| {
+            let kept = s.used == frame;
+            if !kept {
+                s.buffer.destroy();
+            }
+            kept
+        });
     }
 
     pub fn destroy(&mut self) {
         for (_, s) in self.states.drain() {
             s.destroy();
         }
+        self.surfaces.drain().for_each(|(_, s)| s.buffer.destroy());
     }
 }
 
@@ -650,7 +763,9 @@ fn same_structure(a: &GpuProgramDesc, b: &GpuProgramDesc) -> bool {
         x.len() == y.len()
             && x.iter().zip(y).all(|(p, q)| p.kind == q.kind && p.program == q.program && p.over == q.over && p.repeat == q.repeat && p.inputs == q.inputs && p.draw == q.draw && p.scene.is_some() == q.scene.is_some())
     };
-    a.resources == b.resources && a.textures == b.textures && a.buffers == b.buffers && a.step == b.step && a.checkpoint == b.checkpoint && a.seed == b.seed && passes(&a.init, &b.init) && passes(&a.passes, &b.passes)
+    // A program that only depends on its time is worked out anew where a surface is another; what was simulated has to go.
+    let surfaces = a.surfaces.len() == b.surfaces.len() && (a.step <= 0.0 || a.surfaces.iter().zip(&b.surfaces).all(|(x, y)| x.id == y.id));
+    surfaces && a.resources == b.resources && a.textures == b.textures && a.buffers == b.buffers && a.step == b.step && a.checkpoint == b.checkpoint && a.seed == b.seed && passes(&a.init, &b.init) && passes(&a.passes, &b.passes)
 }
 
 /// What programs run with of the renderer's.
@@ -757,6 +872,7 @@ impl State {
             let same = self.fresh
                 && (!timed || self.desc.time == desc.time)
                 && self.desc.passes.iter().zip(&desc.passes).all(|(a, b)| a.params == b.params)
+                && self.desc.surfaces == desc.surfaces
                 && desc.textures.is_empty()
                 && desc.buffers.is_empty();
             if !same {
@@ -773,9 +889,9 @@ impl State {
         }
 
         // The parameters every step had: what was stepped under different ones is gone from there on.
-        let history = |d: &GpuProgramDesc, k: u32| -> Vec<Vec<u32>> { d.passes.iter().map(|p| row(&p.params, k).clone()).collect() };
+        let history = |d: &GpuProgramDesc, k: u32| -> (Vec<Vec<u32>>, Vec<[u32; 12]>) { (d.passes.iter().map(|p| row(&p.params, k).clone()).collect(), d.surfaces.iter().map(|s| s.place(k)).collect()) };
         if let Some(done) = self.done {
-            let varies = desc.passes.iter().chain(&self.desc.passes).any(|p| p.params.len() > 1);
+            let varies = desc.passes.iter().chain(&self.desc.passes).any(|p| p.params.len() > 1) || desc.surfaces.iter().chain(&self.desc.surfaces).any(|s| s.places.len() > 1);
             let from = if varies { (0..done).find(|k| history(&self.desc, *k) != history(desc, *k)) } else { (history(&self.desc, 0) != history(desc, 0)).then_some(0) };
             if let Some(k) = from {
                 self.checkpoints.retain(|c| {
@@ -925,7 +1041,12 @@ impl State {
     fn record(&mut self, run: &Run, rec: &mut Recorder, passes: &[PassDesc], desc: &GpuProgramDesc, k: u32) -> Result<(), String> {
         for pass in passes {
             let program = run.programs.get(&pass.program).ok_or("a program's shader is not ready")?.clone();
+            let asks = program.source.bindings.iter().any(|b| matches!(pass.inputs.get(b.input as usize), Some(PassInput::Surface(_))));
+            let asked = if asks { self.dispatch_size(pass, &program.source)?.iter().chain(&program.source.workgroup).map(|n| (*n).max(1) as u64).product() } else { 0 };
             for _ in 0..pass.repeat.max(1) {
+                if asks {
+                    rec.ask(asked);
+                }
                 self.record_pass(run, rec, pass, &program, desc, k)?;
             }
         }
@@ -955,8 +1076,10 @@ impl State {
             },
             Over::Groups(_) => [u32::MAX; 3],
         };
-        let clock: [u32; 8] = [time.to_bits(), desc.step.to_bits(), k, desc.seed.to_bits(), over[0], over[1], over[2], 0];
-        let clock = rec.uniform(bytemuck::cast_slice(&clock), CLOCK_SIZE);
+        let mut clock = vec![time.to_bits(), desc.step.to_bits(), k, desc.seed.to_bits(), over[0], over[1], over[2], 0];
+        clock.extend(desc.surfaces.iter().flat_map(|s| s.place(k)));
+        let clock_size = clock.len() as u64 * 4;
+        let clock = rec.uniform(bytemuck::cast_slice(&clock), clock_size);
 
         let mut swaps: Vec<usize> = Vec::new();
         let mut groups: Vec<Bound> = Vec::new();
@@ -989,6 +1112,12 @@ impl State {
                 (BindingKind::Buffer, Some(PassInput::Buffer(i))) => {
                     let buffer = desc.buffers.get(i as usize).copied().flatten().and_then(|at| run.others.buffer(at)).ok_or("a program reads a buffer that isn't there")?;
                     groups.push(Bound::Buffer(buffer.0));
+                    Slot::Held(groups.len() - 1)
+                }
+                (BindingKind::Buffer, Some(PassInput::Surface(i))) => {
+                    let there = desc.surfaces.get(i as usize).and_then(|s| s.id).and_then(|id| run.others.surfaces.get(&id)).map(|s| &s.buffer);
+                    let buffer = there.or(run.others.no_surface.as_ref()).ok_or("a program asks about a surface that isn't there")?;
+                    groups.push(Bound::Buffer(buffer.clone()));
                     Slot::Held(groups.len() - 1)
                 }
                 (kind, Some(PassInput::Own(i))) => {
@@ -1038,7 +1167,7 @@ impl State {
         let uniform = |size: u64| wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &ring, offset: 0, size: wgpu::BufferSize::new(size) });
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: uniform(src.params_size.max(16) as u64) },
-            wgpu::BindGroupEntry { binding: 1, resource: uniform(CLOCK_SIZE) },
+            wgpu::BindGroupEntry { binding: 1, resource: uniform(clock_size) },
         ];
         for (binding, slot) in &slots {
             entries.push(wgpu::BindGroupEntry {
@@ -1263,6 +1392,8 @@ struct Recorder<'a> {
     ring: wgpu::Buffer,
     data: Vec<u8>,
     passes: u32,
+    /// Kernel runs in it that ask about surfaces.
+    asked: u64,
     keep: Vec<wgpu::Buffer>,
 }
 
@@ -1278,6 +1409,7 @@ impl<'a> Recorder<'a> {
             ring: create_buffer(run.device, "user-uniforms", RING, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
             data: Vec::new(),
             passes: 0,
+            asked: 0,
             keep: Vec::new(),
         }
     }
@@ -1318,7 +1450,16 @@ impl<'a> Recorder<'a> {
             self.queue.submit([e.finish()]);
         }
         self.passes = 0;
+        self.asked = 0;
         self.keep.clear();
+    }
+
+    /// Room for `runs` more kernel runs that ask.
+    fn ask(&mut self, runs: u64) {
+        if self.asked > 0 && self.asked + runs > ASKED_PER_SUBMIT[!is_card(self.device) as usize] {
+            self.flush();
+        }
+        self.asked += runs;
     }
 
     fn submit_and_restart(&mut self) {

@@ -9,7 +9,9 @@ import {
 } from "@/render3d/vector3";
 import type { RenderContext3D } from "@/render3d/render-context3d";
 import { Scene3D } from "@/render3d/scene3d";
-import { declare3DResources } from "@/render3d/tracking";
+import { declare3DResources, declareOn3D } from "@/render3d/tracking";
+import { lerpOn3D, type On3D } from "@/render3d/on3d";
+import { settledPlace } from "./settled";
 import type { AssetScope } from "@/assets/scope";
 import { multiply4, transformMatrix4, type Matrix4 } from "@/render3d/matrix4";
 import type { Shadow3D, Transform3D } from "@/render3d/transform";
@@ -44,6 +46,8 @@ export interface Node3DProps extends NodeProps {
     scaleZ: number;
     /** World-space point to orient toward, applied after {@link position}; wins over {@link rotation} and {@link quaternion}. */
     lookAt: Vector3Input | undefined;
+    /** What it stands on: it goes straight down from its `position` until its lowest point touches. Not for cameras. */
+    on: On3D | null | undefined;
     /** Hide without removing: the cached renderer object stays alive. */
     visible: boolean;
     /** Shadow participation. Unset, a mesh casts and receives, but for what light comes from (see {@link Shadow3D}); `true` casts whatever it is, `false` opts out, `"cast"`/`"receive"` are one half. */
@@ -137,8 +141,8 @@ function isFillBinding(fn: unknown): fn is FillBinding {
 }
 
 /** What {@link Node3D.transform3D} reads. */
-const PLACE = ["x", "y", "z", "rotationX", "rotationY", "rotationZ", "rotationOrder", "quaternion", "scaleX", "scaleY", "scaleZ", "lookAt", "visible", "shadow", "renderOrder"] as const;
-type Placed = readonly [number, number, number, number, number, number, EulerOrder, Quaternion, number, number, number, Vector3Input | undefined, boolean, Shadow3D | undefined, number];
+const PLACE = ["x", "y", "z", "rotationX", "rotationY", "rotationZ", "rotationOrder", "quaternion", "scaleX", "scaleY", "scaleZ", "lookAt", "visible", "shadow", "renderOrder", "on"] as const;
+type Placed = readonly [number, number, number, number, number, number, EulerOrder, Quaternion, number, number, number, Vector3Input | undefined, boolean, Shadow3D | undefined, number, On3D | null | undefined];
 
 /** The three axis props each vector prop distributes into, in order. */
 const VECTOR_SUGAR: Readonly<Record<string, readonly [string, string, string]>> = {
@@ -182,6 +186,7 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
     declare scaleZ: number;
 
     declare lookAt: Vector3Input | undefined;
+    declare on: On3D | null | undefined;
     declare visible: boolean;
     declare shadow: Shadow3D | undefined;
     declare motionBlur: MotionBlur | undefined;
@@ -290,8 +295,14 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
             scale: { x: v[8], y: v[9], z: v[10] },
             lookAt: v[11], visible: v[12], shadow: v[13], renderOrder: v[14],
         };
+        if (v[15] && this._stands()) placed.on = v[15];
         this._placed = place ? undefined : placed;
         return placed;
+    }
+
+    /** @internal Whether its `on` is what it stands on. A camera has none, and a component may mean something else by it. */
+    _stands(): boolean {
+        return true;
     }
 
     declare private _place: PropWatch | null | undefined;
@@ -317,7 +328,7 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
     /** @internal From the space this node draws in to its scene's: every transform from the viewport down to it, read live. */
     _sceneMatrix(): Matrix4 {
         const above = this.parent instanceof Node3D ? this.parent._sceneMatrix() : null;
-        const own = transformMatrix4(this.groupTransform(), above);
+        const given = this.groupTransform(), own = transformMatrix4(given.on ? settledPlace(this) ?? given : given, above);
         return above ? multiply4(above, own) : own;
     }
 
@@ -355,6 +366,7 @@ export class Node3D<P extends Node3DProps = Node3DProps> extends Node<P> {
 
     /** What {@link renderSelf} records, never {@link render}: placement lives on the group scope, so moving a node doesn't change what it declares. */
     declareAssets(assets: AssetScope): void {
+        if (this.on && this._stands()) declareOn3D(this.on, assets, `${this.id}|on`);
         if (this.renderSelf === Node3D.prototype.renderSelf) return;
         declare3DResources(this._recordSelf(), assets, this.id);
     }
@@ -449,6 +461,7 @@ declareMembers(Node3D, {
     scaleY: property({ default: 1 }),
     scaleZ: property({ default: 1 }),
     lookAt: optionalVector3Property("snap"),
+    on: property({ tween: lerpOn3D }),
     visible: property({ default: true }),
     shadow: property(),
     motionBlur: motionBlurProperty(),

@@ -88,10 +88,15 @@ export interface ModelSource {
     decoders?: ModelDecoders;
 }
 
-type Json = Record<string, any>;
+export type Json = Record<string, any>;
 
-/** Of the whole file: `meshes`, each a mesh's `key` and the `bufferView` its clusters are in. They fit no mesh but the one they are of. */
+/**
+ * Of the whole file: `version`, and `meshes`, each a mesh's `key` and the `bufferView` its clusters are in. They fit no mesh but the one
+ * they are of.
+ */
 export const CLUSTERS = "MOTIONSCRIPT_mesh_clusters";
+/** The end of `FORM` in crates/clusters/src/pack.rs. The clusters of a file with another are made anew. */
+export const CLUSTERS_VERSION = 5;
 
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
 const READ = new Set([
@@ -317,9 +322,10 @@ export async function readGltf(file: Uint8Array, source: ModelSource): Promise<M
         return { name: a.name, duration: Math.max(0, ...channels.map((c) => c.times[c.times.length - 1] ?? 0)), channels };
     });
     // Copied, or they held on to all of the file.
-    const clusters = ((json.extensions?.[CLUSTERS]?.meshes ?? []) as Json[]).filter((m) => typeof m.key === "string" && views[m.bufferView])
+    const saved = json.extensions?.[CLUSTERS] as Json | undefined, listed = (saved?.meshes ?? []) as Json[];
+    const clusters = (saved?.version === CLUSTERS_VERSION ? listed : []).filter((m) => typeof m.key === "string" && views[m.bufferView])
         .map(({ key, bufferView }): KeptClusters => ({ key, list: new Uint32Array(views[bufferView].slice().buffer, 0, views[bufferView].length >> 2) }));
-    if (clusters.length > 0) for (const { geometry } of meshes.flatMap((m) => m.primitives)) geometry.prepared = true;
+    if (listed.length > 0) for (const { geometry } of meshes.flatMap((m) => m.primitives)) geometry.prepared = true;
     return { nodes, order, meshes, skins, clips, materials, unread, ...(clusters.length > 0 && { clusters }) };
 }
 

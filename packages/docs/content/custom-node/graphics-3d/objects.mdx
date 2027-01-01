@@ -8,7 +8,7 @@ Everything you put in a 3D scene: meshes, groups, and the specialised drawables 
 
 ## Meshes
 
-Fourteen mesh nodes, each taking its geometry's own parameters alongside a placement and a material, all as ordinary props, so any of them can be bound or tweened.
+A mesh node for each shape, taking its geometry's own parameters alongside a placement and a material, all as ordinary props, so any of them can be bound or tweened.
 
 ```ts
 Box3D({ width: 2, height: 2, depth: 2, fill: 'tomato', roughness: 0.3, position: [0, 1, 0] })
@@ -16,19 +16,20 @@ Box3D({ width: 2, height: 2, depth: 2, fill: 'tomato', roughness: 0.3, position:
 
 | Node | Main parameters |
 |---|---|
-| `Box3D` | `width`, `height`, `depth`, `cornerRadius`, `segments` (`[width, height, depth]`) |
-| `Sphere3D` | `radius`, `segments` (`[longitude, latitude]`), `startAngle`, `sweep`, `startLatitude`, `latitudeSweep` |
+| `Box3D` | `width`, `height`, `depth`, `cornerRadius`, `cornerStyle` (`'rounded'` or `'angled'`), `segments` (`[width, height, depth]`) |
+| `Sphere3D` | `radius`, `segments` (`[longitude, latitude]`), `capped`, `startAngle`, `sweep`, `startLatitude`, `latitudeSweep` |
 | `Plane3D` | `width`, `height`, `segments` (`[width, height]`) |
 | `Cylinder3D` | `radius` (a number, or `[top, bottom]` for a taper), `height`, `segments` (`[radial, height]`), `capped`, `startAngle`, `sweep` |
 | `Cone3D` | `radius`, `height`, `segments` (`[radial, height]`), `capped`, `startAngle`, `sweep` |
-| `Torus3D` | `radius`, `thickness`, `segments` (`[radial, tubular]`), `sweep` |
+| `Torus3D` | `radius`, `thickness`, `segments` (`[radial, tubular]`), `capped`, `startAngle`, `sweep` |
 | `Circle3D` | `radius`, `segments`, `startAngle`, `sweep` |
 | `Ring3D` | `radius` (the outer edge), `innerRadius`, `segments` (`[around, radial]`), `startAngle`, `sweep` |
 | `Capsule3D` | `radius`, `height` (the straight mid-section), `segments` (`[radial, cap]`) |
 | `Polyhedron3D` | `shape`, `radius`, `segments` (subdivision toward a sphere) |
 | `Extrude3D` | `path`, `depth`, `segments`, `bevel` |
-| `Lathe3D` | `points`, `segments` (`[around, between points]`), `startAngle`, `sweep` |
-| `Tube3D` | `points`, `radius`, `segments` (`[between points, around]`), `closed` |
+| `Lathe3D` | `points`, `smooth`, `segments` (`[around, between points]`), `capped`, `startAngle`, `sweep` |
+| `Tube3D` | `points`, `radius`, `segments` (`[between points, around]`), `closed`, `capped` |
+| `Mesh3D` | `geometry`: [any other](#explicit-geometry-and-material) |
 
 Every parameter is optional, and an unset one leaves the renderer's own default in place: a `Box3D` is a unit cube, a `Sphere3D` has radius `1`.
 
@@ -46,7 +47,7 @@ Torus3D({ radius: 1.4, thickness: 0.1, sweep: 270 })
 `Extrude3D` takes path data, the same value a 2D [`Path`](/docs/components/basic/path) takes, so an existing outline becomes a solid. One thing differs from 2D: **`y` points up**, as it does everywhere else in 3D, where a 2D path's `y` points down. An outline copied from a 2D `Path` arrives upside down unless you negate its `y` values.
 
 ```ts
-Extrude3D({ path: 'M 0 60 L 52 -40 L -52 -40 Z', depth: 20, bevel: 2 })   // a triangle, point up
+Extrude3D({ path: 'M 0 0.6 L 0.52 -0.4 L -0.52 -0.4 Z', depth: 0.2, bevel: 0.02 })   // a triangle, point up
 Extrude3D({ path: outline, depth: 0.4, bevel: { size: 0.05, thickness: 0.1, segments: 4 } })
 ```
 
@@ -75,11 +76,38 @@ Every 3D node takes the same placement props. They are `Node3D`'s own, the way `
 | `scale` | `Vector3Input` | Per-axis scale, or one number for all three. Distributes into `scaleX/Y/Z` |
 | `scaleX` / `scaleY` / `scaleZ` | `number` | Scale on one axis |
 | `lookAt` | `Vector3Input` | World point to orient toward. Wins over both rotations |
+| `on` | `{ node, … }` | What it [stands on](#standing-on-something) |
 | `visible` | `boolean` | Hide without removing |
 | `shadow` | `boolean \| { cast, receive }` | Shadow participation. Unset, it casts and receives, but for [what light comes from](./scene#shadows) |
 | `renderOrder` | `number` | Draw-order override for transparent sorting |
+| `motionBlur` | `number \| { amount, … }` | Its own [motion blur](/docs/getting-started/motion-blur) in place of the scene's: `0` keeps it sharp |
 
 The axis props are the real ones, and the vector props are sugar over them. That is why `to({ y: 3 })` lifts an object without restating `x` and `z`, and why `to({ position: [1, 3, 0] })` and `to({ x: 1, y: 3, z: 0 })` produce the same tween.
+
+### Standing on something
+
+`on` puts a thing down on another: it goes straight down from its `position`, or up if that is below, until its own lowest point touches. No height has to be worked out, and none is worked out again when the ground changes.
+
+```ts
+Model3D({ src: 'tree.glb', position: [3, 0, -2], on: { node: 'land', upright: 1, sink: 0.05 } })
+Sphere3D({ radius: 0.4, position: [x, 0, 0], on: { node: 'land' } })          // tween x, and it slides over the hills
+g.mesh(ball, { position: [x, 0, z], fill: 'tomato', on: { geometry: land } }) // in a drawing of your own
+```
+
+| Field | Default | Description |
+|---|---|---|
+| `node` | – | A node by its `id` or `key`: what it and its children draw |
+| `geometry` or `src` | – | In place of a node: a `Solid`, a mesh or `Geo.parametric`, or a model's file, in the space `position` is in |
+| `part` | all of it | Only this named part |
+| `dir` | `[0, -1, 0]` | The way to look, along both ways: `[0, 1, 0]` hangs a lamp from a ceiling, `[-1, 0, 0]` puts a picture on a wall. `null` takes whichever point is nearest |
+| `upright` | `0` | 0 leans with the surface, 1 keeps the turn it was given |
+| `sink` | `0` | How deep it is set in, in metres |
+
+`rotation` and `scale` come first, so a tumbling box keeps touching. The children of a node are part of it, but what stands on a node is no part of that node. Things can stand on things that stand on things. The camera's focus, clicks, callouts, scatters and other nodes all find it where it was put.
+
+It stays at its `position`, with an issue that says why, where there is nothing along that way, no node of that name, or two stand on each other. A camera has no `on`: put it in a `Group3D` that has one, with `upright: 1` to keep it level. Copies of `instances` have none either, and an issue says so: [`scatter`](./scattering) stands many. Ground that only a WGSL script moves can't be stood on, since only the GPU knows where it is: write it as a `Geo.parametric`. A model that moves by its own clip counts as it is at rest.
+
+A surface is gone through once: about 0.1 s for 100,000 triangles, and under 0.1 ms each time something is put on it. One that changes shape on every frame is gone through on every frame.
 
 ## Material shorthand
 
@@ -122,7 +150,7 @@ Two faces at nearly the same depth z-fight: the surface flickers in zig-zag stri
 `Group3D` nests objects so they inherit its transform: the 3D `Rect` that only groups.
 
 ```ts
-Group3D({ position: [3, 0, 0], rotation: [0, 45, 0], children: [
+Group3D({ position: [1.2, 0, 0], rotation: [0, 45, 0], children: [
   Sphere3D({ radius: 0.8, fill: 'cyan' }),
   Box3D({ width: 0.4, position: [0, 1.2, 0] }),
 ] })
@@ -136,7 +164,7 @@ export default {
   nodes: [
     { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0, props: {} },
     { id: 'rig', type: 'group3d', parentId: 'viewport', layerOrder: 0,
-      props: { x: 3, rotationY: 45 } },
+      props: { x: 1.2, rotationY: 45 } },
     { id: 'ball', type: 'sphere3d', parentId: 'rig', layerOrder: 0,
       props: { radius: 0.8, fill: 'cyan' } },
     { id: 'cube', type: 'box3d', parentId: 'rig', layerOrder: 1,
@@ -164,7 +192,7 @@ Mesh3D({ geometry: brick, material: red, position: [0, 0, 0] })
 Mesh3D({ geometry: brick, material: red, position: [1, 0, 0] })   // same GPU buffer, same shader
 ```
 
-Every shape of the mesh nodes is a `Solid`, which can also be cut, joined and repeated. `Geo` has what is not built of shapes: `buffer`, `parametric`, `edges`, `wireframe`, `model` and `gpu`. Reach them through `Mesh3D` (or `Line3D`, for the derived line geometries).
+Every shape of the mesh nodes is a `Solid`, which can also be cut, joined and repeated. `Geo` has what is not built of shapes: `buffer`, `parametric`, `edges`, `wireframe`, `model`, [`grass`](./scattering) and [`gpu`](./shaders). Reach them through `Mesh3D` (or `Line3D`, for the derived line geometries).
 
 ### `Geo.buffer`
 
@@ -177,7 +205,7 @@ Geo.buffer({
 })
 ```
 
-`normal`, `uv` and `color` are optional. Without `normal`, a mesh that takes light has its normals worked out from its triangles. With `color` (three numbers a point, linear light), the mesh is drawn in those colours, times its `fill`.
+`normal`, `uv` and `color` are optional. Without `normal`, a mesh that takes light has its normals worked out from its triangles. With `color` (three numbers a point, linear light), the mesh is drawn in those colours, times its `fill`. `parts` names runs of its triangles, `{ name, start, count }` counted in indices, so that a mesh's `parts` can give each [a material of its own](./materials#a-material-for-each-part).
 
 The same arrays are the same mesh, sent to the GPU once, so build them once: outside the component, or kept by it. When you write into an array you already drew, say so with a `revision` that changes each time:
 
@@ -202,6 +230,8 @@ Geo.parametric({
 ```
 
 `u` and `v` both run from 0 to 1. The functions are worked out into points, normals and colours when the frame is drawn, and the mesh is drawn in the colours `color` gives.
+
+**Its front** is on the side from which `u` runs to the right where `v` runs toward you, as in the hill above: seen from over it. A disc with `u` around and `v` outward faces up where the angle runs counterclockwise as seen from above: `x: r * Math.cos(a)`, `z: -r * Math.sin(a)`. From behind, a surface isn't drawn: turn `u` round, or give the material `faces: 'both'`.
 
 That is every point again each frame, which a wave needs and a hill does not. List what the functions read in `changes`, and the surface is worked out again only when one of them changes:
 
@@ -239,13 +269,13 @@ Thousands of copies of one geometry in a single draw call. This is how you put a
 ```ts
 Instances3D({
   geometry: Solid.box({ width: 0.2, height: 0.2, depth: 0.2 }),
-  fill: 'cyan',
+  fill: 'white',
   instances: positions.map(p => ({ position: p, rotation: [0, p.x * 20, 0] })),
   colors: tints,
 })
 ```
 
-`Instances3D` is a mesh, so it takes the same material shorthand. The instance array's length is the instance count, and changing the *length* rebuilds the object while moving the entries within it does not. Each entry is a full placement (`position`, `rotation`, `scale`, …). `colors` tints per instance, and `parts` gives a named part of the geometry a material of its own in every copy.
+`Instances3D` is a mesh, so it takes the same material shorthand. The instance array's length is the instance count, and changing the *length* rebuilds the object while moving the entries within it does not. Each entry is a full placement (`position`, `rotation`, `scale`, …). `colors` tints per instance: each is multiplied with the `fill`, so leave that white to see them as they are. And `parts` gives a named part of the geometry a material of its own in every copy.
 
 Where thousands of copies move every frame, give their places as flat arrays of numbers. They are several times quicker to fill and to draw than an object for each copy:
 
@@ -298,7 +328,7 @@ g3.line({ points: route, stroke: { fill: 'white', weight: 3 } });               
 g3.line({ points: rope, stroke: { fill: 'tan', weight: 0.04, weightUnit: 'm', join: 'round' } });  // 4 cm thick
 ```
 
-* **`weightUnit: 'px'`** (the default) keeps the line as thick at any distance, flat to the camera. Use it for routes, outlines, grids and anything read as a drawing. It is a pixel wide when you leave `weight` out, casts no shadow, and shows cleanly on a surface it lies on.
+* **`weightUnit: 'px'`** (the default) keeps the line as thick at any distance, flat to the camera. Use it for routes, outlines, grids and anything read as a drawing. It is a pixel wide when you leave `weight` out, casts no shadow, and shows cleanly on a flat surface it lies on. Along the outline of something round, half of its width is behind the thing: make the line's radius a little larger, or draw it with `Post.outline()`.
 * **`weightUnit: 'm'`** is the round bar `Line3D` draws. Give it a `material` to light it. However small or far off it is, you see it at least a pixel wide, so it never breaks up into dots. Laid on a face, lift it like anything else (see [Thin and touching geometry](#thin-and-touching-geometry)).
 * **`dash` and `dashOffset` are in metres** here, in both units.
 * **`fill`** takes a colour, or any other fill, laid over the whole line.
@@ -313,6 +343,12 @@ A custom 3D node takes `fill` and `stroke` exactly as a 2D shape does, so a host
 
 ```ts
 import { component3d, Graphics3D, Paint3D, Types } from '@motionscript/sdk/v1';
+
+// The 12 edges of a box, each from one corner to the next.
+const H = 0.5;
+const edges = [-H, H].flatMap((a) => [-H, H].flatMap((b) => [
+  [[-H, a, b], [H, a, b]], [[a, -H, b], [a, H, b]], [[a, b, -H], [a, b, H]],
+] as [[number, number, number], [number, number, number]][]));
 
 export const Crate3D = component3d({
   key: 'crate3d',
@@ -359,6 +395,10 @@ Points3D({ geometry: Geo.buffer({ position: cloud }), material: Mat.points({ siz
 Points3D({ geometry: Geo.buffer({ position: cloud }), fill: 'white', opacity: 0.6 })
 ```
 
+## Labels
+
+`Callout3D` is a dot on a thing, a line and a few words that stay the same size: see [Pointing at a part](./solids#pointing-at-a-part). A `Text` in the viewport lies over the picture and does not move with the scene.
+
 ## Sprites
 
 A camera-facing textured quad, which always presents flat to the viewer:
@@ -383,7 +423,7 @@ Only glTF 2.0 loads, as `.glb` or as `.gltf` with its files beside it. Any other
 What is read:
 
 * **Meshes**: triangles, strips, fans, lines and points; vertex colours; quantized and sparse data; `EXT_mesh_gpu_instancing`.
-* **Materials**: metallic-roughness with its maps, normal, occlusion and emissive maps, alpha cut-out and blending, both faces, `KHR_texture_transform` (one for all of a material's pictures), and the unlit, emissive strength, clearcoat, transmission, ior, volume, sheen, anisotropy and iridescence extensions.
+* **Materials**: metallic-roughness with its maps, normal, occlusion and emissive maps, alpha cut-out and blending, both faces, `KHR_texture_transform`, and the unlit, emissive strength, clearcoat, transmission, ior, volume, sheen, anisotropy and iridescence extensions.
 * **Motion**: node animation, skins of four joints a vertex, and morph targets.
 * **Compression**: meshopt and Draco, and pictures in KTX2 (Basis Universal). The decoder is fetched the first time a file needs it.
 
@@ -406,3 +446,15 @@ Model3D({ src: 'robot.glb', animation: [{ clip: 'Walk', time: walkTime(), weight
 A model's shadow follows its pose. `parts` takes any material, a [surface of your own](./shaders) included: its `fn vertex` runs on the posed vertices.
 
 `Geo.model(src, { node })` gives you the geometry of one mesh inside a loaded file, for when you want the shape and not the scene.
+
+### Large models
+
+A scan or a CAD part can have millions of triangles, more than a picture has pixels. Prepare such a file once, where it comes in, and store what comes back in its place:
+
+```ts
+import { prepareModel3D } from '@motionscript/browser';   // or '@motionscript/server'
+
+const ready = await prepareModel3D(file);   // the bytes of a `.glb`
+```
+
+From 2 million triangles on, all copies counted, a model prepared so is drawn by the piece, each as fine as the picture can show it: a still, a preview and an export look the same as from the whole mesh, in a fraction of the time. Nothing changes in the document. It saves the levels of every mesh of 20,000 triangles or more, about 16 bytes for each triangle, and gives back the same bytes where it finds none. Meshes that bend with a skeleton or a morph, and those seen through, are drawn whole.

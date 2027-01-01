@@ -109,6 +109,9 @@ describe('Graphics3D', () => {
         expect(strays({ emissiveIntensity: 2 })).toEqual({ emissiveIntensity: 'A mesh has no `emissiveIntensity`: it is `emissionStrength`.' });
         expect(strays({ castShadow: true })).toEqual({ castShadow: 'A mesh has no `castShadow`: it is `shadow`: true or false, and on a mesh `{ cast, receive }` too.' });
         expect(strays({ roughnes: undefined, segments: 2, name: 'lid' })).toBeUndefined();
+        const copies = (instances: object[], more = {}) => (new Graphics3D().instances(Solid.box(), { instances, ...more } as never).ops()[0] as { strays?: Record<string, string> }).strays;
+        expect(copies([{}, { on: { node: 'land' } }])!.on).toContain('Use `scatter`');
+        expect(copies([{}, { position: [1, 0, 0] }], { on: { node: 'land' } })).toBeUndefined();
         expect(new Graphics3D().box({ width: 2, roughnes: 1 } as never).ops()[0]).toHaveProperty('geometry', Solid.box({ width: 2 }));
         // @ts-expect-error a misspelt field is no field
         new Graphics3D().mesh(Solid.box(), { fill: 'red', roughnes: 1 });

@@ -192,6 +192,8 @@ pub(super) mod does {
     /// Has more than sixteen lights, and no more than that.
     pub const MANY: u32 = 65536;
     pub const FEW: u32 = 131072;
+    /// Has air a script says; learned from the frames, too.
+    pub const AIR: u32 = 262144;
 }
 
 /// Whether a mesh comes as scattered copies, and whether by its clusters.
@@ -293,6 +295,7 @@ impl Ahead {
                 lit: on(does::LIT_BY_RAYS),
                 mirrored: on(does::MIRRORED_BY_RAYS),
                 smeared: on(does::MOTION_BLUR),
+                hazed: on(does::AIR),
                 glass: any(&|_, look, uses| look.bends(uses)),
                 through: any(&|m, look, _| (look.reads || m.transparent) && look.blend < 3),
                 moved: any(&|_, look, uses| look.pipe.moved || uses & user_programs::HAS_VERTEX != 0),

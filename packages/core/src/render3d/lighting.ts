@@ -52,7 +52,7 @@ export const Lighting = {
 } as const;
 
 /** What each kind takes besides its `type`. */
-const FIELDS: { readonly [K in LightingData3D["type"]]: readonly string[] } = {
+export const FIELDS: { readonly [K in LightingData3D["type"]]: readonly string[] } = {
     realistic: [], toon: ["ramp"], unlit: [], shader: SCRIPT_FIELDS,
 };
 export const LIGHTING_TYPES = Object.keys(FIELDS) as readonly LightingData3D["type"][];

@@ -151,6 +151,7 @@ impl<'a> Plan<'a> {
             (!self.many, does::FEW),
             (self.blur.is_some(), does::LENS_BLUR),
             (self.motion.is_some(), does::MOTION_BLUR),
+            (self.air.is_some(), does::AIR),
         ]
         .iter()
         .fold(0, |all, (on, bit)| if *on { all | bit } else { all })

@@ -2,13 +2,12 @@
 // things they are of. Nothing here runs again while neither a surface nor what is asked for changes.
 
 import {
-    evaluateParametric, MOST_SCATTERED, multiply4, parseColor, resolveScatter3D, scatterLevels3D, solidOf, transformMatrix4,
-    type BufferGeometry3D, type Geometry3D, type Material3D, type MaterialParts3D, type Matrix4, type Quaternion, type ScatterMask3D, type ScatterOp3D, type ScatterPlan3D, type Scene3DOp,
+    evaluateParametric, framed, MOST_SCATTERED, multiply4, parseColor, resolveScatter3D, scatterLevels3D, solidOf, surfaceOf, transformMatrix4, upIn,
+    type BufferGeometry3D, type Geometry3D, type Material3D, type MaterialParts3D, type Matrix4, type Meshes3D, type Quaternion, type ScatterMask3D, type ScatterOp3D, type ScatterPlan3D, type Scene3DOp, type Solid, type SurfaceMesh,
 } from "@motionscript/core";
 import type { ModelFile } from "./gltf";
-import { poseModel } from "./model";
-import { place, type CopySet, type Footprint, type MaskPicture, type Scattered } from "./scatter";
-import { framed, surfaceOf, upIn, type SurfaceMesh } from "./scatter-surface";
+import { modelGeometry, poseModel } from "./model";
+import { place, type CopySet, type Footprint, type MaskPicture, type MaskReading, type NearTo, type Scattered } from "./scatter";
 import { namesHave, partNames } from "./solids";
 
 /** Where a thing's mesh stands and how fine it is. */
@@ -63,29 +62,31 @@ export class ScatterTable {
     }
 
     /** The copies `plan` puts at `slot`, by thing, where the space they are in stands, and what is to be said of them. `own`: where the scatter's line is. */
-    copies(slot: string, given: ScatterPlan3D, feet: readonly Footprint[], on: readonly SurfaceMesh[] | null, part: string, picture: (mask: ScatterMask3D) => MaskPicture | null, own: Matrix4 | null = null): { sets: KeptCopies[]; of: Scattered; frame: Matrix4 | null } {
+    copies(slot: string, given: ScatterPlan3D, feet: readonly Footprint[], on: readonly SurfaceMesh[] | null, part: string, read: { picture: MaskReading["picture"]; near(mask: NearMask, frame: Matrix4 | null): NearTo | null }, own: Matrix4 | null = null): { sets: KeptCopies[]; of: Scattered; frame: Matrix4 | null } {
         const { frame, meshes } = framed<{ at: Matrix4 | null }>(on ?? [{ at: own }]), into = meshes[0]?.at;
         const plan = {
             ...given,
             along: given.along && into ? given.along.map(([x, y, z]) => [0, 1, 2].map((k) => into[k] * x + into[4 + k] * y + into[8 + k] * z + into[12 + k]) as [number, number, number]) : given.along,
             things: given.things.map((t) => ({ ...t, colors: t.colors.map((c) => (typeof c === "string" ? parseColor(c) : c)) })),
         };
-        const pictures: number[] = [];
+        const pictures: number[] = [], nears = new Map<ScatterMask3D, NearTo | null>();
         let placed = false;
         plan.masks.forEach(function each(m): void {
             if ("any" in m) { m.any.forEach(each); return; }
+            // What it is near to says itself where that is on the surface.
+            if ("near" in m) { nears.set(m, read.near(m, frame)); return; }
             if (!("noise" in m)) placed = true;
-            if ("picture" in m && typeof m.picture === "string") { const of = picture(m); pictures.push(of ? numberOf(of) : 0); }
+            if ("picture" in m && typeof m.picture === "string") { const of = read.picture(m); pictures.push(of ? numberOf(of) : 0); }
         });
         // A surface that moves carries its copies along: only what says where around it they stand has them placed again.
         const stands = !frame ? null : placed ? frame : plan.height || plan.slope || plan.things.some((t) => t.upright > 0) ? [upIn(frame), plan.height && Math.round(frame[13] * 1e8)] : null;
-        const key = JSON.stringify([{ ...plan, grow: 0, wind: 0 }, part, feet.map((f) => [f.min, f.max]), on && meshes.map((s, i) => [nameOf(on[i].mesh), s.at]), pictures, stands]);
+        const key = JSON.stringify([{ ...plan, masks: plan.masks.map(unnamed), grow: 0, wind: 0 }, part, feet.map((f) => [f.min, f.max]), on && meshes.map((s, i) => [nameOf(on[i].mesh), s.at]), pictures, stands, ...[...nears.values()].map((n) => n?.key ?? null)]);
         this.live.add(slot);
         let known = this.slots.get(slot);
         if (known?.key !== key) {
             let of: Scattered | undefined;
             for (const other of this.slots.values()) if (other.key === key) of = other.of;
-            of ??= place(plan, feet, on && surfaceOf(meshes as readonly SurfaceMesh[], part, frame), picture, frame);
+            of ??= place(plan, feet, on && surfaceOf(meshes as readonly SurfaceMesh[], part, frame), { picture: read.picture, near: (m) => nears.get(m) ?? null }, frame);
             this.slots.set(slot, (known = { key, of, ids: of.sets.map(() => this.next++), sent: false }));
         }
         const { of, ids } = known, slotted = known;
@@ -98,9 +99,14 @@ export class ScatterTable {
     }
 }
 
+export type NearMask = Extract<ScatterMask3D, { near: unknown }>;
+
+/** A mask without what it is near to, which may be a whole scatter with its meshes. */
+const unnamed = (m: ScatterMask3D): object => ("any" in m ? { ...m, any: m.any.map(unnamed) } : "near" in m ? { ...m, near: "" } : m);
+
 const numbers = new WeakMap<object, number>();
 let numbered = 0;
-function numberOf(of: object): number {
+export function numberOf(of: object): number {
     let known = numbers.get(of);
     if (known === undefined) numbers.set(of, (known = ++numbered));
     return known;
@@ -109,7 +115,7 @@ function numberOf(of: object): number {
 const names = new WeakMap<object, { of: readonly unknown[]; name: string }>();
 
 /** The same for the same triangles, which are gone through once for the same arrays. */
-function nameOf(g: BufferGeometry3D): string {
+export function nameOf(g: BufferGeometry3D): string {
     const of = [g.normal, g.index, g.revision], known = names.get(g.position);
     if (known?.of.every((v, i) => v === of[i])) return known.name;
     let h = 0x811c9dc5, k = 0x9e3779b9;
@@ -265,7 +271,12 @@ export interface Reading {
     mesh(g: Geometry3D): BufferGeometry3D | null;
     model(src: string): ModelFile | null;
     picture(mask: ScatterMask3D): MaskPicture | null;
+    /** What a `near` mask of `op` measures to, in the space that stands at `world`. */
+    near?(mask: NearMask, op: ScatterOp3D, world: Matrix4, say: Say): NearTo | null;
 }
+
+/** Told where in a scatter's options something is wrong, and what. */
+export type Say = (what: string, message: string, kind?: "data" | "missing") => void;
 
 interface ThingMeshes {
     meshes: { mesh: BufferGeometry3D; material: Material3D; parts?: MaterialParts3D; given: Geometry3D | null }[];
@@ -277,11 +288,13 @@ export interface Standing {
     things: ThingMeshes[];
     feet: (Footprint & { fine: number })[];
     sets: KeptCopies[];
+    /** The same for the same places. */
+    of: Scattered;
     /** Where the copies' space is around the scatter. */
     frame: Matrix4 | null;
 }
 
-const noMesh = (g: Geometry3D) => g.type === "gpu" || g.type === "edges" || g.type === "wireframe";
+export const noMesh = (g: Geometry3D) => g.type === "gpu" || g.type === "edges" || g.type === "wireframe";
 
 /** The mesh of `g`, its faces by name where `part` asks for one: a plain shape's go without. */
 const meshBy = (g: Geometry3D, part: string | undefined, read: Reading) => read.mesh(part && g.type === "solid" ? solidOf(g).faced() : g);
@@ -290,7 +303,7 @@ const meshBy = (g: Geometry3D, part: string | undefined, read: Reading) => read.
  * Where the copies of `op` stand, in a node that stands at `parent`. `around`: what the nearest node around it draws that draws anything.
  * Null where there are none, or something isn't there yet: a surface is waited for, and so is a thing, as its size says where the others have room.
  */
-export function stand(table: ScatterTable, slot: string, op: ScatterOp3D, parent: Matrix4, around: () => readonly Drawn[] | null, read: Reading, say: (what: string, message: string, kind?: "data" | "missing") => void): Standing | null {
+export function stand(table: ScatterTable, slot: string, op: ScatterOp3D, parent: Matrix4, around: () => readonly Drawn[] | null, read: Reading, say: Say): Standing | null {
     const plan = resolveScatter3D(op.options, op.things, say);
     if (op.things.length === 0) {
         say("things", "Nothing is scattered: `things` has none. Give it a geometry and a fill, as in `{ geometry: Solid.sphere({ radius: 0.02 }), fill: \"#888\" }`.");
@@ -361,7 +374,7 @@ export function stand(table: ScatterTable, slot: string, op: ScatterOp3D, parent
         say("scale", "This scatter is inside something scaled by more along one axis than another, which stretches every copy and what counts as a square metre. Make the shape itself wider in place of scaling its node, or put the scatter beside that node and give both the surface and its scale: `scatter({ on: shape, scale: [2, 1, 1] })`.");
     }
 
-    const { sets, of, frame } = table.copies(slot, plan, feet, on, op.part ?? "", read.picture, own);
+    const { sets, of, frame } = table.copies(slot, plan, feet, on, op.part ?? "", { picture: read.picture, near: (mask, frame) => read.near?.(mask, op, frame ? multiply4(parent, frame) : parent, say) ?? null }, own);
     const round = (n: number) => Math.round(n).toLocaleString("en-US");
     const nothing = plan.density === 0 || plan.count === 0;
     if (of.bare) say("on", "The surface has no area, so nothing stands on it: see that it has triangles, and that no size or scale of it is 0.");
@@ -369,11 +382,27 @@ export function stand(table: ScatterTable, slot: string, op: ScatterOp3D, parent
     else if (of.short !== undefined) say("count", `This scatter asks for ${round(of.short)} copies, and only ${round(of.count)} find a place${plan.spacing !== undefined ? " that far apart" : ""} where its slope, height, mask and edge let them.`);
     else if (of.crowded !== undefined && of.count > 0) say("spacing", `This scatter asks for about ${round(of.crowded)} copies, and only ${round(of.count)} find room \`spacing\` apart: more \`density\` adds nothing. Lower \`density\` or \`spacing\`, or scatter smaller things.`);
     else if (of.count === 0 && !nothing && !(plan.along && plan.along.length < 2)) say("nowhere", "No copy finds a place on this surface: see its size against the density, and its `slope`, `height`, `mask`, `edge` and `spacing`.");
-    return { plan, things, feet, sets, frame };
+    return { plan, things, feet, sets, of, frame };
 }
 
 /** A geometry as triangles, once it is read. */
 export function meshIn(g: Geometry3D | null): BufferGeometry3D | null {
     if (g?.type === "parametric") return evaluateParametric(g);
     return g?.type === "buffer" ? g : null;
+}
+
+/** The triangles things stand on and by, out of what a host has of solids and models. */
+export function hostMeshes(solid: (s: Solid) => Geometry3D | null, model: (src: string) => ModelFile | null): Meshes3D {
+    return {
+        geometry(g, parts) {
+            if (g.type === "solid") return meshIn(solid(parts ? solidOf(g).faced() : solidOf(g)));
+            if (g.type !== "modelGeometry") return meshIn(g);
+            const file = model(g.src);
+            return file && modelGeometry(file, g.node);
+        },
+        model(src) {
+            const file = model(src);
+            return file && modelMeshes(file).map((m) => m.mesh);
+        },
+    };
 }

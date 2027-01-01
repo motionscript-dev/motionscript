@@ -264,6 +264,7 @@ function build(ctx: RenderContext2D, s: ViewState, extend?: (scene: Scene3D) => 
     if (!extend && scene.isEmpty() && !hasChildren) return null;
     if (scene.cameraDescriptor() === null) stageCamera(scene, s);
     extend?.(scene);
+    scene._settle(internalsOf(ctx).host._meshes3D());
     return scene.isEmpty() ? null : scene;
 }
 

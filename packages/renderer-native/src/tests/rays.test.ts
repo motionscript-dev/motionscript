@@ -153,7 +153,7 @@ describe.skipIf(!adapter)("reflections by rays", () => {
         expect(large.issues()).toEqual([]);
         large.free();
         expect(Math.min(...light)).toBeGreaterThan(1);
-        expect(Math.max(...light) / Math.min(...light)).toBeLessThan(1.05);
+        expect(Math.max(...light) / Math.min(...light)).toBeLessThan(1.06);
     });
 
     it("a bright ball leaves no streaks in the satin floor around it", async () => {

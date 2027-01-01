@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
-import type { AssetManifest, RenderIssue } from "@motionscript/core";
+import { Env, Graphics3D, Mat, type AssetManifest, type NodeConstructor, type RenderIssue } from "@motionscript/core";
+import { component3d } from "@motionscript/core/sdk";
 import { comp, node } from "./document.fixtures";
 import { createBrowserEngine } from "../src/engine";
 
@@ -39,3 +40,48 @@ it("a glowing wall behind the camera lights a room in a browser", async () => {
     // The floor mirrors it.
     expect(c.getImageData(bitmap.width / 2, bitmap.height - 2, 1, 1).data[0]).toBeGreaterThan(80);
 }, 60_000);
+
+it("a room is as bright through a longer lens and from nearer by in a browser", async () => {
+    const wall = Mat.lit({ fill: "#d8d4cc", roughness: 0.9 });
+    // So rough a floor sends its reflections all over the room, which takes more spots than there is room for.
+    const floor = Mat.shader(`fn surface(in: SurfaceIn) -> Surface {
+      var s = new_surface(in);
+      s.color = vec3f(0.35, 0.2, 0.1); s.roughness = 0.2;
+      s.normal = normalize(s.normal + (vec3f(noise3(in.world * 90.0), 0.0, noise3(in.world * 90.0 + 7.0)) - vec3f(0.5, 0.0, 0.5)) * 0.5);
+      return s;
+    }`);
+    const room = component3d({
+        key: "room",
+        render: (ctx) => ctx.draw(new Graphics3D()
+            .box({ width: 5.4, height: 0.2, depth: 6.4, position: [0, -0.1, 0], material: floor }).box({ width: 5.4, height: 0.2, depth: 6.4, position: [0, 2.7, 0], material: wall })
+            .box({ width: 5.4, height: 2.6, depth: 0.2, position: [0, 1.3, -3.1], material: wall }).box({ width: 5.4, height: 2.6, depth: 0.2, position: [0, 1.3, 3.1], material: wall })
+            .box({ width: 0.2, height: 2.6, depth: 6, position: [2.6, 1.3, 0], material: wall })
+            .box({ width: 0.2, height: 0.7, depth: 6, position: [-2.6, 0.35, 0], material: wall }).box({ width: 0.2, height: 0.4, depth: 6, position: [-2.6, 2.4, 0], material: wall })
+            .box({ width: 0.2, height: 1.5, depth: 1.3, position: [-2.6, 1.45, -2.35], material: wall }).box({ width: 0.2, height: 1.5, depth: 3.2, position: [-2.6, 1.45, 1.4], material: wall })),
+    });
+    const sky = Env.shader("fn sky(dir: vec3f) -> vec3f { return mix(vec3f(1.1, 1.3, 0.6), vec3f(3.0, 4.0, 6.0), smoothstep(-0.1, 0.1, dir.y)); }");
+    const engine = await createBrowserEngine({ viewport: VIEWPORT, fps: 10, manifest: MANIFEST, nodes: { room: room as unknown as NodeConstructor } });
+    cleanup.push(() => engine.dispose());
+    const seen: number[] = [];
+    for (const [distance, fov] of [[4, 46], [4, 36], [4, 24], [2.5, 46]]) {
+        const document_ = comp([
+            node("view", "canvas3d", { width: "fill", height: "fill", fill: [], orbit: 90, elevation: 7, distance, fov, target: [0.6, 0.55, -3], tone: null, environment: sky, indirect: { rays: true }, post: [{ type: "ssr", rays: true }] }, null, 1),
+            node("it", "room", {}, "view"),
+        ] as never, [], 0.1);
+        const canvas = Object.assign(document.createElement("canvas"), VIEWPORT);
+        document.body.appendChild(canvas);
+        const session = engine.open({ document: document_, viewport: VIEWPORT, fps: 10, target: canvas });
+        const issues: RenderIssue[] = [];
+        const still = await session.image({ frame: { kind: "frame", frame: 0 }, onIssue: (i: RenderIssue) => issues.push(i) } as never);
+        const bitmap = await createImageBitmap(new Blob([still.bytes as BlobPart]));
+        const c = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d", { willReadFrequently: true })!;
+        c.drawImage(bitmap, 0, 0);
+        const px = c.getImageData(bitmap.width / 2 - 3, bitmap.height / 2 - 3, 6, 6).data;
+        seen.push(px.reduce((sum, v, i) => (i % 4 === 1 ? sum + v / 36 : sum), 0));
+        expect(issues).toEqual([]);
+        session.dispose();
+        canvas.remove();
+    }
+    expect(Math.min(...seen)).toBeGreaterThan(40);
+    expect(Math.max(...seen) - Math.min(...seen), seen.map((v) => v.toFixed(1)).join(" ")).toBeLessThan(8);
+}, 120_000);

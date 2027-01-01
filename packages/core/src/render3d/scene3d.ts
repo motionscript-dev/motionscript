@@ -1,4 +1,5 @@
 import { lightingOf, type LightingData3D } from "./lighting";
+import { settleOn3D, type Meshes3D } from "./on3d";
 import { DRAWABLE_KINDS, Graphics3D, type Graphics3DOp } from "./graphics3d";
 import { RenderContext3D, type Node3DRenderState } from "./render-context3d";
 import type { CameraData3D, OrthographicCameraData3D, PerspectiveCameraData3D } from "./camera";
@@ -62,6 +63,8 @@ export class Scene3D extends RenderContext3D {
     private _lighting: LightingData3D | null = null;
     private _post: PostEffect3D[] = [];
     private _reads = false;
+    /** Something in it stands on something, and isn't put there yet. */
+    private _waits = false;
     /** Open `push` count, so {@link assertBalanced} can report a leak. */
     private _depth = 0;
     /** The `shadow` of each open node scope, innermost last; what a drawable stating none of its own takes. */
@@ -78,6 +81,7 @@ export class Scene3D extends RenderContext3D {
         if (state.name !== undefined) transform.name = state.name;
         if (state.time !== undefined) transform.time = state.time;
         if (state.motionBlur) transform.motionBlur = state.motionBlur;
+        this._waits ||= !!transform.on;
         this._ops.push({ kind: "push", transform });
         this._shadowScopes.push(state.transform?.shadow);
         this._depth++;
@@ -114,6 +118,7 @@ export class Scene3D extends RenderContext3D {
         const scope = this._shadowScopes[this._shadowScopes.length - 1];
         for (let i = 0; i < ops.length; i++) {
             const op = ops[i];
+            if (op.transform?.on) this._waits = true;
             if (scope === undefined || op.transform?.shadow !== undefined) {
                 this._ops.push(op);
             } else {
@@ -198,6 +203,20 @@ export class Scene3D extends RenderContext3D {
     /** The recorded ops, in order. Replayed by the renderer. */
     ops(): readonly Scene3DOp[] {
         return this._ops;
+    }
+
+    /** Puts what has an `on` where it stands, by the triangles `meshes` has: before anyone reads a place in it. @internal */
+    _settle(meshes: Meshes3D | null): this {
+        if (!this._waits || !meshes) return this;
+        const ops = settleOn3D(this._ops, meshes, (issue) => this.issues.push(issue));
+        this._ops = ops;
+        this._waits = ops.some((op) => "transform" in op && op.transform?.on);
+        return this;
+    }
+
+    /** Whether something in it stands where its `position` puts it until a mesh is there. @internal */
+    _unsettled(): boolean {
+        return this._waits;
     }
 
     /** The camera, or `null` to let the renderer supply a default framing. */
@@ -317,7 +336,11 @@ export class Scene3D extends RenderContext3D {
         const origin = this.#origin;
         return recordedSims3D(this).map((sim) => ({
             key: sim.key,
-            track: { step: sim.program.step!, values: origin?.past.valuesOf(origin.viewport, sim) ?? [sim.uniforms] },
+            program: sim.program,
+            track: {
+                step: sim.program.step!, values: origin?.past.valuesOf(origin.viewport, sim) ?? [sim.uniforms],
+                ...(sim.surfaces.length > 0 && (origin?.past.surfacesOf(origin.viewport, sim) ?? { surfaces: sim.surfaces })),
+            },
         }));
     }
 

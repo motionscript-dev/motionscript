@@ -17,8 +17,9 @@ fn vs(@builtin(vertex_index) i: u32) -> Out {
 struct PostU {
     // width, height; around: how much of the line is left behind something
     size: vec4<f32>,
-    // dof: focus, blur for each |d - focus| / d as a share of the height, widest blur (px). outline: half thickness (id texels), id texels per pixel. around: width (px), how dark its edge is.
+    // dof: focus, blur for each |d - focus| / d as a share of the height, widest blur (px). outline: half thickness (id texels), id texels per pixel, above 0: its edge is hard. around: width (px), how dark its edge is.
     a: vec4<f32>,
+    // air: how far it goes, then proj[2][2], proj[3][2], 1 when orthographic
     // outline, mark, around: the colour
     b: vec4<f32>,
 };
@@ -27,6 +28,9 @@ struct PostU {
 @group(0) @binding(2) var src_sampler: sampler;
 // view distance, object ids, how much of a mark there is, or what of a thing nothing hides (and its grid)
 @group(0) @binding(3) var data: texture_2d<f32>;
+
+// what the scene was drawn with, for the air
+@group(0) @binding(4) var depth: texture_depth_multisampled_2d;
 
 const GOLDEN: f32 = 2.399963229728653;
 
@@ -98,6 +102,7 @@ fn fs_dof_fill(o: Out) -> @location(0) vec4<f32> {
 fn fs_outline(o: Out) -> @location(0) vec4<f32> {
     let k = i32(u.a.y);
     let half_width = u.a.x;
+    let hard = u.a.z > 0.0;
     let reach = i32(ceil(half_width + 0.5));
     let origin = vec2<i32>(o.pos.xy) * k;
     var covered = 0.0;
@@ -108,12 +113,16 @@ fn fs_outline(o: Out) -> @location(0) vec4<f32> {
             var nearest = 1e6;
             for (var y = -reach; y <= reach; y = y + 1) {
                 for (var x = -reach; x <= reach; x = x + 1) {
-                    if (at(p + vec2<i32>(x, y)) != id) {
-                        nearest = min(nearest, f32(x * x + y * y));
+                    let other = at(p + vec2<i32>(x, y));
+                    if (other != id) {
+                        // A line an odd number of pixels wide can't be even about an edge: one side has the pixel over.
+                        let over = select(0.0, 0.01, hard && other > id);
+                        nearest = min(nearest, f32(x * x + y * y) + over);
                     }
                 }
             }
-            covered = covered + saturate(half_width - sqrt(nearest) + 1.0);
+            let much = saturate(half_width - sqrt(nearest) + 1.0);
+            covered = covered + select(much, step(0.4999, much), hard);
         }
     }
     let alpha = covered / f32(k * k) * u.b.a;
@@ -172,4 +181,64 @@ fn fs_around(o: Out) -> @location(0) vec4<f32> {
     let alpha = max(line * left, textureLoad(data, p, 0).g * 0.75 * u.b.a);
     let under = dark * u.a.y * left * (1.0 - alpha);
     return vec4<f32>(u.b.rgb * alpha, alpha + under);
+}
+
+fn nearness(d: f32) -> f32 {
+    return 1.0 / max(min(d, u.a.x), 1e-4);
+}
+
+fn near_by(p: vec2<i32>) -> f32 {
+    return nearness(at(p));
+}
+
+fn sample_near(p: vec2<i32>, i: i32) -> f32 {
+    let z = textureLoad(depth, p, i);
+    return nearness(select(select(u.a.z / max(z + u.a.y, 1e-9), (u.a.z - z) / u.a.y, u.a.w > 0.5), u.a.x, z <= 0.0));
+}
+
+fn air_at(p: vec2<i32>) -> vec4<f32> {
+    return textureLoad(src, clamp(p, vec2<i32>(0), vec2<i32>(textureDimensions(src)) - 1), 0);
+}
+
+// What is in the air before a pixel. Any three by three each looked at other places of their steps (`ms_NINTHS`), and together at nine times
+// as many. One counts that ends as far off, or with the one across from it as a flat face goes on.
+@fragment
+fn fs_air(o: Out) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(o.pos.xy);
+    let own = near_by(p);
+    var sum = air_at(p);
+    var all = 1.0;
+    for (var k = 0; k < 4; k = k + 1) {
+        let to = select(vec2<i32>(k - 1, 1), vec2<i32>(1, 0), k == 3);
+        let a = near_by(p + to);
+        let b = near_by(p - to);
+        let even = abs(a + b - own * 2.0) < own * 0.02;
+        if (even || abs(a - own) < own * 0.05) {
+            sum = sum + air_at(p + to);
+            all = all + 1.0;
+        }
+        if (even || abs(b - own) < own * 0.05) {
+            sum = sum + air_at(p - to);
+            all = all + 1.0;
+        }
+    }
+    let here = sum / all;
+    // Before an edge some samples end elsewhere: those take the air of the pixels about that end there.
+    var mixed = vec4<f32>(0.0);
+    for (var i = 0; i < 4; i = i + 1) {
+        let end = sample_near(p, i);
+        var there = vec4<f32>(0.0);
+        var found = 0.0;
+        if (abs(end - own) >= own * 0.05) {
+            for (var k = 0; k < 9; k = k + 1) {
+                let q = p + vec2<i32>(k % 3, k / 3) - 1;
+                if (abs(near_by(q) - end) < end * 0.05) {
+                    there = there + air_at(q);
+                    found = found + 1.0;
+                }
+            }
+        }
+        mixed = mixed + select(here, there / max(found, 1.0), found > 0.0) * 0.25;
+    }
+    return mixed;
 }

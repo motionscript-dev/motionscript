@@ -1,5 +1,5 @@
 ---
-sidebar_position: 11
+sidebar_position: 12
 ---
 
 # Rays
@@ -30,6 +30,8 @@ A script sends rays of its own with [`trace(origin, dir)`](./shaders#rays), whet
 
 Solid things as they are drawn: moved by a `vertex` script or a height map, cut by `discard` or `alphaTest`, posed by a skeleton, morphed, and each copy of an instance. Things light goes through show in a reflection too.
 
+[Fog](./scene#fog) of type `'volume'` hangs in a reflection as it does in the picture: chrome shows the glow round a lamp behind the camera. It is looked at in at most 12 steps there and for one pixel in sixteen, so the edge of a beam is a little softer in a mirror. Fog of the other types lies on what a ray meets by how far the ray went.
+
 They don't meet scattered copies, particles, `gpu` meshes, sprites, and lines measured in pixels. Those are drawn as ever, but no reflection shows them and they keep no light off. [Relief by pixels](./materials) is flat to them.
 
 ## What it costs
@@ -49,6 +51,8 @@ Milliseconds of GPU time for a whole frame. The first card is an RTX 5070 Ti at 
 | | `'light'` | 1.6 | 35 |
 
 Things that move cost a little on the processor, by how many there are. Things that stand still cost next to nothing there.
+
+There is room for the light of about 65,000 places in a picture. A long lens or a near camera that shows more keeps light a little coarser, which costs more and looks the same. Tens of thousands of separate small things can still be too many: some then take the light of what is beside them, and the frame reports an issue.
 
 ## A lighter preview
 

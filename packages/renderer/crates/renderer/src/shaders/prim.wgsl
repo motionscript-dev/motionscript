@@ -134,8 +134,8 @@ fn working(c: vec4f) -> vec4f {
 // head.x = kind | tile << 8. Kinds: 0 solid, 1 linear, 2 radial, 3 sweep,
 // 4 image. Tiles: 0 clamp, 1 repeat, 2 mirror, 3 decal. `dx`/`dy` are the
 // local position's screen derivatives (taken in uniform control flow), for
-// image mip selection.
-fn eval_paint(id: u32, p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+// image mip selection, `at` its device position.
+fn eval_paint(id: u32, p: vec2f, dx: vec2f, dy: vec2f, at: vec2f) -> vec4f {
     let pt = paints[id];
     let kind = pt.head.x & 0xffu;
     let tile = pt.head.x >> 8u;
@@ -151,7 +151,14 @@ fn eval_paint(id: u32, p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
     if (kind == 4u) {
         // geom = a b c d, color.xy = e f: local → normalized image uv.
         let a = pt.geom;
-        var uv = vec2f(a.x * p.x + a.z * p.y + pt.color.x, a.y * p.x + a.w * p.y + pt.color.y);
+        // color.w above 0: each block of that many pixels, which are averaged into one, shows the texel at its middle.
+        let block = pt.color.w;
+        var q = p;
+        if (block > 0.0) {
+            let to = (floor(at / block) + 0.5) * block - at;
+            q += dx * to.x + dy * to.y;
+        }
+        var uv = vec2f(a.x * q.x + a.z * q.y + pt.color.x, a.y * q.x + a.w * q.y + pt.color.y);
         let ux = vec2f(a.x * dx.x + a.z * dx.y, a.y * dx.x + a.w * dx.y);
         let uy = vec2f(a.x * dy.x + a.z * dy.y, a.y * dy.x + a.w * dy.y);
         // The sampler repeats; anything but repeat keeps uv half a texel
@@ -165,7 +172,12 @@ fn eval_paint(id: u32, p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
         if (tile != 1u) {
             uv = clamp(uv, half, 1.0 - half);
         }
-        let c = textureSampleGrad(image_tex, image_samp, uv, ux, uy);
+        var c: vec4f;
+        if (block > 0.0) {
+            c = textureLoad(image_tex, vec2i(uv * vec2f(textureDimensions(image_tex, 0))), 0);
+        } else {
+            c = textureSampleGrad(image_tex, image_samp, uv, ux, uy);
+        }
         // Stored premultiplied; paints hand back straight colour.
         let rgb = select(vec3f(0.0), c.rgb / c.a, c.a > 0.0);
         return working(vec4f(rgb, c.a));
@@ -767,7 +779,7 @@ fn fs_prim(in: VOut) -> @location(0) vec4f {
         if ((pr.info.x & 0xffu) == K_PATH) {
             paint_pos += pr.radii.xy;
         }
-        col = eval_paint(pr.info.y, paint_pos, ddx, ddy);
+        col = eval_paint(pr.info.y, paint_pos, ddx, ddy, device_pos(in.pos.xy));
     }
     let a = col.a * pr.t.z * coverage * clip_value(pr.info.w, device_pos(in.pos.xy));
     return vec4f(col.rgb * a, a);

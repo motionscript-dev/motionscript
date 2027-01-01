@@ -15,7 +15,7 @@ struct ReflectedU {
     env: vec4<f32>,
     env_turn: array<vec4<f32>, 3>,
     under: vec4<f32>,
-    // x: how rough a surface is that sends no more rays
+    // x: how rough a surface is that sends no more rays; y: how far from the eye there is anything in the air
     sends: vec4<f32>,
 };
 
@@ -372,6 +372,71 @@ fn lacking(all: vec2<f32>, had: vec2<f32>) -> vec2<f32> {
     return normalize(way) * (sqrt(most) * select(-1.0, 1.0, dot(way, all) >= 0.0));
 }
 
+// ─── What is in the air on the way ──────────────────────────────────────────
+
+// One pixel in so many across and down asks the air's script about its ray, and the others take it from those around them.
+const APART: i32 = 4;
+
+struct Ways {
+    // from the eye to where a ray starts
+    @location(0) from_eye: vec4<f32>,
+    // w: how far it goes through the air, 0 where no ray is
+    @location(1) way: vec4<f32>,
+};
+
+// Where the air ends it goes on without.
+fn in_air(t: f32, distance: f32) -> f32 {
+    return clamp(min(t, u.sends.y - distance), 1e-3, 6e4);
+}
+
+@fragment
+fn fs_ways(@builtin(position) at: vec4<f32>) -> Ways {
+    for (var k = 0; k < 4; k = k + 1) {
+        let pixel = vec2<i32>(at.xy) * APART + vec2<i32>(1 + (k & 1), 1 + (k >> 1u));
+        let own = sent_at(pixel);
+        if (own.ok) {
+            return Ways(vec4<f32>(own.ray.start - u.eye.xyz, 1.0), vec4<f32>(own.ray.way, in_air(own.t, textureLoad(facing_tex, pixel, 0).x)));
+        }
+    }
+    return Ways(vec4<f32>(0.0), vec4<f32>(0.0));
+}
+
+// Of three by three each looked at other places (`ms_NINTHS`), and a square as wide as that has all of them, wherever it is. What goes
+// another way, or not as far, counts for little.
+@fragment
+fn fs_haze(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(at.xy);
+    let own = sent_at(pixel);
+    if (!own.ok) {
+        return vec4<f32>(0.0);
+    }
+    let t = in_air(own.t, textureLoad(facing_tex, pixel, 0).x);
+    let place = at.xy / f32(APART) - 0.5;
+    let first = floor(place);
+    let part = place - first;
+    let last = vec2<i32>(textureDimensions(raw_tex)) - 1;
+    var sum = vec4<f32>(0.0);
+    var all = 0.0;
+    for (var k = 0; k < 16; k = k + 1) {
+        let to = vec2<i32>(k & 3, k >> 2u) - 1;
+        let q = clamp(vec2<i32>(first) + to, vec2<i32>(0), last);
+        let other = textureLoad(width_tex, q, 0);
+        if (other.w > 0.0) {
+            let inside = select(select(vec2<f32>(1.0), part, to == vec2<i32>(2)), 1.0 - part, to == vec2<i32>(-1));
+            let off = (other.w - t) / max(other.w, t);
+            let w = inside.x * inside.y * (exp(-60.0 * (1.0 - dot(other.xyz, own.ray.way)) - 16.0 * off * off) + 1e-4);
+            sum = sum + textureLoad(raw_tex, q, 0) * w;
+            all = all + w;
+        }
+    }
+    return sum / max(all, 1e-6);
+}
+
+@fragment
+fn fs_through_haze(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(raw_tex, vec2<i32>(at.xy), 0);
+}
+
 // ─── Softened by how rough it is ────────────────────────────────────────────
 
 @vertex
@@ -411,13 +476,18 @@ fn apart(own: Sent, t: f32, pixel: vec2<i32>, across: vec2<i32>, least: f32) -> 
 
 // A lobe's width for each of its roughness squared: seven tenths of the light come from as near to the mirror's way.
 const LOBE: f32 = 1.5;
-const TAPS: i32 = 32;
 // Of the picture's height.
 const WIDEST: f32 = 0.12;
 
-// Whether a ray was sent off a pixel, and times that how many pixels across and down what is there is softened over, and one over how
-// far off it is. `part`: how wide light is spread, beside what is mirrored; `before`: how far it went already; `most_apart`: no farther
-// apart than so many times what the eye's own rays would be there.
+// Two numbers that tell a face from the next, by which way it faces and by how far off it is. Both go evenly across a picture of a flat
+// one, so that a mean of them is what its middle has. The first is never 0.
+fn told_by(facing: vec4<f32>) -> vec2<f32> {
+    return vec2<f32>(1.0 + 0.5 * dot(normal_of(facing.zw), vec3<f32>(0.2, 0.9, -0.5)), 1.0 / max(facing.x, 1e-6));
+}
+
+// How many pixels across and down what is there is softened over, between the two of `told_by`; all 0 where no ray was sent.
+// `part`: how wide light is spread, beside what is mirrored; `before`: how far it went already; `most_apart`: no farther apart than so
+// many times what the eye's own rays would be there.
 fn width_of(pixel: vec2<i32>, part: f32, before: f32, most_apart: f32) -> vec4<f32> {
     let own = sent_at(pixel);
     if (!own.ok) {
@@ -428,7 +498,12 @@ fn width_of(pixel: vec2<i32>, part: f32, before: f32, most_apart: f32) -> vec4<f
     let least = width_at(facing.x + before + t);
     let wide = LOBE * facing.y * facing.y * part * (t + before);
     let most = WIDEST * u.size.y;
-    return vec4<f32>(1.0, min(wide / min(apart(own, t, pixel, vec2<i32>(1, 0), least), least * most_apart), most), min(wide / min(apart(own, t, pixel, vec2<i32>(0, 1), least), least * most_apart), most), 1.0 / max(facing.x, 1e-6));
+    let steps = min(vec2<f32>(apart(own, t, pixel, vec2<i32>(1, 0), least), apart(own, t, pixel, vec2<i32>(0, 1), least)), vec2<f32>(least * most_apart));
+    // Where a surface turns so much from pixel to pixel that what is between their rays is missed, they are evened out with each other.
+    let missed = smoothstep(4.0, 6.0, log2(max(steps.x, steps.y) / least));
+    let over = max(min(vec2<f32>(wide) / steps, vec2<f32>(most)), vec2<f32>(missed));
+    let told = told_by(facing);
+    return vec4<f32>(told.x, over, told.y);
 }
 
 @fragment
@@ -444,14 +519,27 @@ fn alike(other: vec4<f32>, pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>, distanc
     return select(0.0, faces * saturate(1.5 - off / max(distance, 1e-6) * 30.0), other.y > 0.0);
 }
 
-@fragment
-fn fs_soften(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    var pixel = vec2<i32>(at.xy);
+// The widths about a place on a face, of as much of it as `most` says, or less where anything else is in that; z: which level that is.
+fn around_on(uv: vec2<f32>, told: vec2<f32>, most: f32) -> vec3<f32> {
+    var level = most;
+    var mean = textureSampleLevel(width_tex, mip_sampler, uv, level);
+    for (var k = 0; k < 6 && level > 0.0 && any(abs(mean.xw - told) > 0.005 * told); k = k + 1) {
+        level = max(level - 1.5, 0.0);
+        mean = textureSampleLevel(width_tex, mip_sampler, uv, level);
+    }
+    return vec3<f32>(mean.yz, level);
+}
+
+// One of the passes that soften what is reflected, each what the one before made: few places looked at by each are many by all.
+// `share`: how much of the whole width it does, widest first, so that the last evens out what the others leave; `turn`: which way it
+// begins to look; `filtered`: whether there are smaller pictures of what it reads.
+fn softened(at: vec2<f32>, taps: i32, share: f32, turn: f32, filtered: bool) -> vec4<f32> {
+    var pixel = vec2<i32>(at);
     var own = textureLoad(width_tex, pixel, 0);
     // The scene is drawn finer than its rays: at a thing's edge the nearest pixel that is on it.
     for (var k = 0; k < 8 && own.x == 0.0; k = k + 1) {
         let j = select(k, k + 1, k >= 4);
-        let near = clamp(vec2<i32>(at.xy) + vec2<i32>(j % 3, j / 3) - 1, vec2<i32>(0), vec2<i32>(u.size.xy) - 1);
+        let near = clamp(vec2<i32>(at) + vec2<i32>(j % 3, j / 3) - 1, vec2<i32>(0), vec2<i32>(u.size.xy) - 1);
         own = textureLoad(width_tex, near, 0);
         pixel = select(pixel, near, own.x > 0.0);
     }
@@ -463,36 +551,61 @@ fn fs_soften(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let middle = vec2<f32>(pixel) + 0.5;
     // As wide as what is around it on the whole, or the edge of a near thing before a far one would be drawn twice.
     let reach = max(max(own.y, own.z), 1.0);
-    let around = textureSampleLevel(width_tex, mip_sampler, middle / u.size.xy, log2(reach) + 0.5);
-    let wide = around.yz / max(around.x, 1e-3);
+    let wide = around_on(middle / u.size.xy, own.xw, log2(reach) + 0.5).xy;
     if (max(wide.x, wide.y) < 0.35) {
         return sharp;
     }
     let n = normal_of(facing.zw);
     let p = place_of(middle, facing.x);
+    let seen = seen_through(middle).way;
+    let slope = vec2<f32>(dot(n, seen_through(middle + vec2<f32>(1.0, 0.0)).way - seen), dot(n, seen_through(middle + vec2<f32>(0.0, 1.0)).way - seen));
+    let slant = slope / max(length(slope), 1e-12);
     let level = max(log2(max(sqrt(wide.x * wide.y), max(wide.x, wide.y) * 0.4)) - 0.4, 0.0);
     let near = max(wide.x, wide.y) * width_at(facing.x) * 0.1;
-    var sum = sharp * 1e-3;
-    var all = 1e-3;
-    for (var k = 0; k < TAPS; k = k + 1) {
-        let turn = f32(k) * 2.3999632;
-        let to = vec2<f32>(cos(turn), sin(turn)) * (2.3 * sqrt(f32(k) / f32(TAPS)));
-        let there = middle + to * wide;
-        if (any(there <= vec2<f32>(0.0)) || any(there >= u.size.xy)) {
-            continue;
+    var sum = vec4<f32>(0.0);
+    var all = 0.0;
+    for (var k = 0; k < taps; k = k + 1) {
+        let angle = f32(k) * 2.3999632 + turn;
+        let to = vec2<f32>(cos(angle), sin(angle)) * (2.0 * sqrt(f32(k) / f32(taps)));
+        let part = exp(-0.5 * dot(to, to));
+        var by = to * wide * share;
+        // What falls beside a face is looked for nearer, first the way that is narrowed by its slant.
+        for (var again = 0; again < 4; again = again + 1) {
+            let there = middle + by;
+            by = select(by - slant * dot(by, slant) * 0.7, by * 0.35, again == 2);
+            if (any(there <= vec2<f32>(0.0)) || any(there >= u.size.xy)) {
+                continue;
+            }
+            let q = vec2<i32>(there);
+            let other = textureLoad(facing_tex, q, 0);
+            let w = alike(other, q, p, n, facing.x, near) * part;
+            if (w <= 0.0) {
+                continue;
+            }
+            if (filtered) {
+                let uv = (vec2<f32>(q) + 0.5) / u.size.xy;
+                sum = sum + textureSampleLevel(raw_tex, mip_sampler, uv, around_on(uv, told_by(other), level).z) * w;
+            } else {
+                sum = sum + textureLoad(raw_tex, q, 0) * w;
+            }
+            all = all + w;
+            break;
         }
-        let q = vec2<i32>(there);
-        let other = textureLoad(facing_tex, q, 0);
-        var w = alike(other, q, p, n, facing.x, near) * exp(-0.5 * dot(to, to));
-        if (w <= 0.0) {
-            continue;
-        }
-        // One over the distance is on the mean what it is in the middle, but where another surface is in it: what that shows is left out.
-        let uv = (vec2<f32>(q) + 0.5) / u.size.xy;
-        let mean = textureSampleLevel(width_tex, mip_sampler, uv, level);
-        w = w * saturate(2.0 - abs(mean.w * other.x / max(mean.x, 1e-4) - 1.0) * 200.0);
-        sum = sum + textureSampleLevel(raw_tex, mip_sampler, uv, level) * w;
-        all = all + mean.x * w;
     }
-    return mix(sharp, sum / all, smoothstep(0.35, 1.0, max(wide.x, wide.y)));
+    return mix(sharp, sum / max(all, 1e-6), smoothstep(0.35, 1.0, max(wide.x, wide.y)));
+}
+
+@fragment
+fn fs_soften(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return softened(at.xy, 20, 0.86, 0.0, true);
+}
+
+@fragment
+fn fs_soften_again(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return softened(at.xy, 12, 0.46, 1.1, false);
+}
+
+@fragment
+fn fs_soften_last(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return softened(at.xy, 9, 0.18, 2.3, false);
 }

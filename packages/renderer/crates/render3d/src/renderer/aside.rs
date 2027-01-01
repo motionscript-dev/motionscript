@@ -49,6 +49,7 @@ impl Renderer3D {
             }
         }
         self.gpu.begin();
+        self.gpu.take_surfaces(&self.device, &self.queue, scene);
         let (first, late) = in_turn(if sized.is_empty() { &scene.programs } else { &sized });
         for desc in &first {
             self.with_programs(programs, |gpu, with| {

@@ -256,7 +256,9 @@ impl CoreRenderer {
 
     /// What scenes could not do since the last call.
     pub fn scene3d_issues(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.gpu.issues3d)
+        let mut issues = std::mem::take(&mut self.gpu.issues3d);
+        issues.extend(self.gpu.late_issues3d());
+        issues
     }
 
     /// The output formats of a user program's pipelines, in order (WebGPU names).

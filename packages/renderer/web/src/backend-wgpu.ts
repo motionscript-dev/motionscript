@@ -145,7 +145,7 @@ type ImagePaint = Extract<Paint, { kind: "image" }>;
 
 const sameNumbers = (a: readonly number[] | undefined, b: readonly number[] | undefined) => a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
 
-const sameImagePaint = (a: ImagePaint, b: ImagePaint) => a.fit === b.fit && a.tile === b.tile && sameNumbers(a.box, b.box) && sameNumbers(a.matrix, b.matrix);
+const sameImagePaint = (a: ImagePaint, b: ImagePaint) => a.fit === b.fit && a.tile === b.tile && a.block === b.block && sameNumbers(a.box, b.box) && sameNumbers(a.matrix, b.matrix);
 
 // After each multiply, the shift folds the high bits down. A multiply alone carries a word's bit 31 (a float's
 // sign) only to bit 31, so flipping every sign of an even count of words (a path or gradient mirrored through the
@@ -366,7 +366,7 @@ export class WgpuBackend {
             }
         }
         // Image paints key on the asset id, not its bytes or source.
-        const key = p.kind === "image" ? `image:${p.image.id}:${p.fit ?? "fill"}:${p.box.join(",")}:${p.matrix?.join(",") ?? ""}:${p.tile ?? ""}`
+        const key = p.kind === "image" ? `image:${p.image.id}:${p.fit ?? "fill"}:${p.box.join(",")}:${p.matrix?.join(",") ?? ""}:${p.tile ?? ""}:${p.block ?? ""}`
             : p.kind === "shader" ? `shader:${program!.id}:${p.box.join(",")}:${p.time}:${p.texture?.id ?? ""}:${p.more?.map((t) => t.id).join(",") ?? ""}:${JSON.stringify(p.uniforms)}`
             : JSON.stringify(p);
         let entry = this.paintByKey.get(key);
@@ -396,7 +396,7 @@ export class WgpuBackend {
                 for (const c of p.color) w.f(c);
             } else if (p.kind === "image") {
                 // Local → normalized uv (the inverse of image px → local, over
-                // the image size): geom = a b c d, color = e f id 0.
+                // the image size): geom = a b c d, color = e f id block.
                 const { m, tile } = imageMatrix(p);
                 const det = m[0] * m[3] - m[1] * m[2] || 1;
                 const W = p.image.width, H = p.image.height;
@@ -404,7 +404,7 @@ export class WgpuBackend {
                 const ie = (m[2] * m[5] - m[3] * m[4]) / det, iff = (m[1] * m[4] - m[0] * m[5]) / det;
                 w.u(4 | (TILE[tile] << 8));
                 w.f(ia / W); w.f(ib / H); w.f(ic / W); w.f(id / H);
-                w.f(ie / W); w.f(iff / H); w.f(p.image.id); w.f(0);
+                w.f(ie / W); w.f(iff / H); w.f(p.image.id); w.f(p.block ?? 0);
             } else {
                 const kind = p.kind === "linear" ? 1 : p.kind === "radial" ? 2 : 3;
                 w.u(kind | (TILE[p.tile ?? "clamp"] << 8));
@@ -994,7 +994,8 @@ export class WgpuBackend {
                 if (!programs) this.programs3d.set(img.id, (programs = new ProgramTable()));
                 let table = this.textures3d.get(img.id);
                 if (!table) this.textures3d.set(img.id, (table = new TextureTable()));
-                const [pw, ph] = img.scale3d ? [Math.ceil(img.width * img.scale3d), Math.ceil(img.height * img.scale3d)] : [Math.round(img.width * k), Math.round(img.height * k)];
+                const [pw, ph] = img.scale3d && img.single3d ? [img.width, img.height].map((side) => Math.max(1, Math.round(side * img.scale3d!)))
+                    : img.scale3d ? [Math.ceil(img.width * img.scale3d), Math.ceil(img.height * img.scale3d)] : [Math.round(img.width * k), Math.round(img.height * k)];
                 const t0 = performance.now();
                 let geometries = this.geometries3d.get(img.id);
                 if (!geometries) this.geometries3d.set(img.id, (geometries = new GeometryTable()));
@@ -1011,7 +1012,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: img.scale3d ?? pw / img.width, rays: img.rays3d, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: img.scale3d ?? pw / img.width, single: img.single3d, rays: img.rays3d, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
                 let faces = this.faces3d.get(img.id);
                 if (!faces) this.faces3d.set(img.id, (faces = new SharedFaces()));
                 report.issues.push(...faces.find(img.scene3d!, (s) => solids?.mesh(s, "", []) ?? null, solids?.playing()));

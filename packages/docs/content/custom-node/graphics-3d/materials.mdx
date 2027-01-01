@@ -1,5 +1,5 @@
 ---
-sidebar_position: 6
+sidebar_position: 7
 ---
 
 # Materials and textures
@@ -90,6 +90,8 @@ A part takes everything it doesn't mention from the mesh. So a part with only a 
 A gradient runs once over the whole object, seen from the front: its box lies over the mesh's own `x` and `y`, so one from top to bottom puts its first colour on the top face, its last on the bottom one, and runs unbroken over every side. A picture, a video, a pattern or other 2D content is laid once on each side, by the mesh's texture coordinates. `fillSpan` chooses the other:
 
 ```ts
+const sunset = { type: 'linear-gradient' as const, colors: ['#ffb36b', '#7a2f6b'] };
+
 Box3D({ width: 1, height: 1, depth: 1, fill: sunset })                       // over the object
 Box3D({ width: 1, height: 1, depth: 1, fill: sunset, fillSpan: 'side' })     // once on each side
 Box3D({ width: 1, height: 1, depth: 1, fill: 'logo.png' })                   // once on each side
@@ -415,10 +417,10 @@ How much of a layer there is at a point is its `strength`, times its masks, and 
 **With a colour, a layer is a whole material.** Give it a `fill` or `maps.color`, and what you leave out has its default, as on a mesh. Mud over lacquer is dull, because mud has no `coat`:
 
 ```ts
-const wall = { maps: { color: 'brick.jpg', normal: 'brick-n.jpg', orm: 'brick-orm.jpg', size: 1 }, layers: [
+const wall = Mat.lit({ maps: { color: 'brick.jpg', normal: 'brick-n.jpg', orm: 'brick-orm.jpg', size: 1 }, layers: [
   { name: 'Moss', mask: { type: 'top' }, height: 0.006, material: { maps: { color: 'moss.jpg', normal: 'moss-n.jpg', orm: 'moss-orm.jpg', size: 0.5 } } },
   { name: 'Plaster', mask: { type: 'noise', scale: 0.8 }, material: { fill: '#d8d0c0', roughness: 0.9 } },
-] };
+] });
 ```
 
 **Without a colour, it is a mark** on what lies below, and changes only what it states. The colour under it shows:
@@ -461,12 +463,12 @@ Their `noise` moves the border instead of making holes. Chips begin at the corne
 This one material does for a box, a drum, a gear or a model from a file:
 
 ```ts
-const wornPaint = { fill: '#a33a24', roughness: 0.4, layers: [
+const wornPaint = Mat.lit({ fill: '#a33a24', roughness: 0.4, layers: [
   { name: 'Grime', mask: { type: 'creases', width: 0.05, spread: 0.7 }, strength: 0.8, material: { fill: '#3d342b', roughness: 0.95 } },
   { name: 'Bare steel', mask: { type: 'edges', width: 0.018, spread: 0.25 }, height: -0.0003,
     material: { fill: '#a3a29e', metalness: 1, roughness: 0.35 } },
   { name: 'Primer', mask: { type: 'edges', width: 0.022, spread: 0.32 }, height: -0.0002, material: { fill: '#8f8a80', roughness: 0.8 } },
-] };
+] });
 
 new Graphics3D().mesh(Solid.box({ width: 1, height: 0.55, depth: 0.5 }).bevel(0.012), { material: wornPaint });
 ```
@@ -474,17 +476,17 @@ new Graphics3D().mesh(Solid.box({ width: 1, height: 0.55, depth: 0.5 }).bevel(0.
 Old wood, rubbed pale along its edges:
 
 ```ts
-const oldWood = { roughness: 0.7, maps: { color: 'oak.jpg', normal: 'oak-normal.jpg', projection: 'object', size: 0.8 }, layers: [
+const oldWood = Mat.lit({ roughness: 0.7, maps: { color: 'oak.jpg', normal: 'oak-normal.jpg', projection: 'object', size: 0.8 }, layers: [
   { name: 'Dirt', mask: { type: 'creases', width: 0.02 }, strength: 0.75, material: { fill: '#2e2218', roughness: 1 } },
   { name: 'Rubbed', mask: { type: 'edges', width: 0.014, spread: 0.4, softness: 0.8 }, height: -0.0005, strength: 0.5,
     material: { fill: '#b08a60', roughness: 0.85 } },
-] };
+] });
 ```
 
 Dust on a shelf and all that stands on it. Put it first in the `layers` of each material, as it lies over the rest:
 
 ```ts
-const dust = [
+const dust: MaterialLayer3D[] = [
   { name: 'Dust', mask: { type: 'top', spread: 0.6, softness: 1, noise: { scale: 5 } }, strength: 0.6, material: { fill: '#b8b0a3', roughness: 1 } },
   { name: 'Dust in corners', mask: { type: 'creases', width: 0.05, spread: 0.35, softness: 0.9 }, strength: 0.8, material: { fill: '#a59c8d', roughness: 1 } },
 ];
@@ -493,11 +495,11 @@ const dust = [
 Stone with moss:
 
 ```ts
-const mossyStone = { maps: { color: 'rock.jpg', normal: 'rock-normal.jpg', projection: 'object', size: 1.4 }, layers: [
+const mossyStone = Mat.lit({ maps: { color: 'rock.jpg', normal: 'rock-normal.jpg', projection: 'object', size: 1.4 }, layers: [
   { name: 'Moss', mask: { type: 'top', softness: 0.12, noise: { scale: 7 } }, height: 0.006, material: { fill: '#4d6124', roughness: 1 } },
   { name: 'Moss in cracks', mask: { type: 'creases', width: 0.07, spread: 0.6, softness: 0.25 }, height: 0.004, material: { fill: '#3f5220', roughness: 1 } },
   { name: 'Damp', mask: { type: 'bottom', spread: 0.3 }, material: { roughness: 0.25, coat: { amount: 0.4, roughness: 0.2 } } },
-] };
+] });
 ```
 
 Things to know:
@@ -513,7 +515,7 @@ Things to know:
 
 ### More about layers
 
-A layer's numbers and colours tween, so `materialTo({ layers })` with the same layers at other strengths fades them; a layer only one side of the tween has fades in or out. A `toon` or `unlit` surface has none. A layer the renderer can't draw (an unknown mask, a `material` that states nothing, a ninth layer) is left out and the scene reports why; `checkMaterialLayers3D(layers)` gives the same reasons without drawing.
+A layer's numbers and colours tween, so `materialTo({ layers })` with the same layers at other strengths fades them; a layer only one side of the tween has fades in or out. A `toon` or `unlit` surface has none. A layer the renderer can't draw (an unknown mask, a `material` that states nothing, a layer past the 64th) is left out and the scene reports why; `checkMaterialLayers3D(layers)` gives the same reasons without drawing.
 
 ## Shaders
 

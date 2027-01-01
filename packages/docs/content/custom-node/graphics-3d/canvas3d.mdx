@@ -13,7 +13,7 @@ Canvas3D({
   width: 'fill', height: 'fill', cornerRadius: 24, fill: '#e9ebee',
   target: [0, 1, 0], orbit: 60, elevation: 18, distance: 8,
   children: [
-    Box3D({ width: 2, y: 1, cornerRadius: 0.15, fill: 'tomato', roughness: 0.3 }),
+    Box3D({ width: 2, height: 2, depth: 2, y: 1, cornerRadius: 0.15, fill: 'tomato', roughness: 0.3 }),
   ],
 })
 ```
@@ -29,9 +29,10 @@ These are settings of the thing doing the rendering rather than objects in the s
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `maxPixelRatio` | `number` | `2` | Ceiling on the 3D buffer's device-pixel ratio |
-| `antialias` | `boolean` | `true` | Multisample the 3D pass |
+| `antialias` | `boolean` | `true` | Smooth edges. `false` for [hard pixels](#hard-pixels) |
 | `shadows` | `boolean \| { quality }` | `true` | Shadows, at `'low'`, `'medium'` (unless you say so) or `'high'` quality |
 | `indirect` | `boolean \| { strength, reach, bounce, rays }` | on | Corners and creases darken, and things lend their colour to what is near them. `false` for none, as with `tone: null`. See [Indirect light](./scene#indirect-light) |
+| `lighting` | `LightingData3D` | as the real thing | How surfaces answer light where a material says no `lighting` of its own: `Lighting.toon({ ramp })`, `Lighting.unlit()` or a script. See [Lighting](./scene#lighting) |
 | `tone` | `Tone3D \| null` | `{ type: 'neutral' }` | How HDR colour is compressed to what the screen shows. `null` for [exact colours](./scene#exact-colours) |
 | `clock` | `{ fps, camera } \| null` | `null` | The steps the scene moves in. See [Stop motion](#stop-motion) |
 | `exposure` | `number` | `0` | Brighter or darker before tone mapping, in stops: `1` is twice as bright |
@@ -41,16 +42,29 @@ These are settings of the thing doing the rendering rather than objects in the s
 
 `shadows` is only half of casting a shadow; see [Shadows](./scene#shadows) for what lights and objects must opt into.
 
+### Hard pixels
+
+With `antialias: false`, every pixel of the stage shows one place of the scene, and no two are mixed. An edge is a staircase, `Post.outline` draws a hard line, and a colour your script writes as data arrives as it was written. The preview, a still and a video of one size show the same pixels, also where the rest of the video's frame is drawn larger and averaged down.
+
+For pixels you can see, lower `maxPixelRatio` too. At `0.25`, each is four of the document's pixels wide:
+
+```tsx
+{ id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
+  props: { antialias: false, maxPixelRatio: 0.25 } }
+```
+
+What mixes colours on purpose still does: see-through things, glass, `Post.bloom`, `fStop` and motion blur. So does a video's compression.
+
 ### Stop motion
 
-`clock: { fps: 12 }` moves the scene twelve times a second, whatever the video's own rate, and holds it still in between. Everything in it waits for the next step: what your commands move, what comes and goes, the lights, a simulation, a shader's `in.time`. The camera and whatever is drawn in 2D over the scene go on smoothly; `clock: { fps: 12, camera: true }` steps the camera too.
+`clock: { fps: 12 }` moves the scene twelve times a second, whatever the video's own rate, and holds it still in between. Everything in it waits for the next step: what your commands move, what comes and goes, the lights, a simulation, a shader's `in.time`, the `ctx.time` and the props a component's `render` reads. The camera and whatever is drawn in 2D over the scene go on smoothly; `clock: { fps: 12, camera: true }` steps the camera too.
 
 ```tsx
 { id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
   props: { clock: { fps: 12 } } }
 ```
 
-The first step is when the viewport comes in. A held scene has no motion blur of its own, as a photographed puppet has none, though a camera that moves past it still blurs it.
+The first step is when the viewport comes in. Steps that don't fit the video's frames are held unevenly: twelve in a video of 30 a second last two and three frames in turn. `10` or `15` there, or `12` in a video of 24, are even. A held scene has no motion blur of its own, as a photographed puppet has none, though a camera that moves past it still blurs it.
 
 ## The stage
 
@@ -66,9 +80,9 @@ The camera, the lights, the air and the sky are props of the viewport, so a scen
 | `projection` / `frustumHeight` | `'perspective' \| 'orthographic'` / `number` | `'perspective'` / `10` | The projection, and an orthographic camera's visible height |
 | `target` | `Vector3Input` | origin | What the camera looks at and orbits |
 | `lights` | `StageLight3D[]` | empty | The lights, as a list of typed items |
-| `environment` | `StageEnvironment3D` | a product studio | The surroundings that light the scene and may show behind it: a photo studio, a panorama or a sky written in WGSL. Dims to a fill beside `lights`; `null` is none |
+| `environment` | `StageEnvironment3D \| null` | a product studio | The surroundings that light the scene and may show behind it: a photo studio, a panorama or a sky written in WGSL. Dims to a fill beside `lights`; `null` is none |
 | `ground` | `boolean \| number` | `true` | An unseen ground that shows only the shadows on it: at `0` or under what reaches lower at rest, at a height, or none. A scene with a floor of its own under all that casts, of boxes or planes, has none |
-| `fog` | `Fog3D \| null` | `null` | The air: distance or thick fog, or a volume written in WGSL |
+| `fog` | `StageFog3D \| null` | `null` | The air: distance or thick fog, or a volume written in WGSL |
 
 [Scene setup](./scene) covers each of them. Four things to know:
 
@@ -179,7 +193,7 @@ Ellipse({ width: 420, height: 420, fill: () => scene('#e0533d') })
 Path({
   width: 420,
   height: 420,
-  data: 'M50,88 C-20,45 8,2 50,26 C92,2 120,45 50,88 Z',
+  data: 'M 0 0.38 C -0.7 -0.05 -0.42 -0.48 0 -0.24 C 0.42 -0.48 0.7 -0.05 0 0.38 Z',
   fill: () => Fills.canvas3D(scene('#4ea1ff')),
 })
 
@@ -196,14 +210,19 @@ A `Scene3D` starts with nothing: no light, no ground and no shadows but those yo
 A fill array can hold more than one 3D layer:
 
 ```ts
+const ring = (color: string, x: number) => new Scene3D()
+  .perspective({ position: [0, 0, 6], lookAt: 0, fov: 45 })
+  .environment(Env.studio())
+  .draw(new Graphics3D().torus({ radius: 1, thickness: 0.35, position: [x, 0, 0], fill: color }));
+
 Rect({
   width: 720,
   height: 720,
   cornerRadius: 32,
-  fill: () => [
+  fill: [
     '#0b0d12',
-    Fills.canvas3D(knot('#e0533d', -0.7)),
-    Fills.canvas3D(knot('#4ea1ff', 0.7), { opacity: 0.55 }),
+    Fills.canvas3D(ring('#e0533d', -0.7)),
+    Fills.canvas3D(ring('#4ea1ff', 0.7), { opacity: 0.55 }),
   ],
 })
 ```
@@ -280,6 +299,7 @@ It runs inside the render pass on every frame, so every entry read there samples
 The 3D pass renders into its own buffer and is composited into the 2D frame. It is not free, so the usual levers are:
 
 * Lower `maxPixelRatio` on large viewports.
-* Turn `antialias` off when the scene has no long straight edges.
+* Turn `antialias` off where hard edges will do: a video then draws the stage at the size it is written in, not at twice that.
 * Prefer `Instances3D` over many separate meshes. Where thousands move, give their places as flat arrays. See [Objects](./objects#instances).
+* Prepare a model of millions of triangles once, when it comes in, and it is drawn with what the picture can show of it. See [Large models](./objects#large-models).
 * Avoid tweening geometry parameters. See [Animating](./animating#what-is-cheap-to-change).

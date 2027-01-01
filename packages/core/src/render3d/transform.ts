@@ -1,4 +1,5 @@
 import type { MotionBlurResolved } from "@/attributes/motion/motion-blur";
+import type { On3D } from "./on3d";
 import type { Euler3, Quaternion, Vector3Input } from "./vector3";
 
 /**
@@ -45,6 +46,8 @@ export interface Transform3D {
     scale?: Vector3Input;
     /** World-space point to orient toward, applied after {@link position}; wins over {@link rotation} and {@link quaternion}. */
     lookAt?: Vector3Input;
+    /** What it stands on: it goes down from its `position` until it touches. */
+    on?: On3D | null;
     /** Hide without removing (keeps the cached object alive). Default true. */
     visible?: boolean;
     /** Shadow participation; see {@link Shadow3D} for what an unset one does. */
