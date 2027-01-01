@@ -289,7 +289,7 @@ impl Shared3D {
             let pipeline = |source: &'static str, layout: &wgpu::BindGroupLayout, vs: &str, fs: &str| {
                 let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-pack"), source: wgpu::ShaderSource::Wgsl(source.into()) });
                 let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-pack"), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
-                self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                crate::kept::draws(&self.device, (), wgpu::RenderPipelineDescriptor {
                     label: Some("r3d-pack"),
                     layout: Some(&layout),
                     vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },

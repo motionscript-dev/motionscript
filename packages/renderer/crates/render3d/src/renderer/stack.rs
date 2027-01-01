@@ -405,7 +405,7 @@ impl Shared3D {
                 immediate_size: 0,
             });
             let pipeline = |vs: &str, fs: &str| {
-                self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                crate::kept::draws(&self.device, (), wgpu::RenderPipelineDescriptor {
                     label: Some("r3d-stack-atlas"),
                     layout: Some(&layout),
                     vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },

@@ -50,6 +50,13 @@ attaches to it as it does to the WASM build. It differs in these places:
   last draw with their start and end, when the process runs with
   `MS_GPU_TIMERS=1` and the adapter has timestamp queries; else it is empty and
   the frame records nothing extra. `packages/e2e/scripts/bench-3d.ts` reads it.
+- **Kept pipelines.** With `MS_PIPELINES` naming a folder, a Vulkan driver's
+  compiled pipelines are kept in it, and the next process starts with them.
+  Several processes can share one, and it can be deleted at any time. The
+  command sets it to `$MOTIONSCRIPT_HOME/pipelines`.
+- **The adapter.** On Windows Vulkan is asked first, and Direct3D 12 only where
+  Vulkan has no discrete GPU. `WGPU_BACKEND=dx12` asks for it alone, and
+  `WGPU_ADAPTER_NAME` names a GPU by a part of its name.
 - **Video export.** `exportBegin(options)` starts encoding this renderer's
   frames: each `exportFrame()` draws the current scene into a target at the
   renderer's size, averages it down to the output size and converts it to NV12

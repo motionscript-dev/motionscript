@@ -2029,7 +2029,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         scene.surfaces.push((id, r.words(words)?));
     }
     scene.dropped_textures = r.list(|r| r.u())?;
-    // v42: whether a pixel shows one place.
+    // v43: whether a pixel shows one place.
     if r.i < words.len() {
         scene.settings.single = r.u()? != 0;
     }

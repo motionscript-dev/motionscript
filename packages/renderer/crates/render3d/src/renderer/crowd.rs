@@ -86,7 +86,7 @@ impl Shared3D {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-stands"), source: wgpu::ShaderSource::Wgsl(crate::hooks::stands().into()) });
             let constants = [("COPIES", copies as u32 as f64)];
             let steps = ["stand", "gather", "spread"].map(|entry| {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                crate::kept::works(device, (), wgpu::ComputePipelineDescriptor {
                     label: Some("r3d-stands"),
                     layout: Some(&layout),
                     module: &module,

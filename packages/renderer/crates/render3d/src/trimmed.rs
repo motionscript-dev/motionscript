@@ -29,6 +29,17 @@ pub(crate) fn trimmed(wgsl: &str, told: &[(&str, bool)], entries: &[&str]) -> St
     if own { located(&left, name) } else { left }
 }
 
+/// [`trimmed`] of `source`, for whoever makes the module of it: the whole where no `entries` are named.
+pub(crate) fn trimmed_later(told: &[(&str, bool)], entries: &[&str], source: impl FnOnce() -> String + Send + 'static) -> impl FnOnce() -> String + Send + 'static {
+    let told: Vec<(String, bool)> = told.iter().map(|(name, on)| (name.to_string(), *on)).collect();
+    let entries: Vec<String> = entries.iter().map(|e| e.to_string()).collect();
+    move || {
+        let told: Vec<(&str, bool)> = told.iter().map(|(name, on)| (name.as_str(), *on)).collect();
+        let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
+        if entries.is_empty() { source() } else { trimmed(&source(), &told, &entries) }
+    }
+}
+
 /// `wgsl` with those members of `struct name` past the sixteen places a GPU is sure to have moved to ones that are free. An author's
 /// hooks hand on more than there is room for beside all that a material may; no one shader reads it all.
 fn located(wgsl: &str, name: &str) -> String {

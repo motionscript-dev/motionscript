@@ -50,7 +50,7 @@ pub fn layout(device: &wgpu::Device, label: &str, slots: &[Option<Slot>]) -> wgp
 
 /// A pipeline that draws `entry` over the whole of a target.
 pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>, constants: &[(&'static str, f64)]) -> wgpu::RenderPipeline {
-    over_all(device, &[Some(layout)], Module::made(module), ["vs", entry], formats, blend, constants).make(device)
+    over_all(device, &[Some(layout)], Module::made("r3d-environment", module), ["vs", entry], formats, blend, constants).make(device)
 }
 
 pub(crate) fn over_all(device: &wgpu::Device, layouts: &[Option<&wgpu::BindGroupLayout>], module: Arc<Module>, entries: [&str; 2], formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>, constants: &[(&'static str, f64)]) -> Recipe {
@@ -219,19 +219,26 @@ impl Passes {
     }
 
     pub(crate) fn make(&self, over: Over) -> Recipe {
-        let source = |label: &str, wgsl: &str| module(&self.device, label, wgsl);
+        let label = match over {
+            Over::Depth => "r3d-depth",
+            Over::Bloom(_) => "r3d-passes",
+            Over::Post(..) => "r3d-post",
+            Over::Motion(_) | Over::Slid(_) => "r3d-motion",
+            Over::End(..) => "r3d-present",
+        };
+        let source = |wgsl: &str| module(&self.device, label, wgsl);
         let (module, entry, format, blend) = match over {
-            Over::Depth => (self.depth.get_or_init(|| source("r3d-depth", bare!(include_str!("shaders/depth.wgsl")))), "fs", wgpu::TextureFormat::R32Float, None),
-            Over::Bloom(entry) => (self.bloom.get_or_init(|| source("r3d-passes", bare!(include_str!("shaders/passes.wgsl")))), entry, HDR_FORMAT, None),
+            Over::Depth => (self.depth.get_or_init(|| source(bare!(include_str!("shaders/depth.wgsl")))), "fs", wgpu::TextureFormat::R32Float, None),
+            Over::Bloom(entry) => (self.bloom.get_or_init(|| source(bare!(include_str!("shaders/passes.wgsl")))), entry, HDR_FORMAT, None),
             // A line and a mark go onto the picture, the rest in its place.
-            Over::Post(entry, format) => (self.post.get_or_init(|| source("r3d-post", bare!(include_str!("shaders/post.wgsl")))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-            Over::Motion(entry) | Over::Slid(entry) => (self.motion.get_or_init(|| source("r3d-motion", bare!(include_str!("shaders/motion.wgsl")))), entry, HDR_FORMAT, None),
-            Over::End(entry, format) => (self.end.get_or_init(|| source("r3d-present", PRESENT_WGSL)), entry, format, None),
+            Over::Post(entry, format) => (self.post.get_or_init(|| source(bare!(include_str!("shaders/post.wgsl")))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            Over::Motion(entry) | Over::Slid(entry) => (self.motion.get_or_init(|| source(bare!(include_str!("shaders/motion.wgsl")))), entry, HDR_FORMAT, None),
+            Over::End(entry, format) => (self.end.get_or_init(|| source(PRESENT_WGSL)), entry, format, None),
         };
         // A smear also says how much of it is of what moves.
         let targets = if entry == "fs_smear" { 2 } else { 1 };
         let constants: &[_] = if let Over::Slid(_) = over { &[("PLACES", 1.0)] } else { &[] };
-        over_all(&self.device, &[Some(&self.layout(over))], Module::made(module), ["vs", entry], &vec![format; targets], blend, constants)
+        over_all(&self.device, &[Some(&self.layout(over))], Module::made(label, module), ["vs", entry], &vec![format; targets], blend, constants)
     }
 
     /// An end of a frame by an author's tone curve.
@@ -266,7 +273,7 @@ impl Passes {
             });
             let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-sort"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
             let make = |entry| {
-                self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(entry), layout: Some(&pl), module: &module, entry_point: Some(entry), compilation_options: Default::default(), cache: None })
+                crate::kept::works(&self.device, (), wgpu::ComputePipelineDescriptor { label: Some(entry), layout: Some(&pl), module: &module, entry_point: Some(entry), compilation_options: Default::default(), cache: None })
             };
             Sorter { layout, keys: make("keys"), swap: make("swap") }
         })

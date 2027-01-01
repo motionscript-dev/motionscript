@@ -1,28 +1,42 @@
 //! A render pipeline as it is told to the GPU, for any thread to make: what one takes is nearly all its compiler's time.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
-/// A module of the materials', made where it is first needed.
+use crate::kept;
+
+/// A module of the materials', written and made where it is first needed.
 pub(crate) struct Module {
     label: &'static str,
-    wgsl: String,
+    write: Mutex<Option<Writes>>,
+    wgsl: OnceLock<String>,
     made: OnceLock<wgpu::ShaderModule>,
 }
 
+type Writes = Box<dyn FnOnce() -> String + Send>;
+
 impl Module {
     #[cfg_attr(target_arch = "wasm32", expect(clippy::arc_with_non_send_sync, reason = "a page has one thread, and its modules stay there"))]
-    pub fn of(label: &'static str, wgsl: String) -> Arc<Module> {
-        Arc::new(Module { label, wgsl, made: OnceLock::new() })
+    pub fn of(label: &'static str, write: impl FnOnce() -> String + Send + 'static) -> Arc<Module> {
+        Arc::new(Module { label, write: Mutex::new(Some(Box::new(write))), wgsl: OnceLock::new(), made: OnceLock::new() })
     }
 
-    pub fn made(made: &wgpu::ShaderModule) -> Arc<Module> {
-        let module = Module::of("", String::new());
+    fn wgsl(&self) -> &str {
+        self.wgsl.get_or_init(|| self.write.lock().unwrap().take().map_or_else(String::new, |write| write()))
+    }
+
+    /// One there is, called `label`.
+    pub fn made(label: &'static str, made: &wgpu::ShaderModule) -> Arc<Module> {
+        let module = Module::of(label, String::new);
         let _ = module.made.set(made.clone());
         module
     }
 
+    pub fn told(&self) -> (&str, &str) {
+        (self.label, self.wgsl())
+    }
+
     pub fn get(&self, device: &wgpu::Device) -> &wgpu::ShaderModule {
-        self.made.get_or_init(|| crate::programs::module_of(device, self.label, self.wgsl.as_str().into()))
+        self.made.get_or_init(|| crate::programs::module_of(device, self.label, self.wgsl().into()))
     }
 }
 
@@ -81,7 +95,7 @@ impl Working {
     }
 
     fn make(&self, device: &wgpu::Device) -> wgpu::ComputePipeline {
-        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        kept::works(device, self.module.told(), wgpu::ComputePipelineDescriptor {
             label: Some(self.entry),
             layout: Some(&self.layout),
             module: self.module.get(device),
@@ -121,7 +135,7 @@ impl Recipe {
     }
 
     pub fn make(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        kept::draws(device, (self.module.told(), self.fragment.as_ref().map(|f| f.module.told())), wgpu::RenderPipelineDescriptor {
             label: Some(self.label),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState { module: self.module.get(device), entry_point: Some(&self.entry), compilation_options: Default::default(), buffers: &self.buffers },

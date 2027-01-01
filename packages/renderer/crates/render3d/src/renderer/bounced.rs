@@ -197,8 +197,8 @@ impl BouncedPasses {
             far: layout("r3d-bounced-far", &[words(8, true), written(9), written(10), words(11, true)]),
             args: layout("r3d-bounced-args", &[words(0, false)]),
             tiles: layout("r3d-tiles", &[uniform, words(1, true), words(2, false), words(3, false), words(4, false), words(5, true)]),
-            module: Module::of("r3d-bounced", BOUNCED_WGSL.into()),
-            tiles_module: Module::of("r3d-tiles", TILES_WGSL.into()),
+            module: Module::of("r3d-bounced", || BOUNCED_WGSL.into()),
+            tiles_module: Module::of("r3d-tiles", || TILES_WGSL.into()),
         }
     }
 

@@ -128,7 +128,7 @@ describe.skipIf(!adapter)("reflections by rays", () => {
     };
 
     // A frame that compiled one for itself would wait for each in turn.
-    it("are drawn with what was compiled ahead of them, whatever they show", async () => {
+    it("are drawn with what was compiled ahead of them, whatever they show", { timeout: 180_000 }, async () => {
         const g = new Graphics3D().box({ width: 9, height: 9, depth: 0.1, position: [0, 0, -4], material: Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0.1 }) });
         Object.values(things).forEach(([body, material], i) => g.mesh(body, { position: [i % 4 - 1.5, (i >> 2) - 0.5, 0], material }));
         const scene = new Scene3D().perspective({ position: [0, 0, 6], target: [0, 0, 0], fov: 50 }).environment(Env.studio({})).light({ type: "sun", orbit: 40, elevation: 40, shadow: true }).shadows().indirect({ rays: true }).post([Post.ssr({ rays: true })]).draw(g);

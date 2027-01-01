@@ -293,6 +293,7 @@ impl NativeRenderer {
 /// device outlives the driver's DLLs and the process faults on exit.
 pub fn release_device() {
     gpu::forget_shared_device();
+    ms_render3d::kept::sweep();
 }
 
 #[cfg(test)]

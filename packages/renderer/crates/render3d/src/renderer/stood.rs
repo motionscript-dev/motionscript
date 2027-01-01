@@ -173,7 +173,7 @@ impl StoodPasses {
                 entry(2, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
             ],
         });
-        StoodPasses { module: Module::of("r3d-stood", STOOD_WGSL.into()), layout }
+        StoodPasses { module: Module::of("r3d-stood", || STOOD_WGSL.into()), layout }
     }
 
     pub(super) fn make(&self, device: &wgpu::Device, entry: &'static str) -> Making {

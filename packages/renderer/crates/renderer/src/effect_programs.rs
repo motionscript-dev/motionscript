@@ -40,7 +40,7 @@ impl EffectPrograms {
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let pass = |entry: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            ms_render3d::kept::draws(device, (), wgpu::RenderPipelineDescriptor {
                 label: Some(name),
                 layout: Some(&self.layout),
                 vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_effect"), compilation_options: Default::default(), buffers: &[] },

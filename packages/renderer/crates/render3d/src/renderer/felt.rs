@@ -108,7 +108,7 @@ impl Shared3D {
                 entries: &[entry(0, wgpu::BufferBindingType::Uniform), entry(1, storage(true)), entry(2, storage(true)), entry(3, storage(false))],
             });
             let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-felt"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-            let pipeline = self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipeline = crate::kept::works(&self.device, (), wgpu::ComputePipelineDescriptor {
                 label: Some("r3d-felt"),
                 layout: Some(&pl),
                 module: &module,
