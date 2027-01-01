@@ -1,5 +1,5 @@
 // Encodes core's Scene3D into the word stream ms-render3d decodes
-// (crates/render3d/src/scene.rs; format in docs-3d-renderer.md).
+// (crates/render3d/src/scene/read.rs; format in docs-3d-renderer.md).
 //
 // The encoder stays thin: it writes the descriptors' own values (NaN for an
 // unset number, so the renderer applies its defaults), parses colours

@@ -112,7 +112,7 @@ All of this exists in the prototype unless marked *(todo)*. Status
 in. There's no MSAA and no stencil. What's left are optional performance
 levers (§4.5).
 
-### 4.1 Frame build (CPU, `frame.rs`)
+### 4.1 Frame build (CPU, `frame.rs` and `frame/`)
 
 Two passes over the retained tree per changed frame:
 
@@ -266,7 +266,7 @@ dilated by the spread (a round-joined stroke of width 2×spread unioned with
 the fill). The layer's blurred, tinted, offset copy is composited before the
 shape, with the same blur passes as the drop-shadow filter.
 
-### 4.4 Render graph and offscreens (`gpu.rs`)
+### 4.4 Render graph and offscreens (`gpu/exec.rs`)
 
 The frame program is a tree of targets: target 0 is the canvas, and each layer
 adds one. Execution by **nesting level** (a layer with no layers inside is
@@ -873,7 +873,7 @@ programs by scope and source (LRU of 256, none the frame draws with; a 3D scene'
 the wgpu module; then, asynchronously, the browser compiles the same WGSL
 (`getCompilationInfo()`: its messages are kept for the editor, an error fails
 the program) and the pipelines with `createRenderPipelineAsync` from
-descriptors mirroring gpu.rs's, after which `shader_build` creates wgpu's own
+descriptors mirroring `gpu/pipelines.rs`'s, after which `shader_build` creates wgpu's own
 pipelines from the same descriptors — served from the browser's pipeline
 cache. A 3D scene's shader is built at once instead, and its pipelines, which
 depend on what draws with it, are asked for with the scene's others.
@@ -897,7 +897,7 @@ time it was opened.
 `web/src/compiler.ts` runs all of this, on half the machine's cores:
 Chrome paints the page itself with pipelines compiled on the same threads, and
 95 of ours at once kept it from painting for up to 3.5 s. The renderer's own
-2D pipelines are created when first drawn with (`gpu.rs` `Pipe`), and before
+2D pipelines are created when first drawn with (`Pipe` in `gpu/pipelines.rs`), and before
 the first frame `surface.ts` has a scene's custom materials checked one at a
 time (`readShaders3d`), giving the page its turn between them (`breath`).
 `WgpuSurfaceContext.present` shows only a doc that is whole. Until then the
@@ -1212,11 +1212,13 @@ crates/renderer/src/
   paths.rs      path store, outline cache (i_overlay booleans, bands)
   strokes.rs    strokes and dashes as segments
   coverage_test.rs  CPU port of the shader's path coverage (native tests)
-  frame.rs      measure/emit: instances, per-target op lists, layers
+  frame.rs      measure/emit: instances, per-target op lists; `frame/`: space (rectangles under a transform),
+                measure, layers, reuse (clean subtrees), glyphs
   field.rs      inside distance field of a node outline, for glass (§6.2)
   keep.rs       pictures kept between frames on a live surface (§4.4.2)
-  gpu.rs        shared device, pipelines, pool, render-graph executor (levels, atlas pages, backdrops, blur)
-  layout_parity_test.rs  holds user-shaders.ts' USER_LAYOUTS equal to gpu.rs's bind group layouts
+  gpu.rs        what a canvas uploads and how a frame is drawn; `gpu/`: device, pipelines, pool, images, scenes3d,
+                programs, clips, exec (the render graph: levels, atlas pages, backdrops), filters (effects, blur)
+  layout_parity_test.rs  holds user-shaders.ts' USER_LAYOUTS equal to gpu/pipelines.rs's bind group layouts
   fxhash.rs     hasher for the per-frame cache maps
   shaders/      built in without comments and indentation (`bare!` of ms-render3d): prim.wgsl (SDF + analytic path coverage + clip), ribbon.part.txt (ribbons, appended to prim.wgsl), composite.wgsl (composite, masks, 16 blend modes, blur, blit)
   brushes/      built-in brush programs (<type>.wgsl, _lib.wgsl)

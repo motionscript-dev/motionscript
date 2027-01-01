@@ -1,10 +1,10 @@
 //! `web/src/user-shaders.ts` warms a user program's pipelines in the browser
-//! from its own copy of gpu.rs's bind group layouts (wgpu hands out no
+//! from its own copy of gpu/pipelines.rs's bind group layouts (wgpu hands out no
 //! `GPUPipelineLayout`), so the browser's cache serves wgpu's pipelines. A
 //! copy that drifts warms nothing, silently; this reads both sources and
-//! holds the copy (`USER_LAYOUTS`) equal to gpu.rs.
+//! holds the copy (`USER_LAYOUTS`) equal to gpu/pipelines.rs.
 
-const GPU: &str = include_str!("gpu.rs");
+const GPU: &str = include_str!("gpu/pipelines.rs");
 const WEB: &str = include_str!("../../../web/src/user-shaders.ts");
 
 /// The text from `open` (a bracket at `from`) to its match, exclusive.
@@ -48,10 +48,10 @@ fn top_level(src: &str) -> Vec<&str> {
     out
 }
 
-/// gpu.rs's layout bound to `let <var> =`, as user-shaders.ts names its entries.
+/// gpu/pipelines.rs's layout bound to `let <var> =`, as user-shaders.ts names its entries.
 fn gpu_layout(var: &str) -> Vec<String> {
     let head = format!("let {var} = device.create_bind_group_layout(");
-    let at = GPU.find(&head).unwrap_or_else(|| panic!("gpu.rs: no `{head}`"));
+    let at = GPU.find(&head).unwrap_or_else(|| panic!("gpu/pipelines.rs: no `{head}`"));
     let desc = balanced(GPU, at + head.len() - 1);
     let entries_at = desc.find("entries: &[").expect("entries") + "entries: &".len();
     let entries = balanced(desc, entries_at);
@@ -81,10 +81,10 @@ fn gpu_layout(var: &str) -> Vec<String> {
         .collect()
 }
 
-/// gpu.rs's pipeline layout labelled `label`: its groups' layouts.
+/// gpu/pipelines.rs's pipeline layout labelled `label`: its groups' layouts.
 fn gpu_pipeline(label: &str) -> Vec<Vec<String>> {
     let tag = format!("label: Some(\"{label}\"),");
-    let at = GPU.find(&tag).unwrap_or_else(|| panic!("gpu.rs: no pipeline layout `{label}`"));
+    let at = GPU.find(&tag).unwrap_or_else(|| panic!("gpu/pipelines.rs: no pipeline layout `{label}`"));
     let list_at = at + GPU[at..].find("bind_group_layouts: &[").unwrap() + "bind_group_layouts: &".len();
     top_level(balanced(GPU, list_at))
         .into_iter()

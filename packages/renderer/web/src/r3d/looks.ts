@@ -12,7 +12,7 @@ import { ShaderWriter, type ProgramHost } from "./programs";
 import { TextureTable } from "./textures";
 
 const KIND = { mesh: 0, points: 1, line: 2, sprite: 3, particles: 4, copies: 5, clusters: 6 } as const;
-/** As `COLORED` in crates/render3d/src/scene.rs. */
+/** As `COLORED` in crates/render3d/src/scene/read.rs. */
 const COLORED = 16;
 /** As `MANY` in crates/render3d/src/renderer/clusters.rs: a wrong guess here only has a frame wait for what it is drawn with. */
 const CLUSTERED = 2_000_000;

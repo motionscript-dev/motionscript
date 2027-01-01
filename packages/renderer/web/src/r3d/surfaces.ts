@@ -1,5 +1,5 @@
 // The surfaces a scene's GPU programs ask about, from frame to frame: which triangles the renderer keeps of each
-// (`Asked` in crates/render3d/src/programs.rs), sent once and kept while the shape and its size stay the same.
+// (`Asked` in crates/render3d/src/programs/run.rs), sent once and kept while the shape and its size stay the same.
 
 import { surfaceOf, type BufferGeometry3D, type FoundSurface3D, type Geometry3D, type Meshes3D } from "@motionscript/core";
 import { nameOf } from "./scattered";

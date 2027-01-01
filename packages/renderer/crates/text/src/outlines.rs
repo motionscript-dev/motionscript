@@ -1,7 +1,7 @@
 //! A text block as vector outlines: every glyph's path placed where the
 //! renderer's frame builder draws it, merged per source run, plus each run's
 //! underline or line-through bar. What a vector export writes for text, so it
-//! must agree with `crates/renderer/src/frame.rs` (`text_layout`, `draw_text`).
+//! must agree with `crates/renderer/src/frame` (`text_layout` in `measure.rs`, `push_glyphs` in `glyphs.rs`).
 
 use crate::block::{block_shift, TextBlockState};
 use crate::layout::Align;

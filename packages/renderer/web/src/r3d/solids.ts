@@ -43,7 +43,7 @@ const each = (w: Words, of: readonly number[]) => of.forEach((v) => w.f(v));
 const counts = (w: Words, of: readonly number[]) => of.forEach((v) => w.u(v));
 const flag = (w: Words, on: boolean) => w.u(on ? 1 : 0);
 
-/** The numbers of each shape, as `read_shape` (crates/render3d/src/scene.rs) reads them. */
+/** The numbers of each shape, as `read_shape` (crates/render3d/src/scene/read.rs) reads them. */
 const WRITE: { [K in PlainShape3D["op"]]: (w: Words, s: ShapeOf<K>) => void } = {
     box: (w, s) => { each(w, s.size); w.f(s.cornerRadius); counts(w, s.segments); },
     sphere: (w, s) => { each(w, s.radius); counts(w, s.segments); each(w, s.turn); each(w, s.latitude); flag(w, s.capped); },

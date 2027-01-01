@@ -242,6 +242,7 @@ impl CoreRenderer {
     }
 
     /// [`shader_add`](Self::shader_add) with what checking it found before (`shader_checked`).
+    #[cfg(target_arch = "wasm32")]
     pub fn shader_add_checked(&mut self, id: u32, kind: u32, source: &str, checked: &[u8]) -> Result<std::rc::Rc<crate::gpu::Shader>, Vec<user_shader::Diagnostic>> {
         self.gpu.user_add_checked(id, kind, source, checked)
     }

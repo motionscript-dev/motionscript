@@ -28,7 +28,7 @@ pub struct Ribbon {
     pub cap: u8,
     /// How far past the stroke's width the brush draws, px.
     pub reach: f32,
-    /// Prints are laid per stretch of spine (`BRUSH_PRINTS`), each reaching all round it.
+    /// Prints are laid per stretch of spine, each reaching all round it.
     pub prints: bool,
     pub spines: Vec<Spine>,
     /// Of the points and everything else that shapes the geometry, per spine.

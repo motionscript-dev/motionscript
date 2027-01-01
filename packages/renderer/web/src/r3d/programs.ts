@@ -1,4 +1,4 @@
-// User shaders and GPU programs in a 3D scene's word stream (crates/render3d/src/scene.rs, v5): a shader goes as the
+// User shaders and GPU programs in a 3D scene's word stream (crates/render3d/src/scene/read.rs, v5): a shader goes as the
 // id of its compiled program with its `Params`, textures and buffers; a GPU program as the resources it keeps and the
 // passes that fill them. The shader's inputs are named in a packed source, which the renderer declares bindings from
 // (crates/renderer/src/user_shader3d.rs `unpack`).

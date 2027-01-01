@@ -169,10 +169,9 @@ pub const PAINT_IMAGE: u32 = 4;
 /// textures it has (up to three): their ids are then the last stop's colour.
 pub const PAINT_USER: u32 = 10;
 /// Paint kind of a brush program: a user fill's layout (its box is seed, time,
-/// print step and the stroke's weight, and color[0] is `BRUSH_*` flags).
+/// print step and the stroke's weight, and color[0] is `BRUSH_*` flags; 1 is
+/// that its prints are laid along the spine, which `Ribbon::prints` says too).
 pub const PAINT_BRUSH: u32 = 11;
-/// Prints are laid along the spine and drawn by the stretch each is on.
-pub const BRUSH_PRINTS: u32 = 1;
 /// Drawn into a layer of its own, in half floats.
 pub const BRUSH_ISOLATE: u32 = 2;
 /// Where the ribbon overlaps itself, the stronger of the two (in a layer).

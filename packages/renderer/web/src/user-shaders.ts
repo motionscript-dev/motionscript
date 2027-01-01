@@ -199,7 +199,7 @@ export class UserShaders {
 
     /**
      * The browser's compile of the module, then, in 2D, its pipelines, asynchronously
-     * (`createRenderPipelineAsync`, descriptors mirroring gpu.rs). The
+     * (`createRenderPipelineAsync`, descriptors mirroring gpu/pipelines.rs). The
      * renderer's own pipelines are created after, from the same descriptors,
      * which the browser serves from its cache. In 3D they depend on what draws
      * with it: the renderer has it at once, and asks for them with a scene's
@@ -250,8 +250,8 @@ function browserDiagnostics(messages: readonly any[], wgsl: string): ShaderDiagn
 const VIS = 3; // VERTEX | FRAGMENT
 
 /**
- * gpu.rs's bind group layouts for user pipelines, by group, one entry per
- * binding from 0 (a brush's are a fill's). `layout_parity_test.rs` holds them equal to gpu.rs's.
+ * gpu/pipelines.rs's bind group layouts for user pipelines, by group, one entry per
+ * binding from 0 (a brush's are a fill's). `layout_parity_test.rs` holds them equal to its.
  */
 export const USER_LAYOUTS = {
     fill: [
@@ -285,7 +285,7 @@ function layouts(device: any, scope: FlatScope): any[] {
     return USER_LAYOUTS[scope === "effect" ? "effect" : "fill"].map((group) => device.createBindGroupLayout({ entries: group.map((kind, binding) => ({ binding, visibility: VIS, ...ENTRY[kind] })) }));
 }
 
-/** `union`: a brush's last pipeline, which keeps the stronger of what overlaps (gpu.rs `blend_state`). */
+/** `union`: a brush's last pipeline, which keeps the stronger of what overlaps (gpu/pipelines.rs `blend_state`). */
 function pipelineDesc(device: any, module: any, scope: FlatScope, format: string, union: boolean): object {
     const mix = union ? { srcFactor: "one", dstFactor: "one", operation: "max" } : { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" };
     const [vertex, fragment] = ENTRIES[scope];

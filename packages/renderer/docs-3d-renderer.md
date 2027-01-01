@@ -18,7 +18,7 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
 |---|---|---|
 | Encoder | `web/src/r3d/encode.ts` | `encodeScene3D(scene, report, textures?, geometries?)`: descriptor values into words, NaN for unset numbers. Calls core where core owns the answer: `parseColor`, `resolveCameraPlacement`, `evaluateParametric` (parametric surfaces become buffers). A solid that is one plain shape goes as its numbers (`solids.ts`), one of more steps as the mesh the host had the modeler make (`SceneHost.solid`). `GeometryTable`: the geometry the renderer keeps across frames (see Retained geometry) |
 | Materials | `web/src/r3d/materials.ts`, `web/src/r3d/textures.ts` → `crates/render3d/src/material.rs` → `renderer/materials.rs` | a material into words, and out of them; its pictures, and which the scene has stopped drawing; what a draw binds for it |
-| Decoder | `crates/render3d/src/scene.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
+| Decoder | `crates/render3d/src/scene/read.rs` | the stream into a flat `Scene`: draws with world matrices, lights in world space, camera, settings. Resolves the hierarchy with these rules (three's `Object3D`): `lookAt` > `quaternion` > `rotation` (Euler orders), objects aim +Z and cameras/lights -Z, inherited `visible`, three's defaults for every unset field, colour linearization (`setRGB(.., SRGBColorSpace)`), point/spot ×4π |
 | Geometry | `src/geometry.rs` | plain shapes, made by the modeler's own generators (`ms-model` without its `boolean` feature, so that a shape is the same mesh alone and as a step of a solid), placed and with their faces named; `EdgesGeometry`, `WireframeGeometry`, `computeVertexNormals`, `computeLineDistances`, bounds and bounding sphere |
 | Renderer | `src/renderer.rs`, `src/renderer/` | `Shared3D` (per device: shader modules, layouts, pipelines, DFG LUT, samplers) and `Renderer3D`, whose `record` is the frame's sequence. Its parts: `plan` (which passes a frame needs), `camera`, `lights` (and which cast), `shadows` (where their maps lie), `draws` (items and their order), `mirror`, `sight` (which copies each view sees), `indirect`, `panels` (soft boxes' shadows), `scene_passes`, `effects`, `environment`, `targets` (every texture a frame draws into, with its owner), `meshes`, `deform`, `layers`, `stack`, `covers`, `textures`, `uniforms`, `user` |
 | Rays | `src/tree.rs`, `renderer/rays.rs`, `renderer/bounced.rs`, `src/shaders/bounced.wgsl`, `src/shaders/tiles.wgsl` | the trees rays go through, what they meet, and the light they bring ([Where a ray meets it](docs-3d-programs.md#where-a-ray-meets-it)) |
@@ -490,7 +490,7 @@ kept layers: what it reflects, found as above, and what is seen through it.
   each light that isn't for it (`Lighting::for_others`), which every loop over the lights passes by. It costs that one test. All cast
   in it as in any light, so its maps are the same. `gather.rs` keeps equal objects apart that differ in it, an `ambient` one is
   drawn as a sky's of one colour, and the air and the ground, which are no node's, never have it (`LightU.position.w`).
-- **One brightness scale** (`scene.rs`, where the lights are decoded). Core's `intensity` 1 lights a white card that faces
+- **One brightness scale** (`scene/read.rs`, where the lights are decoded). Core's `intensity` 1 lights a white card that faces
   the light to white where it is measured, and `Light.color` is that times what makes the shader's `radiance·N·L/π` come
   to it: π for a sun, a sky and an ambient light; π·d² for a lamp (d = 1 in its node's units) and a spot (d to its
   target); 1 over the share of the target's view it fills for a soft box (`rectangle_share`), whose colour is its
@@ -1199,9 +1199,9 @@ programs and simulations. The author writes functions; the renderer owns every b
 | Compile, per kind: API header, declared inputs, the mesh module with its hooks, library, the author's code last | `crates/renderer/src/user_shader3d.rs`, over `user_shader.rs` (naga, diagnostics, loop guard) |
 | The mesh module's hooks | `crates/render3d/src/hooks.rs`: text edits that must each land, whichever line ending the checkout gave the file (tested). The shipped module carries none of them, so a scene without user shaders is drawn as built-in scenes always are |
 | What authors call: `new_surface`, `main_light`, `scene_color`, `scene_depth`, `reflection`, `sky_light`, `light_at`… | `crates/renderer/src/shaders/surface_api.part.txt` |
-| `trace`, added only where called and not declared: see [Scripts that send rays](#scripts-that-send-rays) | `TRACE` in `crates/renderer/src/user_shader3d.rs` |
+| `trace`, added only where called and not declared: see [Scripts that send rays](#scripts-that-send-rays) | `TRACE` in `crates/renderer/src/user_shader3d/text.rs` |
 | The library (`noise`, `fbm`, `curl`, `fresnel`, `palette`…), added only where called and not declared, for 2D shaders too. Its hash is guarded so that every card rounds alike, and `noise`, `fbm`, `noise3` and `fbm3` equal core's `util/noise.ts` (e2e scene `noise-agrees`): change both or neither | `crates/renderer/src/shaders/lib.wgsl` |
-| Programs: layouts, resources, compute and raw passes, simulation replay and checkpoints | `crates/render3d/src/programs.rs` |
+| Programs: layouts, resources, compute and raw passes, simulation replay and checkpoints | `crates/render3d/src/programs.rs`, `programs/run.rs` |
 | The frame: groups, pipelines, sky map, mirror, capture, post | `crates/render3d/src/renderer.rs`, `renderer/user.rs`, `passes.rs` |
 | Encoding: packed sources, program identity, issues with their node | `web/src/r3d/programs.ts` |
 
@@ -1269,7 +1269,7 @@ carries them), so a frame's pixels don't depend on how it was reached: played, s
 Checkpoints (256 MB a simulation, thinned evenly past that) bound what a seek repeats; a parameter that changes in the
 past drops the checkpoints after it. Two GPUs may round a chaotic simulation apart.
 
-**Surfaces.** What kernels ask about (`Asked` in `programs.rs`, `asked_surface.part.txt`) is one storage buffer: a head, a tree over
+**Surfaces.** What kernels ask about (`Asked` in `programs/run.rs`, `asked_surface.part.txt`) is one storage buffer: a head, a tree over
 the triangles (`tree.rs`) and the triangles in its order, kept while a frame asks about it. It never moves: a question goes into the
 surface's space by the place of its step, in the uniform after `ms_Clock`. Where rays go through the same triangles, their tree is
 the same one (`tree_over`), copied and not built again; the buffers stay apart, since the rays' world is packed for itself. Of two
