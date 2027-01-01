@@ -272,7 +272,8 @@ bit however it was reached.
   the same way as far, every ninth of a step among them. It is laid over what the rays met before that is softened. On a wet street with 18 neon tubes an
   RTX 5070 Ti takes 0.9 ms for it at 1920 x 1080, where all the rays take 5.6.
 - **There is no noise**, and nothing is kept from frame to frame: a rough surface shows a mirror's picture softened, not rays drawn at random.
-- **Between roughness 0.35 and 0.5** it gives way to the environment, darkened by what stands near.
+- **Between roughness 0.35 and 0.5** it gives way to the environment as far as the surface sees it, and to the light of what stands in its way
+  (`specular_surroundings`). Two things know nothing and must not pass for open sky: the share rays no longer speak for, and a neighbour too rough to have sent one (`alike`).
 - **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before, but for glass.
 - An RTX 5070 Ti takes 3.1 ms for it at 1440 x 1440, over what the light that bounces takes.
 

@@ -117,9 +117,11 @@ fn sky_seen(visibility: f32, whole: vec3<f32>) -> vec3<f32> {
 
 // What a surface reflects of its surroundings: the scene where `reflection` (premultiplied) found it, and the
 // environment `env` in the rest, as far as nothing hides it (`visibility`). What hides it is lit as `bounce` says. Every
-// source of indirect specular light joins here, added up, so none can take away light another never gave.
-fn specular_surroundings(env: vec3<f32>, reflection: vec4<f32>, visibility: f32, bounce: vec3<f32>) -> vec3<f32> {
-    return reflection.rgb + (env * visibility + bounce * (1.0 - visibility)) * (1.0 - reflection.a);
+// source of indirect specular light joins here, added up, so none can take away light another never gave. `told`: how much of it
+// rays speak for, and where they met nothing with that, nothing hides the environment.
+fn specular_surroundings(env: vec3<f32>, reflection: vec4<f32>, told: f32, visibility: f32, bounce: vec3<f32>) -> vec3<f32> {
+    let rest = env * visibility + bounce * (1.0 - visibility);
+    return reflection.rgb + env * max(told - reflection.a, 0.0) + rest * (1.0 - max(told, reflection.a));
 }
 
 // computeSpecularOcclusion: how much of a reflection the same visibility leaves.
