@@ -12,8 +12,8 @@ use crate::tree::{self, Box3, Kept, Node, Tree};
 pub(super) const CORNERS: [Option<wgpu::VertexBufferLayout<'static>>; 1] =
     [Some(wgpu::VertexBufferLayout { array_stride: 4, step_mode: wgpu::VertexStepMode::Vertex, attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 0, shader_location: 0 }] })];
 
-/// `COPY_WORDS` in mesh/trace.wgsl.
-const COPY_WORDS: usize = 14;
+/// `COPY_WORDS` in mesh/trace.wgsl: what is written of each thing, and its instance.
+const COPY_WORDS: usize = 6 + size_of::<InstanceU>() / size_of::<V4>();
 type V4 = [f32; 4];
 type MeshKey = (u64, (u32, u32));
 
@@ -508,6 +508,11 @@ impl Renderer3D {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_shaders_step_over_a_thing_as_it_is_written() {
+        assert!(include_str!("../shaders/mesh/trace.wgsl").contains(&format!("const COPY_WORDS: u32 = {}u;", super::COPY_WORDS)));
+    }
+
     #[test]
     fn a_compute_pass_can_follow_a_ray() {
         let source = concat!(

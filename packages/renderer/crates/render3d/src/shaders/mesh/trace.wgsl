@@ -284,7 +284,8 @@ fn surface_at(copy: u32, triangle: u32, p: vec3<f32>, way: vec3<f32>) -> Surface
     let over = 1.0 / max(dot(face, face), 1e-37);
     let v = saturate(dot(cross(s, e2), face) * over);
     let w = saturate(dot(cross(e1, s), face) * over);
-    let m = 1u + copy * COPY_WORDS + 10u;
+    // The rows into its own space are the columns that turn its normals.
+    let m = 1u + copy * COPY_WORDS;
     let turn = mat3x3<f32>(ray_world[m].xyz, ray_world[m + 1u].xyz, ray_world[m + 2u].xyz);
     var flat_n = turn * face;
     flat_n = flat_n / max(length(flat_n), 1e-37);
