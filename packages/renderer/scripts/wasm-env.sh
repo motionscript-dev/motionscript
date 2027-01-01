@@ -16,5 +16,6 @@ if command -v cygpath >/dev/null 2>&1; then
   here=$(cygpath -w "$here")
   cargo_home=$(cygpath -w "$cargo_home")
 fi
-CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s' "--remap-path-prefix=$cargo_home=/cargo" "--remap-path-prefix=$here=/renderer")
+# Every browser with WebGPU has SIMD.
+CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s\037%s' "-Ctarget-feature=+simd128" "--remap-path-prefix=$cargo_home=/cargo" "--remap-path-prefix=$here=/renderer")
 export CARGO_ENCODED_RUSTFLAGS
