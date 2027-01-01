@@ -40,4 +40,4 @@ export const Blocks = component3d({
     },
 });
 
-export const BLOCKS_POST = [Post.outline({ color: '#16324f', thickness: 3 })];
+export const BLOCKS_POST = [Post.outline({ color: '#16324f', weight: 3 })];

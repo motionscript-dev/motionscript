@@ -115,7 +115,7 @@ impl Asked {
     }
 }
 
-fn target(device: &wgpu::Device, (w, h): (u32, u32), samples: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {
+pub(super) fn target(device: &wgpu::Device, (w, h): (u32, u32), samples: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("r3d-traced"),
@@ -197,10 +197,19 @@ impl Renderer3D {
         self.draw_told_by(pass, f, it, asked, it.uniform);
     }
 
+    /// The same at another size than the picture's, of which its clusters were picked.
+    pub(super) fn draw_told_whole(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told) {
+        self.draw_told_cut(pass, f, it, asked, it.uniform, false);
+    }
+
     /// The same, with other uniforms than its own.
     pub(super) fn draw_told_by(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told, uniform: u32) {
+        self.draw_told_cut(pass, f, it, asked, uniform, true);
+    }
+
+    fn draw_told_cut(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told, uniform: u32, cuts: bool) {
         // Of what the picture was, whose depth it is held against.
-        let cut = f.cuts.of(it.uniform, View::Picture).filter(|_| matches!(asked, Told::Motion | Told::Seen));
+        let cut = f.cuts.of(it.uniform, View::Picture).filter(|_| cuts && matches!(asked, Told::Motion | Told::Seen));
         let pipe = it.pipe.clustered(cut.is_some());
         let user = it.user.filter(|_| it.own);
         match user {

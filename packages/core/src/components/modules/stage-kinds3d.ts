@@ -3,7 +3,7 @@
 
 import type { Removed } from "@/document/prop-evolution";
 import { CAMERA_FITS } from "@/render3d/camera";
-import { COLOR, fitting3D, FLAG, misfit3D, namedFit, numberFit, POINT, shown3D, TEXT, type Fit3D, type Fits3D } from "@/render3d/fits3d";
+import { COLOR, fitting3D, FLAG, misfit3D, namedFit, NODES, numberFit, POINT, shown3D, TEXT, type Fit3D, type Fits3D } from "@/render3d/fits3d";
 import { lightingIssue3D } from "@/render3d/lighting";
 import { isShadows3D, type Clock3D } from "@/render3d/scene-settings";
 import { toneIssue3D } from "@/render3d/tone";
@@ -38,16 +38,22 @@ export const STAGE_FOG_FIELDS: Readonly<Record<(typeof STAGE_FOG_TYPES)[number],
 /** Each pass's own fields besides `type`. A shader pass takes a shader's. */
 export const STAGE_POST_FIELDS: Readonly<Record<(typeof STAGE_POST_TYPES)[number], readonly string[]>> = {
     bloom: ["strength", "radius", "threshold"],
-    outline: ["color", "thickness"],
+    outline: ["color", "weight", "edge", "crease", "only"],
     ssr: ["strength", "reach", "thickness", "rays"],
     shader: SHADER_FIELDS,
 };
 
 const AMOUNT = numberFit({ least: 0 }), LENGTH = numberFit({ least: 0 }, "metres"), SHARE = numberFit({ least: 0, most: 1 });
 
+const LINE_FITS: Fits3D = { weight: AMOUNT, color: COLOR };
+const LINE: Fit3D = {
+    takes: (v) => typeof v === "object" && v !== null && !Array.isArray(v) && Object.entries(v).every(([key, own]) => Object.hasOwn(LINE_FITS, key) && misfit3D(LINE_FITS[key], own) === undefined),
+    says: "`{ weight, color }`: a weight in pixels, 0 or more, and a colour",
+};
+
 /** What each field of an environment, a fog or a post pass has to be; a name means one thing in all of them. */
 export const STAGE_FIELD_FITS: Fits3D = {
-    intensity: AMOUNT, strength: AMOUNT, radius: AMOUNT, threshold: AMOUNT, thickness: AMOUNT, density: AMOUNT,
+    intensity: AMOUNT, strength: AMOUNT, radius: AMOUNT, threshold: AMOUNT, thickness: AMOUNT, weight: AMOUNT, density: AMOUNT,
     rotation: { takes: (v) => POINT.takes(v), says: "degrees about the vertical axis, or [x, y, z] about all three" },
     blur: SHARE,
     near: LENGTH, far: LENGTH,
@@ -55,6 +61,7 @@ export const STAGE_FIELD_FITS: Fits3D = {
     steps: numberFit({ least: 1 }),
     background: FLAG, sun: FLAG, rays: FLAG,
     color: COLOR, floor: COLOR, backdrop: COLOR,
+    edge: LINE, crease: LINE, only: NODES,
     faces: { takes: (v) => Array.isArray(v) && v.length === 6 && v.every(TEXT.takes), says: "the six pictures of a cube: +X, −X, +Y, −Y, +Z, −Z" },
     layout: namedFit(STUDIO_LAYOUT_NAMES),
     src: TEXT, source: TEXT,

@@ -181,7 +181,7 @@ describe("the built-in post passes", () => {
     });
 
     it("draw a line around each object in the colour asked for", async () => {
-        const at = await (await open_({ post: Post.outline({ color: "#ff0000", thickness: 2 }) })).frame(0);
+        const at = await (await open_({ post: Post.outline({ color: "#ff0000", weight: 2 }) })).frame(0);
         let red = 0;
         for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++) {
             const [r, g] = at(x, y);

@@ -95,7 +95,7 @@ impl Renderer3D {
                     cur = 1 - cur;
                 }
                 // Shaded with the surfaces, or drawn over the finished picture.
-                PostDesc::Outline { .. } | PostDesc::Ssr { .. } => {}
+                PostDesc::Outline(_) | PostDesc::Ssr { .. } => {}
             }
         }
         let whole = Present { picture: Some(&p.views[cur]), area: None, ..present };

@@ -33,7 +33,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 43;
+export const VERSION = 44;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -976,7 +976,14 @@ export function encodeScene3D(
     for (const p of post) {
         if (p.type === "shader") { w.u(0); shaders.shader("post", p, root); }
         else if (p.type === "bloom") { w.u(1); w.f(p.threshold); w.f(p.strength); w.f(p.radius); }
-        else if (p.type === "outline") { w.u(4); w.color(p.color); w.f((p.thickness ?? 2) * (host?.pixelRatio ?? 1)); }
+        else if (p.type === "outline") {
+            // v44: its kinds of line, a weight of 0 for one it doesn't draw.
+            w.u(4);
+            for (const line of [p.edge ?? (p.crease ? null : {}), p.crease]) {
+                w.color(line?.color ?? p.color);
+                w.f(line ? (line.weight ?? p.weight ?? 2) * (host?.pixelRatio ?? 1) : 0);
+            }
+        }
         else if (p.type === "ssr") { w.u(p.rays && fewer !== null ? 6 + fewer : 5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
     }
 
@@ -1261,6 +1268,15 @@ export function encodeScene3D(
     for (const { only, node, nth } of some) {
         const { draws, missing } = drawsIn(ops, only, scattered);
         for (const name of missing) (report.issues ??= []).push({ kind: "missing", feature: `3d:light:only:${name}`, message: `A light is \`only\` for "${name}", but no node of the scene has that \`key\` or \`id\`.`, ...(node && { nodeId: node }) });
+        w.u(nth);
+        w.u(draws.length);
+        w.words(draws);
+    }
+    const chosen = post.flatMap((p, nth) => (p.type === "outline" && p.only ? [{ only: p.only, nth }] : []));
+    w.u(chosen.length);
+    for (const { only, nth } of chosen) {
+        const { draws, missing } = drawsIn(ops, only, scattered);
+        for (const name of missing) (report.issues ??= []).push({ kind: "missing", feature: `3d:post:only:${name}`, message: `An outline is \`only\` of "${name}", but no node of the scene has that \`key\` or \`id\`.` });
         w.u(nth);
         w.u(draws.length);
         w.words(draws);

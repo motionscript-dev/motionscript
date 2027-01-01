@@ -112,6 +112,10 @@ pub enum Over {
     Bloom(&'static str),
     /// Of `post.wgsl`: what reads distances or ids.
     Post(&'static str, wgpu::TextureFormat),
+    /// Of `outline.wgsl`: where a drawing has its lines.
+    Lines,
+    /// Of the same: one kind of those.
+    Line(wgpu::TextureFormat),
     /// Of `motion.wgsl`: motion blur.
     Motion(&'static str),
     /// The same of a picture that is only there in places: what is reflected.
@@ -157,7 +161,7 @@ pub fn end(shows: Shows, marks: bool, format: wgpu::TextureFormat) -> Over {
 pub fn all(canvas: wgpu::TextureFormat) -> Vec<Over> {
     let ends = |shows: [Shows; 2]| shows.into_iter().flat_map(move |s| [false, true].map(|marks| end(s, marks, canvas)));
     let over = ["fs_outline", "fs_mark", "fs_around"].map(|entry| Over::Post(entry, canvas));
-    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends([Shows::Samples, Shows::Picture])).chain(over).chain(MOTION.into_iter().skip(1)).chain(ends([Shows::Rest, Shows::Ghosts])).chain(SLID).chain([AIR]).chain(DATA).collect()
+    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends([Shows::Samples, Shows::Picture])).chain(over).chain(MOTION.into_iter().skip(1)).chain(ends([Shows::Rest, Shows::Ghosts])).chain(SLID).chain([AIR]).chain(DATA).chain([Over::Lines, Over::Line(canvas)]).collect()
 }
 
 /// Whether `entry` of `post.wgsl` is drawn over what is there.
@@ -171,6 +175,7 @@ pub struct Passes {
     layouts: RefCell<HashMap<Vec<Option<Slot>>, wgpu::BindGroupLayout>>,
     depth: OnceCell<wgpu::ShaderModule>,
     data: OnceCell<wgpu::ShaderModule>,
+    lines: OnceCell<wgpu::ShaderModule>,
     bloom: OnceCell<wgpu::ShaderModule>,
     post: OnceCell<wgpu::ShaderModule>,
     motion: OnceCell<wgpu::ShaderModule>,
@@ -199,6 +204,7 @@ impl Passes {
             layouts: Default::default(),
             depth: OnceCell::new(),
             data: OnceCell::new(),
+            lines: OnceCell::new(),
             bloom: OnceCell::new(),
             post: OnceCell::new(),
             motion: OnceCell::new(),
@@ -212,6 +218,8 @@ impl Passes {
         let slots = match over {
             Over::Depth => vec![Some(Slot::Uniform), Some(Slot::Depth)],
             Over::Data(_) => vec![Some(Slot::Samples)],
+            Over::Lines => vec![None, Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels)],
+            Over::Line(_) => vec![Some(Slot::Uniform), None, None, None, Some(Slot::Texels)],
             Over::Bloom(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Picture)],
             Over::Post(entry, _) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), (entry == "fs_air").then_some(Slot::Depth)],
             Over::Motion(_) | Over::Slid(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels)],
@@ -228,6 +236,7 @@ impl Passes {
         let label = match over {
             Over::Depth => "r3d-depth",
             Over::Data(_) => "r3d-data",
+            Over::Lines | Over::Line(_) => "r3d-lines",
             Over::Bloom(_) => "r3d-passes",
             Over::Post(..) => "r3d-post",
             Over::Motion(_) | Over::Slid(_) => "r3d-motion",
@@ -237,6 +246,8 @@ impl Passes {
         let (module, entry, format, blend) = match over {
             Over::Depth => (self.depth.get_or_init(|| source(bare!(include_str!("shaders/depth.wgsl")))), "fs", wgpu::TextureFormat::R32Float, None),
             Over::Data(entry) => (self.data.get_or_init(|| source(bare!(include_str!("shaders/data.wgsl")))), entry, HDR_FORMAT, None),
+            Over::Lines => (self.lines.get_or_init(|| source(bare!(include_str!("shaders/outline.wgsl")))), "fs_lines", wgpu::TextureFormat::R8Unorm, None),
+            Over::Line(format) => (self.lines.get_or_init(|| source(bare!(include_str!("shaders/outline.wgsl")))), "fs_line", format, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
             Over::Bloom(entry) => (self.bloom.get_or_init(|| source(bare!(include_str!("shaders/passes.wgsl")))), entry, HDR_FORMAT, None),
             // A line and a mark go onto the picture, the rest in its place.
             Over::Post(entry, format) => (self.post.get_or_init(|| source(bare!(include_str!("shaders/post.wgsl")))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),

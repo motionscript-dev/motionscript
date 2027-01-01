@@ -206,6 +206,8 @@ describe('post', () => {
 
     it('records reflections as a pass, and fades them in by their strength', () => {
         expect(scene({ post: [Post.ssr({ reach: 6 })] }).postEffects()).toEqual([{ type: 'ssr', reach: 6 }]);
+        const [lines] = postToFrame({ type: 'outline', weight: 4, edge: {} }, 0, { weight: 8 }, 0.5) as Extract<PostEffect3D, { type: 'outline' }>[];
+        expect([lines.edge?.weight, lines.crease]).toEqual([6, undefined]);
         const list: PostEffect3D[] = [{ type: 'ssr', thickness: 0.2 }];
         expect(postToFrame(list, 0, { strength: 0.5, reach: 4, radius: 9 }, 1)).toEqual([{ type: 'ssr', strength: 0.5, thickness: 0.2, reach: 4 }]);
     });
