@@ -8,6 +8,7 @@ import { CliError, type Outcome } from '../output.js';
 import { readDocument } from '../project.js';
 import { editorsDir } from '../paths.js';
 import { withEngine } from '../session.js';
+import { withShaderFiles } from '../shader-files.js';
 import { checkDocument, formatCheck, type CheckIssue } from './check.js';
 
 /** What `--workspace` names: a workspace folder (by the id in its workspace.json), or a workspace's id or name. */
@@ -106,6 +107,8 @@ export async function open(ctx: Context): Promise<Outcome> {
     const { flags } = ctx.inv;
     if (flags.new && flags.into) throw new CliError('Pass --new or --into, not both.', undefined, 'INVALID_OPTION');
     let components = 0;
+    /** The document with its shader files' text in, where it names any: the one on disk has only their names. */
+    let whole: unknown;
     let warnings: CheckIssue[] = [];
     const documentPath = await withEngine(ctx, async (session) => {
         if (!session.project.documentPath) throw new CliError('There is no document to open.', 'Name one: `motionscript open path/to/video.json`.', 'NO_DOCUMENT');
@@ -117,8 +120,9 @@ export async function open(ctx: Context): Promise<Outcome> {
         // The editor reads the file itself, so a document that only names its theme gets it written in first.
         const written = readDocument(session.project.documentPath) as { theme?: unknown };
         if (written.theme === undefined && (session.document as { theme?: unknown }).theme !== undefined) {
-            fs.writeFileSync(session.project.documentPath, `${JSON.stringify(session.document, null, 2)}\n`);
+            fs.writeFileSync(session.project.documentPath, `${JSON.stringify({ ...written, theme: (session.document as { theme?: unknown }).theme }, null, 2)}\n`);
         }
+        if (withShaderFiles(written, session.project.root).files.length > 0) whole = session.document;
         components = session.opened.components.found.length;
         return session.project.documentPath;
     });
@@ -133,13 +137,20 @@ export async function open(ctx: Context): Promise<Outcome> {
             'NOT_SUPPORTED',
         );
     }
+    if (whole !== undefined && !status?.features.includes('document')) {
+        throw new CliError(
+            `${editor.name} ${editor.version ?? ''} can't open a document that names shader files.`.replace(/\s+/g, ' '),
+            `Update ${editor.name}, or put each shader in the document as \`source\`.`,
+            'NOT_SUPPORTED',
+        );
+    }
     const workspace = status?.workspace?.id ?? null;
     const linked = readLink(documentPath, editor.id, workspace)?.projectId ?? null;
     const into = flags.new ? null : (flags.into ?? linked);
 
     let opened: OpenResult;
     try {
-        opened = await postOpen(editor, documentPath, { into, new: Boolean(flags.new) });
+        opened = await postOpen(editor, documentPath, { into, new: Boolean(flags.new), document: whole });
     } catch (err) {
         if (!(err instanceof CliError)) throw err;
         if (err.code === 'PROJECT_NOT_FOUND' && linked && !flags.into) {

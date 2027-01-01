@@ -124,7 +124,7 @@ project only if it names `@motionscript/server` and has a `src/project.ts` besid
 **Components** are a document project's own node types, with nothing to install:
 `components/<slug>/node.tsx` default-exports a `component2d` (or `component3d`)
 whose `key` a document names as a `type`, beside any `.ts`, `.tsx` or `.json`
-files it imports by relative path, and an optional `node.json` inspector config.
+files it imports by relative path, any `.wgsl` files its shaders name, and an optional `node.json` inspector config.
 It is the folder an editor's library keeps, so one copies across unchanged.
 Every command compiles them with esbuild (cached in
 `.motionscript/cache/components/`) and registers them on this package's engine.
@@ -140,6 +140,15 @@ a command named `to`/`set` or after one every shape takes, a switch or colour or
 line-weight prop where a fill or stroke belongs, more than eight props, and a
 component the document never uses. Components are code: read a project you were
 sent before rendering it.
+
+**Shaders** can be in files: where a document or a component takes WGSL as `source`,
+`"file": "look/ink.wgsl"` names the file instead, from the project's folder in a
+document and from the file that names it in a component. The text is put in as the
+project loads, so the engine and an editor never see a file. Nothing outside the
+project's folder (the component's own and its `shared/`, in a component) is read: not
+by `..`, an absolute path, a drive or a link. `check` names the file, line and column of
+WGSL that does not compile, and says which file is missing or given beside a `source`.
+`pull` names the files again for the shaders an editor left as they were.
 
 **Assets** go in `public/` and a document names them relative to it
 (`"src": "clips/intro.mp4"`). Every file there is declared to the engine for you:
@@ -247,11 +256,12 @@ one file per install, `~/.motionscript/editors/<id>.json` (mode 0600;
   (a bare workspace id string is read as `{ "id" }`);
   `ready` is false until the editor can take a document (signed in, a workspace open).
   `features` lists `"components"` when it imports a project's `components/`: without it,
-  `open` refuses a document with components (`NOT_SUPPORTED`) and posts nothing.
+  `open` refuses a document with components (`NOT_SUPPORTED`) and posts nothing. It lists `"document"` when it takes the document from the request
+  (below): without it, `open` refuses one that names shader files.
   `workspace` keys the document's link, so one editor's projects in two workspaces,
   and two editors (a dev and a release build) in one, keep a link each.
-- `POST open` with `{ "path": "<absolute path to the document>", "into"?: "<projectId>", "new"?: true }`
-  imports it, with the assets in the `public/` beside it, as a new project, or
+- `POST open` with `{ "path": "<absolute path to the document>", "into"?: "<projectId>", "new"?: true, "document"?: … }`
+  imports it (`document`, when there is one, is what to import in place of the file's own JSON: the same with its shader files' text in), with the assets in the `public/` beside it, as a new project, or
   replaces the scenes of the project `into` names, and answers
   `{ "projectId", "name", "updated"? }`, or an error status with
   `{ "error", "fix"?, "code"? }`; `into` is a project id or one of its

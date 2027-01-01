@@ -1,3 +1,4 @@
+import { shaderText, type ShaderCode } from "@/attributes/shape/shaders/source";
 import type { AttributeOps } from '@/attributes/shared/operators';
 import type { Fill } from '../fill/chain';
 import type { FillResolved } from '../fill/union';
@@ -371,10 +372,10 @@ export const Brushes = {
     wash: (options: Options<WashBrushProp> = {}): WashBrushProp => ({ type: 'wash', ...options }),
     /** A brush written in WGSL, or a registered `brush` shader pack: `values` resolve to uniforms, and `uniforms` laid over them win. */
     shader: (
-        source: string | BrushShader,
+        source: ShaderCode | BrushShader,
         options: Omit<Options<ShaderBrushProp>, 'source' | 'shaderId'> & { values?: ShaderPropertyValues } = {},
     ): ShaderBrushProp => {
-        const pack = typeof source === 'string' ? undefined : source;
+        const pack = typeof source === 'object' && 'scope' in source ? source : undefined;
         if (pack && pack.scope !== 'brush') {
             throw new Error(
                 `Brushes.shader was given a "${(pack as { scope: string }).scope}" shader ("${pack.name}"). ` +
@@ -384,7 +385,7 @@ export const Brushes = {
         const { values, uniforms, ...rest } = options;
         return {
             type: 'shader',
-            source: pack ? pack.source : source as string,
+            source: pack ? pack.source : typeof source === 'string' ? source : shaderText('Brushes.shader', source),
             ...rest,
             ...(pack ? { uniforms: { ...resolveShaderProperties(pack, values), ...normalizeUniforms(uniforms ?? {}) } } : uniforms === undefined ? {} : { uniforms }),
             ...(pack?.id !== undefined ? { shaderId: pack.id } : {}),

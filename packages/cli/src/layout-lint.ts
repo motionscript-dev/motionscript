@@ -1,5 +1,6 @@
 import type { MotionScriptServerEngine, ServerLayoutBox, ServerLayoutFrame, ServerPixelBounds, ServerTimeline } from '@motionscript/server';
 import type { CheckIssue } from './commands/check.js';
+import type { NamedIssue } from './shader-files.js';
 import { clipAt, issuePath, secondsLabel, settleFrames, timedClips, type TimedClip } from './frames.js';
 
 /** How far past an edge a node may reach, as a share of the frame, before it reads as cut off. */
@@ -129,14 +130,14 @@ export function layoutIssues(sample: LayoutSample, options: { safeArea?: boolean
         };
         const where = (at: number) => issuePath(clip, `nodes[${at}]`);
         const named = (at: number) => describe(clip, at);
-        for (const { kind, feature, nodeId, message, lacks } of frame.issues ?? []) {
+        for (const { kind, feature, nodeId, message, lacks, file: shader } of (frame.issues ?? []) as NamedIssue[]) {
             const file = /^3d:(?:image|model|sky):(.*)$/s.exec(feature ?? '')?.[1];
             if (file !== undefined && options.missing?.has(file)) continue;
             const at = nodeId === undefined ? undefined : index.get(nodeId);
-            report(`${kind}|${feature ?? message}|${nodeId ?? clip.id}`, {
+            report(shader ?? `${kind}|${feature ?? message}|${nodeId ?? clip.id}`, {
                 severity: lacks === 'object' ? 'error' : 'warning',
-                path: at === undefined ? clip.at : where(at),
-                message: `${when}: ${message}`,
+                path: shader ?? (at === undefined ? clip.at : where(at)),
+                message: `${when}${shader && at !== undefined ? `, in ${named(at)}` : ''}: ${message}`,
             });
         }
 

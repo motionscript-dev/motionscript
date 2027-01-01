@@ -1,3 +1,4 @@
+import type { ShaderCode } from "@/attributes/shape/shaders/source";
 import { lerpScript3D, SCRIPT_FIELDS, script3D, shaderSource3D, type ShaderOptions3D, type ShaderSource3D, type StageShader3D } from "./shader";
 
 /** The renderer's own curves. */
@@ -39,7 +40,7 @@ export const Tone = {
      *
      *   Tone.shader(TWO_INKS, { uniforms: { ink: s.ink } })
      */
-    shader: (source: string, o?: ShaderOptions3D): ShaderTone3D => ({ type: "shader", ...shaderSource3D("Tone.shader", source, o) }),
+    shader: (source: ShaderCode, o?: ShaderOptions3D): ShaderTone3D => ({ type: "shader", ...shaderSource3D("Tone.shader", source, o) }),
 } as const;
 
 /** By what was written. */

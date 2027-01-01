@@ -1,5 +1,6 @@
+import { shaderText, type ShaderCode } from "@/attributes/shape/shaders/source";
 import {
-    assertResourceCount, assertSource, shaderResources3D, shaderUniforms3D, type ShaderOptions3D, type ShaderUniforms3D,
+    assertResourceCount, shaderResources3D, shaderUniforms3D, type ShaderOptions3D, type ShaderUniforms3D,
 } from "./shader";
 import type { Material3D } from "./material";
 import type { Texture3D, TextureOptions3D } from "./texture";
@@ -148,7 +149,7 @@ export interface GpuProgram3D<B extends string = string, T extends string = stri
 
 /** What {@link Gpu.program} takes. */
 export interface GpuProgramOptions3D<B extends string = string, T extends string = string> {
-    types?: string;
+    types?: ShaderCode;
     buffers?: Readonly<Record<B, GpuBufferSpec3D>>;
     textures?: Readonly<Record<T, GpuGridSpec3D>>;
     inputs?: GpuInputs3D;
@@ -181,23 +182,23 @@ function grid(
 }
 
 function kernel(
-    source: string,
+    code: ShaderCode,
     o: { over: string | readonly [number, number, number]; repeat?: number; uniforms?: ShaderOptions3D["uniforms"] },
 ): GpuKernelPass3D {
-    assertSource("Gpu.kernel", source);
+    const source = shaderText("Gpu.kernel", code);
     if (o.repeat !== undefined) assertCount("Gpu.kernel", "repeat", o.repeat);
     const uniforms = shaderUniforms3D("Gpu.kernel", o.uniforms, [source]);
     return { kind: "kernel", source, over: o.over, repeat: o.repeat ?? 1, ...(uniforms && { uniforms }) };
 }
 
 function draw(
-    source: string,
+    code: ShaderCode,
     o: {
         count: number; targets: readonly string[]; depth?: boolean; blend?: Blend3D; indirect?: string;
         topology?: GpuTopology3D; uniforms?: ShaderOptions3D["uniforms"];
     },
 ): GpuDrawPass3D {
-    assertSource("Gpu.draw", source);
+    const source = shaderText("Gpu.draw", code);
     assertCount("Gpu.draw", "count", o.count);
     if (o.targets.length === 0) throw new TypeError("Gpu.draw needs `targets`, the grids it draws into.");
     const uniforms = shaderUniforms3D("Gpu.draw", o.uniforms, [source]);
@@ -266,12 +267,13 @@ export function gpuProgram3D<B extends string, T extends string>(
         if (frame !== undefined) throw new TypeError(`${where}: "${frame}" is as large as the picture, and what a simulation comes to can't hang on that. Give it a size.`);
     }
 
-    const sources = [o.types ?? "", ...[...passes, ...(init ?? [])].filter(isWrittenPass3D).map((pass) => pass.source)];
+    const types = typeof o.types === "object" ? shaderText(where, o.types) : o.types ?? "";
+    const sources = [types, ...[...passes, ...(init ?? [])].filter(isWrittenPass3D).map((pass) => pass.source)];
     const buffers: Record<string, GpuBufferRef3D> = {};
     const textures: Record<string, GpuTextureRef3D> = {};
     const program: GpuProgram3D = {
         gpu,
-        types: o.types ?? "",
+        types,
         bufferSpecs,
         textureSpecs,
         inputs: { ...(inputTextures && { textures: inputTextures }), ...(inputBuffers && { buffers: inputBuffers }), ...(inputSurfaces && Object.keys(inputSurfaces).length > 0 && { surfaces: inputSurfaces }) },
@@ -365,8 +367,8 @@ export const Gpu = {
 /** Buffers computed on the GPU, one function per element. */
 export const Buf = {
     /** `fn element(i: u32, time: f32) -> Element` for each of `count` elements; the source (or `types`) declares `struct Element`. */
-    compute(source: string, o: ShaderOptions3D & { count: number; types?: string }): GpuBufferRef3D {
-        assertSource("Buf.compute", source);
+    compute(code: ShaderCode, o: ShaderOptions3D & { count: number; types?: ShaderCode }): GpuBufferRef3D {
+        const source = shaderText("Buf.compute", code);
         return gpuProgram3D("Buf.compute", "program", {
             types: o.types,
             buffers: { elements: buffer({ type: "Element", count: o.count }) },
@@ -379,10 +381,10 @@ export const Buf = {
 
 /** `Tex.shader`'s program and its grid. @internal */
 export function shaderTexture3D(
-    source: string,
+    code: ShaderCode,
     o: ShaderOptions3D & TextureOptions3D & { width: number; height: number },
 ): GpuTextureRef3D {
-    assertSource("Tex.shader", source);
+    const source = shaderText("Tex.shader", code);
     const { width, height, uniforms, textures, buffers, ...sampler } = o;
     const program = gpuProgram3D("Tex.shader", "program", {
         textures: { texels: grid([width, height]) },

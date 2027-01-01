@@ -1,3 +1,4 @@
+import type { ShaderCode } from "@/attributes/shape/shaders/source";
 import { NO_PASS } from "./leftovers3d";
 import { grassGeometry3D, type GrassOptions3D } from "./scatter";
 import type { EnvironmentLook3D, ImageEnvironment3D, ShaderEnvironment3D, StudioEnvironment3D } from "./environment";
@@ -53,7 +54,7 @@ function withoutInputs<T extends ShaderOptions3D>(o: T | undefined): Omit<T, key
     return rest;
 }
 
-function shaderMaterial(source: string, options?: SurfaceOptions3D): SurfaceMaterial3D {
+function shaderMaterial(source: ShaderCode, options?: SurfaceOptions3D): SurfaceMaterial3D {
     return { type: "surface", ...withoutInputs(options), ...shaderSource3D("Mat.shader", source, options) };
 }
 
@@ -96,7 +97,7 @@ export const Mat = {
      */
     wrapped: wrapped3D,
     /** What fills a `volume`: `fn medium(in: VolumeIn) -> Medium`, marched, lit and shadowed for you. */
-    volume: (source: string, o?: ShaderOptions3D & Pick<VolumeMaterial3D, "steps">): VolumeMaterial3D =>
+    volume: (source: ShaderCode, o?: ShaderOptions3D & Pick<VolumeMaterial3D, "steps">): VolumeMaterial3D =>
         ({ type: "volume", ...withoutInputs(o), ...shaderSource3D("Mat.volume", source, o) }),
 } as const;
 
@@ -106,7 +107,7 @@ for (const kind in MOVED_KINDS) Object.defineProperty(Mat, kind, { value: gone(k
 /** What lights a scene from all around, for `ctx.environment` and a stage's `environment`; `null` is nothing at all. */
 export const Env = {
     /** A sky written in WGSL, `fn sky(dir: vec3f) -> vec3f` in linear HDR. Lit materials reflect it; `background: true` draws it behind the scene too. */
-    shader: (source: string, o?: ShaderOptions3D & EnvironmentLook3D): ShaderEnvironment3D =>
+    shader: (source: ShaderCode, o?: ShaderOptions3D & EnvironmentLook3D): ShaderEnvironment3D =>
         ({ type: "shader", ...withoutInputs(o), ...shaderSource3D("Env.shader", source, o) }),
     /** A 360° panorama: `.hdr` or `.exr` for real light, or a plain image. `sun: true` makes an outdoor sky's sun a light that casts shadows. */
     image: (src: string, o?: EnvironmentLook3D & Pick<ImageEnvironment3D, "sun">): ImageEnvironment3D => ({ type: "image", src, ...o }),
@@ -129,7 +130,7 @@ export const Fog = {
     /** Thickening with the square of the distance. */
     thick: (o?: ParamsOf<ThickFog3D>): ThickFog3D => ({ type: "thick", ...o }),
     /** The whole scene's air written in WGSL, `fn medium(in: VolumeIn) -> Medium`, lit and shadowed. */
-    volume: (source: string, o?: ShaderOptions3D & Pick<VolumeFog3D, "steps" | "reach">): VolumeFog3D =>
+    volume: (source: ShaderCode, o?: ShaderOptions3D & Pick<VolumeFog3D, "steps" | "reach">): VolumeFog3D =>
         ({ type: "volume", ...withoutInputs(o), ...shaderSource3D("Fog.volume", source, o) }),
 } as const;
 
@@ -142,7 +143,7 @@ export const Post = {
     /** Screen-space reflections on glossy surfaces, `reach` metres long. With `rays`, of the whole scene, which glass then bends as well. */
     ssr: (o?: { strength?: number; reach?: number; thickness?: number; rays?: boolean }): Extract<PostEffect3D, { type: "ssr" }> => ({ type: "ssr", ...o }),
     /** A pass of your own, `fn post(in: PostIn) -> vec4f`. */
-    shader: (source: string, o?: ShaderOptions3D): Extract<PostEffect3D, { type: "shader" }> => {
+    shader: (source: ShaderCode, o?: ShaderOptions3D): Extract<PostEffect3D, { type: "shader" }> => {
         const pass = { type: "shader" as const, ...shaderSource3D("Post.shader", source, o) };
         readsMotion3D([pass]);
         return pass;
@@ -184,6 +185,6 @@ export const Tex = {
         source,
     }),
     /** A texture computed on the GPU, `fn texel(in: TexelIn) -> vec4f` per pixel, for a shader's `textures`. */
-    shader: (source: string, o: ShaderOptions3D & TextureOptions3D & { width: number; height: number }): GpuTextureRef3D =>
+    shader: (source: ShaderCode, o: ShaderOptions3D & TextureOptions3D & { width: number; height: number }): GpuTextureRef3D =>
         shaderTexture3D(source, o),
 } as const;

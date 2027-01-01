@@ -131,9 +131,7 @@ export class HostRenderContext extends WgpuRenderContext {
     override takeRenderIssues(): RenderIssue[] {
         const out = new Map<string, RenderIssue>();
         const add = (issue: RenderIssue) => out.set(renderIssueKey(issue), issue);
-        for (const message of this.backend.shaderIssues) {
-            add({ kind: "shader", message });
-        }
+        for (const issue of this.backend.shaderIssues.values()) add(issue);
         this.backend.shaderIssues.clear();
         for (const issue of this.shaderIssues) add(issue);
         for (const kind of this.missing) {

@@ -6,6 +6,7 @@
 // passes its input through.
 
 import { validate_shader } from "../pkg/ms_renderer.js";
+import type { RenderIssue } from "@motionscript/core";
 import type { Renderer } from "../pkg/ms_renderer.js";
 
 /** What a shader is: a 2D fill, effect or brush, or one of 3D's (a surface, a sky, a post pass, a generated texture…). */
@@ -69,6 +70,11 @@ export function packFill(source: string, textures: readonly { name: string }[] |
 /** `source` with textures `names` declared, in order. */
 export function packNamed(source: string, names: readonly string[]): string {
     return `\u0001${names.map((n) => ["tex", n, "2d", "1"].join("\u001f")).join("\u001e")}\u0002${source}`;
+}
+
+/** Where an issue is in the text the shader's author gave, without what {@link packNamed} put before it. */
+export function shaderPlace(packed: string, d: Pick<ShaderDiagnostic, "line" | "column"> | undefined): Pick<RenderIssue, "at"> {
+    return d?.line ? { at: { source: packed.slice(packed.lastIndexOf("\u0002") + 1), line: d.line, column: d.column } } : {};
 }
 
 /** Validates a source with naga; needs the renderer's WASM loaded (`loadRendererWasm`). */

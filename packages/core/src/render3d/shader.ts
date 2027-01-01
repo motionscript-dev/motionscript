@@ -1,5 +1,6 @@
 import { WGSL_CONTRACT } from "@/attributes/shape/shaders/language";
 import type { ShaderTexture } from "@/attributes/shape/fill/implementations/shader";
+import { shaderText, unreadShaderFile, type ShaderCode } from "@/attributes/shape/shaders/source";
 import { lerpUniformRecord, normalizeUniforms, type ShaderUniform, type ShaderUniformRecord } from "@/attributes/shape/shaders/uniforms";
 import type { GpuBufferRef3D, GpuTextureRef3D } from "./gpu";
 import type { Texture3D } from "./texture";
@@ -69,7 +70,8 @@ export function script3D(where: string, value: StageShader3D): ShaderSource3D | 
     let out = built.get(value);
     if (out === undefined) {
         try {
-            out = hasSource(value) ? shaderSource3D(where, value.source, shaderOptions(value)) : `${where} needs its WGSL \`source\`, a string.`;
+            const { file } = value as { file?: unknown };
+            out = hasSource(value) ? shaderSource3D(where, value.source, shaderOptions(value)) : file !== undefined ? unreadShaderFile(where, file) : `${where} needs its WGSL \`source\`, a string.`;
         } catch (error) {
             out = (error as Error).message;
         }
@@ -146,8 +148,8 @@ export function assertResourceCount(where: string, kind: string, count: number, 
 }
 
 /** `source` and what it reads, checked: the fields a shader descriptor spreads in. */
-export function shaderSource3D(where: string, source: string, inputs: ShaderOptions3D | undefined): ShaderSource3D {
-    assertSource(where, source);
+export function shaderSource3D(where: string, code: ShaderCode, inputs: ShaderOptions3D | undefined): ShaderSource3D {
+    const source = shaderText(where, code);
     const uniforms = shaderUniforms3D(where, inputs?.uniforms, [source]);
     const textures = shaderResources3D(where, "texture", inputs?.textures);
     const buffers = shaderResources3D(where, "buffer", inputs?.buffers, MAX_SHADER_BUFFERS_3D);
@@ -180,9 +182,4 @@ export function readsMotion3D(passes: readonly { readonly type: string; readonly
         }
         return asks;
     });
-}
-
-export function assertSource(where: string, source: unknown): asserts source is string {
-    if (typeof source === "string" && source.trim() !== "") return;
-    throw new TypeError(`${where} needs its WGSL source, a string.`);
 }

@@ -62,6 +62,7 @@ Uniforms are the members of your `struct Params`, read as `u.<name>` and supplie
 |---|---|---|---|
 | `type` | `'shader'` | – | Effect identifier |
 | `source` | `string` | – | The program. Keep it constant: it is the compile cache's key |
+| `file` | `string` | – | In place of `source`: [the `.wgsl` file](/docs/custom-node/graphics-3d/shaders#in-a-file-of-its-own) it is in |
 | `uniforms` | `Record<string, number \| number[]>` | `{}` | `Params` values by member name; they interpolate |
 | `language` | `'wgsl'` | `'wgsl'` | The source's language. WGSL is the only one; an effect in any other is skipped and reported as a render error |
 | `contract` | `number` | `1` | WGSL only: the version of the shader contract above it was written for; stamped when absent, so a renderer can tell a shader written for a newer one |

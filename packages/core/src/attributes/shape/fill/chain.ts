@@ -1,3 +1,4 @@
+import { shaderText, type ShaderCode } from "@/attributes/shape/shaders/source";
 import type { Color } from "./color/parser";
 import type { BlendMode } from "./blend";
 import type { Vector2 } from "@/attributes/layout/vector2";
@@ -149,12 +150,13 @@ export class FillChain {
      * Fills.shader(GLOW, { uniforms: { amount: 0.6 } })
      */
     shader(
-        source: string | FillShader,
+        source: ShaderCode | FillShader,
         options?: FillOptions
             & Omit<ShaderFillProp, 'type' | 'source' | 'language' | 'opacity' | 'blend' | 'shaderId'>
             & { values?: ShaderPropertyValues },
     ) {
-        const pack = typeof source === 'string' ? undefined : source;
+        const pack = typeof source === 'object' && 'scope' in source ? source : undefined;
+        const code = pack ? pack.source : typeof source === 'string' ? source : shaderText('Fills.shader', source);
         if (pack && pack.scope !== 'fill') {
             throw new Error(
                 `Fills.shader was given a "${(pack as { scope: string }).scope}" shader ` +
@@ -171,7 +173,7 @@ export class FillChain {
         return new FillChain([...this.list, withOptions(
             {
                 type: 'shader' as const,
-                source: typeof source === 'string' ? source : source.source,
+                source: code,
                 language: 'wgsl' as const,
                 uniforms: resolved,
                 textures,
