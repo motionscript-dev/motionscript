@@ -95,7 +95,7 @@ pub struct Present<'a> {
     pub picture: Option<&'a wgpu::TextureView>,
     /// How much of the picture is of what moves, where that goes apart.
     pub moving: Option<&'a wgpu::TextureView>,
-    /// `PresentU`: the tone curve and its exposure, the fog's colour, what is painted under the picture.
+    /// `PresentU`: the tone curve, its exposure and whether light hangs in the air, the fog's colour, what is painted under the picture.
     pub uniforms: [[f32; 4]; 3],
     /// All that was drawn into, where that is known: the rest is empty.
     pub area: Option<[u32; 4]>,

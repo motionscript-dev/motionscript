@@ -23,7 +23,7 @@ impl Renderer3D {
         let t = self.target.as_ref().unwrap();
         let marks = t.marks.as_ref().filter(|_| plan.marks);
         let toned = scene.settings.toned.as_ref().and_then(|s| Some((s, programs.get(&s.program)?)));
-        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [frame.tone, frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
+        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [[frame.tone[0], frame.tone[1], plan.air.is_some() as u32 as f32, 0.0], frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
             return self.present(enc, target, Shows::Samples, &present, toned, frame);
         };

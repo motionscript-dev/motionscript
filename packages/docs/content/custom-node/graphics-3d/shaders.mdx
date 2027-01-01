@@ -420,7 +420,7 @@ new Graphics3D().volume({
 ctx.fog(Fog.volume(HAZE, { uniforms: { thickness: 0.02 }, steps: 48, reach: 200 }));
 ```
 
-`reach` (default `200`) is how far from the camera it is marched.
+`reach` (default `200`) is how far from the camera it is marched. The air lies over all that is behind it, also where there is nothing but the canvas's `fill`: a lamp's glow goes on over an empty background. On a see-through canvas it is light put onto the page, and hides of it only what its density does.
 
 ## When a shader is wrong
 

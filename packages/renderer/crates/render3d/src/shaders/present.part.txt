@@ -3,7 +3,7 @@
 // in, the canvas's encoded and premultiplied colours out.
 
 struct PresentU {
-    // mapping, exposure
+    // mapping, exposure; z: 1 where light hangs in the air
     tone: vec4<f32>,
     // linear rgb
     fog: vec4<f32>,
@@ -40,6 +40,28 @@ fn shown(c: vec4<f32>) -> vec4<f32> {
 fn present(c: vec4<f32>) -> vec4<f32> {
     let s = shown(c);
     return encoded(s.rgb, s.a);
+}
+
+// Light in the air covers next to nothing of what is behind it, and the curve over the colour of so little would leave none of it. So it
+// is as it looks over black and over white, which says how much it covers, and as over what is under the picture where that is known.
+fn hung(light: vec3<f32>, a: f32) -> vec4<f32> {
+    let left = 1.0 - a;
+    let black = srgb_oetf(light);
+    let less = black - srgb_oetf(min(light + left, vec3<f32>(1.0)));
+    let cover = 1.0 + max(less.r, max(less.g, less.b));
+    let known = srgb_oetf(min(light + srgb_eotf(frame.under.rgb) * left, vec3<f32>(1.0))) - frame.under.rgb * (1.0 - cover);
+    return vec4<f32>(clamp(mix(black, known, frame.under.a), vec3<f32>(0.0), vec3<f32>(cover)), cover);
+}
+
+fn hangs(c: vec4<f32>) -> bool {
+    return frame.tone.z > 0.0 && c.a < 0.999 && any(c > vec4<f32>(0.0));
+}
+
+fn present_picture(c: vec4<f32>) -> vec4<f32> {
+    if (hangs(c)) {
+        return hung(saturate(tone_map(max(c.rgb, vec3<f32>(0.0)))), max(c.a, 0.0));
+    }
+    return present(c);
 }
 
 // `m`: how much of the colour is fog, and how much was a display colour already (mesh/output.wgsl).
@@ -116,7 +138,7 @@ fn fs_samples_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32
 
 @fragment
 fn fs_picture(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    return present(textureLoad(picture, vec2<i32>(pos.xy), 0));
+    return present_picture(textureLoad(picture, vec2<i32>(pos.xy), 0));
 }
 
 // After effects that may have moved the colours, a mark only says how much of the curve to leave out.
@@ -127,7 +149,8 @@ fn fs_picture_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32
 }
 
 fn marked(c: vec4<f32>, p: vec2<i32>) -> vec4<f32> {
-    if (c.a <= 0.0) {
+    let hanging = hangs(c);
+    if (c.a <= 0.0 && !hanging) {
         return vec4<f32>(0.0);
     }
     var m = 0.0;
@@ -136,6 +159,10 @@ fn marked(c: vec4<f32>, p: vec2<i32>) -> vec4<f32> {
         m = m + s.r + s.g;
     }
     let a = min(c.a, 1.0);
+    if (hanging) {
+        let light = max(c.rgb, vec3<f32>(0.0));
+        return hung(saturate(mix(tone_map(light), light, saturate(m / (f32(SAMPLES) * max(a, 1e-4))))), max(a, 0.0));
+    }
     let rgb = max(c.rgb / a, vec3<f32>(0.0));
     return encoded(mix(tone_map(rgb), rgb, saturate(m / (f32(SAMPLES) * a))), a);
 }
@@ -157,7 +184,7 @@ fn rest(c: vec4<f32>, p: vec2<i32>) -> vec4<f32> {
 @fragment
 fn fs_picture_rest(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy);
-    return present(rest(textureLoad(picture, p, 0), p));
+    return present_picture(rest(textureLoad(picture, p, 0), p));
 }
 
 @fragment

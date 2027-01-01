@@ -139,6 +139,9 @@ Every scene then goes through the same passes, in linear light until the last.
 - **Fog mixes in linear light** and arrives at exactly its colour. The capture
   is the picture, fog included; what reads it takes out the fog it will add
   itself (`behind` in `mesh/capture.wgsl`).
+- **The air (`Fog.volume`) lies over nothing too.** It is light that covers next to nothing, and the curve over colour divided by so
+  small an alpha would leave none of it. So with air the end of a frame (`hung` in `present.part.txt`) takes a see-through pixel's light
+  as it is, and its alpha from how that looks over black and over white; over a plain `fill` it is exact.
 - **Glass over an empty canvas** lets the page through: its alpha is what it
   reflects and absorbs, and it takes fog by that share too. One alpha can't
   colour the page, so glass with a colour draws a plain `fill` of the canvas

@@ -912,7 +912,7 @@ export function encodeScene3D(
     w.u(shadows?.quality === "low" ? 0 : shadows?.quality === "high" ? 2 : 1);
     const fog = scene.fogDescriptor();
     const air = fog?.type === "volume" ? fog : null, thick = fog?.type === "thick" ? fog : null, distance = fog?.type === "distance" ? fog : null;
-    w.u(!fog ? 0 : thick ? 2 : 1);
+    w.u(thick ? 2 : distance ? 1 : 0);
     w.color((distance ?? thick)?.color);
     const unsaid = fogLengths3D(looksAt(scene.cameraDescriptor()) ?? 5);
     w.f(distance?.near ?? unsaid.near);
