@@ -52,6 +52,31 @@ describe("AssetIndex", () => {
         expect(index.setOwner("c", [seg(image("photo.png"), 12, 18)]).keys.size).toBe(0);
     });
 
+    it("takes a batch as one change: what came and went within it is not reported", () => {
+        const index = new AssetIndex(100);
+        index.setOwner("a", [seg(image("photo.png"), 10, 20)]);
+
+        const delta = index.batch(() => {
+            index.removeOwner("a");
+            for (const key of ["b", "c"]) index.setOwner(key, [seg(image("photo.png"), 10, 20), seg(image("new.png"), 0, 5)]);
+        });
+
+        expect(keysOf(delta)).toEqual(["new.png"]);
+        expect(index.records().get("new.png")).toMatchObject({ startFrame: 0, endFrame: 5 });
+        expect([...index.owners("photo.png")].sort()).toEqual(["b", "c"]);
+        expect(index.removeOwner("b").keys.size).toBe(0);
+        expect(keysOf(index.removeOwner("c"))).toEqual(["new.png", "photo.png"]);
+    });
+
+    it("has looked at what a batch changed before it threw", () => {
+        const index = new AssetIndex(100);
+        expect(() => index.batch(() => {
+            index.setOwner("a", [seg(image("photo.png"), 10, 20)]);
+            throw new Error("stop");
+        })).toThrow("stop");
+        expect(index.records().has("photo.png")).toBe(true);
+    });
+
     it("drops a key whose last owner goes", () => {
         const index = new AssetIndex(100);
         index.setOwner("a", [seg(image("photo.png"), 10, 20)]);

@@ -26,6 +26,7 @@ interface KeyEntry {
 }
 
 const NO_OWNERS: ReadonlySet<string> = new Set();
+const UNCHANGED: AssetDelta = { keys: new Set() };
 
 /** One clip's asset windows, per owner, in clip-local frames. Owners replace their segments wholesale, and a key's record (the union window over every owner that needs it) is recomputed only for keys an update touched. Records keep the {@link AssetRecord} shape so the manager, exporter and mixer read them unchanged. */
 export class AssetIndex {
@@ -59,6 +60,20 @@ export class AssetIndex {
         this._unlink(ownerKey, previous, touched);
         this._owners.delete(ownerKey);
         return this._refresh(touched);
+    }
+
+    /** Many owners changed at once: a key they share is looked at once, when `change` is done, and only then is its record right. */
+    batch(change: () => void): AssetDelta {
+        const touched = new Set<string>();
+        let delta = UNCHANGED;
+        this._batch = touched;
+        try {
+            change();
+        } finally {
+            this._batch = null;
+            delta = this._refresh(touched);
+        }
+        return delta;
     }
 
     learn(ownerKey: string, decl: AssetDecl, frame: number): AssetDelta {
@@ -152,6 +167,7 @@ export class AssetIndex {
     private readonly _entries = new Map<string, KeyEntry>();
     private readonly _records = new Map<string, AssetRecord>();
     private _layoutGates: AssetRecord[] | null = null;
+    private _batch: Set<string> | null = null;
 
     private _link(ownerKey: string, owner: OwnerSegments, touched: Set<string>): void {
         for (const key of owner.declared.keys()) {
@@ -176,6 +192,10 @@ export class AssetIndex {
     }
 
     private _refresh(keys: ReadonlySet<string>): AssetDelta {
+        if (this._batch) {
+            for (const key of keys) this._batch.add(key);
+            return UNCHANGED;
+        }
         const changed = new Set<string>();
         for (const key of keys) {
             const previous = this._entries.get(key);

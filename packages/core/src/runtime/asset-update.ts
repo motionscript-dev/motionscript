@@ -130,8 +130,11 @@ export class OwnerDependencies {
         for (const host of this._hostsBelow.get(row) ?? NONE) yield* this.slotsHostedBy(host);
     }
 
+    /** Looked for when asked: edits ask rarely, and every slot would pay to be listed by name. */
     slotsNamed(name: string): ReadonlySet<SlotId> {
-        return this._byName.get(name) ?? NONE;
+        const out = new Set<SlotId>();
+        for (const id of this._readers.keys()) if (nameOf(id) === name) out.add(id);
+        return out;
     }
 
     private readonly _deps = new Map<string, Set<SlotId>>();
@@ -139,10 +142,8 @@ export class OwnerDependencies {
     private readonly _ownersBelow = new Map<string, Set<string>>();
     private readonly _byHost = new Map<string, Set<SlotId>>();
     private readonly _hostsBelow = new Map<string, Set<string>>();
-    private readonly _byName = new Map<string, Set<SlotId>>();
 
     private _index(id: SlotId): void {
-        addTo(this._byName, nameOf(id), id);
         const host = hostOf(id);
         if (host === undefined) return;
         addTo(this._byHost, host, id);
@@ -150,7 +151,6 @@ export class OwnerDependencies {
     }
 
     private _unindex(id: SlotId): void {
-        removeFrom(this._byName, nameOf(id), id);
         const host = hostOf(id);
         if (host === undefined) return;
         if (removeFrom(this._byHost, host, id)) {
@@ -210,7 +210,13 @@ export function dirtyOwners(input: DirtyInput): DirtyOwners {
         lower(out.owners, key, frame);
         if (arrival) out.arrivalOwners.add(key);
     };
+    // Rows that arrive together ask after the same parent.
+    const asked = new Map<SlotId, number>();
     const readers = (id: SlotId, frame: number, arrival: boolean) => {
+        if (arrival) {
+            if (asked.get(id)! <= frame) return;
+            asked.set(id, frame);
+        }
         for (const key of deps.readersOf(id)) owner(key, frame, arrival);
     };
     const below = (row: string, frame: number) => {

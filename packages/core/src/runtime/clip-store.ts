@@ -429,7 +429,7 @@ export class ClipStore {
             },
             isContextProvider: (type) => isContextProvider(this._scope.registry, type),
         });
-        const keys = this._applyDirty(entry, dirty, frameCount);
+        const keys = new Set(entry.index.batch(() => this._applyDirty(entry, dirty, frameCount)).keys);
         if (frameCount !== entry.frameCount) {
             entry.frameCount = frameCount;
             for (const key of entry.index.setFrameCount(frameCount).keys) keys.add(key);
@@ -605,25 +605,23 @@ export class ClipStore {
     private _commit(entry: Entry, refined: RefineResult, audioSlots: ReadonlyMap<string, PropSlot<unknown>[]>): void {
         const namer = new SlotNamer(entry.instance!);
         entry.index.setHeldFrames(longestStep(entry.track.clip, this._scope.fps));
-        for (const owner of refined.owners.values()) {
-            const key = owner.ownerKey;
-            if (owner.error) entry.ownerErrors.set(key, this._ownerError(entry, owner));
-            else entry.index.setOwner(key, owner.segments);
-            entry.assetDeps.set(key, namer.idsOf(owner.deps));
-        }
+        entry.index.batch(() => {
+            for (const owner of refined.owners.values()) {
+                const key = owner.ownerKey;
+                if (owner.error) entry.ownerErrors.set(key, this._ownerError(entry, owner));
+                else entry.index.setOwner(key, owner.segments);
+                entry.assetDeps.set(key, namer.idsOf(owner.deps));
+            }
+        });
         for (const [key, slots] of audioSlots) entry.audioDeps.set(key, namer.idsOf(slots));
         for (const key of new Set([...entry.assetDeps.keys(), ...entry.audioDeps.keys()])) this._link(entry, key);
     }
 
-    private _applyDirty(entry: Entry, dirty: DirtyOwners, frameCount: number): Set<string> {
-        const keys = new Set<string>();
-        const collect = (delta: { keys: ReadonlySet<string> }) => {
-            for (const key of delta.keys) keys.add(key);
-        };
+    private _applyDirty(entry: Entry, dirty: DirtyOwners, frameCount: number): void {
         for (const row of dirty.removed) {
-            for (const key of [row, ...entry.deps.ownersBelow(row)]) this._drop(entry, key, collect);
+            for (const key of [row, ...entry.deps.ownersBelow(row)]) this._drop(entry, key);
         }
-        if (dirty.owners.size === 0 && dirty.below.size === 0) return keys;
+        if (dirty.owners.size === 0 && dirty.below.size === 0) return;
 
         const instance = entry.instance!;
         const { fps, assets: catalog } = this._scope;
@@ -672,17 +670,18 @@ export class ClipStore {
         const candidates = new Set(refined.owners.keys());
         for (const row of dirty.below.keys()) for (const key of entry.deps.ownersBelow(row)) candidates.add(key);
         const namer = new SlotNamer(instance);
+        const linked = new Set<string>();
         for (const key of candidates) {
             const from = fromOf(key);
             const owner = refined.owners.get(key);
             if (!owner && from === 0) {
-                this._drop(entry, key, collect);
+                this._drop(entry, key);
                 continue;
             }
             const kept = from > 0 ? keptBefore(entry.index.declaredSegmentsOf(key), from) : [];
             if (owner?.error) entry.ownerErrors.set(key, this._ownerError(entry, owner));
             else entry.ownerErrors.delete(key);
-            collect(entry.index.setOwner(key, owner && !owner.error ? [...kept, ...owner.segments] : kept));
+            entry.index.setOwner(key, owner && !owner.error ? [...kept, ...owner.segments] : kept);
             if (owner) {
                 const ids = namer.idsOf(owner.deps);
                 entry.assetDeps.set(key, from > 0 ? [...new Set([...entry.assetDeps.get(key) ?? [], ...ids])] : ids);
@@ -692,17 +691,17 @@ export class ClipStore {
                 entry.audioDeps.delete(key);
                 entry.audioErrors.delete(key);
             }
-            this._link(entry, key);
+            linked.add(key);
         }
         for (const [key, slots] of audioSlots) {
             entry.audioDeps.set(key, namer.idsOf(slots));
-            this._link(entry, key);
+            linked.add(key);
         }
-        return keys;
+        for (const key of linked) this._link(entry, key);
     }
 
-    private _drop(entry: Entry, key: string, collect: (delta: { keys: ReadonlySet<string> }) => void): void {
-        collect(entry.index.removeOwner(key));
+    private _drop(entry: Entry, key: string): void {
+        entry.index.removeOwner(key);
         entry.audio.removeOwner(key);
         entry.assetDeps.delete(key);
         entry.audioDeps.delete(key);

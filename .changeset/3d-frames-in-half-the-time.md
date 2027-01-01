@@ -12,3 +12,4 @@
 - A scene where no color takes the tone curve (everything unlit, and no fog, background or effects) is drawn into one picture, where it was two: see-through sheets over each other take a third of the time.
 - Many materials and shaders cost less each frame: what a shader that is given only numbers binds is kept, and so is the list of a material's pictures.
 - The renderer's WebAssembly uses SIMD, which every browser with WebGPU has.
+- Thousands of nodes added to an open scene, or taken from it, are there in less than half the time: an asset they share is looked at once, not once for each.
