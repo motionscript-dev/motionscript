@@ -27,6 +27,8 @@ pub(super) struct PipeKey {
     pub(super) shadows: bool,
     /// The scene has soft boxes; off, `AREA` compiles them out.
     pub(super) areas: bool,
+    /// There are more lights than a frame has places for; off, `MANY` compiles the grid of the others out.
+    pub(super) many: bool,
     /// What its materials have, compiled out where they don't, each a switch in `mesh/frame.wgsl`: which light they take,
     pub(super) lit: bool,
     pub(super) toon: bool,
@@ -62,6 +64,7 @@ pub(super) struct Switches {
     pub reflections: bool,
     pub shadows: bool,
     pub areas: bool,
+    pub many: bool,
     pub lit: bool,
     pub toon: bool,
     pub ground: bool,
@@ -84,13 +87,15 @@ pub(super) struct Switches {
     pub scatter: bool,
     pub cuts: bool,
     pub copies: bool,
+    pub hit: bool,
+    pub facing: bool,
     pub clustered: bool,
 }
 
 impl Switches {
     /// For what is drawn for its place alone, or for where its colour lets light through (`base_color`), whichever material it has.
     pub fn colour(shape: VertexShape) -> Switches {
-        Switches { reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, second: true, scatter: false, cuts: true, copies: shape.copies, clustered: shape.clustered }
+        Switches { reflections: false, shadows: false, areas: false, many: false, lit: false, toon: false, ground: false, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, second: true, scatter: false, cuts: true, copies: shape.copies, hit: false, facing: false, clustered: shape.clustered }
     }
 
     /// The same for what an author draws, who says its colour.
@@ -100,15 +105,16 @@ impl Switches {
 
     /// For an author's pass over the picture, which may light what it likes.
     pub fn all() -> Switches {
-        Switches { reflections: true, shadows: true, areas: true, lit: true, toon: true, ground: true, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, second: true, scatter: true, cuts: true, copies: false, clustered: false }
+        Switches { reflections: true, shadows: true, areas: true, many: false, lit: true, toon: true, ground: true, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, second: true, scatter: true, cuts: true, copies: false, hit: false, facing: false, clustered: false }
     }
 
     /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
-    pub fn told(&self, prefix: &str) -> [(String, bool); 26] {
+    pub fn told(&self, prefix: &str) -> [(String, bool); 29] {
         [
             ("REFLECTIONS", self.reflections),
             ("SHADOWS", self.shadows),
             ("AREA", self.areas),
+            ("MANY", self.many),
             ("LIT", self.lit),
             ("TOON", self.toon),
             ("GROUND", self.ground),
@@ -131,6 +137,8 @@ impl Switches {
             ("SCATTER", self.scatter),
             ("CUTS", self.cuts),
             ("COPIES", self.copies),
+            ("HIT", self.hit),
+            ("FACING", self.facing),
             ("CLUSTERED", self.clustered),
         ]
         .map(|(name, on)| (format!("{prefix}{name}"), on))
@@ -161,6 +169,30 @@ pub(super) enum Into {
     FarSides,
     /// Depth alone, multisampled: of what left none.
     Through,
+    /// Where rays met it (`rays.rs`), and there with the light it sends; one sample, no depth.
+    Hit,
+    HitMatt,
+    /// As the first, of what light goes through, over what is behind it.
+    HitThrough,
+    /// Where on each triangle it isn't cut away (`stood.rs`).
+    Cells,
+    /// Where each vertex of it is.
+    Stand,
+    /// Which way what rays are sent off faces, and how rough it is; and what only stands before that. One sample.
+    Facing,
+    Hides,
+    /// The same for glass, with what it is made of.
+    FacingGlass,
+    HidesGlass,
+    /// Nothing, as much as it covers of what is behind it: its light then comes on top.
+    Clears,
+    ClearsMarked,
+}
+
+impl Into {
+    pub(super) fn hit(self) -> bool {
+        matches!(self, Into::Hit | Into::HitMatt | Into::HitThrough | Into::Cells)
+    }
 }
 
 /// What a fragment writes of what it is part of, in the modules that tell (`hooks::identified`, `hooks::traced`).
@@ -197,7 +229,7 @@ impl Told {
         // What is seen through is told by how much of it there is.
         let cuts = key.cuts || self == Told::Motion && key.blend != 0;
         let (stacked, rich, worn, masked) = (key.stacked && over, key.rich && over, key.worn && over, key.masked && over);
-        PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, lit: false, toon: false, ground: false, moved: false, sunk: false, mapped: false, noisy: false, projected: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked, rich, worn, masked, broken: false, second: false, scatter: false, cuts: own && cuts && self != Told::Object, ..key }
+        PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, many: false, lit: false, toon: false, ground: false, moved: false, sunk: false, mapped: false, noisy: false, projected: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked, rich, worn, masked, broken: false, second: false, scatter: false, cuts: own && cuts && self != Told::Object, ..key }
     }
 
     pub(super) fn format(self) -> wgpu::TextureFormat {
@@ -225,6 +257,19 @@ fn blend_state(blend: u8) -> Option<wgpu::BlendState> {
     }
 }
 
+/// What is there, less what the source covers.
+const LEAVES: wgpu::BlendState = {
+    let less = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add };
+    wgpu::BlendState { color: less, alpha: less }
+};
+
+/// The same with what is behind drawn after it: the alpha that is there hides what comes.
+fn under_state(blend: u8) -> Option<wgpu::BlendState> {
+    use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
+    let c = |s, d| C { src_factor: s, dst_factor: d, operation: Op::Add };
+    Some(wgpu::BlendState { color: c(F::OneMinusDstAlpha, F::One), alpha: if blend == 2 { c(F::Zero, F::One) } else { c(F::OneMinusDstAlpha, F::One) } })
+}
+
 fn marks_blend(blend: u8) -> Option<wgpu::BlendState> {
     use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
     let keep = C { src_factor: F::Zero, dst_factor: F::One, operation: Op::Add };
@@ -240,20 +285,20 @@ impl std::hash::Hash for PipeKey {
 
 impl PipeKey {
     /// All it says yes or no to, in the order `read_key` has them.
-    pub(super) fn flags(&self) -> [bool; 29] {
-        let PipeKey { lines, cw, depth_write, depth_test, background, reflections, shadows, areas, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, cull: _, blend: _, into: _, bias: _, shape: _ } = *self;
-        [lines, cw, depth_write, depth_test, background, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, masked, second, sunk]
+    pub(super) fn flags(&self) -> [bool; 30] {
+        let PipeKey { lines, cw, depth_write, depth_test, background, reflections, shadows, areas, many, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, cull: _, blend: _, into: _, bias: _, shape: _ } = *self;
+        [lines, cw, depth_write, depth_test, background, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, masked, second, sunk, many]
     }
 
     fn switches(self) -> Switches {
-        let PipeKey { reflections, shadows, areas, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, shape, .. } = self;
-        Switches { reflections, shadows, areas, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, copies: shape.copies, clustered: shape.clustered }
+        let PipeKey { reflections, shadows, areas, many, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, shape, into, .. } = self;
+        Switches { reflections, shadows, areas, many, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, copies: shape.copies, hit: into.hit(), facing: matches!(into, Into::Facing | Into::FacingGlass), clustered: shape.clustered }
     }
 
     /// The pictures it binds in an author's shader (bits by slot), which has its own beside them: a stage reads sixteen at most.
     pub(super) fn slots(&self) -> u16 {
         let of = |on: bool, slots: &[usize]| if on { slots.iter().map(|s| 1 << s).sum() } else { 0 };
-        OWN_SLOTS | of(self.mapped, &[S_NORMAL, S_ORM, S_EMISSION]) | of(self.brushed || self.filmed, &[S_FINISH]) | of(self.moved || self.sunk, &[S_HEIGHT]) | of(self.sunk, &[HEIGHTS_BY_PIXELS.trailing_zeros() as usize]) | of(self.rich, &[S_COVER_COLOR, S_COVER_DATA])
+        OWN_SLOTS | of(self.mapped, &[S_NORMAL, S_ORM, S_EMISSION]) | of(self.brushed || self.filmed, &[S_FINISH]) | of(self.moved || self.sunk, &[S_HEIGHT]) | of(self.sunk || self.moved && self.into.hit(), &[HEIGHTS_BY_PIXELS.trailing_zeros() as usize]) | of(self.rich, &[S_COVER_COLOR, S_COVER_DATA])
     }
 
     pub(super) fn clustered(self, is: bool) -> PipeKey {
@@ -276,24 +321,66 @@ impl PipeKey {
 
     /// What draws how far off it is, for reflections.
     pub(super) fn prepass(self) -> PipeKey {
-        PipeKey { into: Into::Prepass, sunk: self.sunk && self.cuts, reflections: false, shadows: false, areas: false, stacked: false, rich: false, worn: false, masked: false, scatter: false, ..self.unlit() }
+        PipeKey { into: Into::Prepass, sunk: self.sunk && self.cuts, reflections: false, shadows: false, areas: false, many: false, stacked: false, rich: false, worn: false, masked: false, scatter: false, ..self.unlit() }
     }
 
     /// What draws it in the wide view, where all is opaque.
     pub(super) fn wide(self, lit: bool) -> PipeKey {
         let into = if lit { Into::WideLit } else { Into::Wide };
-        PipeKey { into, sunk: false, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, stacked: self.stacked && lit, rich: self.rich && lit, worn: self.worn && lit, masked: self.masked && lit, scatter: self.scatter && lit, ..self.unlit() }
+        PipeKey { into, sunk: false, blend: 0, depth_write: true, reflections: false, shadows: self.shadows && lit, areas: self.areas && lit, many: self.many && lit, stacked: self.stacked && lit, rich: self.rich && lit, worn: self.worn && lit, masked: self.masked && lit, scatter: self.scatter && lit, ..self.unlit() }
+    }
+
+    /// What draws it where rays are sent from: which way it faces if any are sent off it, or that it `hides` what does.
+    pub(super) fn facing(self, hides: bool) -> PipeKey {
+        if hides {
+            return PipeKey { into: Into::Hides, ..self.prepass() };
+        }
+        PipeKey { into: Into::Facing, lit: true, reflections: false, shadows: false, areas: false, many: false, scatter: false, ..self.unlit() }
+    }
+
+    /// What draws glass where rays are sent from, or that something `hides` it.
+    pub(super) fn facing_glass(self, hides: bool) -> PipeKey {
+        PipeKey { into: if hides { Into::HidesGlass } else { Into::FacingGlass }, blend: 0, depth_write: true, glassy: self.glassy && !hides, ..self.facing(hides) }
+    }
+
+    /// What takes away what is behind glass that shows it by rays, or first `lays` that glass's depth alone.
+    pub(super) fn clears(self, marked: bool, lays: bool) -> PipeKey {
+        PipeKey { into: if marked { Into::ClearsMarked } else { Into::Clears }, blend: !lays as u8, depth_write: lays, ..self.prepass() }
+    }
+
+    /// Its light, on top of what that leaves.
+    pub(super) fn laid_over(self) -> PipeKey {
+        PipeKey { blend: 2, ..self }
+    }
+
+    /// What says where its vertices are.
+    pub(super) fn stand(self) -> PipeKey {
+        PipeKey { into: Into::Stand, cull: 0, cw: false, bias: (0, 0), ..self.first() }
+    }
+
+    /// What draws it where rays met it, or says where they do.
+    pub(super) fn hit(self, into: Into) -> PipeKey {
+        let key = match into {
+            Into::HitMatt => self.wide(true),
+            Into::Cells => self.prepass(),
+            _ => self,
+        };
+        PipeKey { into, cull: 0, cw: false, blend: if into == Into::HitThrough { self.blend } else { 0 }, bias: (0, 0), reflections: false, sunk: false, shape: MESH_SHAPE, ..key }
     }
 
     /// What draws the side of it that is turned away from the wide view.
     pub(super) fn far_sides(self) -> PipeKey {
-        PipeKey { into: Into::FarSides, sunk: false, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, stacked: false, rich: false, worn: false, masked: false, bias: (0, 0), ..self.unlit() }
+        PipeKey { into: Into::FarSides, sunk: false, cull: 2, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, many: false, stacked: false, rich: false, worn: false, masked: false, bias: (0, 0), ..self.unlit() }
     }
 
     /// What draws it in the pass of what is seen though it left no depth.
     pub(super) fn through(self) -> PipeKey {
-        PipeKey { into: Into::Through, sunk: self.sunk && self.cuts, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, stacked: false, rich: false, worn: false, masked: false, scatter: false, ..self.unlit() }
+        PipeKey { into: Into::Through, sunk: self.sunk && self.cuts, blend: 0, depth_write: true, reflections: false, shadows: false, areas: false, many: false, stacked: false, rich: false, worn: false, masked: false, scatter: false, ..self.unlit() }
     }
+}
+
+pub(super) fn shadow_depth() -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState { format: DEPTH_FORMAT, depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::LessEqual), stencil: Default::default(), bias: Default::default() }
 }
 
 /// `told`, and that no script answers for anything.
@@ -303,12 +390,16 @@ fn unscripted<'a>(told: &[(&'a str, bool)]) -> Vec<(&'a str, bool)> {
 
 impl Shared3D {
     /// With `program`'s shader, or the renderer's own.
-    pub(super) fn make_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> wgpu::RenderPipeline {
+    pub(super) fn make_pipeline(&self, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> Recipe {
         let prefix = if program.is_some() { "ms_" } else { "" };
         let layouts = user::vertex_layouts(key.shape);
-        let buffers: &[Option<wgpu::VertexBufferLayout>] = if key.background || key.shape.clustered { &[] } else { &layouts };
+        let buffers: &[Option<wgpu::VertexBufferLayout<'static>>] = if key.background || key.shape.clustered { &[] } else { &layouts };
+        let hit = key.into.hit();
+        let buffers = if key.into == Into::Cells { &stood::SQUARES[..] } else if hit { &rays::CORNERS[..] } else { buffers };
         let clustered = key.shape.clustered.then(|| self.clustered_layout(program, key.slots()));
         let target = |format, blend| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL });
+        let unwritten = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::empty() });
+        let cleared = |format| if key.blend == 0 { unwritten(format) } else { target(format, Some(LEAVES)) };
         let color = target(HDR_FORMAT, blend_state(key.blend));
         let (entry, targets) = match key.into {
             Into::First => ("", Vec::new()),
@@ -318,24 +409,32 @@ impl Shared3D {
             Into::Wide => ("fs_wide", vec![target(HDR_FORMAT, None)]),
             Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
             Into::Through => ("fs_through", Vec::new()),
+            Into::Facing => ("fs_facing", vec![target(reflected::FACING_FORMAT, None)]),
+            Into::Hides => ("fs_prepass", vec![target(reflected::FACING_FORMAT, None)]),
+            Into::FacingGlass => ("fs_facing_glass", vec![target(reflected::FACING_FORMAT, None); 2]),
+            Into::HidesGlass => ("fs_prepass", vec![target(reflected::FACING_FORMAT, None), unwritten(reflected::FACING_FORMAT)]),
+            Into::Clears => ("fs_clears", vec![cleared(HDR_FORMAT)]),
+            Into::ClearsMarked => ("fs_clears_marked", vec![cleared(HDR_FORMAT), cleared(MARKS_FORMAT)]),
+            Into::Hit => ("fs_hit", vec![target(HDR_FORMAT, Some(reflected::MEAN))]),
+            Into::HitThrough => ("fs_hit", vec![target(HDR_FORMAT, under_state(key.blend))]),
+            Into::Cells => ("fs_cells", vec![target(stood::CELLS_FORMAT, None)]),
+            Into::Stand => ("fs_stand", vec![target(stood::STOOD_FORMAT, None)]),
+            Into::HitMatt => ("fs_hit_matt", vec![target(HDR_FORMAT, None), target(bounced::COLOR_FORMAT, None)]),
         };
         let told = key.switches().told(prefix);
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let vertex = format!("{prefix}{}", if key.background { "vs_background" } else if key.shape.clustered { "vs_clusters" } else { "vs_main" });
+        let vertex = format!("{prefix}{}", if key.into == Into::Cells { "vs_cells" } else if key.into == Into::Stand { "vs_stand" } else if hit { "vs_hit" } else if key.background { "vs_background" } else if key.shape.clustered { "vs_clusters" } else { "vs_main" });
         let entry = format!("{prefix}{entry}");
         let entries = [&vertex[..], &entry];
         let module = self.stage(program, &told, &entries[..if key.into == Into::First { 1 } else { 2 }]);
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("r3d-mesh"),
-            layout: Some(clustered.as_ref().unwrap_or(layout)),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some(&vertex),
-                compilation_options: Default::default(),
-                buffers,
-            },
+        Recipe {
+            label: "r3d-mesh",
+            layout: clustered.unwrap_or_else(|| layout.clone()),
+            module: module.clone(),
+            entry: vertex,
+            buffers: buffers.to_vec(),
             primitive: wgpu::PrimitiveState {
-                topology: if key.lines { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
+                topology: if key.lines { wgpu::PrimitiveTopology::LineList } else if key.into == Into::Stand { wgpu::PrimitiveTopology::PointList } else { wgpu::PrimitiveTopology::TriangleList },
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
                 cull_mode: match key.cull {
                     1 => Some(wgpu::Face::Back),
@@ -344,7 +443,7 @@ impl Shared3D {
                 },
                 ..Default::default()
             },
-            depth_stencil: Some(wgpu::DepthStencilState {
+            depth_stencil: (!hit && key.into != Into::Stand).then_some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(key.depth_write),
                 // Reversed Z; equal passes, so a depth-only copy of a mesh
@@ -353,29 +452,22 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: wgpu::MultisampleState { count: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides) { 1 } else { SAMPLE_COUNT }, mask: !0, alpha_to_coverage_enabled: false },
-            fragment: (key.into != Into::First).then_some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some(&entry),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
+            samples: if matches!(key.into, Into::Prepass | Into::Wide | Into::WideLit | Into::FarSides | Into::Hit | Into::HitMatt | Into::HitThrough | Into::Cells | Into::Stand | Into::Facing | Into::Hides | Into::FacingGlass | Into::HidesGlass) { 1 } else { SAMPLE_COUNT },
+            fragment: (key.into != Into::First).then_some(Fragment { module, entry, targets, constants: Vec::new() }),
+        }
     }
 
     /// What `entries` take of `program`'s module, or of the renderer's own.
-    fn stage(&self, program: Option<&Program3D>, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
-        program.map_or_else(|| self.mesh_module(told, entries), |p| p.module(&self.device, told, entries))
+    fn stage(&self, program: Option<&Program3D>, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
+        program.map_or_else(|| self.mesh_module(told, entries), |p| p.module(told, entries))
     }
 
-    pub(super) fn mesh_module(&self, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
-        self.modules.get(told, entries, || self.telling("r3d-mesh", trimmed(crate::hooks::MESH_WGSL, &unscripted(told), entries)))
+    pub(super) fn mesh_module(&self, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
+        self.modules.get(told, entries, || Module::of("r3d-mesh", trimmed(crate::hooks::MESH_WGSL, &unscripted(told), entries)))
     }
 
     /// What draws `key` as what is `asked` of it: opaque.
-    pub(super) fn make_id_pipeline(&self, asked: Told, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> wgpu::RenderPipeline {
+    pub(super) fn make_id_pipeline(&self, asked: Told, key: PipeKey, layout: &wgpu::PipelineLayout, program: Option<&Program3D>) -> Recipe {
         let layouts = user::vertex_layouts(key.shape);
         let prefix = if program.is_some() { "ms_" } else { "" };
         // Nothing of the material changes what is written.
@@ -398,11 +490,13 @@ impl Shared3D {
         // `told.part.txt` has only that of a vertex.
         let entries: &[&str] = if bare { &[&vertex, "world_pos"] } else { &[&vertex, &fragment] };
         let module = if program.is_some() || bare { self.stage(program, &told, entries) } else { self.telling_module(asked, &told, entries) };
-        let written = if bare { (self.told_module(), fs) } else { (&module, &fragment[..]) };
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("r3d-ids"),
-            layout: Some(clustered.as_ref().unwrap_or(layout)),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some(&vertex), compilation_options: Default::default(), buffers: if key.shape.clustered { &[] } else { &layouts } },
+        let written = if bare { (self.told_module.get_or_init(|| Module::of("r3d-told", crate::hooks::told())).clone(), fs.into()) } else { (module.clone(), fragment) };
+        Recipe {
+            label: "r3d-ids",
+            layout: clustered.unwrap_or_else(|| layout.clone()),
+            module,
+            entry: vertex,
+            buffers: if key.shape.clustered { Vec::new() } else { layouts.to_vec() },
             primitive: wgpu::PrimitiveState {
                 topology: if key.lines { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
                 front_face: if key.cw { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
@@ -420,68 +514,48 @@ impl Shared3D {
                 stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: key.bias.0, slope_scale: f32::from_bits(key.bias.1), clamp: 0.0 },
             }),
-            multisample: wgpu::MultisampleState { count: if asked.weighed() { SAMPLE_COUNT } else { 1 }, ..Default::default() },
-            fragment: Some(wgpu::FragmentState {
+            samples: if asked.weighed() { SAMPLE_COUNT } else { 1 },
+            fragment: Some(Fragment {
                 module: written.0,
-                entry_point: Some(written.1),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: asked.format(), blend: asked.weighed().then_some(wgpu::BlendState { color: counted, alpha: counted }), write_mask: wgpu::ColorWrites::ALL })],
+                entry: written.1,
+                constants: Vec::new(),
+                targets: vec![Some(wgpu::ColorTargetState { format: asked.format(), blend: asked.weighed().then_some(wgpu::BlendState { color: counted, alpha: counted }), write_mask: wgpu::ColorWrites::ALL })],
             }),
-            multiview_mask: None,
-            cache: None,
-        })
+        }
     }
 
-    fn told_module(&self) -> &wgpu::ShaderModule {
-        self.told_module.get_or_init(|| self.telling("r3d-told", crate::hooks::told()))
-    }
-
-    fn telling(&self, label: &str, source: String) -> wgpu::ShaderModule {
-        crate::programs::module_of(&self.device, label, source.into())
-    }
-
-    fn telling_module(&self, asked: Told, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
+    fn telling_module(&self, asked: Told, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
         let (made, label, source): (_, _, fn() -> String) = if asked.plain() { (&self.id_modules, "r3d-ids", crate::hooks::identified) } else { (&self.traced_modules, "r3d-traced", crate::hooks::traced) };
-        made.get(told, entries, || self.telling(label, trimmed(&source(), &unscripted(told), entries)))
+        made.get(told, entries, || Module::of(label, trimmed(&source(), &unscripted(told), entries)))
     }
 
-    pub(super) fn make_shadow_pipeline(&self, shape: VertexShape) -> wgpu::RenderPipeline {
-        {
-            let (stride, position) = shape.gpu.map_or((32, 0), |g| (g.0 as u64, g.1 as u64));
-            let layout = if shape.clustered { self.clustered_shadow_layouts().0 } else { &self.shadow_pipe_layout };
-            let geom = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: position, shader_location: 0 }];
-            const INST: [wgpu::VertexAttribute; 4] =
-                wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
-            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("r3d-shadow"),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &self.shadow_module,
-                    entry_point: Some(if shape.clustered { "vs_shadow_clusters" } else { "vs_shadow" }),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &geom }),
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &INST,
-                        }),
-                    ][if shape.clustered { 2 } else { 0 }..],
-                },
-                // Both sides: what is nearest to the light blocks it, whichever way it faces.
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
+    pub(super) fn make_shadow_pipeline(&self, shape: VertexShape) -> Recipe {
+        const POSITION: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x3];
+        const INST: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4];
+        let (stride, geom): (_, &'static [wgpu::VertexAttribute]) = match shape.gpu {
+            None => (32, &POSITION),
+            // As in `vertex_layouts`.
+            Some(g) => (g.0 as u64, Box::leak(Box::new([wgpu::VertexAttribute { offset: g.1 as u64, ..POSITION[0] }]))),
+        };
+        let (layout, entry) = if shape.clustered { (self.clustered_shadow_layouts().0, "vs_shadow_clusters") } else { (&self.shadow_pipe_layout, "vs_shadow") };
+        Recipe {
+            label: "r3d-shadow",
+            layout: layout.clone(),
+            module: Module::made(&self.shadow_module),
+            entry: entry.into(),
+            buffers: if shape.clustered { Vec::new() } else { vec![
+                Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: geom }),
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: if shape.shared_instance { 0 } else { std::mem::size_of::<InstanceU>() as u64 },
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &INST,
                 }),
-                multisample: Default::default(),
-                fragment: None,
-                multiview_mask: None,
-                cache: None,
-            })
+            ] },
+            // Both sides: what is nearest to the light blocks it, whichever way it faces.
+            primitive: Default::default(),
+            depth_stencil: Some(shadow_depth()),
+            samples: 1,
+            fragment: None,
         }
     }
 }

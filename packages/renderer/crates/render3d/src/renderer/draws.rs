@@ -51,6 +51,8 @@ pub(super) struct Item {
     pub(super) glossy: bool,
     /// Some of its colour is a display colour already, which the tone curve must leave alone.
     pub(super) marked: bool,
+    /// Glass whose light is found by rays (`Draws::bend`).
+    pub(super) bent: bool,
     /// In the depth and normal pass.
     pub(super) prepass: bool,
     /// `Look::firm`.
@@ -63,6 +65,12 @@ pub(super) struct Item {
     pub(super) through: bool,
     /// Something an outline goes around.
     pub(super) solid: bool,
+    /// `mesh` is its own but for what would be thinner than a pixel.
+    pub(super) thickened: bool,
+    /// `mesh` is its own as a pose or morphs have it.
+    pub(super) posed: bool,
+    /// It turns to whoever looks.
+    pub(super) faces_eye: bool,
     /// Each of its triangles is lit as a facet.
     pub(super) flat: bool,
     /// How far its shader moves a vertex at most, in the mesh's own units; infinite where nothing says.
@@ -119,7 +127,7 @@ impl ShadowCaster {
 impl Item {
     /// The user shader it is drawn with in a pass.
     pub(super) fn shader(&self, into: Into) -> Option<usize> {
-        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked) || self.told && into == Into::WideLit)
+        self.user.filter(|_| self.own || matches!(into, Into::Scene | Into::Marked | Into::Hit | Into::HitThrough | Into::Facing | Into::FacingGlass) || self.told && matches!(into, Into::WideLit | Into::HitMatt))
     }
 
     /// Depth alone keeps it in front of what it was drawn over, and what covers it in front of it.
@@ -272,6 +280,22 @@ impl Draws<'_> {
         self.items().any(|it| it.marked || (fog && self.has_flag(it, F_FOG)))
     }
 
+    /// What of the glass rays can see behind is drawn as what needs no picture of the scene: among all that is seen through, each over
+    /// what is farther.
+    pub(super) fn bend(&mut self) {
+        let (mut bent, readers): (Vec<_>, Vec<_>) = std::mem::take(&mut self.readers).into_iter().partition(Item::bends);
+        self.readers = readers;
+        if bent.is_empty() {
+            return;
+        }
+        for it in &mut bent {
+            it.bent = true;
+            self.uniforms[it.uniform as usize].flags[1] |= F_FACING;
+        }
+        self.transparent.append(&mut bent);
+        self.transparent.sort_by(back_to_front);
+    }
+
     pub(super) fn refracts(&self) -> bool {
         self.readers.iter().map(|it| &self.uniforms[it.uniform as usize]).any(|u| u.layer0[2] > 0.0 || u.feat[0] & G_GLASS != 0)
     }
@@ -307,8 +331,7 @@ impl Renderer3D {
             let measured = mode == Mode::Tri && !matches!(d.geometry, GeometryDesc::Gpu { .. }) && d.materials.iter().any(MaterialDesc::reads_lay);
             let mesh = d.kind == DrawKind::Mesh;
             let folds = (mesh && !matches!(d.geometry, GeometryDesc::Gpu { .. })).then_some((&d.materials[..], d.unit));
-            // A body that moves keeps the vertices it was weighted by.
-            let pushed = mesh && d.deform.is_none() && d.materials.iter().any(|m| m.moves(false));
+            let pushed = mesh && d.pushed();
             let Kept { geom, laid, folds } = self.ensure_geometry(&d.geometry, mode, measured.then_some(d.unit), scene.settings.shadows, mesh && d.materials.iter().any(|m| m.scatters(m.wireframe)), folds, pushed);
             if folds.is_some_and(|f| self.lies_nowhere(&d.materials, &f)) {
                 self.issues.push("a layer lies on `edges` or in `creases` of a mesh that has none: it is not seen".into());
@@ -415,12 +438,16 @@ impl Renderer3D {
                 stand: None,
                 glossy: false,
                 marked: false,
+                bent: false,
                 prepass: false,
                 firm: false,
                 wide: false,
                 closed: false,
                 through: false,
                 solid: false,
+                thickened: false,
+                posed: false,
+                faces_eye: false,
                 flat: false,
                 reach: 0.0,
                 line: false,
@@ -431,8 +458,8 @@ impl Renderer3D {
         let mut models: HashMap<u32, u32> = HashMap::new();
         // Each material's number, its layers' after it.
         let mut numbers: (u32, HashMap<u64, u32>) = (1, HashMap::new());
-        // Only the wide view asks (`Plan::wide`).
-        let closes = scene.settings.indirect.is_some() || lighting.panels || scene.lights.iter().any(|l| l.kind == LightKind::Area);
+        // Only the wide view asks (`Plan::wide`), and rays.
+        let closes = scene.settings.indirect.is_some() || lighting.panels || scene.lights.iter().any(|l| l.kind == LightKind::Area) || scene.settings.mirrored_by_rays().is_some() || user::sends_rays(scene, programs);
         for (at, r) in placed.iter().enumerate() {
             let d = &scene.draws[r.draw];
             if d.unseen && (d.cast_shadow == Casts::No || lighting.layers.is_empty()) {
@@ -653,6 +680,9 @@ impl Renderer3D {
                 if look.blend == 2 {
                     flags |= F_LIGHT;
                 }
+                if look.prepass && look.glossy {
+                    flags |= F_FACING;
+                }
                 if reads_lay && m.in_metres() {
                     flags |= F_METRES;
                 }
@@ -686,6 +716,7 @@ impl Renderer3D {
                     let mut u = dressed.uniform;
                     u.flags[1] |= flags | side_flag;
                     u.flags[2] |= object << 8;
+                    u.ray[0] = uniform;
                     if mirror_strength > 0.0 {
                         u.layer1[2] = mirror_strength;
                     }
@@ -719,6 +750,7 @@ impl Renderer3D {
                         stand: stand.clone(),
                         glossy: look.glossy,
                         marked: look.marked,
+                        bent: false,
                         prepass: look.prepass,
                         firm: look.firm,
                         wide,
@@ -729,6 +761,9 @@ impl Renderer3D {
                         reach,
                         line: band.is_some(),
                         solid: !lines && m.kind != MaterialKind::Shadow && matches!(d.kind, DrawKind::Mesh | DrawKind::Sprite),
+                        thickened: seen.is_some() && mesh.is_none(),
+                        posed: d.deform.is_some() && mesh.is_some(),
+                        faces_eye: d.kind == DrawKind::Sprite,
                     };
                     if d.unseen {
                         continue;
@@ -768,13 +803,19 @@ impl Renderer3D {
                 }
             }
         }
-        let cmp = |a: &f32, b: &f32| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal);
         opaque.sort_by(|a, b| cmp(&a.render_order, &b.render_order).then(cmp(&a.z, &b.z)).then(a.order.cmp(&b.order)));
-        let back_to_front = |a: &Item, b: &Item| cmp(&a.render_order, &b.render_order).then(cmp(&b.z, &a.z)).then(a.order.cmp(&b.order));
         transparent.sort_by(back_to_front);
         readers.sort_by(back_to_front);
         Draws { instances, uniforms, opaque, readers, transparent, casters, staged, pending, meshes, fields, culled: Culled::default(), uses }
     }
+}
+
+fn cmp(a: &f32, b: &f32) -> std::cmp::Ordering {
+    a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+}
+
+fn back_to_front(a: &Item, b: &Item) -> std::cmp::Ordering {
+    cmp(&a.render_order, &b.render_order).then(cmp(&b.z, &a.z)).then(a.order.cmp(&b.order))
 }
 
 /// Which material draws which run of indices: 0 is the mesh's own, for whatever no part covers too, and 1 on are

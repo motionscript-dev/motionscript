@@ -1,4 +1,4 @@
-import { Env, Graphics2D, Graphics3D, looksOf3D, Scene3D, type DataTexture3D, type EnvironmentData3D, type Material3D, type OutlineDraw, type RenderIssue, type Subframe } from "@motionscript/core";
+import { Env, Graphics2D, Graphics3D, looksOf3D, Scene3D, type DataTexture3D, type EnvironmentData3D, type Material3D, type OutlineDraw, type RenderIssue, type RenderSurface, type Subframe } from "@motionscript/core";
 import { buildSolid, NativeRenderer } from "../index.js";
 
 /** One 3D scene drawn by this renderer from the page's side of it, to measure light on. */
@@ -12,7 +12,7 @@ const { WgpuBackend } = (await source("backend-wgpu.ts")) as { WgpuBackend: new 
 const { readLook3D } = (await source("r3d/looks.ts")) as { readLook3D(look: object): object };
 const { SolidStore } = (await source("r3d/solid-store.ts")) as { SolidStore: new (host: object) => { begin(): void } };
 const { readGltf } = (await source("r3d/gltf.ts")) as { readGltf(file: Uint8Array, from: object): Promise<unknown> };
-const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { readonly doc: unknown; readonly images: Map<string, Loaded>; pixelRatio: number; execute(callback: () => void): void; markMaterial(mark: object | null): void; outlineNodes(outlines: readonly OutlineDraw[]): void; draw(g: Graphics2D): void } };
+const { WgpuRenderContext } = (await source("adapter/context.ts")) as { WgpuRenderContext: new (width: number, height: number, measure: () => { width: number; height: number }) => { rays: RenderSurface["rays"]; readonly doc: unknown; readonly images: Map<string, Loaded>; pixelRatio: number; execute(callback: () => void): void; markMaterial(mark: object | null): void; outlineNodes(outlines: readonly OutlineDraw[]): void; draw(g: Graphics2D): void } };
 
 export const adapter = (() => {
     try {
@@ -115,7 +115,7 @@ export function lab(size = SIZE, page?: string, drawn = 1) {
         return backend.readPixels();
     };
     /** Compiles what `scene` draws, as a clip does ahead of it. */
-    const ahead = async (scene: Scene3D) => { for (const look of looksOf3D(scene)) await backend.prepare3d(readLook3D(look)); };
+    const ahead = async (scene: Scene3D) => { for (const look of looksOf3D(scene)) backend.prepare3d(readLook3D(look)); await Promise.resolve(); };
     /** `g` filling the canvas, seen straight on without perspective, in plain colours. */
     const front = (g: Graphics3D, environment?: EnvironmentData3D, distance = 10): Scene3D => {
         const scene = new Scene3D().orthographic({ position: [0, 0, distance], target: [0, 0, 0], frustumHeight: 2 }).tone({ mapping: null });
@@ -133,7 +133,9 @@ export function lab(size = SIZE, page?: string, drawn = 1) {
     const passes = () => (ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.flatMap((image) => (image.scene3d ? renderer.scene3d_times(image.id).map((p) => p.pass) : []));
     /** Which material shows at `u`, `v` of the scene last drawn, or nearest within `reach` px. */
     const at = (u: number, v: number, reach?: number) => backend.materialAt((ctx.doc as { images: Array<{ id: number; scene3d?: unknown }> }).images.find((image) => image.scene3d)!.id, u, v, reach);
-    return { images: ctx.images, draw, at, mark: (mark: (Omit<Place, "at"> & { color: string }) | null) => ctx.markMaterial(mark), outline: (outlines: readonly OutlineDraw[]) => ctx.outlineNodes(outlines), flat, ahead, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
+    /** How much of what scenes ask of rays the next frames do. */
+    const preview = (rays: RenderSurface["rays"]) => { ctx.rays = rays; };
+    return { images: ctx.images, draw, at, preview, mark: (mark: (Omit<Place, "at"> & { color: string }) | null) => ctx.markMaterial(mark), outline: (outlines: readonly OutlineDraw[]) => ctx.outlineNodes(outlines), flat, ahead, front, lit, passes, stats: () => backend.stats(), issues: () => backend.shaderIssues3d(), free: () => renderer.free() };
 }
 
 /** Normals through pixel centres, over the side of the sphere that is seen. */

@@ -176,7 +176,7 @@ With `by: 'pixels'` the mesh stays as it is, and each pixel finds where its line
 Plane3D({ width: 4, height: 3, maps: { color, normal, height, size: 1.2 }, relief: { height: 0.02, by: 'pixels' } })
 ```
 
-The outline of the mesh stays straight, and so does its shadow on other things. Use `'pixels'` for what is shallow and seen from in front: walls, floors, bark. Use `'vertices'` where the relief shows against the background, or is deep.
+The outline of the mesh stays straight, and so does its shadow on other things. A reflection found by `rays` shows the wall in its colours, but flat. Use `'pixels'` for what is shallow and seen from in front: walls, floors, bark. Use `'vertices'` where the relief shows against the background, or is deep.
 
 ## Coat
 
@@ -372,7 +372,7 @@ Plane3D({ width: 20, height: 20, rotation: [-90, 0, 0], fill: '#111', roughness:
 
 The scene is drawn a second time, mirrored, for it, so a scene has one mirror plane: surfaces in another plane reflect the environment, and the scene reports it. A surface that is not flat reflects the environment too.
 
-**Everything else.** The [`ssr` post pass](./scene#post-effects) gives every other glossy surface the scene it would see, where that scene is on screen: off-screen and behind the camera, the environment shows instead, and very rough surfaces keep the environment.
+**Everything else.** The [`ssr` post pass](./scene#post-effects) gives every other glossy surface the scene it would see, where that scene is on screen: off-screen and behind the camera, the environment shows instead, and very rough surfaces keep the environment. With [`rays`](./rays) they see the whole scene.
 
 ## Layers
 
@@ -433,7 +433,7 @@ A layer takes `fill`, `roughness`, `metalness`, `ior`, `emission`, `coat`, `shee
 - **See-through at the bottom.** `strength` beside `layers` says how solid the mesh's own material is where nothing lies on it: at `0` only the layers are there, as frost on nothing. `opacity` fades all of it together.
 - **Glass under something solid.** Give the mesh's material `glass` and a layer a `fill`: a label on a bottle. The other way around, a layer of `glass` is a window in the wall.
 - **One reach for light inside.** A mesh has one `subsurface.radius`, the largest of its materials'. Each still has its own `amount` and `color`.
-- **Pictures are drawn as finely as they are**, while a stack's colours take up to 512 MB on the graphics card and its other pictures as much again. That is five of 4096 pixels a side, or 22 of 2048; with more, all of them are halved.
+- **Pictures are drawn as finely as they are**, while a stack's take up to 512 MB on the graphics card: six of 4096 pixels a side, or 24 of 2048. A layer's colour is one picture, and its bumps, roughness and metalness together are another, each kept as large as the largest of its kind. With more, the colours or the others are halved, whichever take more, and the scene says which and to what size.
 
 ### Worn edges and dirt
 

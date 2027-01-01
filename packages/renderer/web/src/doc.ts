@@ -1,4 +1,4 @@
-import type { DotGridFillResolved, DrawnMaterialPlace, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, OutlineDraw, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
+import type { DotGridFillResolved, DrawnMaterialPlace, EnvironmentData3D, FractalNoiseFillResolved, GridFillResolved, NoiseFillResolved, OutlineDraw, RenderSurface, Scene3D, StripeFillResolved, ThemeScope } from "@motionscript/core";
 import type { ModelFile } from "./r3d/gltf";
 import type { Motion3D } from "./r3d/moves";
 import type { SolidStore } from "./r3d/solid-store";
@@ -69,6 +69,8 @@ export interface ImageAsset {
     theme3d?: ThemeScope;
     /** Device px per logical px a 3D scene renders at (default: the viewport's). */
     scale3d?: number;
+    /** How much of what it asks of rays is done; all of it unset. */
+    rays3d?: RenderSurface["rays"];
     /** A sampled frame's subframe, for a 3D scene: shift x, y in its texels, lens point x, y, light point x, y, and how much of a light's width it stands for; last, whether only soft boxes are sampled. */
     sample3d?: [number, number, number, number, number, number, number, boolean?];
     /** The motion blur of a 3D scene, where it has any. */

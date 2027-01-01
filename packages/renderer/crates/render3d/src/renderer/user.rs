@@ -106,39 +106,37 @@ pub(super) fn key_of(key: impl Hash) -> u64 {
 }
 
 impl Shared3D {
-    pub(super) fn make_user_pipeline(&self, program: &Program3D, key: PipeKey) -> wgpu::RenderPipeline {
-        self.make_pipeline(key, &self.user_pipe_layout(program, key.slots()), Some(program))
+    pub(super) fn make_user_pipeline(&self, program: &Program3D, key: PipeKey) -> Recipe {
+        self.make_pipeline(key, &self.user_layout(if key.into.hit() { &self.hit_frame_layout } else { &self.frame_layout }, program, key.slots()), Some(program))
     }
 
-    pub(super) fn make_user_shadow(&self, program: &Program3D, shape: VertexShape) -> wgpu::RenderPipeline {
+    pub(super) fn make_user_shadow(&self, program: &Program3D, shape: VertexShape) -> Recipe {
         let (layout, entry) = if shape.clustered { (self.clustered_layout(Some(program), OWN_SLOTS), "ms_vs_shadow_clusters") } else { (self.user_pipe_layout(program, OWN_SLOTS), "ms_vs_shadow") };
         let layouts = vertex_layouts(shape);
         let told = Switches::place(shape).told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
-        let module = program.module(&self.device, &told, &[entry]);
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("user-shadow"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), buffers: if shape.clustered { &[] } else { &layouts } },
+        let module = program.module(&told, &[entry]);
+        Recipe {
+            label: "user-shadow",
+            layout,
+            module,
+            entry: entry.into(),
+            buffers: if shape.clustered { Vec::new() } else { layouts.to_vec() },
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
+            depth_stencil: Some(pipelines::shadow_depth()),
+            samples: 1,
             fragment: None,
-            multiview_mask: None,
-            cache: None,
-        })
+        }
     }
 
     pub(super) fn user_pipe_layout(&self, program: &Program3D, slots: u16) -> wgpu::PipelineLayout {
+        self.user_layout(&self.frame_layout, program, slots)
+    }
+
+    fn user_layout(&self, frame: &wgpu::BindGroupLayout, program: &Program3D, slots: u16) -> wgpu::PipelineLayout {
         self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("user-3d"),
-            bind_group_layouts: &[Some(&self.frame_layout), Some(&self.draw_layout), Some(&self.some_maps(slots)), Some(&program.layout)],
+            bind_group_layouts: &[Some(frame), Some(&self.draw_layout), Some(&self.some_maps(slots)), Some(&program.layout)],
             immediate_size: 0,
         })
     }
@@ -161,6 +159,17 @@ impl UserUniforms {
 
 pub(super) fn engine_bytes(e: &EngineU) -> &[u8] {
     bytemuck::bytes_of(e)
+}
+
+/// Whether any script of `scene`, whose materials have their masks, sends rays.
+pub(super) fn sends_rays(scene: &Scene, programs: &Programs3D) -> bool {
+    let sends = |s: &ShaderUse| programs.get(&s.program).is_some_and(|p| p.uses(TRACES));
+    // A host's programs outlive a scene, but few send any.
+    programs.values().any(|p| p.uses(TRACES))
+        && (scene.lights.iter().flat_map(|l| l.script.iter().chain(&l.shade)).any(sends)
+            || scene.settings.air.iter().any(|a| sends(&a.shader))
+            || scene.settings.post.iter().any(|p| matches!(p, PostDesc::Shader(s) if sends(s)))
+            || scene.draws.iter().flat_map(|d| &d.materials).any(|m| m.surface.iter().map(|s| &s.shader).chain(&m.lighting).chain(&m.masks).any(sends)))
 }
 
 impl Renderer3D {
@@ -219,6 +228,9 @@ impl Renderer3D {
         if matches!(program.source.kind, KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT | KIND_MASK) {
             entries.push(wgpu::BindGroupEntry { binding: 30, resource: order.as_entire_binding() });
         }
+        if program.uses(TRACES) {
+            entries.push(wgpu::BindGroupEntry { binding: RAYS_AT, resource: self.sent_through.as_ref().unwrap_or(&self.no_world).as_entire_binding() });
+        }
         for (binding, slot) in &slots {
             entries.push(wgpu::BindGroupEntry {
                 binding: *binding,
@@ -234,58 +246,49 @@ impl Renderer3D {
 
     /// A frame group: its uniforms, and the images its passes read.
     pub(super) fn frame_group_for(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, layers: &wgpu::TextureView, depth: &wgpu::TextureView, sky: &wgpu::TextureView, wide: &wgpu::TextureView) -> wgpu::BindGroup {
+        self.frame_group_of(buf, shadow, layers, depth, sky, wide, None)
+    }
+
+    /// The same with what rays met: the world they go through, and their hits.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn frame_group_of(&self, buf: &wgpu::Buffer, shadow: &wgpu::TextureView, layers: &wgpu::TextureView, depth: &wgpu::TextureView, sky: &wgpu::TextureView, wide: &wgpu::TextureView, rays: Option<[&wgpu::Buffer; 2]>) -> wgpu::BindGroup {
         let sh = &self.shared;
         let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
-        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("r3d-frame"),
-            layout: &sh.frame_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() },
-                view(1, &sh.dfg_view),
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
-                view(3, shadow),
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.shadow_sampler) },
-                view(5, layers),
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&sh.mip_sampler) },
-                view(7, depth),
-                view(8, sky),
-                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.sky_sampler) },
-                view(10, wide),
-                wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::Sampler(&sh.depth_sampler) },
-            ],
-        })
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() },
+            view(1, &sh.dfg_view),
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
+            view(3, shadow),
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.shadow_sampler) },
+            view(5, layers),
+            wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&sh.mip_sampler) },
+            view(7, depth),
+            view(8, sky),
+            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.sky_sampler) },
+            view(10, wide),
+            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::Sampler(&sh.depth_sampler) },
+        ];
+        entries.extend(rays.iter().flatten().zip(12..).map(|(b, binding)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }));
+        let layout = if rays.is_some() { &sh.hit_frame_layout } else { &sh.frame_layout };
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("r3d-frame"), layout, entries: &entries })
     }
 
 }
 
 impl Shared3D {
-    /// A fullscreen pipeline of a post pass or a sky.
-    pub(super) fn make_full(&self, program: &Program3D, entry: &str, sky: bool) -> wgpu::RenderPipeline {
-        let told = Switches::all().told("ms_");
+    /// A fullscreen pipeline of a sky, or of a post pass, with `PipeKey.many`.
+    pub(super) fn make_full(&self, program: &Program3D, entry: &str, post: Option<bool>) -> Recipe {
+        let sky = post.is_none();
+        let told = Switches { many: post == Some(true), ..Switches::all() }.told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         // A sky's module is without the meshes'.
-        let module = program.module(&self.device, if sky { &[] } else { &told }, &["ms_vs_full", entry]);
+        let module = program.module(if sky { &[] } else { &told }, &["ms_vs_full", entry]);
         let layout = if sky {
             self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-sky"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 })
         } else {
             self.user_pipe_layout(program, OWN_SLOTS)
         };
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(entry),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("ms_vs_full"), compilation_options: Default::default(), buffers: &[] },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
+        Recipe::over_all("user-full", layout, module, ["ms_vs_full", entry], &[HDR_FORMAT], None)
     }
 }
 

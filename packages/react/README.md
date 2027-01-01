@@ -62,14 +62,15 @@ export function App() {
   every render is reconciled on every render.
 - **`MotionStage`**: a canvas bound to a player's session. It owns how the frame
   is rasterized — `renderScale`, `surfaceSize`, `view`, `clipToFrame`,
-  `frameBackground` — and nothing about what is in it or when. A change to
+  `frameBackground`, `rays` — and nothing about what is in it or when. A change to
   `renderScale` or to the canvas's buffer size re-creates the GPU surface, which
   drops decoded video frames and 3D composites (they re-upload on demand), so
   quantize them to a few steps and never drive them from a resize observer. The
   canvas takes a new size, and its box with it, on the task that draws the first
   frame there, so it shows the last picture until then rather than nothing.
   `view`, `clipToFrame` and `frameBackground` apply only when `surfaceSize` and
-  `view` are both given; a `view` change costs a repaint and nothing else.
+  `view` are both given; a `view` change costs a repaint and nothing else, and
+  so does a change of `rays`.
   `player.screenshot()` returns the surface at its buffer size, so `renderScale`
   scales it too. `player.svg({ nodes })` writes the current frame, or those
   nodes, as vector SVG in frame units, whatever the `renderScale`.

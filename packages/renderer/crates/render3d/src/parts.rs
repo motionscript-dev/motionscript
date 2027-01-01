@@ -97,7 +97,7 @@ pub fn joined(first: &ProgramSource, rest: &[&ProgramSource]) -> (ProgramSource,
     let mut next = first.bindings.iter().map(|b| b.binding + 1).fold(2, u32::max);
     let mut bind = || {
         let at = next;
-        next += if next == 29 { 2 } else { 1 };
+        next += if next == 29 { 3 } else { 1 };
         at
     };
     let mut parts = Vec::new();
@@ -186,9 +186,9 @@ mod tests {
         assert!(whole.wgsl.starts_with("enable f16;\nstruct ms_VsOut"), "{}", whole.wgsl);
         assert_eq!(whole.wgsl.matches("fn ms_author_bounce(").count(), 1);
         assert!(whole.wgsl.contains("return ms_1_ms_own_bounce(light);"));
-        // 30 is the sorted order's.
-        assert!(whole.wgsl.contains("@binding(29) var<uniform> ms_1_u") && whole.wgsl.contains("@binding(31) var ms_1_t"));
-        assert_eq!(parts, [Part { params: 29, size: 32, bindings: vec![texture(31)] }]);
+        // 30 is the sorted order's, 31 the world's that rays go through.
+        assert!(whole.wgsl.contains("@binding(29) var<uniform> ms_1_u") && whole.wgsl.contains("@binding(32) var ms_1_t"));
+        assert_eq!(parts, [Part { params: 29, size: 32, bindings: vec![texture(32)] }]);
         assert_eq!(whole.uses, BOUNCES);
     }
 }

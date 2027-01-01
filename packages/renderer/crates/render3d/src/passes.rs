@@ -2,11 +2,13 @@
 
 use crate::hooks::PRESENT_WGSL;
 use crate::programs::Program3D;
+use crate::recipe::{Module, Recipe};
 use crate::record::Recorder;
 use crate::renderer::HDR_FORMAT;
 use crate::scratch::Scratch;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 const FS: wgpu::ShaderStages = wgpu::ShaderStages::FRAGMENT;
 
@@ -47,28 +49,15 @@ pub fn layout(device: &wgpu::Device, label: &str, slots: &[Option<Slot>]) -> wgp
 }
 
 /// A pipeline that draws `entry` over the whole of a target.
-pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
-    over_all(device, &[Some(layout)], module, ["vs", entry], formats, blend, constants)
+pub fn fullscreen(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str, formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>, constants: &[(&'static str, f64)]) -> wgpu::RenderPipeline {
+    over_all(device, &[Some(layout)], Module::made(module), ["vs", entry], formats, blend, constants).make(device)
 }
 
-fn over_all(device: &wgpu::Device, layouts: &[Option<&wgpu::BindGroupLayout>], module: &wgpu::ShaderModule, [vs, entry]: [&str; 2], formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entry), bind_group_layouts: layouts, immediate_size: 0 });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(entry),
-        layout: Some(&pl),
-        vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(entry),
-            compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
-            targets: &formats.iter().map(|&format| Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })).collect::<Vec<_>>(),
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+pub(crate) fn over_all(device: &wgpu::Device, layouts: &[Option<&wgpu::BindGroupLayout>], module: Arc<Module>, entries: [&str; 2], formats: &[wgpu::TextureFormat], blend: Option<wgpu::BlendState>, constants: &[(&'static str, f64)]) -> Recipe {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entries[1]), bind_group_layouts: layouts, immediate_size: 0 });
+    let mut recipe = Recipe::over_all("r3d-over", layout, module, entries, formats, blend);
+    recipe.fragment.iter_mut().for_each(|f| f.constants = constants.to_vec());
+    recipe
 }
 
 pub fn module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderModule {
@@ -123,6 +112,8 @@ pub enum Over {
     Post(&'static str, wgpu::TextureFormat),
     /// Of `motion.wgsl`: motion blur.
     Motion(&'static str),
+    /// The same of a picture that is only there in places: what is reflected.
+    Slid(&'static str),
     /// Of `present.part.txt`: the end of a frame.
     End(&'static str, wgpu::TextureFormat),
 }
@@ -130,6 +121,8 @@ pub enum Over {
 pub const BLOOM: [Over; 4] = [Over::Bloom("fs_bloom_bright"), Over::Bloom("fs_bloom_down"), Over::Bloom("fs_bloom_up"), Over::Bloom("fs_bloom_add")];
 pub const LENS_BLUR: [Over; 3] = [Over::Depth, Over::Post("fs_dof", HDR_FORMAT), Over::Post("fs_dof_fill", HDR_FORMAT)];
 pub const MOTION: [Over; 7] = [Over::Depth, Over::Motion("fs_moved"), Over::Motion("fs_tiles"), Over::Motion("fs_near"), Over::Motion("fs_next"), Over::Motion("fs_edges"), Over::Motion("fs_smear")];
+/// What reflections take beside those, where what they show moves.
+pub const SLID: [Over; 2] = [Over::Slid("fs_edges"), Over::Slid("fs_smear")];
 pub const RESOLVE: Over = Over::End("fs_resolve", HDR_FORMAT);
 
 /// What a frame puts on a canvas: its samples, or of the one picture its effects left all, what stands still, or what moves.
@@ -160,7 +153,7 @@ pub fn end(shows: Shows, marks: bool, format: wgpu::TextureFormat) -> Over {
 pub fn all(canvas: wgpu::TextureFormat) -> Vec<Over> {
     let ends = |shows: [Shows; 2]| shows.into_iter().flat_map(move |s| [false, true].map(|marks| end(s, marks, canvas)));
     let over = ["fs_outline", "fs_mark", "fs_around"].map(|entry| Over::Post(entry, canvas));
-    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends([Shows::Samples, Shows::Picture])).chain(over).chain(MOTION.into_iter().skip(1)).chain(ends([Shows::Rest, Shows::Ghosts])).collect()
+    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends([Shows::Samples, Shows::Picture])).chain(over).chain(MOTION.into_iter().skip(1)).chain(ends([Shows::Rest, Shows::Ghosts])).chain(SLID).collect()
 }
 
 /// Whether `entry` of `post.wgsl` is drawn over what is there.
@@ -214,7 +207,7 @@ impl Passes {
             Over::Depth => vec![Some(Slot::Uniform), Some(Slot::Depth)],
             Over::Bloom(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Picture)],
             Over::Post(..) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)],
-            Over::Motion(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels)],
+            Over::Motion(_) | Over::Slid(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels)],
             Over::End(entry, _) => {
                 let picture = entry.starts_with("fs_picture");
                 let apart = entry.contains("_rest") || entry.contains("_ghosts");
@@ -224,27 +217,28 @@ impl Passes {
         self.layouts.borrow_mut().entry(slots).or_insert_with_key(|slots| layout(&self.device, "r3d-over", slots)).clone()
     }
 
-    pub fn make(&self, over: Over) -> wgpu::RenderPipeline {
+    pub(crate) fn make(&self, over: Over) -> Recipe {
         let source = |label: &str, wgsl: &str| module(&self.device, label, wgsl);
         let (module, entry, format, blend) = match over {
             Over::Depth => (self.depth.get_or_init(|| source("r3d-depth", bare!(include_str!("shaders/depth.wgsl")))), "fs", wgpu::TextureFormat::R32Float, None),
             Over::Bloom(entry) => (self.bloom.get_or_init(|| source("r3d-passes", bare!(include_str!("shaders/passes.wgsl")))), entry, HDR_FORMAT, None),
             // A line and a mark go onto the picture, the rest in its place.
             Over::Post(entry, format) => (self.post.get_or_init(|| source("r3d-post", bare!(include_str!("shaders/post.wgsl")))), entry, format, onto(entry).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-            Over::Motion(entry) => (self.motion.get_or_init(|| source("r3d-motion", bare!(include_str!("shaders/motion.wgsl")))), entry, HDR_FORMAT, None),
+            Over::Motion(entry) | Over::Slid(entry) => (self.motion.get_or_init(|| source("r3d-motion", bare!(include_str!("shaders/motion.wgsl")))), entry, HDR_FORMAT, None),
             Over::End(entry, format) => (self.end.get_or_init(|| source("r3d-present", PRESENT_WGSL)), entry, format, None),
         };
         // A smear also says how much of it is of what moves.
         let targets = if entry == "fs_smear" { 2 } else { 1 };
-        fullscreen(&self.device, &self.layout(over), module, entry, &vec![format; targets], blend, &[])
+        let constants: &[_] = if let Over::Slid(_) = over { &[("PLACES", 1.0)] } else { &[] };
+        over_all(&self.device, &[Some(&self.layout(over))], Module::made(module), ["vs", entry], &vec![format; targets], blend, constants)
     }
 
     /// An end of a frame by an author's tone curve.
-    pub fn make_toned(&self, over: Over, tone: &Program3D) -> wgpu::RenderPipeline {
+    pub(crate) fn make_toned(&self, over: Over, tone: &Program3D) -> Recipe {
         let Over::End(entry, format) = over else { unreachable!() };
         let entry = format!("ms_{entry}");
-        let module = tone.module(&self.device, &[], &["ms_vs", &entry]);
-        over_all(&self.device, &[Some(&self.layout(over)), Some(&tone.layout)], &module, ["ms_vs", &entry], &[format], None, &[])
+        let module = tone.module(&[], &["ms_vs", &entry]);
+        over_all(&self.device, &[Some(&self.layout(over)), Some(&tone.layout)], module, ["ms_vs", &entry], &[format], None, &[])
     }
 
     fn sorter(&self) -> &Sorter {

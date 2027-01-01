@@ -3,11 +3,13 @@
 //! from its start, so it depends only on what the scene says; checkpoints bound how much of that a seek repeats.
 
 use crate::parts::{self, joined, Part};
+use crate::recipe::Module;
 use crate::trimmed::{trimmed, Modules};
 use crate::scene::{GpuProgramDesc, Over, PassDesc, PassInput, ResourceDesc, ResourceRef, ShaderUse};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// What a program asks of the frame.
 pub const USES_COLOR: u32 = 1;
@@ -32,6 +34,10 @@ pub const MASKS: u32 = 8192;
 /// Of each pixel: which way it faces, whose it is and which of its materials shows; and how far it moved.
 pub const USES_TOLD: u32 = 16384;
 pub const USES_MOTION: u32 = 32768;
+/// It sends rays of its own through the scene.
+pub const TRACES: u32 = 65536;
+/// Where a program that does binds what they go through; where rays shade what they met it is with the frame's (mesh/hit.wgsl).
+pub const RAYS_AT: u32 = 31;
 
 pub const KIND_SURFACE: u32 = 2;
 pub const KIND_SKY: u32 = 3;
@@ -203,6 +209,16 @@ pub type Programs3D = HashMap<u32, Rc<Program3D>>;
 
 /// A module of the materials'. Natively wgpu counts the turns of every loop, lest one never ends: over a third of what FXC takes to
 /// compile a surface in the light of a soft box.
+/// Naga's own complaint where `wgsl` isn't sound: a compute pass' text is otherwise only read when its pipeline is made.
+#[cfg(test)]
+pub(crate) fn validated(wgsl: &str) {
+    let module = wgpu::naga::front::wgsl::parse_str(wgsl).unwrap_or_else(|e| panic!("{}", e.emit_to_string(wgsl)));
+    let mut validator = wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::empty());
+    validator.validate(&module).unwrap_or_else(|e| panic!("{}", e.emit_to_string(wgsl)));
+}
+
+/// A module of the materials'. Natively wgpu counts the turns of every loop, lest one never ends: over a third of what FXC takes to
+/// compile a surface in the light of a soft box.
 pub(crate) fn module_of(device: &wgpu::Device, label: &str, wgsl: std::borrow::Cow<'_, str>) -> wgpu::ShaderModule {
     let checks = wgpu::ShaderRuntimeChecks { force_loop_bounding: false, ..wgpu::ShaderRuntimeChecks::checked() };
     // SAFETY: every loop ends. The renderer's own do, and an author's are on a budget (`guard_loops` in `user_shader.rs`).
@@ -229,7 +245,11 @@ impl Program3D {
         made
     }
 
-    fn of(device: &wgpu::Device, source: ProgramSource, parts: Vec<Part>) -> Program3D {
+    fn of(device: &wgpu::Device, mut source: ProgramSource, parts: Vec<Part>) -> Program3D {
+        let traces = source.uses & TRACES != 0;
+        if traces {
+            source.wgsl = source.wgsl.replacen("@group(0) @binding(12) var<storage, read> ms_ray_world:", &format!("@group(3) @binding({RAYS_AT}) var<storage, read> ms_ray_world:"), 1);
+        }
         let compute = matches!(source.kind, KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL);
         let visibility = if compute { wgpu::ShaderStages::COMPUTE } else { wgpu::ShaderStages::VERTEX_FRAGMENT };
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
@@ -253,6 +273,9 @@ impl Program3D {
             // Instances in sorted order (`g3.particles`).
             KIND_SURFACE | KIND_VOLUME | KIND_POST | KIND_AIR | KIND_LIGHTING | KIND_LIGHT | KIND_MASK => entries.push(storage(30, true)),
             _ => {}
+        }
+        if traces {
+            entries.push(wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::FRAGMENT, ..storage(RAYS_AT, true) });
         }
         for part in &parts {
             entries.push(entry(part.params, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }));
@@ -287,13 +310,13 @@ impl Program3D {
         let made = Program3D { source, modules: Default::default(), layout, compute: RefCell::new(None), pipelines: Default::default(), parts, with: Default::default() };
         // Whole, so that what the GPU says of any of it is heard here. A page has asked for that itself (`user-shaders.ts`).
         if !cfg!(target_arch = "wasm32") {
-            made.module(device, &[], &[]);
+            made.module(&[], &[]);
         }
         made
     }
 
     /// What `entries` take of its module with its switches as `told` has them; all of it where there are none.
-    pub(crate) fn module(&self, device: &wgpu::Device, told: &[(&str, bool)], entries: &[&str]) -> wgpu::ShaderModule {
+    pub(crate) fn module(&self, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
         self.modules.get(told, entries, || {
             let mut wgsl = std::borrow::Cow::from(&self.source.wgsl);
             if !entries.is_empty() {
@@ -306,7 +329,7 @@ impl Program3D {
             if !cfg!(target_arch = "wasm32") && !wgsl.contains("@id(") {
                 wgsl = without_overrides(&wgsl).into();
             }
-            module_of(device, "user-3d", wgsl)
+            Module::of("user-3d", wgsl.into_owned())
         })
     }
 
@@ -321,10 +344,24 @@ impl Program3D {
         Err(format!("the shaders of a material read {own} textures, and beside its own pictures and the frame's there is room for {} here: read fewer, or put some together in one", most.saturating_sub(others)))
     }
 
+    /// The same of its buffers, `hit`: where rays shade what they met.
+    pub(crate) fn has_room(&self, device: &wgpu::Device, hit: bool) -> Result<(), String> {
+        let all = self.source.bindings.iter().chain(self.parts.iter().flat_map(|p| &p.bindings));
+        let own = all.filter(|b| b.kind == BindingKind::Buffer).count() as u32;
+        // The draw's three and the order of its copies; the world and the hits.
+        let ours = 4 + if hit { 2 } else { 0 } + self.uses(TRACES) as u32;
+        let room = device.limits().max_storage_buffers_per_shader_stage.saturating_sub(ours);
+        if own <= room {
+            return Ok(());
+        }
+        let left = if hit { ", so rays that show or light what they meet don't know it" } else { "" };
+        Err(format!("the shaders of a material read {own} buffers, and beside the renderer's own there is room for {room} here{left}: read fewer, or put some together in one"))
+    }
+
     /// The pipeline kept under `key`, made on first use.
     fn pipeline(&self, device: &wgpu::Device, key: u64, make: impl FnOnce() -> wgpu::RenderPipeline) -> Made {
         self.kept(key).unwrap_or_else(|| {
-            let made = self.checked(device, make);
+            let made = crate::recipe::checked(device, make).map_err(|why| self.refusal(&why));
             self.keep(key, made.clone());
             made
         })
@@ -336,19 +373,6 @@ impl Program3D {
 
     pub(crate) fn keep(&self, key: u64, made: Made) {
         self.pipelines.borrow_mut().insert(key, made);
-    }
-
-    /// What `make` makes, or why the GPU refuses it. Only natively can that be waited for: a page hears of it from the compile it
-    /// asks for, or else as an error of its device.
-    pub(crate) fn checked(&self, device: &wgpu::Device, make: impl FnOnce() -> wgpu::RenderPipeline) -> Made {
-        if cfg!(target_arch = "wasm32") {
-            return Ok(make());
-        }
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let made = make();
-        let (invalid, internal) = (now(validation.pop()).flatten(), now(internal.pop()).flatten());
-        invalid.or(internal).map_or(Ok(made), |e| Err(self.refusal(&e.to_string())))
     }
 
     pub(crate) fn refusal(&self, why: &str) -> String {
@@ -378,7 +402,7 @@ impl Program3D {
     }
 
     fn compute_pipeline(&self, device: &wgpu::Device) -> Rc<wgpu::ComputePipeline> {
-        let module = self.module(device, &[], &[]);
+        let module = self.module(&[], &[]);
         self.compute
             .borrow_mut()
             .get_or_insert_with(|| {
@@ -390,7 +414,7 @@ impl Program3D {
                 Rc::new(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("user-compute"),
                     layout: Some(&layout),
-                    module: &module,
+                    module: module.get(device),
                     entry_point: Some(self.source.compute.as_deref().unwrap_or("ms_main")),
                     compilation_options: Default::default(),
                     cache: None,
@@ -419,14 +443,6 @@ fn without_overrides(wgsl: &str) -> String {
         }
     }
     out
-}
-
-/// What a future that waits for nothing gives.
-fn now<T>(future: impl std::future::Future<Output = T>) -> Option<T> {
-    match std::pin::pin!(future).poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
-        std::task::Poll::Ready(v) => Some(v),
-        std::task::Poll::Pending => None,
-    }
 }
 
 /// Sampler for a sampler key (wrap, filters, anisotropy), as the renderer's maps use.
@@ -1108,7 +1124,7 @@ impl State {
         let formats: Vec<wgpu::TextureFormat> = grids.iter().map(|g| texture_format(g.format)).collect();
         let key = (d.blend as u64) | ((d.depth as u64) << 4) | ((d.topology as u64) << 8) | formats.iter().enumerate().map(|(i, _)| (grids[i].format as u64 + 1) << (16 + i * 4)).sum::<u64>();
         let pipeline = program.pipeline(run.device, key, || {
-            let module = program.module(run.device, &[], &[]);
+            let module = program.module(&[], &[]);
             let layout = run.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("user-draw"), bind_group_layouts: &[Some(&program.layout)], immediate_size: 0 });
             use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as Op};
             let c = |s, dst| C { src_factor: s, dst_factor: dst, operation: Op::Add };
@@ -1123,7 +1139,7 @@ impl State {
             run.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("user-draw"),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState { module: &module, entry_point: program.source.vertex.as_deref(), compilation_options: Default::default(), buffers: &[] },
+                vertex: wgpu::VertexState { module: module.get(run.device), entry_point: program.source.vertex.as_deref(), compilation_options: Default::default(), buffers: &[] },
                 primitive: wgpu::PrimitiveState {
                     topology: match d.topology {
                         1 => wgpu::PrimitiveTopology::PointList,
@@ -1142,7 +1158,7 @@ impl State {
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState { module: &module, entry_point: program.source.fragment.as_deref(), compilation_options: Default::default(), targets: &targets }),
+                fragment: Some(wgpu::FragmentState { module: module.get(run.device), entry_point: program.source.fragment.as_deref(), compilation_options: Default::default(), targets: &targets }),
                 multiview_mask: None,
                 cache: None,
             })

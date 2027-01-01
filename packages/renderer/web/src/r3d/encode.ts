@@ -12,7 +12,7 @@ import {
     bladeFoot3D, partMaterial3D, evaluateParametric, parseColor, solidOf,
     cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, isParallel3D, lightColor3D, lightIssues3D, lightScripts3D, NO_PASS, resolveCameraPlacement, sunPlace3D, TWO_LENSES, wholeLight3D,
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
-    type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
+    type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type RenderSurface, type Scene3D, type Scene3DOp, type Solid,
     identity4, invert4, multiply4, onFolds3D, transformMatrix4,
     isFlat3D, type Instances3DInput, type Matrix4, type ScatterOp3D,
     resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneData3D, type Transform3D,
@@ -32,7 +32,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 39;
+export const VERSION = 41;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -619,6 +619,8 @@ export interface SceneHost {
     panorama?(environment: EnvironmentData3D): { id: number; sun?: SkySun } | null;
     /** Drawn pixels in one of the viewport's. */
     pixelRatio?: number;
+    /** How much of what the scene asks of rays is done. */
+    rays?: RenderSurface["rays"];
     /** A model file, once it is loaded. */
     model?(src: string): ModelFile | null;
     /** Whether the picture at `src` is loaded. A material is drawn as if it hadn't one that isn't. */
@@ -943,8 +945,13 @@ export function encodeScene3D(
     if (ground !== null) {
         w.f(ground !== "auto" ? ground : undefined);
     }
-    // v17: indirect light. v19: its reach, and how much of the renderer's own comes on top.
-    w.u(indirect ? 1 : 0);
+    // A preview's: 0 for as many rays as the scene asks for, 1 for fewer of them, and `null` for none.
+    const fewer = host?.rays === "light" ? null : host?.rays === "balanced" ? 1 : 0;
+    if (fewer === null && (indirect?.rays || scene.postEffects().some((p) => p.type === "ssr" && p.rays))) {
+        report.issues?.push({ kind: "missing", feature: "3d:rays", message: "This is a light preview: bounced light and reflections are found without rays, so an export is another picture" });
+    }
+    // v17: indirect light. v19: its reach, and how much of the renderer's own comes on top. 2: found by rays. 3 (v41): by fewer.
+    w.u(!indirect ? 0 : indirect.rays && fewer !== null ? 2 + fewer : 1);
     if (indirect) {
         const { reach, ownReach = reach === undefined ? 1 : 0, strength, bounce } = indirect;
         for (const v of [reach ?? 0, ownReach, strength, bounce]) w.f(v);
@@ -969,7 +976,7 @@ export function encodeScene3D(
         if (p.type === "shader") { w.u(0); shaders.shader("post", p, root); }
         else if (p.type === "bloom") { w.u(1); w.f(p.threshold); w.f(p.strength); w.f(p.radius); }
         else if (p.type === "outline") { w.u(4); w.color(p.color); w.f((p.thickness ?? 2) * (host?.pixelRatio ?? 1)); }
-        else if (p.type === "ssr") { w.u(5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
+        else if (p.type === "ssr") { w.u(p.rays && fewer !== null ? 6 + fewer : 5); w.f(p.strength); w.f(p.reach); w.f(p.thickness); }
     }
 
     // v28: motion blur.

@@ -15,6 +15,43 @@ fn fs_marked(in: VsOut, @builtin(front_facing) front: bool) -> Shaded {
     return shade_fragment(met(in, front), front);
 }
 
+// The normal a ray off the surface is sent by: never into the triangle itself, which is flat where its normals are not.
+fn mirroring(n: vec3<f32>, v: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    let across = cross(dpdx(p), dpdy(p));
+    let long = length(across);
+    if (long == 0.0) {
+        return n;
+    }
+    let face = across * (select(-1.0, 1.0, dot(across, v) >= 0.0) / long);
+    let r = reflect(-v, n);
+    let under = 0.02 - dot(r, face);
+    return select(n, normalize(v + normalize(r + face * under)), under > 0.0);
+}
+
+// Its distance, its roughness and the normal a ray off it is sent by, for `reflected.wgsl`.
+@fragment
+fn fs_facing(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return shade_fragment(met(in, front), front).color;
+}
+
+// The same of glass, and what it is made of (`glass_tex` in bent.wgsl).
+@fragment
+fn fs_facing_glass(in: VsOut, @builtin(front_facing) front: bool) -> Shaded {
+    return shade_fragment(met(in, front), front);
+}
+
+// How much of what is behind the glass its own ray shows.
+@fragment
+fn fs_clears(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, unlit(met(in, front), front).diffuse.a);
+}
+
+@fragment
+fn fs_clears_marked(in: VsOut, @builtin(front_facing) front: bool) -> Shaded {
+    let covers = vec4<f32>(0.0, 0.0, 0.0, unlit(met(in, front), front).diffuse.a);
+    return Shaded(covers, covers);
+}
+
 fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let kind = draw.flags.x;
     if (CUTS && kind != 4u && dot(frame.clip_plane.xyz, in.world_pos) < frame.clip_plane.w) {
@@ -42,7 +79,8 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
     let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_n)), abs(dpdy(view_n)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
-    if (LIT || TOON || GROUND) {
+    let between_rays = turned_between(view_n, in.world_pos);
+    if (!FACING && (LIT || TOON || GROUND)) {
         find_wide(in.clip.xy, in.depth_and_off.x, view_n);
     }
     if (CUTS && diffuse.a < draw.pbr.z) {
@@ -135,17 +173,30 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
 
     if (LIT || TOON) {
         var v: vec3<f32>;
-        if (frame.camera.w > 0.5) {
+        if (seen_along()) {
             v = frame.camera_dir.xyz;
         } else {
-            v = normalize(frame.camera.xyz - in.world_pos);
+            v = normalize(seen_from() - in.world_pos);
         }
         let metal = base_metalness;
         var m: Material;
         m.diffuse_color = diffuse.rgb;
         m.diffuse_contribution = contribution;
         m.metalness = metal;
-        m.roughness = min(max(base_roughness, 0.0525) + geometry_roughness, 1.0);
+        m.roughness = spread(min(max(base_roughness, 0.0525) + geometry_roughness, 1.0), between_rays);
+        if (FACING) {
+            // As smooth as it says: a ray shows a mirror sharp, where the highlight of a lamp that is a point has to have some width.
+            let rough = max(base_roughness, 1e-3);
+            var made_of = vec4<f32>(0.0);
+            if (GLASSY) {
+                let scale = length(in.model_scale) * 0.57735027;
+                let tint = vec3<u32>(sqrt(saturate(made.tint)) * 255.0 + 0.5);
+                // A pane has as much of its tint as without rays; so deep a thing, by how far light goes in it.
+                let whole = select(scale, 0.0, made.glass.z > 0.0);
+                made_of = vec4<f32>(made.ior, made.glass.y * scale, select(whole, 1.0 / select(made.glass.y * scale, made.glass.z, made.glass.z > 0.0), made.glass.y > 0.0), f32(tint.x | (tint.y << 8u) | (tint.z << 16u)));
+            }
+            return Shaded(vec4<f32>(in.depth_and_off.x, min(rough + geometry_roughness, max(rough, RAYS_FADE)), octahedral(mirroring(n, v, in.world_pos))), made_of);
+        }
         let ior = made.ior;
         m.specular_color = vec3<f32>(0.04);
         if (ior != 1.5) {
@@ -174,7 +225,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             author_here(in, coat_n, n, diffuse, base_roughness, metal, base_emission, front);
         }
         let coat = made.coat.x;
-        let coat_roughness = min(max(made.coat.y, 0.0525) + geometry_roughness, 1.0);
+        let coat_roughness = spread(min(max(made.coat.y, 0.0525) + geometry_roughness, 1.0), between_rays);
         var coat_direct = vec3<f32>(0.0);
         let dfg_v = dfg(m.roughness, saturate(dot(n, v)));
 
@@ -194,7 +245,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     break;
                 }
                 let light = frame.lights[i];
-                if (light.info.x != 5.0 || for_others(i)) {
+                if (light.info.x != 5.0 || for_others(i, light.position.w)) {
                     continue;
                 }
                 let shows = (!RESPONDS && panel_shows(light, in.world_pos, n)) || (COATED && coat > 0.0 && panel_shows(light, in.world_pos, coat_n));
@@ -268,8 +319,23 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             }
         }
 
-        for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
-            if (RESPONDS) {
+        var near = 0u;
+        var turns: Turns;
+        if (MANY) {
+            near = lamps_near(in.world_pos);
+            if (TOON) {
+                turns = Turns(dpdx(n), dpdy(n), dpdx(in.world_pos), dpdy(in.world_pos));
+            }
+        }
+        for (var i = 0u; i < MAX_LIGHTS + u32(MANY) * NO_LIGHT; i = i + 1u) {
+            if (MANY) {
+                if (i >= light_count + u32(RESPONDS) * u32(max(frame.places.w, 0.0))) {
+                    i = next_lamp(near, i);
+                    if (i == NO_LIGHT) {
+                        break;
+                    }
+                }
+            } else if (RESPONDS) {
                 // An author answers for a studio's panels as for any light; they come after the scene's own.
                 if (i >= light_count + u32(max(frame.places.w, 0.0))) {
                     break;
@@ -277,10 +343,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             } else if (i >= light_count) {
                 break;
             }
-            if (for_others(i)) {
+            let light = light_by(i, in.world_pos);
+            if (for_others(i, light.position.w)) {
                 continue;
             }
-            let light = frame.lights[i];
             let lk = u32(light.info.x);
             if (lk == 1u) {
                 let w = 0.5 * dot(n, light.position.xyz) + 0.5;
@@ -292,6 +358,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             }
             let slot = slot_of(light);
             var incident = incident_light(light, in.world_pos);
+            if (MANY && all(incident.color == vec3<f32>(0.0))) {
+                continue;
+            }
             // The environment has a panel's mirror image already.
             if (RESPONDS && lk == 6u) {
                 incident.color = incident.color * PI;
@@ -329,7 +398,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             } else {
                 // The ramp's red from dark to bright, or two bands, their edge anti-aliased by fwidth.
                 let coord = dot(n, l) * 0.5 + 0.5;
-                let fw = fwidth(coord) * 0.5;
+                var fw = 0.0;
+                if (MANY) {
+                    fw = turn_width(turns, light, in.world_pos, n, l) * 0.5;
+                } else {
+                    fw = fwidth(coord) * 0.5;
+                }
                 var gy = 0.0;
                 if ((draw.flags.z & (1u << S_RAMP)) != 0u) {
                     gy = 1.0;
@@ -348,7 +422,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let bounce = indirect.bounce * occlusion;
         if (TOON) {
             // The environment has no direction to make bands of, but for a studio's panels.
-            outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + toon_surroundings(n, environment, visibility, shadows_on) + bounce) * diffuse.rgb + direct_specular + base_emission;
+            outgoing = direct_diffuse + (irradiance * RECIPROCAL_PI * visibility + toon_surroundings(n, environment, visibility, indirect.visibility, shadows_on) + bounce) * diffuse.rgb + direct_specular + base_emission;
             return finish(outgoing, select(diffuse.a, 1.0, has(F_OPAQUE)), 1.0);
         }
 
@@ -378,6 +452,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             let left = max(around - studio_shade(n, shadows_on), around * 0.1);
             dimmed = luminance(left) / max(luminance(around), 1e-6);
             around = left;
+        }
+        if (sky_traced()) {
+            around = sky_seen(indirect.visibility, around);
         }
         let ibl_irradiance = PI * around * environment;
         // A rough surface mirrors all that lights it, a smooth one what it faces, whoever stands in the light.
@@ -412,16 +489,22 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             reflection = reflected(in.world_pos, in.clip.xy, n, v, tilt, base_roughness, m.roughness);
         }
         var specular_seen = 1.0;
+        var rough_seen = 1.0;
         if (visibility < 1.0) {
             specular_seen = specular_visibility(saturate(dot(n, v)), visibility, m.roughness);
             if (REFLECTIONS) {
                 // A mirror of its own shows what is there, and where it shows nothing, nothing is.
                 specular_seen = mix(specular_seen, 1.0, saturate(draw.layer1.z));
+                // A ray says it of the mirror's way alone, not of what comes from all around.
+                rough_seen = mix(specular_seen, visibility, reflection_told);
+                specular_seen = mix(specular_seen, 1.0, reflection_told);
+            } else {
+                rough_seen = specular_seen;
             }
         }
         // What hides the rest is lit as what lights the surface from there is.
         let nearby = bounce / max(1.0 - visibility, 0.02);
-        var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen, nearby) * single + multi * mix(nearby, cos_w, specular_seen);
+        var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen, nearby) * single + multi * mix(nearby, cos_w, rough_seen);
         var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * matt_around;
         // What a sheen leaves of the light for the layers under it.
         var under_sheen = 1.0;
@@ -455,14 +538,21 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
         let transmission = made.glass.x;
         if (GLASSY && transmission > 0.0) {
             // Refracted through the thickness: the opaque scene where the ray comes out, blurred by roughness.
+            let by_rays = frame.glass.x > 0.0 && has(F_FACING);
             let bent = normalize(refract(-v, n, 1.0 / ior)) * in.model_scale;
             let ray = bent * made.glass.y;
             let ndc = frame.proj * frame.view * vec4<f32>(in.world_pos + ray, 1.0);
             var uv = ndc.xy / ndc.w * 0.5 + 0.5;
             // GL's texture rows run up from the bottom, ours down from the top.
             uv.y = 1.0 - uv.y;
+            if (HIT) {
+                // Seen by a ray, it shows what that meets behind it.
+                uv = in.clip.xy * frame.viewport.zw;
+            }
             var ts: vec4<f32>;
-            if (frame.places.z < 0.0) {
+            if (by_rays) {
+                ts = textureLoad(layers, vec2<i32>(in.clip.xy), i32(frame.glass.x) - 1, 0);
+            } else if (frame.places.z < 0.0) {
                 // No scene behind (a mirror pass): what is refracted is the environment.
                 ts = vec4<f32>(env_radiance(refract(-v, n, 1.0 / ior), m.roughness) * environment, 1.0);
             } else {
@@ -473,6 +563,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             var depths = length(bent);
             if (made.glass.z > 0.0) {
                 depths = depths * made.glass.y / made.glass.z;
+            }
+            if (by_rays) {
+                // Taken from what they found, by how far they went in it.
+                depths = 0.0;
             }
             let transmittance = m.diffuse_contribution * pow(max(made.tint, vec3<f32>(1e-5)), vec3<f32>(depths)) * under_sheen;
             // Coloured, it can't let what is painted under the scene through by its alpha, which is one number: it draws that itself.
@@ -520,7 +614,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 if (i >= light_count) {
                     break;
                 }
-                if (SHADOWS && frame.lights[i].info.y >= 0.0 && !for_others(i)) {
+                if (SHADOWS && frame.lights[i].info.y >= 0.0 && !for_others(i, frame.lights[i].position.w)) {
                     shadow_mask = shadow_mask * seen_by[i32(frame.lights[i].info.y)];
                 }
             }
@@ -545,11 +639,14 @@ fn under_sheen_of(color: vec3<f32>) -> vec3<f32> {
 }
 
 // A studio's light on a toon surface: its strongest panel in two bands, and the rest from everywhere alike.
-fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, shadows_on: bool) -> vec3<f32> {
+fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, open: f32, shadows_on: bool) -> vec3<f32> {
     if (frame.env.w < 0.5) {
         return vec3<f32>(0.0);
     }
     let even = frame.env_light[0].rgb * frame.env.rgb;
+    if (sky_traced()) {
+        return sky_seen(open, even) * environment * visibility;
+    }
     if (frame.places.w < 1.0) {
         return even * environment * visibility;
     }
@@ -560,6 +657,22 @@ fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, shadows_on
         band = band * seen_by[slot];
     }
     return (even * visibility + key.color.rgb * (band - 0.3)) * environment;
+}
+
+// How the normal and the place change from pixel to pixel, to the right and down.
+struct Turns {
+    n_x: vec3<f32>,
+    n_y: vec3<f32>,
+    p_x: vec3<f32>,
+    p_y: vec3<f32>,
+};
+
+// `fwidth` of half of dot(n, l) for the way `l` to `light`: Direct3D's older compiler takes none in a loop it can't unroll.
+fn turn_width(t: Turns, light: LightU, p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
+    // A sun and a sky look the same way from everywhere.
+    let near = select(1.0 / max(length(light.position.xyz - p), 1e-5), 0.0, light.info.x == 2.0 || light.info.x == 6.0);
+    let across = (l * dot(n, l) - n) * near;
+    return 0.5 * (abs(dot(t.n_x, l) + dot(t.p_x, across)) + abs(dot(t.n_y, l) + dot(t.p_y, across)));
 }
 
 // Whether a toon surface is on the bright side of a studio's panel.
@@ -581,7 +694,7 @@ fn find_shadows(in: VsOut, n: vec3<f32>, ground: bool) {
         let light = frame.lights[i];
         let slot = slot_of(light);
         // A soft box lights by its parts, in a loop of its own.
-        if (slot < 0 || for_others(i) || (AREA && LIT && !RESPONDS && light.info.x == 5.0)) {
+        if (slot < 0 || for_others(i, light.position.w) || (AREA && LIT && !RESPONDS && light.info.x == 5.0)) {
             continue;
         }
         var place = in.world_pos;

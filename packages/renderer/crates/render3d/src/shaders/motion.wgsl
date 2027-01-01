@@ -34,6 +34,9 @@ struct MotionU {
 @group(0) @binding(5) var next: texture_2d<f32>;
 @group(0) @binding(6) var edges: texture_2d<f32>;
 
+// Whether the picture is only there in places: `data.w` is below 0 where it isn't.
+override PLACES: bool = false;
+
 fn within(v: vec2<f32>) -> vec2<f32> {
     return v * min(1.0, u.size.z / max(length(v), 1e-6));
 }
@@ -136,6 +139,9 @@ fn fs_edges(o: Out) -> @location(0) vec4<f32> {
     for (var y = -1; y <= 1; y = y + 1) {
         for (var x = -1; x <= 1; x = x + 1) {
             let there = textureLoad(data, clamp(p + vec2<i32>(x, y), vec2<i32>(0), last), 0);
+            if (PLACES && min(there.w, own.w) < 0.0) {
+                continue;
+            }
             if (distance(there.xy, own.xy) > 1.0 && abs(there.w - own.w) > 0.01 * min(there.w, own.w)) {
                 other = other + vec2<f32>(f32(x), f32(y));
             }
@@ -171,6 +177,10 @@ fn seen(smear: vec4<f32>, pixel: vec2<f32>, time: f32) -> Seen {
         if (second.off < first.off) {
             best = second;
         }
+    }
+    if (PLACES && best.smear.w < 0.0) {
+        // What would show there is what no ray was sent for.
+        return Seen(textureLoad(src, vec2<i32>(pixel), 0), 0.0, 6e4, 0.0);
     }
     let loose = max(1.5, length(best.smear.xy) * 0.06);
     let edge = textureLoad(edges, vec2<i32>(best.at), 0);
@@ -225,7 +235,7 @@ fn fs_smear(o: Out) -> Smeared {
     let longest = textureLoad(over, vec2<i32>(tile), 0);
     let color = textureLoad(src, vec2<i32>(o.pos.xy), 0);
     let long = max(length(longest.xy), length(own.xy));
-    if (long < 0.5) {
+    if (long < 0.5 || (PLACES && own.w < 0.0)) {
         return Smeared(color, vec4<f32>(0.0));
     }
     let last = vec2<f32>(textureDimensions(over)) - 1.0;

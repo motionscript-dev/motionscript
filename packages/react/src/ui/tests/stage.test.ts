@@ -17,6 +17,7 @@ class FakeSurface {
     frame: unknown = null;
     clipToFrame = true;
     frameBackground = "black";
+    rays = "full";
 
     mount(_canvas: HTMLCanvasElement, size: SurfaceSize) {
         if (this.disposed) throw new Error("mounted a disposed surface");
@@ -69,13 +70,13 @@ describe("MotionStage", () => {
     let root: Root;
     let fake: ReturnType<typeof fakeEngine>;
 
-    function Harness({ viewport }: { viewport: Size2D }): ReactElement {
+    function Harness({ viewport, rays }: { viewport: Size2D; rays?: "balanced" }): ReactElement {
         const player = useMotionPlayer({ engine: fake.engine, document: DOCUMENT, viewport });
-        return createElement(MotionStage, { player });
+        return createElement(MotionStage, { player, rays });
     }
 
-    async function render(viewport: Size2D) {
-        await act(async () => root.render(createElement(Harness, { viewport })));
+    async function render(viewport: Size2D, rays?: "balanced") {
+        await act(async () => root.render(createElement(Harness, { viewport, rays })));
     }
 
     beforeEach(() => {
@@ -109,6 +110,15 @@ describe("MotionStage", () => {
         expect([canvas.width, canvas.height]).toEqual(size);
         fake.surfaces[1]!.taken!();
         expect(canvas.style.width).toBe("100%");
+    });
+
+    it("hands on how much of rays to do, from the first frame and when it changes", async () => {
+        const viewport = { width: 640, height: 360 };
+        await render(viewport, "balanced");
+        expect(fake.surfaces[0]!.rays).toBe("balanced");
+        await render(viewport);
+        expect(fake.surfaces[0]!.rays).toBe("full");
+        expect(fake.surfaces[0]!.mounts).toHaveLength(1);
     });
 
     // A sibling suspending after the session opened hides the boundary, which

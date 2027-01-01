@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Scene3D } from "@motionscript/core";
+import { Graphics3D, Mat, Post, Scene3D } from "@motionscript/core";
 import { adapter, lab, model, most, picture as texels, type Loaded } from "./lab.js";
 
 /** The pictures of a glTF file that lie by its second texture coordinates. */
@@ -99,5 +99,30 @@ describe.skipIf(!adapter)("a second set of texture coordinates", { timeout: 60_0
         const [beside, first] = [await drawn(await file(1)), await drawn(await file(0))];
         expect(most(beside, first)).toBeLessThanOrEqual(2);
         expect(most(beside, await drawn(await board((picture) => ({ pbrMetallicRoughness: { baseColorTexture: picture("white"), metallicFactor: 0 } }))))).toBeGreaterThan(40);
+    });
+
+    it("shows in a mirror, and to a script's own rays, with the mesh's colours", async () => {
+        const colors = [1, 0.2, 0.05, 0.1, 0.9, 0.3, 0.02, 0.4, 1, 0.5, 0.5, 0.5];
+        const seen = async (file: unknown, behind: Graphics3D) => {
+            const one = lab(N);
+            for (const [name, picture] of Object.entries(PICTURES)) one.images.set(name, picture);
+            // The board is behind the camera, turned to the wall ahead.
+            const px = await one.draw(new Scene3D().perspective({ position: [0, 0, 0.5], target: [0, 0, -2], fov: 60 }).tone({ mapping: null }).indirect(false).environment(null).light({ type: "ambient", intensity: 1 })
+                .post([Post.ssr({ rays: true })]).draw(behind.model({ src: "board.glb", position: [0, 0, 1], rotation: [0, 180, 0] })), {}, file);
+            expect(one.issues()).toEqual([]);
+            one.free();
+            return px;
+        };
+        const wall = (material: object) => new Graphics3D().box({ width: 6, height: 6, depth: 0.1, position: [0, 0, -2.05], material: material as never });
+        const mirror = () => wall(Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0 }));
+        const asks = () => wall(Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return vec4f(trace(in.world, vec3f(0.0, 0.0, 1.0)).color, 1.0); }"));
+        const file = (set: number, uvs: number[][], colors?: number[]) => board((picture) => MAPS.colour!(picture("spots", set)), { uvs, colors });
+        const beside = await seen(await file(1, [FIRST, SECOND], colors), mirror());
+        expect(most(beside, await seen(await file(0, [SECOND], colors), mirror()))).toBeLessThanOrEqual(2);
+        expect(most(beside, await seen(await file(0, [FIRST], colors), mirror()))).toBeGreaterThan(20);
+        expect(most(beside, await seen(await file(1, [FIRST, SECOND]), mirror()))).toBeGreaterThan(20);
+        const asked = await seen(await file(1, [FIRST, SECOND], colors), asks());
+        expect(most(asked, await seen(await file(0, [SECOND], colors), asks()))).toBeLessThanOrEqual(2);
+        expect(most(asked, await seen(await file(1, [FIRST, SECOND]), asks()))).toBeGreaterThan(20);
     });
 });

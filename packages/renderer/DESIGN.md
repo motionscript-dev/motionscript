@@ -1084,7 +1084,7 @@ browser's `createBrowserEngine()`, and every session, still and export draws
 here. The entry also exports `isWgpuSupported`, `onWgpuEvent`,
 `ShaderPreview`, `validateShader` and `WGSL_PRELUDE`. It adds a storage
 adapter (bitmaps, mediabunny video frames, font bytes), the surface knobs a
-host sets (`view`, `frame`, `clipToFrame`, `frameBackground`, asynchronous
+host sets (`view`, `frame`, `clipToFrame`, `frameBackground`, `rays`, asynchronous
 mount) and ms-text measurement from the same WASM (`MsText`). The surface
 runs sRGB without dither, so the canvas pass draws straight into a
 premultiplied canvas.

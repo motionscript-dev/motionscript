@@ -6,7 +6,12 @@ use std::collections::HashSet;
 
 use super::*;
 use crate::passes::Over;
-use crate::programs::{Made, Program3D};
+use crate::programs::Program3D;
+use crate::recipe::{Making, Pipeline};
+use super::ray_passes::RayPass;
+
+/// Or why there is none.
+type Made = Result<Pipeline, String>;
 
 /// What a pipeline draws.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -20,6 +25,7 @@ pub(super) enum Program {
     Over(Over),
     /// One of indirect light's (`indirect::PASSES`).
     Indirect(usize),
+    Ray(RayPass),
     /// With an author's shader.
     User(Of, Stage),
 }
@@ -40,12 +46,13 @@ impl Program {
             Program::Draw(key) if matches!(key.into, Into::Scene | Into::Marked) && !key.background => 6,
             Program::Draw(key) | Program::User(_, Stage::Draw(key)) => match key.into {
                 Into::Scene | Into::Marked if !key.background => 5,
-                Into::WideLit => 4,
-                Into::First | Into::Through => 1,
+                Into::Hit | Into::HitThrough => 5,
+                Into::WideLit | Into::HitMatt | Into::Facing | Into::FacingGlass => 4,
+                Into::First | Into::Through | Into::Stand => 1,
                 _ => 3,
             },
-            Program::Indirect(_) => 4,
-            Program::User(_, Stage::Sky | Stage::Post) => 3,
+            Program::Indirect(_) | Program::Ray(_) => 4,
+            Program::User(_, Stage::Sky | Stage::Post(_)) => 3,
             Program::Over(_) | Program::User(_, Stage::End(_)) => 2,
             Program::Shadow(_) | Program::DressedShadow(..) | Program::User(_, Stage::Shadow(_)) => 1,
             // Few pictures wait for these.
@@ -62,7 +69,8 @@ pub(super) enum Stage {
     Shadow(VertexShape),
     Told(Told, PipeKey),
     Sky,
-    Post,
+    /// Over the picture, with what `PipeKey.many` says.
+    Post(bool),
     /// The end of a frame, by its tone curve.
     End(Over),
 }
@@ -195,9 +203,14 @@ impl Shared3D {
 
     /// Compiles all that is known to be drawn, ahead of it.
     pub fn compile(&self) {
-        for (program, _) in dearest_first(self.missing()) {
-            let made = self.make(&program);
-            self.keep(&program, made);
+        let told: Vec<(Program, Result<Making, String>)> = dearest_first(self.missing()).into_iter().map(|(p, _)| (p.clone(), self.told(&p))).collect();
+        let device = &self.device;
+        let made = at_once(&told.iter().map(|t| (t.1.as_ref().ok(), matches!(t.0, Program::User(..)))).collect::<Vec<_>>(), |(recipe, authored)| recipe.map(|r| r.made(device, *authored)));
+        for ((program, told), made) in told.iter().zip(made) {
+            self.keep(program, match told {
+                Ok(_) => made.unwrap().map_err(|why| self.refusal(program, &why)),
+                Err(why) => Err(why.clone()),
+            });
         }
     }
 
@@ -220,7 +233,7 @@ impl Shared3D {
         if known.is_none() {
             self.want(program);
         }
-        known?.ok()
+        known?.ok()?.draws()
     }
 
     fn note(&self, program: &Program) {
@@ -231,14 +244,17 @@ impl Shared3D {
 
     pub(super) fn known(&self, program: &Program) -> Option<Made> {
         match program {
-            Program::User(of, stage) => of.0.kept(user::key_of(stage)),
+            Program::User(of, stage) => of.0.kept(user::key_of(stage)).map(|made| made.map(Pipeline::Draws)),
             own => self.compiled.made.borrow().get(own).cloned(),
         }
     }
 
     fn keep(&self, program: &Program, made: Made) {
         match program {
-            Program::User(of, stage) => of.0.keep(user::key_of(stage), made),
+            Program::User(of, stage) => of.0.keep(user::key_of(stage), made.map(|p| match p {
+                Pipeline::Draws(p) => p,
+                Pipeline::Works(_) => unreachable!(),
+            })),
             own => drop(self.compiled.made.borrow_mut().insert(own.clone(), made)),
         }
     }
@@ -265,28 +281,35 @@ impl Shared3D {
     }
 
     fn make(&self, program: &Program) -> Made {
-        let own = match program {
+        self.told(program)?.made(&self.device, matches!(program, Program::User(..))).map_err(|why| self.refusal(program, &why))
+    }
+
+    fn told(&self, program: &Program) -> Result<Making, String> {
+        Ok(Making::Draws(match program {
+            Program::Ray(pass) => return Ok(self.make_ray_pass(*pass)),
             Program::User(Of(p), stage) => {
                 if let Stage::Draw(key) = stage {
                     p.fits(&self.device, FRAME_TEXTURES + (key.slots() & !(1 << S_HEIGHT)).count_ones())?;
                 }
-                return p.checked(&self.device, || match *stage {
+                if !matches!(stage, Stage::Sky | Stage::End(_)) {
+                    p.has_room(&self.device, matches!(stage, Stage::Draw(key) if key.into.hit()))?;
+                }
+                match *stage {
                     Stage::Draw(key) => self.make_user_pipeline(p, key),
                     Stage::Shadow(shape) => self.make_user_shadow(p, shape),
                     Stage::Told(asked, key) => self.make_id_pipeline(asked, key, &self.user_pipe_layout(p, key.slots()), Some(p)),
-                    Stage::Sky => self.make_full(p, "ms_fs_sky", true),
-                    Stage::Post => self.make_full(p, "ms_fs_post", false),
+                    Stage::Sky => self.make_full(p, "ms_fs_sky", None),
+                    Stage::Post(many) => self.make_full(p, "ms_fs_post", Some(many)),
                     Stage::End(over) => self.passes.make_toned(over, p),
-                });
+                }
             }
-            Program::Draw(key) => self.make_pipeline(*key, &self.pipe_layout, None),
+            Program::Draw(key) => self.make_pipeline(*key, if key.into.hit() { &self.hit_pipe_layout } else { &self.pipe_layout }, None),
             Program::Shadow(shape) => self.make_shadow_pipeline(*shape),
             Program::DressedShadow(cut, shape) => self.make_dressed_shadow(*cut, *shape),
             Program::Told(asked, key) => self.make_id_pipeline(*asked, *key, &self.pipe_layout, None),
             Program::Over(over) => self.passes.make(*over),
             Program::Indirect(i) => self.make_indirect(*i),
-        };
-        Ok(own)
+        }))
     }
 }
 
@@ -294,6 +317,10 @@ impl Renderer3D {
     /// The pipeline that draws `program`, or none: the GPU refuses it, which `issues` says, or this frame is one that is drawn again
     /// once there is one ([`Shared3D::lacked`]).
     pub(super) fn pipe(&self, program: Program) -> Option<wgpu::RenderPipeline> {
+        self.made(program)?.draws()
+    }
+
+    pub(super) fn made(&self, program: Program) -> Option<Pipeline> {
         match self.shared.find(&program)? {
             Ok(pipeline) => Some(pipeline),
             Err(why) => {

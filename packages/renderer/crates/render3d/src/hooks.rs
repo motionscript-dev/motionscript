@@ -17,6 +17,7 @@ pub const MESH_WGSL: &str = bare!(concat!(
     include_str!("shaders/mesh/shadow.wgsl"),
     include_str!("shaders/mesh/panel.wgsl"),
     include_str!("shaders/mesh/light.wgsl"),
+    include_str!("shaders/mesh/lamps.wgsl"),
     include_str!("shaders/mesh/tone.wgsl"),
     include_str!("shaders/mesh/layers.wgsl"),
     include_str!("shaders/mesh/pattern.wgsl"),
@@ -31,6 +32,8 @@ pub const MESH_WGSL: &str = bare!(concat!(
     include_str!("shaders/mesh/shade.wgsl"),
     include_str!("shaders/mesh/prepass.wgsl"),
     include_str!("shaders/mesh/panels.wgsl"),
+    include_str!("shaders/mesh/trace.wgsl"),
+    include_str!("shaders/mesh/hit.wgsl"),
 ));
 
 /// What works out the folds at each vertex (`renderer/felt.rs`).
@@ -103,17 +106,29 @@ pub fn hooked(fragment: Fragment) -> String {
             if ours { "stood(raw)" } else { "user_vertex(stood(raw), ii, vi)" }
         ),
     );
+    // Where a ray met it, it stands as it does in the picture.
+    edit(
+        "fn vertex_again(v: VsIn, ii: u32, vi: u32) -> VsOut {\n",
+        &format!("fn vertex_again(raw: VsIn, ii: u32, vi: u32) -> VsOut {{\n    let v = {};\n", if ours { "stood(raw)" } else { "user_vertex(stood(raw), ii, vi)" }),
+    );
+    edit(
+        "// @handed\n",
+        "    out.user_local = a.user_local * w.x + b.user_local * w.y + c.user_local * w.z;\n    out.user_instance = a.user_instance;\n    \
+         out.user_n0 = a.user_n0;\n    out.user_n1 = a.user_n1;\n    out.user_n2 = a.user_n2;\n",
+    );
     let seen = match fragment {
         Fragment::Ours => "raw",
         Fragment::Shade => "v",
         Fragment::Surface => "v, raw",
     };
+    let mut edit = |from: &str, to: &str, times: usize| hook(&mut s, from, to, times);
     edit(
         "    return seen_vertex(v);",
         &format!(
             "    var out = seen_vertex({seen});\n    out.user_local = raw.position;\n    \
              out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;"
         ),
+        2,
     );
     edit(
         "    return seen_vertex(cluster_vertex(at));",
@@ -122,6 +137,7 @@ pub fn hooked(fragment: Fragment) -> String {
              out.user_instance = user_instance_of(copy_here);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
             if ours { "stood(raw)" } else { "user_vertex(stood(raw), copy_here, vertex_here)" }
         ),
+        1,
     );
     if ours {
         return s;
@@ -190,12 +206,12 @@ pub fn identified() -> String {
 /// The mesh module with each fragment told which object it is of.
 fn numbered() -> String {
     let mut s = MESH_WGSL.to_string();
-    let mut edit = |from: &str, to: &str| hook(&mut s, from, to, 1);
-    edit("    @location(6) model_scale: vec3<f32>,\n};", "    @location(6) model_scale: vec3<f32>,\n    @location(7) @interpolate(flat) object: u32,\n};");
-    edit("fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {\n", "fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {\n");
+    let mut edit = |from: &str, to: &str, times: usize| hook(&mut s, from, to, times);
+    edit("    @location(6) model_scale: vec3<f32>,\n};", "    @location(6) model_scale: vec3<f32>,\n    @location(7) @interpolate(flat) object: u32,\n};", 1);
+    edit("fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {\n", "fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VsOut {\n", 1);
     let told = |at: &str| format!("    out.object = select(draw.flags.z >> 8u, {at} + 1u, draw.flags.z < 256u);\n    return out;");
-    edit("    return seen_vertex(v);", &format!("    var out = seen_vertex(v);\n{}", told("ii")));
-    edit("    return seen_vertex(cluster_vertex(at));", &format!("    var out = seen_vertex(cluster_vertex(at));\n{}", told("copy_here")));
+    edit("    return seen_vertex(v);", &format!("    var out = seen_vertex(v);\n{}", told("ii")), 2);
+    edit("    return seen_vertex(cluster_vertex(at));", &format!("    var out = seen_vertex(cluster_vertex(at));\n{}", told("copy_here")), 1);
     s
 }
 

@@ -23,11 +23,21 @@ pub(super) struct Motion {
     uniform: MotionU,
     /// The items that move otherwise than the camera has them, by place among the frame's, and their uniforms.
     items: Vec<(usize, u32)>,
+    /// Those that move themselves, by the uniform they are drawn with.
+    own: Vec<(u32, Movement)>,
+}
+
+/// `Slide` in shaders/reflected.wgsl: rows of how far a place on it went, and how much of that is smeared across, up, and where.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct SlideU {
+    went: [[f32; 4]; 3],
+    blur: [f32; 4],
 }
 
 pub(super) struct Moved {
     size: (u32, u32, u32),
-    smears: wgpu::TextureView,
+    pub(super) smears: wgpu::TextureView,
     tiles: wgpu::TextureView,
     near: wgpu::TextureView,
     next: wgpu::TextureView,
@@ -46,6 +56,11 @@ impl Moved {
     }
 }
 
+/// How much of the way a blur goes across the picture, and up it.
+fn ways(b: &MotionBlur) -> [f32; 2] {
+    [b.amount * b.x, b.amount * b.y]
+}
+
 impl Motion {
     /// What `scene` is smeared by, seen by `eye`, which was `before`; its moving items' uniforms go to `draws`. `None` where there is nothing to see of it.
     /// `all`: how far each moved, however little that smears it.
@@ -59,7 +74,7 @@ impl Motion {
         let seen = Mat4::from_cols(Vec4::X / px, Vec4::Y / py, third, last);
         let was = before.proj * before.view;
         let still = before.view == eye.view && before.proj == eye.proj;
-        let ways = |b: &MotionBlur| if all { [1.0; 2] } else { [b.amount * b.x, b.amount * b.y] };
+        let ways = |b: &MotionBlur| if all { [1.0; 2] } else { ways(b) };
         let turns = |b: &MotionBlur| if still { [0.0; 2] } else { ways(b) };
         let [x, y] = turns(&motion.blur);
         let moves = |i: usize| -> Option<&Movement> {
@@ -70,12 +85,16 @@ impl Motion {
         let longest = if all { f32::MAX } else { h as f32 * LONGEST };
         let mut items = Vec::new();
         let mut uniforms = Vec::new();
+        let mut own = Vec::new();
         let mut seen_moving = [x, y] != [0.0; 2];
         for (k, it) in draws.items().enumerate() {
             let Some(m) = it.placed.and_then(moves) else { continue };
             let rows = (was * m.back).transpose();
             let [x, y] = if m.back == Mat4::IDENTITY { turns(&m.blur) } else { ways(&m.blur) };
             seen_moving |= [x, y] != [0.0; 2];
+            if m.back != Mat4::IDENTITY {
+                own.push((it.uniform, *m));
+            }
             items.push((k, (draws.uniforms.len() + uniforms.len()) as u32));
             // What its vertices don't read: `fs_motion`.
             uniforms.push(DrawU {
@@ -98,7 +117,24 @@ impl Motion {
             blur: [x, y, motion.blur.phase, 0.0],
             lens: [FAR, if eye.ortho { 1.0 } else { 0.0 }, 0.0, 0.0],
         };
-        Some(Motion { uniform, items })
+        Some(Motion { uniform, items, own })
+    }
+
+    /// Whether what moves itself is smeared.
+    pub(super) fn slides(&self) -> bool {
+        self.own.iter().any(|(_, m)| ways(&m.blur) != [0.0; 2])
+    }
+
+    /// `Slides` in shaders/reflected.wgsl.
+    pub(super) fn slid(&self) -> Vec<u8> {
+        let count = self.own.iter().map(|(of, _)| of + 1).max().unwrap_or(0);
+        let mut all = vec![SlideU::zeroed(); count as usize];
+        for (of, m) in &self.own {
+            let went = (Mat4::IDENTITY - m.back).transpose();
+            let [x, y] = ways(&m.blur);
+            all[*of as usize] = SlideU { went: [went.x_axis, went.y_axis, went.z_axis].map(|row| row.to_array()), blur: [x, y, m.blur.phase, 0.0] };
+        }
+        [bytemuck::bytes_of(&self.uniform), bytemuck::cast_slice(&all)].concat()
     }
 
     /// Whether the `k`th of the frame's items is drawn for how it moves.
@@ -164,20 +200,33 @@ impl Renderer3D {
     pub(super) fn draw_motion(&self, enc: &mut Recorder, f: &Frame, motion: &Motion, distance: &wgpu::TextureView, src: &wgpu::TextureView, target: &wgpu::TextureView) {
         let Some(to) = &self.moved else { return };
         let u = self.scratch.push(bytemuck::bytes_of(&motion.uniform));
-        let (sh, passes) = (&self.shared, &self.shared.passes);
-        let draw = |enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, src: &wgpu::TextureView, data: &wgpu::TextureView, [over, next, edges]: [&wgpu::TextureView; 3], moving: Option<&wgpu::TextureView>| {
-            let pass = Over::Motion(entry);
-            let Some(pipeline) = self.pipe(Program::Over(pass)) else { return };
-            use wgpu::BindingResource::{Sampler, TextureView};
-            let targets = std::iter::once(target).chain(moving).collect::<Vec<_>>();
-            cover_all(&self.device, enc, entry, &targets, false, &passes.layout(pass), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data)), (4, TextureView(over)), (5, TextureView(next)), (6, TextureView(edges))], None, None);
-        };
-        let none = [&sh.white; 3];
         self.draw_moves(enc, f, motion, distance, &to.smears);
-        draw(enc, "fs_tiles", &to.tiles, &sh.white, &to.smears, none, None);
-        draw(enc, "fs_near", &to.near, &sh.white, &to.tiles, none, None);
-        draw(enc, "fs_next", &to.next, &sh.white, &to.tiles, [&to.near, &sh.white, &sh.white], None);
-        draw(enc, "fs_edges", &to.edges, src, &to.smears, none, None);
-        draw(enc, "fs_smear", target, src, &to.smears, [&to.near, &to.next, &to.edges], Some(&to.moving));
+        self.smear(enc, &u, src, target, Over::Motion);
+    }
+
+    /// Smears what is reflected, `src`, into `target`, once `Moved.smears` says how far each pixel's went (`fs_slid`).
+    pub(super) fn smear_reflected(&self, enc: &mut Recorder, motion: &Motion, src: &wgpu::TextureView, target: &wgpu::TextureView) {
+        let u = self.scratch.push(bytemuck::bytes_of(&motion.uniform));
+        self.smear(enc, &u, src, target, Over::Slid);
+    }
+
+    fn smear(&self, enc: &mut Recorder, u: &crate::scratch::Slice, src: &wgpu::TextureView, target: &wgpu::TextureView, by: impl Fn(&'static str) -> Over) {
+        let Some(to) = &self.moved else { return };
+        let white = &self.shared.white;
+        let none = [white; 3];
+        self.over_smears(enc, u, Over::Motion("fs_tiles"), &[&to.tiles], white, &to.smears, none);
+        self.over_smears(enc, u, Over::Motion("fs_near"), &[&to.near], white, &to.tiles, none);
+        self.over_smears(enc, u, Over::Motion("fs_next"), &[&to.next], white, &to.tiles, [&to.near, white, white]);
+        self.over_smears(enc, u, by("fs_edges"), &[&to.edges], src, &to.smears, none);
+        self.over_smears(enc, u, by("fs_smear"), &[target, &to.moving], src, &to.smears, [&to.near, &to.next, &to.edges]);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn over_smears(&self, enc: &mut Recorder, u: &crate::scratch::Slice, pass: Over, targets: &[&wgpu::TextureView], src: &wgpu::TextureView, data: &wgpu::TextureView, [over, next, edges]: [&wgpu::TextureView; 3]) {
+        let (Over::Motion(entry) | Over::Slid(entry)) = pass else { return };
+        let Some(pipeline) = self.pipe(Program::Over(pass)) else { return };
+        use wgpu::BindingResource::{Sampler, TextureView};
+        let passes = &self.shared.passes;
+        cover_all(&self.device, enc, entry, targets, false, &passes.layout(pass), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data)), (4, TextureView(over)), (5, TextureView(next)), (6, TextureView(edges))], None, None);
     }
 }

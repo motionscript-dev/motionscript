@@ -108,6 +108,13 @@ fn billboard(corner: vec3f, center: vec3f, size: f32) -> vec3f
 fn camera_position() -> vec3f
 fn viewport() -> vec2f
 fn to_screen(world: vec3f) -> vec2f
+struct Traced {
+    hit: bool, distance: f32,           // 1e9 with nothing hit
+    position: vec3f, normal: vec3f,     // the normal towards where the ray came from
+    front: bool,                        // false where it was met from inside
+    color: vec3f, emission: vec3f,      // as the thing was given them
+}
+fn trace(origin: vec3f, dir: vec3f) -> Traced   // what stands that way; not in vertex
 
 // You write one of these, and vertex if it moves:
 fn surface(in: SurfaceIn) -> Surface    // lit
@@ -120,8 +127,8 @@ struct Light {
     color: vec3f,                       // what gets here without shadows: 1 makes white as white as the page
     shadow: f32,                        // 0 in full shadow, 1 in none
 }
-fn light_count() -> u32                 // for \`fn lighting\`: the scene's lights,
-fn light_here(i: u32) -> Light          // and each of them, here
+fn light_count() -> u32                 // for \`fn lighting\`: the lights that reach here,
+fn light_here(i: u32) -> Light          // and each of them
 
 // You write either of the first two, or both, or the last:
 fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f        // what goes back of one light
@@ -143,6 +150,7 @@ struct ShadowIn {
     screen: vec2f, pixel: vec2f, time: f32,
 }
 fn new_light(in: LightIn) -> Light      // that spot's
+fn trace(origin: vec3f, dir: vec3f) -> Traced   // what stands that way, as a surface asks it
 
 // You write either, or both:
 fn light(in: LightIn) -> Light          // what gets to a point

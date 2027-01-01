@@ -16,7 +16,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 39;
+pub const VERSION: u32 = 41;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -196,6 +196,8 @@ pub struct IndirectDesc {
     pub strength: f32,
     /// How much of the light that falls on them comes back, 0 for none.
     pub bounce: f32,
+    /// Found by rays through the whole scene, however far off, and not in what the picture shows of it.
+    pub rays: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -203,7 +205,7 @@ pub enum PostDesc {
     Shader(ShaderUse),
     Bloom { threshold: f32, strength: f32, radius: f32 },
     /// Screen-space reflections, shaded with the surfaces: `reach` and `thickness` NaN for the renderer's own.
-    Ssr { strength: f32, reach: f32, thickness: f32 },
+    Ssr { strength: f32, reach: f32, thickness: f32, rays: bool },
     /// The colour as the screen shows it; `thickness` in pixels.
     Outline { color: Vec4, thickness: f32 },
 }
@@ -370,6 +372,13 @@ pub struct Draw {
     pub copies: Option<CopiesDesc>,
     /// It is not in the picture, though its shadow may be: a pass draws others (`renderer/aside.rs`).
     pub unseen: bool,
+}
+
+impl Draw {
+    /// Whether its heights move its vertices, for which it is cut up finer. A body that moves keeps those it was weighted by.
+    pub fn pushed(&self) -> bool {
+        self.deform.is_none() && self.materials.iter().any(|m| m.moves(false))
+    }
 }
 
 /// A list of copies as an author gives it: where each stands, and its linear colour where they have one.
@@ -660,8 +669,25 @@ pub struct Settings {
     /// Volumetric fog (v5).
     pub air: Option<AirDesc>,
     pub post: Vec<PostDesc>,
+    /// A preview's `rays`: larger spots of light, and one ray a pixel.
+    pub fewer_rays: bool,
     /// The plain colour the host paints under the scene, encoded: glass looks through to it, edges are mixed with it.
     pub under: Option<Vec4>,
+}
+
+impl Settings {
+    /// The light that bounces is found by rays.
+    pub fn lit_by_rays(&self) -> bool {
+        self.indirect.as_ref().is_some_and(|i| i.rays && i.strength > 0.0)
+    }
+
+    /// So are reflections, looked for as far as this.
+    pub fn mirrored_by_rays(&self) -> Option<f32> {
+        self.post.iter().find_map(|p| match p {
+            PostDesc::Ssr { rays: true, strength, reach, .. } if *strength > 0.0 => Some(if reach.is_nan() { 1e9 } else { *reach }),
+            _ => None,
+        })
+    }
 }
 
 impl Default for Settings {
@@ -685,6 +711,7 @@ impl Default for Settings {
             indirect: None,
             air: None,
             post: Vec::new(),
+            fewer_rays: false,
             under: None,
         }
     }
@@ -904,7 +931,7 @@ impl Reader<'_> {
         let (program, resource) = (self.u()?, self.u()?);
         Ok((program != NONE).then_some(ResourceRef { program, resource }))
     }
-    pub(crate) fn list<T>(&mut self, read: impl Fn(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
+    pub(crate) fn list<T>(&mut self, mut read: impl FnMut(&mut Self) -> Result<T, String>) -> Result<Vec<T>, String> {
         let n = self.u()? as usize;
         // Every entry is at least a word, so a count past the stream is a broken one, not an allocation.
         if n > self.w.len() - self.i.min(self.w.len()) {
@@ -1486,21 +1513,28 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     }
     s.ground = if r.u()? != 0 { Some(r.f()?) } else { None };
     // v17: indirect light from what stands near.
-    if r.u()? != 0 {
-        s.indirect = Some(IndirectDesc { reach: r.f()?, own_reach: r.f()?, strength: or(r.f()?, 1.0), bounce: or(r.f()?, 1.0) });
+    let kind = r.u()?;
+    if kind != 0 {
+        s.indirect = Some(IndirectDesc { reach: r.f()?, own_reach: r.f()?, strength: or(r.f()?, 1.0), bounce: or(r.f()?, 1.0), rays: kind >= 2 });
+        s.fewer_rays = kind == 3;
     }
     // v5: volumetric fog, post.
     if r.u()? != 0 {
         s.air = Some(AirDesc { shader: read_shader(&mut r)?, steps: r.u()?, reach: r.f()? });
     }
+    let mut fewer = false;
     s.post = r.list(|r| {
         Ok(match r.u()? {
             0 => PostDesc::Shader(read_shader(r)?),
             1 => PostDesc::Bloom { threshold: or(r.f()?, 1.0), strength: or(r.f()?, 0.6), radius: or(r.f()?, 0.6) },
             4 => PostDesc::Outline { color: r.color()?.unwrap_or(Vec4::W), thickness: r.f()? },
-            _ => PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()? },
+            kind => {
+                fewer |= kind == 7;
+                PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()?, rays: kind >= 6 }
+            }
         })
     })?;
+    s.fewer_rays |= fewer;
 
     // v28: motion blur.
     if r.u()? != 0 {

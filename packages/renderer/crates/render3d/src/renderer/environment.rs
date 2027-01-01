@@ -41,6 +41,11 @@ fn mapped(device: &wgpu::Device, label: &str, (width, height): (u32, u32), level
     })
 }
 
+/// And back: `env_level` in shaders/mesh/environment.wgsl.
+pub(super) fn level(roughness: f32) -> f32 {
+    roughness.clamp(0.0, 1.0).powf(1.0 / CURVE) * (LEVELS - 1) as f32
+}
+
 fn level_view(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
     texture.create_view(&wgpu::TextureViewDescriptor { base_mip_level: level, mip_level_count: Some(1), ..Default::default() })
 }

@@ -16,6 +16,13 @@ describe("encodeScene3D", () => {
         const at = [...ssr.keys()].find((k) => ssr[k] === 5 && ssr[k + 1] === bits(0.5));
         expect(at).toBeDefined();
         expect([...ssr.slice(at! + 2, at! + 4)]).toEqual([bits(6), bits(0.1)]);
+        expect(encodeScene3D(draw().post([Post.ssr({ strength: 0.5, reach: 6, thickness: 0.1, rays: true })]))[at!]).toBe(6);
+        // A preview's.
+        const by = (rays: "full" | "balanced" | "light") => {
+            const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[] };
+            return [encodeScene3D(draw().post([Post.ssr({ strength: 0.5, reach: 6, thickness: 0.1, rays: true })]), report, undefined, undefined, undefined, { rays })[at!], report.issues.map((i) => i.feature)];
+        };
+        expect([by("full"), by("balanced"), by("light")]).toEqual([[6, []], [7, []], [5, ["3d:rays"]]]);
     });
 });
 
