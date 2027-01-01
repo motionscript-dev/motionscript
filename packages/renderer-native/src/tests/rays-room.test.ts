@@ -105,4 +105,19 @@ describe.skipIf(!adapter)("a room lit by rays", () => {
         expect(Math.max(...row.slice(0, 12)), row.map((v) => v.toFixed(0)).join(" ")).toBeLessThan(Math.max(...row.slice(13, 18)) + 5);
         expect(Math.max(...row.slice(1).map((v, k) => Math.abs(v - row[k]!)))).toBeLessThan(6);
     }, 120_000);
+
+    it("has no row of spots along the foot of a wall", async () => {
+        const one = lab(SIZE);
+        // How high the floor is says how near to it the lowest spots stand: at the last two, a hair above.
+        for (const h of [0.04, 0.019, 0.058]) {
+            const g = room().box({ width: 5, height: h, depth: 6, position: [0, h / 2, 0], material: paint("#6a4a30", 0.9) });
+            const px = await one.draw(new Scene3D().perspective({ position: [0.6, h + 0.25, -2], target: [0.6, h, -3], fov: 30 }).tone({ mapping: null }).environment(Env.shader(SKY)).indirect({ rays: true }).draw(g));
+            // Just above the floor, which begins in the middle of the picture.
+            const row = Array.from({ length: 70 }, (_, k) => Array.from({ length: 8 }, (_, i) => px[((SIZE / 2 - 4 - (i >> 2)) * SIZE + 20 + k * 4 + (i % 4)) * 4 + 1]!).reduce((a, b) => a + b) / 8);
+            const off = row.slice(6, -6).map((v, k) => Math.abs(v - row.slice(k, k + 13).reduce((a, b) => a + b) / 13));
+            expect(off.reduce((a, b) => a + b) / off.length, `floor at ${h}: ${row.map((v) => v.toFixed(0)).join(" ")}`).toBeLessThan(0.7);
+        }
+        expect(one.issues()).toEqual([]);
+        one.free();
+    }, 120_000);
 });

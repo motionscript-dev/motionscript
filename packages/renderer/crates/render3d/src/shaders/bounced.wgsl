@@ -893,8 +893,9 @@ fn ended(s: Spot, turn: mat3x3<f32>, across: mat2x3<f32>, ray: u32, rays: u32, l
     }
     let p = start + way * met.t;
     let there = surface_at(met.copy, met.triangle, p, way);
-    // Along a wall it stays as it is, however near.
-    nears[l] = nears[l] + (abs(there.face * across) + 0.1 * length(across[0])) / max(met.t, s.off);
+    // Along a wall it stays as it is, however near: a spot may stand a hair above the floor.
+    let size = length(across[0]);
+    nears[l] = nears[l] + abs(there.face * across) / max(met.t, s.off) + 0.1 * size / max(met.t, 0.5 * size);
     if (there.rear && (ray_drawn(met.copy).z & RAY_CLOSED) != 0u) {
         darks[l] = darks[l] + 1u;
         return DARK;
