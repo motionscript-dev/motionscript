@@ -88,7 +88,7 @@ export function fittingPanels3D(panels: unknown): StudioPanel3D[] | undefined {
 }
 
 /** What each entry of a stage that is one plain value has to be. */
-const ENTRY_FITS: Fits3D = {
+export const ENTRY_FITS: Fits3D = {
     ...ALL_AROUND,
     lens: CAMERA_FITS.lens, sensor: CAMERA_FITS.sensor, fov: CAMERA_FITS.fov, fStop: CAMERA_FITS.fStop, frustumHeight: CAMERA_FITS.frustumHeight,
     focus: {

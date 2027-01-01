@@ -14,7 +14,7 @@ import { checkDocument, formatCheck, tellLeftOut } from './check.js';
 
 type At = { label: string; frame: number | 'first' | 'last' | 'mid' };
 
-/** `first`, `mid`, `last`, a frame index (`42`) or a time (`2.5s`, `1.5`). */
+/** `first`, `mid`, `last`, a frame index (`42`, `42f`) or a time (`2.5s`, `1.5`). */
 export function parseAt(list: string, fps: number): At[] {
     return list.split(',').map((raw) => raw.trim()).filter(Boolean).map((label) => {
         const value = label.toLowerCase();
@@ -24,7 +24,7 @@ export function parseAt(list: string, fps: number): At[] {
             if (!Number.isFinite(seconds) || seconds < 0) throw new CliError(`--at: ${JSON.stringify(label)} is not a time.`, undefined, 'INVALID_OPTION');
             return { label, frame: Math.round(seconds * fps) };
         }
-        const frame = Number(value);
+        const frame = Number(value.replace(/(?<=\d)f$/, ''));
         if (!Number.isInteger(frame) || frame < 0) throw new CliError(`--at: ${JSON.stringify(label)} is not first, mid, last, a frame or a time like 2.5s.`, undefined, 'INVALID_OPTION');
         return { label, frame };
     });

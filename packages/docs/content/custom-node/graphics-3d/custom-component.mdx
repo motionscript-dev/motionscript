@@ -1,5 +1,5 @@
 ---
-sidebar_position: 11
+sidebar_position: 13
 ---
 
 # A custom 3D component
@@ -13,6 +13,10 @@ A custom 3D component has three parts:
 3. **`render`**, which records what it draws.
 
 With the command line, `npx @motionscript/cli init --component "Coffee mug" --3d` writes one to start from: a solid with two materials and a command, and `coffee-mug.json`, a stage with lights that shows it.
+
+A component imports the engine and the files in its own folder. Code that several of a project's components need goes in [a `shared/` folder](/docs/framework-quickstarts/command-line#node-types-of-your-own) beside them.
+
+Keep the props to a handful, eight at most: what a document would want to set or animate, and nothing that has one right value.
 
 ## The shader
 
@@ -88,7 +92,7 @@ export const OceanWater = component3d({
 });
 ```
 
-A colour entry reads as four numbers in sRGB, which is why the shader converts it with `to_linear`. The plane stands in local XY, so `rotation: [-90, 0, 0]` lays it flat. `reach` covers the tallest wave, and `mirror` fills `reflection`.
+The colours are `Types.color`, as a script takes a colour and not a fill. What paints a mesh is a `Types.fill`. A colour entry reads as four numbers in sRGB, which is why the shader converts it with `to_linear`. The plane stands in local XY, so `rotation: [-90, 0, 0]` lays it flat. `reach` covers the tallest wave, and `mirror` fills `reflection`.
 
 ## Using it
 
@@ -206,11 +210,26 @@ export const Post = component3d({
 { id: 'gate', type: 'post', parentId: 'view', layerOrder: 1, props: { x: 2, on: 'hill' } },
 ```
 
-`height` is the land's own function. A project's component imports only its own files, so the post's file has a copy; components published together in a package can import one. If the land has entries that shape it, read them off `s.on.state` and pass them in.
+`height` is the land's own function. Both files import it from [their `shared/` folder](/docs/framework-quickstarts/command-line#node-types-of-your-own). If the land has entries that shape it, read them off `s.on.state` and pass them in.
 
 The land can be moved, turned, scaled or inside a group, and so can the post. `fromHere` and `toHere` answer `null` when there is no such place, as when the two are in different 3D canvases, so a component decides what it does then.
 
 Ask in `render`. What places a node, its `x` or `position`, cannot ask: the answer depends on where the node stands.
+
+**The stage.** A reference can name the `Canvas3D` the node stands in, and its state has where the camera is. A sign that always turns to it, but stays upright:
+
+```ts
+export const Sign = component3d({
+  key: 'sign',
+  state: { stage: Types.nodeRef() },
+  render: (ctx, s) => {
+    const { orbit } = s.stage?.state as { orbit: number } ?? { orbit: 90 };
+    ctx.draw(new Graphics3D().box({ width: 1.2, height: 0.7, depth: 0.04, position: [0, 1, 0], rotation: [0, 90 - orbit, 0] }));
+  },
+});
+```
+
+A script needs no reference: it has [`camera_position()` and `to_screen(world)`](./shaders#functions-to-call).
 
 ## Making it yours
 

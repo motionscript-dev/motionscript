@@ -41,6 +41,12 @@ the frame goes to the encoder.
   isn't looked at, as every edge would change when something passes there. It
   takes a texture of the output's size (8 MB at 1080p, 33 MB at 4K) and no time
   that shows in an export's.
+- **One place a pixel.** A viewport with `antialias: false` is never averaged.
+  Its scene is drawn at the size of what is written (`adapter/paint.ts`), its
+  paint carries how many pixels across become one (`block`), and `prim.wgsl`
+  gives each such block the one texel at its middle, whatever layer it is drawn
+  in and however the viewport is turned or placed. A subframe's sub-pixel shift
+  is left out of it. So an export's picture is the preview's of that size.
 - **Subframes.** With `sampling.samples` above 1 each sample is drawn into an
   offscreen target and added, linear and premultiplied, into an f32 buffer
   (`accum.rs`, `accum_add.wgsl`); `accum_end` resolves the average onto the

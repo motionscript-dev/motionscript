@@ -1,5 +1,5 @@
 ---
-sidebar_position: 9
+sidebar_position: 10
 ---
 
 # Shaders
@@ -7,7 +7,7 @@ sidebar_position: 9
 When no [material](./materials) says what you mean, write the surface yourself. Every builder here takes WGSL source, the language of WebGPU, and the same three kinds of input:
 
 ```ts
-import { Graphics3D, Mat } from '@motionscript/sdk/v1';
+import { Mat } from '@motionscript/sdk/v1';
 
 Mat.shader(SOURCE, {
   uniforms: { amount: 0.4, tint: [1, 0.3, 0.2, 1], lit: true },
@@ -18,15 +18,45 @@ Mat.shader(SOURCE, {
 
 | Input | Values | Read in WGSL as |
 |---|---|---|
-| `uniforms` | numbers, booleans (`1` or `0`), lists of numbers | `u.amount`, declared in `struct Params` |
+| `uniforms` | numbers, booleans (`1` or `0`), lists of numbers. A `Types.color` entry is four, a `vec4f` in sRGB | `u.amount`, declared in `struct Params` |
 | `textures` | an image, a `Tex` descriptor, a program's grid | `sample_foam(uv)`, with `uv` a `vec2f`; `load_foam(at)`, with `at` a `vec2u` in texels; `size_foam()`, a `vec2u` |
 | `buffers` | a program's buffer | the array `drops[i]` |
 
-Names start with a lowercase letter and hold letters and digits only; a name that does not throws when the descriptor is built. A shader reads at most 8 textures and 7 buffers. You never write `@group` or `@binding`.
+Names start with a lowercase letter and hold letters and digits only; a name that does not throws when the descriptor is built. A shader reads at most 8 textures and 7 buffers, and the shaders of one material no more than 4 buffers between them, 3 where one of them sends [rays](#rays). A program has 8 of each, its own and those it reads. You never write `@group` or `@binding`.
 
 Keep the source in a constant: it is what the shader is compiled under, so a source built per frame compiles per frame. Put what changes in a uniform. Uniform values are free to animate, and everything else about a descriptor may be rebuilt every frame: the renderer knows a shader by its source.
 
 `{ uniforms: { ...s } }` hands over a component's whole state. What is not a number, a boolean or a list of numbers is left out, with a warning in development when the shader names it.
+
+WGSL keeps words for itself that would make good names, and a variable called one of them does not compile: `from`, `set`, `get`, `target`, `filter`, `final`, `active`, `common`, `pass`, `patch`, `mod`, `move`, `new`, `of`, `ref`, `self`, `shared`, `smooth`, `type`, `use`, `where`, `with` and `as` are the likely ones.
+
+### In a document
+
+What a builder gives is plain data, so a document holds the same written out, with the WGSL as one string and `\n` where a line ends:
+
+```json
+{ "id": "viewport", "type": "canvas3d", "parentId": null, "layerOrder": 0,
+  "props": {
+    "lighting": {
+      "type": "shader",
+      "source": "struct Params { shade: vec3f }\n\nfn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f {\n  let facing = dot(s.normal, l.direction) * 0.5 + 0.5;\n  return s.color * mix(u.shade, vec3f(1.0), facing * l.shadow) * l.color;\n}",
+      "uniforms": { "shade": [0.1, 0.1, 0.4] }
+    },
+    "post": [{
+      "type": "shader",
+      "source": "struct Params { amount: f32 }\n\nfn post(in: PostIn) -> vec4f {\n  let d = length(in.uv - 0.5);\n  return vec4f(in.color.rgb * (1.0 - d * d * u.amount), in.color.a);\n}",
+      "uniforms": { "amount": 1.2 }
+    }]
+  } }
+```
+
+| Where | `type` |
+|---|---|
+| A stage's `lighting`, `tone` and `environment`, an item of its `lights` or `post`, a light's `shadow`, a layer's `mask` | `"shader"` |
+| A stage's `fog` | `"volume"` |
+| A mesh's `material` | `"surface"` |
+
+`npx @motionscript/cli nodes canvas3d` lists every kind of each with its fields, and `nodes box3d` those of a material. A document can't name a `.wgsl` file. To keep a script in one, write the document with a few lines of code: `JSON.stringify(Lighting.shader(source, { uniforms }))` is the value. A [program](#programs) and what reads its grids or buffers can't be written out: they go in a component, whose `children` may hold the `Canvas3D`.
 
 ## Surfaces
 
@@ -54,9 +84,45 @@ fn surface(in: SurfaceIn) -> Surface {
 new Graphics3D().sphere({ radius: 1, material: Mat.shader(RUST, { uniforms: { amount: 0.8 } }) });
 ```
 
-`SurfaceIn` holds `world`, `local` (before `vertex` moved it), `normal`, `view` (toward the camera), `uv`, `color`, `screen` (0 to 1), `depth` (distance from the camera along its axis), `time` and `instance`. `VertexIn` holds `position`, `normal`, `uv`, `color`, `time`, `instance` and `vertex`.
+`SurfaceIn` holds `world`, `local` (before `vertex` moved it), `normal` and `view` (toward the camera), both in the world, `uv`, `color`, `screen` (0 to 1), `pixel` (the same place in the picture's pixels), `depth` (distance from the camera along its axis), `time`, `instance` and `front`, `false` where its back is seen. `VertexIn` holds `position`, `normal`, `uv`, `color`, `time`, `instance` and `vertex`.
 
-Start from `new_surface(in)` and `new_vertex(in)` and change what you need.
+Start from `new_surface(in)` and `new_vertex(in)` and change what you need:
+
+| | Fields |
+|---|---|
+| `Surface` | `color: vec3f` (linear), `alpha: f32`, `normal: vec3f` (in the world), `roughness: f32`, `metalness: f32`, `emission: vec3f` |
+| `Vertex` | `position: vec3f`, `normal: vec3f`, `uv: vec2f`, `color: vec3f`, in the mesh's own space |
+
+`in.normal` is the normal `fn vertex` gave, and moving a point does not turn it. So a `vertex` that bends a shape sets `v.normal` too, or `fn surface` works the normal out, or the light falls as on the shape before.
+
+### Bumps of your own
+
+A lit material has [`relief`](./materials) for bumps from a picture. In a script, take a height at the point and a little to each side, and lean the normal away from where it rises:
+
+```ts
+const HAMMERED = `
+// Asked in the mesh's own space, so that the bumps move with it.
+fn height(world: vec3f) -> f32 { return noise3(to_local(world) * 9.0) * 0.03; }
+
+fn surface(in: SurfaceIn) -> Surface {
+  var s = new_surface(in);
+  let e = 0.004;
+  let slope = (vec3f(
+    height(in.world + vec3f(e, 0.0, 0.0)),
+    height(in.world + vec3f(0.0, e, 0.0)),
+    height(in.world + vec3f(0.0, 0.0, e)),
+  ) - height(in.world)) / e;
+  s.normal = normalize(s.normal - slope + s.normal * dot(slope, s.normal));
+  s.color = vec3f(0.8, 0.5, 0.25);
+  s.metalness = 1.0;
+  s.roughness = 0.25;
+  return s;
+}`;
+
+Sphere3D({ radius: 1, material: Mat.shader(HAMMERED) });
+```
+
+`height` and `e` are in the scene's units: keep `e` well under the width of a bump.
 
 ### The same noise in code
 
@@ -84,22 +150,40 @@ They have no seed: add a number to a coordinate for another place in the same no
 
 A pixel in a script is one of the picture's, as wide as `1` in a line's `weight`: `in.pixel` and `viewport()` count in those, so a pattern made of them is as large in a preview as in a video, which is drawn larger and averaged down. `fwidth` and `dpdx` step by a pixel as it is drawn, which is what a smooth edge wants. For how far something goes in one of the picture's pixels, divide by `fwidth(in.pixel.x)`.
 
-These functions are there to call:
+### Functions to call
+
+These work in every script and every [kernel](#programs). A function of yours with the same name wins:
 
 | Function | Gives |
 |---|---|
-| `main_light(in)` | The scene's main light at this point, its strongest sun or, without one, its strongest lamp, spot or soft box, or its studio's brightest panel: `direction`, `color` (white where it lights white to the white of the page) and `shadow` |
-| `light_at(world)`, `shadow_at(world)` | All the light arriving at a point, on the same scale, and how much of the main light reaches it |
-| `sky_light(dir, roughness)` | The environment's light from a direction |
-| `world_normal(n)`, `view_normal(n)` | A direction from the mesh's space to the world's; from the world's to the camera's |
-| `camera_position()`, `to_screen(world)`, `viewport()` | Where the camera is; where a point lands; the picture's size, in the pixels `in.pixel` counts |
-| `to_camera(world)` | The direction from a point to the camera |
-| `to_world(local)`, `to_local(world)` | A point of the mesh's space in the world, and back. An instance's own transform is not in them |
-| `scene_color(uv)`, `scene_depth(uv)` | The opaque scene behind, and how far away it is |
-| `reflection(uv)` | What a mirror sees, with `mirror: true`. Alpha is how much is covered |
-| `trace(origin, dir)` | What stands in a direction, wherever the camera looks: see [Rays](#rays) |
-| `to_linear(c)`, `to_srgb(c)` | Colour conversion. Colour entries arrive in sRGB; shade in linear |
-| `hash`, `noise`, `fbm`, `hash3`, `noise3`, `fbm3`, `voronoi`, `curl`, `fresnel`, `rotate`, `palette`, `sd_sphere`, `sd_box`, `smin` | A small library. A function of yours with the same name wins |
+| `hash(p: vec2f) -> f32`, `hash3(p: vec3f) -> f32` | A random number from 0 to 1, the same each time for the same `p` |
+| `noise(p: vec2f) -> f32`, `noise3(p: vec3f) -> f32` | Smooth bumps, one to a unit, 0 to 1 |
+| `fbm(p: vec2f) -> f32`, `fbm3(p: vec3f) -> f32` | Five layers of noise, about 0.5 |
+| `voronoi(p: vec2f) -> vec2f` | How far it is to the nearest of points strewn one to a unit (`x`), and to the second nearest (`y`). `y - x` is 0 along the borders between cells |
+| `curl(p: vec3f) -> vec3f` | A direction to drift in that swirls and never gathers, for smoke and particles |
+| `rotate(p: vec2f, angle: f32) -> vec2f` | `p` turned about the origin, in radians, counterclockwise where `y` is up |
+| `smin(a: f32, b: f32, k: f32) -> f32` | The smaller of two distances, melted together where they are within `k` |
+| `sd_sphere(p: vec3f, radius: f32) -> f32` | The distance to a sphere about the origin, below 0 inside |
+| `sd_box(p: vec3f, size: vec3f) -> f32` | The same of a box, where `size` is **half** of each side |
+| `fresnel(cos_theta: f32, f0: f32) -> f32` | How much is mirrored: `f0` seen straight on, 1 at a slant. `cos_theta` is `dot(normal, view)` |
+| `palette(t: f32, a: vec3f, b: vec3f, c: vec3f, d: vec3f) -> vec3f` | A run of colours: `a + b * cos(6.2832 * (c * t + d))` |
+| `to_linear(c: vec3f) -> vec3f`, `to_srgb(c: vec3f) -> vec3f` | Colour conversion. Colour entries arrive in sRGB; shade in linear |
+
+These ask about the scene. A surface, a volume, volumetric fog, a [lighting](./looks) and a post pass can call them, but for `main_light` and `reflection`, which take a surface. A sky, a tone curve, a texture and a kernel know no scene. A light and a mask come before the light, so they can't ask for the lights, the scene behind or `reflection`:
+
+| Function | Gives |
+|---|---|
+| `main_light(in: SurfaceIn) -> Light` | The scene's main light at this point, its strongest sun or, without one, its strongest lamp, spot or soft box, or its studio's brightest panel: `direction`, `color` (white where it lights white to the white of the page) and `shadow` |
+| `light_at(world: vec3f) -> vec3f`, `shadow_at(world: vec3f) -> f32` | All the light arriving at a point, on the same scale, and how much of the main light reaches it, 0 to 1 |
+| `sky_light(dir: vec3f, roughness: f32) -> vec3f` | The environment's light from a direction, as a surface that rough mirrors it |
+| `world_normal(n: vec3f) -> vec3f`, `view_normal(n: vec3f) -> vec3f` | A direction from the mesh's space to the world's; from the world's to the camera's |
+| `camera_position() -> vec3f`, `to_screen(world: vec3f) -> vec2f`, `viewport() -> vec2f` | Where the camera is; where a point lands, 0 to 1 with `y` down as `uv` is; the picture's size, in the pixels `in.pixel` counts |
+| `to_camera(world: vec3f) -> vec3f` | The direction from a point to the camera |
+| `to_world(local: vec3f) -> vec3f`, `to_local(world: vec3f) -> vec3f` | A point of the mesh's space in the world, and back. An instance's own transform is not in them. In a material, a lighting and a mask |
+| `scene_color(uv: vec2f) -> vec3f`, `scene_color_level(uv: vec2f, level: f32) -> vec3f` | The opaque scene behind, in linear light, and the same blurred: each `level` is twice as soft |
+| `scene_depth(uv: vec2f) -> f32` | How far away that is, in scene units along the camera's axis. `100000` where nothing is |
+| `reflection(uv: vec2f) -> vec4f` | What a mirror sees, with `mirror: true`. Alpha is how much is covered |
+| `trace(origin: vec3f, dir: vec3f) -> Traced` | What stands in a direction, wherever the camera looks: see [Rays](#rays) |
 
 What `fn surface` returns is the body of a [lit material](./materials), and everything such a material takes over it and into it goes with it: `layers`, `coat`, `sheen`, `brushed`, `film`, `subsurface`, `glass`, `mirror`, `strength`, `ior` and `environment`.
 
@@ -116,9 +200,9 @@ Mat.shader(RUST, {
 
 Its colour, pictures and heights are yours to say, so it has no `fill`, `maps` or `relief`; its layers may have them. Glass is tinted by the colour `fn surface` returns, and bends what the scene has behind it: it shows the background and other solid things, not other glass. A shader with `fn shade` says the final colour, so nothing lies over it.
 
-What a `fn surface` does with light is the scene's `lighting`, or the material's own, where that is [a shader too](./looks).
+What a `fn surface` does with light is the scene's `lighting`, or the material's own: `Mat.shader(RUST, { uniforms: { amount: 0.8 }, lighting: { type: 'toon' } })`. Either may be [a shader too](./looks).
 
-Two more options go with them. `mirror: true` draws the scene reflected in the mesh's own plane, one plane per scene, for you to read with `reflection(uv)`; a `mirror` with an `amount` is a lit material's, which reads it for you. `reach` is how far `vertex` may move a point, which keeps a displaced mesh from being culled and its shadow whole. The [common material fields](./materials#common-fields) work as they do on any material.
+Two more options go with them. `mirror: true` draws the scene reflected in the mesh's own plane, one plane per scene, for you to read with `reflection(uv)`, and adds nothing by itself; a `mirror` with an `amount` is a lit material's, which reads it for you. `reach` is how far `vertex` may move a point, which keeps a displaced mesh from being culled and its shadow whole. The [common material fields](./materials#common-fields) work as they do on any material.
 
 ## Rays
 
@@ -147,13 +231,15 @@ fn surface(in: SurfaceIn) -> Surface {
 It is there for a surface, a volume, volumetric fog, a post pass, a [lighting, a light and a mask](./looks): how thick wax is (`trace(in.world, -in.normal).distance`), a light whose shadow is sharp however near you look, moss where rain doesn't reach. It is not known in a `fn vertex`, since rays go through what those have moved, nor in a sky. In what a `Gpu.scene` pass draws it meets nothing.
 
 - **Rays meet** solid things as they are drawn: moved by a `vertex`, cut by `discard` or `alphaTest`, posed or morphed, each copy of an instance. They go through what light goes through, and don't know scattered copies, particles, `gpu` meshes and lines measured in pixels. [Relief by pixels](./materials) is flat to them.
-- **Each ray costs.** One a pixel is little; sixteen are sixteen times that, and twice as many again on a mesh whose triangles are only a few pixels wide. A GPU built into a processor takes a second or more over a frame with many rays a pixel. A script that calls none pays nothing.
-- **They take the room of a buffer.** A material's scripts read up to four `buffers`, three where one of them traces. Where the scene asks for `rays` of its own, a thing whose scripts read more than two (one, where they trace) is drawn, but no reflection shows it. An issue says so.
+- **Each ray costs.** One a pixel is little; sixteen are sixteen times that, and twice as many again on a mesh whose triangles are only a few pixels wide. A GPU built into a processor takes a second or more over a frame with many rays a pixel. Count the samples of an export too: each sends its own, and a soft shadow of 48 rays a pixel has made an export take 40 times as long as the light's own. A script that calls none pays nothing.
+- **They take the room of a buffer**, so three are left for a material's scripts. Where the scene asks for `rays` of its own, a thing whose scripts read more than two (one, where they trace) is drawn, but no reflection shows it. An issue says so.
 - **Spread them by the place, not the frame.** `hash3` of `in.world`, or a fixed set of directions, gives the same picture each time. Add `time` and a still scene flickers.
 
 ## Skies
 
 ```ts
+import { component3d, Env } from '@motionscript/sdk/v1';
+
 const SKY = `
 struct Params { sun: vec3f, haze: vec3f }
 
@@ -171,7 +257,7 @@ export const Dawn = component3d({
 });
 ```
 
-Lit materials reflect it, `sky_light` reads it, and `background: true` draws it behind the scene. `intensity` scales the light it gives. `Env.studio()` is the [photo studio](./scene#the-studio).
+Lit materials reflect it, `sky_light` reads it, and `background: true` draws it behind the scene. The whole sky is painted into a picture of 512 by 256 first, about one and a half texels to a degree, so haze and glows come out as written and a hard edge or a star comes out coarse. For those, put a large sphere with a `fn shade` and `faces: 'back'` around the scene, as [a sky dome](./scene#which-objects-take-part). `intensity` scales the light it gives. `Env.studio()` is the [photo studio](./scene#the-studio).
 
 ## Post passes
 
@@ -189,7 +275,7 @@ fn post(in: PostIn) -> vec4f {
 Canvas3D({ post: [Post.bloom({ threshold: 1, strength: 0.6 }), Post.shader(LENS, { uniforms: { amount: 1.2 } })] });
 ```
 
-`PostIn` holds `uv`, `pixel`, `size`, `time` and `color`, the pass before. It also tells what is at the pixel, and a function tells the same of any other:
+`PostIn` holds `uv`, `pixel`, `size`, `time` and `color`, the pass before. `size` is the picture's size, as `viewport()` gives it, in the pixels `in.pixel` counts: a video's own, however small a preview is drawn. So `in.uv + vec2f(3.0, 0.0) / in.size` is three pixels to the right. It also tells what is at the pixel, and a function tells the same of any other:
 
 | In `PostIn` | Of another pixel | |
 | --- | --- | --- |
@@ -201,7 +287,11 @@ Canvas3D({ post: [Post.bloom({ threshold: 1, strength: 0.6 }), Post.shader(LENS,
 | | `scene_depth(uv)` | How far it is from the camera, in scene units. |
 | | `scene_color(uv)` | The pass before, in linear light. |
 
-Where there is nothing, the numbers are 0, the direction is zero and the light is 1. Something see-through tells of itself, all but its distance and its light, which are of what is behind it. A line whose width is in pixels faces the camera. What a shader doesn't read is never worked out.
+Where there is nothing, the numbers are 0, the direction is zero, the light is 1 and the distance is `100000`, so ask for `in.object == 0u` rather than for a distance. So before you compare normals to find a fold, ask that both places have an `object`: next to nothing, every normal is another. Something see-through tells of itself, all but its distance and its light, which are of what is behind it. A line whose width is in pixels faces the camera. The words of a `Callout3D` are an object too, all of the rectangle around them.
+
+`in.color` and `scene_color` are smooth at an edge, a blend of what lies on both sides, and the numbers, normals and distances are those of one side.
+
+What a shader doesn't read is never worked out.
 
 A line wherever one object, or one material, ends:
 
@@ -209,15 +299,18 @@ A line wherever one object, or one material, ends:
 struct Params { width: f32 }
 
 fn post(in: PostIn) -> vec4f {
-  let step = vec2f(u.width) / in.size;
-  var line = 0.0;
-  for (var i = 0; i < 4; i++) {
-    let there = in.uv + step * vec2f(f32(i % 2) - 0.5, f32(i / 2) - 0.5);
-    line += select(0.0, 0.25, scene_material(there) != in.material || scene_object(there) != in.object);
+  var other = 0.0;
+  for (var i = 0; i < 24; i++) {
+    let way = rotate(vec2f(sqrt((f32(i) + 0.5) / 24.0), 0.0), f32(i) * 2.399963);
+    let there = in.uv + way * u.width / in.size;
+    other += select(0.0, 1.0 / 24.0, scene_material(there) != in.material || scene_object(there) != in.object);
   }
+  let line = smoothstep(0.05, 0.35, other);
   return vec4f(mix(in.color.rgb, vec3f(0.01), line), in.color.a);
 }
 ```
+
+A number can't be blended, so one look at a neighbour is a yes or a no and gives a line with steps. How many of 24 places around are another thing goes up smoothly instead, and `smoothstep` makes that a line with a soft edge, about `width` pixels wide. It is drawn where a floor ends against the sky too: to leave that out, ask for `in.object != 0u && scene_object(there) != 0u && (…)` with the comparison in the brackets, which WGSL wants where `&&` meets `||`. Without a script, `Post.outline()` draws one line around each object.
 
 ## Textures and buffers
 
@@ -274,8 +367,8 @@ fn wear(@builtin(global_invocation_id) id: vec3u) {
 
 * **`types`** declares structs every pass sees. `Gpu.buffer({ type, count, init? })` is an array of one; it starts at zero, or at `init`. `Gpu.grid([w, h])` or `[w, h, d]` is a texture, `rgba16float` unless `format` says otherwise. `Gpu.grid('frame')` is as large as the picture.
 * **`over`** runs a kernel once per element or texel of a resource, or over `[x, y, z]` workgroups. `repeat` runs it again. A kernel over a resource stops at its end by itself; one that uses a barrier checks for itself (`clock.over` is where it ends), since all of a workgroup must reach the barrier.
-* **A kernel reads and writes by name**: `cells[i]`, `load_relief(at)`, `store_relief(at, value)`, `size_relief()`. `at` is a `vec2u`, `id.xy` for one, and a `vec3u` in a grid of three. `prev_cells` is the copy the last pass left, for reading while you write. `clock` has `time`, `dt`, `index`, `seed` and `over`.
-* **`inputs`** are textures and buffers the program reads and does not own, another program's included, and [surfaces](#asking-a-surface) its kernels can ask about.
+* **A kernel reads and writes by name**: `cells[i]`, `load_relief(at)`, `store_relief(at, value)`, `size_relief()`. `at` is a `vec2u`, `id.xy` for one, and a `vec3u` in a grid of three. `sample_relief(uv)` reads between texels, blending the nearest, and past an edge gives the edge; a grid of a `32float` format gives the nearest texel as it is. The first texel's middle is at `0.5 / size`. `prev_cells` is the copy the last pass left, for reading while you write. `clock` has `time`, `dt`, `index`, `seed` and `over`.
+* **`inputs`** are textures and buffers the program reads and does not own, another program's included, and [surfaces](#asking-a-surface) its kernels can ask about: `inputs: { textures: { relief: erode.textures.relief } }`. Textures and buffers count toward the 8 textures and 8 buffers a program has room for. For more, split it in two, the second reading what the first left.
 * **`program.buffers.cells`** and **`program.textures.relief`** are what you hand on.
 * **`Gpu.draw(source, { count, targets })`** is a pass with your own `@vertex` and `@fragment` functions, drawn into grids of the program. It also takes `depth`, `blend`, `indirect` and `topology`.
 * **`Gpu.scene({ into, only, material })`** is a pass that draws [the scene itself](#the-scene-in-a-grid).
@@ -317,6 +410,49 @@ Canvas3D({ post: [Post.shader(GLOW, { textures: hero.textures })] });
 What is drawn is linear light, premultiplied, before fog, tone mapping and post, and transparent where nothing is. The passes after it read the grid as they read any other. The grid may also go on an object of the scene, such as a screen. If that object is drawn into the same grid, it needs a `material`: made of the grid itself, it is left out.
 
 It costs what it takes to draw those objects once more, and their shadows with them unless the `material` is unlit. A `Gpu.sim` can't have it, since its steps are of other moments than the picture.
+
+### A scene, a kernel and a post pass
+
+A painted look usually takes all three: the scene drawn into a grid, kernels that work on it, and a pass that puts the result on the picture. Here in two programs, the second reading the first's grid:
+
+```ts
+const drawn = Gpu.program({
+  textures: { drawn: Gpu.grid('frame') },
+  passes: [Gpu.scene({ into: 'drawn' })],
+});
+
+const SOFTEN = `
+@compute @workgroup_size(8, 8)
+fn soften(@builtin(global_invocation_id) id: vec3u) {
+  let size = vec2f(size_drawn());
+  let uv = (vec2f(id.xy) + 0.5) / size;
+  var sum = vec4f(0.0);
+  for (var i = 0; i < 40; i++) {
+    let way = rotate(vec2f(sqrt((f32(i) + 0.5) / 40.0), 0.0), f32(i) * 2.399963);
+    // A share of the picture's height, so that it is as soft in a small preview.
+    sum += sample_drawn(uv + way * 0.02 * vec2f(size.y / size.x, 1.0)) / 40.0;
+  }
+  store_soft(id.xy, sum);
+}`;
+
+const softened = Gpu.program({
+  inputs: { textures: drawn.textures },
+  textures: { soft: Gpu.grid('frame') },
+  passes: [Gpu.kernel(SOFTEN, { over: 'soft' })],
+});
+
+const WASH = `
+fn post(in: PostIn) -> vec4f {
+  let shake = vec2f(fbm(in.pixel / 60.0), fbm(in.pixel / 60.0 + 40.0)) - 0.5;
+  let soft = sample_soft(in.uv + shake * 0.03);
+  let paper = 0.88 + 0.24 * fbm(in.pixel / 12.0);
+  return vec4f(mix(vec3f(0.92, 0.9, 0.84), soft.rgb, soft.a) * paper, 1.0);
+}`;
+
+Canvas3D({ post: [Post.shader(WASH, { textures: softened.textures })] });
+```
+
+A `'frame'` grid has as many texels as the picture is drawn with, fewer in a preview than in a video. So measure in shares of `size_drawn()` in a kernel, and in `in.pixel` in a pass.
 
 ## Particles and GPU geometry
 

@@ -3,7 +3,7 @@
 // in, the canvas's encoded and premultiplied colours out.
 
 struct PresentU {
-    // mapping, exposure; z: 1 where light hangs in the air
+    // mapping, exposure; z: 1 where light hangs in the air; w: 1 where a pixel shows one of its samples, not all of them mixed
     tone: vec4<f32>,
     // linear rgb
     fog: vec4<f32>,
@@ -22,6 +22,10 @@ const SAMPLES: i32 = 4;
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     return vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+}
+
+fn single() -> bool {
+    return frame.tone.w > 0.0;
 }
 
 fn encoded(rgb: vec3<f32>, a: f32) -> vec4<f32> {
@@ -108,6 +112,9 @@ fn fs_samples(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var s: array<vec4<f32>, 4>;
     var same = true;
     s[0] = shown(first);
+    if (single()) {
+        return encoded(s[0].rgb, s[0].a);
+    }
     for (var i = 1; i < SAMPLES; i = i + 1) {
         s[i] = textureLoad(samples, p, i);
         same = same && all(s[i] == first);
@@ -130,7 +137,7 @@ fn fs_samples_marked(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32
         s[i] = shown_marked(textureLoad(samples, p, i), textureLoad(marks, p, i).rg);
         same = same && all(s[i] == s[0]);
     }
-    if (same) {
+    if (same || single()) {
         return encoded(s[0].rgb, s[0].a);
     }
     return mixed(s);
@@ -153,18 +160,19 @@ fn marked(c: vec4<f32>, p: vec2<i32>) -> vec4<f32> {
     if (c.a <= 0.0 && !hanging) {
         return vec4<f32>(0.0);
     }
+    let count = select(SAMPLES, 1, single());
     var m = 0.0;
-    for (var i = 0; i < SAMPLES; i = i + 1) {
+    for (var i = 0; i < count; i = i + 1) {
         let s = textureLoad(marks, p, i);
         m = m + s.r + s.g;
     }
     let a = min(c.a, 1.0);
     if (hanging) {
         let light = max(c.rgb, vec3<f32>(0.0));
-        return hung(saturate(mix(tone_map(light), light, saturate(m / (f32(SAMPLES) * max(a, 1e-4))))), max(a, 0.0));
+        return hung(saturate(mix(tone_map(light), light, saturate(m / (f32(count) * max(a, 1e-4))))), max(a, 0.0));
     }
     let rgb = max(c.rgb / a, vec3<f32>(0.0));
-    return encoded(mix(tone_map(rgb), rgb, saturate(m / (f32(SAMPLES) * a))), a);
+    return encoded(mix(tone_map(rgb), rgb, saturate(m / (f32(count) * a))), a);
 }
 
 // What moves covers a see-through pixel for a part of the exposure: laid over what is behind the canvas as light, where
@@ -209,6 +217,10 @@ fn fs_picture_ghosts_marked(@builtin(position) pos: vec4<f32>) -> @location(0) v
 @fragment
 fn fs_resolve(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy);
+    if (single()) {
+        let s = textureLoad(samples, p, 0);
+        return vec4<f32>(s.rgb, min(s.a, 1.0));
+    }
     var rgb = vec3<f32>(0.0);
     var weight = 0.0;
     var a = 0.0;

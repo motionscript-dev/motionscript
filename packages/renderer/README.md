@@ -105,7 +105,7 @@ than a plain shape: see [docs-3d-renderer.md](docs-3d-renderer.md#solids).
   canvas composites premultiplied, so a transparent frame background shows the
   page behind it. What the adapter can't draw yet is logged once per kind
   (`[wgpu] not drawn yet: …`) and returned by `takeRenderIssues()` as a
-  `missing` issue per kind and node (a blend mode it lacks, text on a path,
+  `missing` issue per kind and node (a blend mode it lacks,
   `rasterize()`, nested or projective booleans, a brush on text or on a boolean result, an effect with no WGSL port, a shader whose `language` is not WGSL,
   a 3D feature it doesn't draw), beside `shader` issues (WGSL that does not
   compile) and
@@ -124,7 +124,7 @@ Every surface on the page shares one device, so a fault is everyone's.
   `device.destroy()`): the device and its pipelines are forgotten and every
   live surface is mounted again on a new one, which rebuilds pipelines, fonts
   and user-shader programs and draws the last frame; `device-restored` follows.
-  Each surface queues a `device-lost` render issue, which fails an export or
+  Each surface queues a `device-lost` render issue, which fails an export or a
   still under way with a `RenderBackendError` (`retryable: true`) rather than
   encoding frames drawn on the dead device. A frame drawn while a surface
   remounts waits for it, as for a compiling shader. Four losses within a

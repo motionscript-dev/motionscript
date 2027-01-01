@@ -9,7 +9,7 @@ export interface Canvas3DFillProp {
     scene: Scene3D;
     /** Ceiling on the 3D buffer's device-pixel ratio (default 2), so a high-scale export doesn't allocate a quadratically larger buffer (a 4× export of a 1080p shape would ask for 16×). */
     maxPixelRatio?: number;
-    /** Multisample the 3D pass. Default true. */
+    /** Smooth edges, on by default. `false`: each pixel shows one place of the scene, unblended, in an export too. */
     antialias?: boolean;
     opacity?: number;
     blend?: BlendMode;

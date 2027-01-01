@@ -225,7 +225,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     private frameImages = new Map<string, import("../doc").ImageAsset>();
     private assets = {
         image: (src: string) => this.image(src),
-        scene3d: (scene: unknown, w: number, h: number, ratio: number) => {
+        scene3d: (scene: unknown, w: number, h: number, ratio: number, single = false) => {
             // Its textures: images from the frame's image assets (resolved as the
             // backend asks), surfaces drawn by this context into detached subtrees.
             const surfaces = new Map<object, ImageAsset>();
@@ -240,6 +240,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null, solids: storage?.solids });
             a.theme3d = activeTheme();
             a.scale3d = ratio;
+            a.single3d = single;
             a.rays3d = this.rays;
             a.of3d = { nodeId: this.currentNodeStack[this.currentNodeStack.length - 1] ?? "" };
             a.motion3d = this.motion3d(scene as Scene3D, a.of3d.nodeId);
@@ -254,7 +255,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             if (sample) {
                 const s = this.sample!;
                 // The picture moves under the pixel grid in the scene's own texels; `sampleShift` holds its quad still.
-                a.sample3d = [sample[0] * ratio, sample[1] * ratio, s.lensX, s.lensY, s.lightX, s.lightY, 1 / Math.sqrt(s.count), s.softBoxes];
+                const moved = single ? 0 : ratio;
+                a.sample3d = [sample[0] * moved, sample[1] * moved, s.lensX, s.lensY, s.lightX, s.lightY, 1 / Math.sqrt(s.count), s.softBoxes];
             }
             // A scene is redrawn whenever it is handed over (it may animate).
             a.version = ++sceneVersion;
@@ -281,6 +283,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const m = this.device();
             return Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3]));
         },
+        oversample: () => this.oversample,
         time: () => this.elapsed(),
         checkShader: (fill: unknown) => this.checkShader("fill", fill),
         sampleShift: () => this.sampleShift(),

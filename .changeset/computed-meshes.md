@@ -12,4 +12,5 @@ Migration: delete the three words. A mesh whose `color` should not show: leave `
 
 - `Geo.parametric({ changes: [height, seed], … })` works a surface out again only when one of those values changes. Without `changes` it is worked out every frame, as before.
 - A component that builds the same buffer every frame sends it once.
-- A parametric surface with `changes` can be measured, so it can be picked and framed like any mesh.
+- A parametric surface with `changes` can be measured, so it can be picked and framed like any mesh. `Geo.buffer` takes `bounds`, the box it is picked and measured by, where that is not the box of its vertices.
+- A mesh with an index past its end, or a corner that isn't a number, draws without the bad triangles and with an issue.

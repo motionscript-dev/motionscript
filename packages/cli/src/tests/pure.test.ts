@@ -9,6 +9,7 @@ import { COMMAND_HELP } from '../help.js';
 import { parseAt, stillFileName } from '../commands/still.js';
 import { starterDocument } from '../commands/init.js';
 import { nearestAlignment } from '../commands/check.js';
+import { component3dNodes, feedsScript, scanComponents } from '../components.js';
 import { doctorSummary } from '../commands/doctor.js';
 import type { TimedClip } from '../frames.js';
 import { deadStretches } from '../layout-lint.js';
@@ -19,6 +20,7 @@ import { FONTS_DIR, THEMES_DIR } from '../paths.js';
 import { CliError } from '../output.js';
 import { openEngine, resolveProject } from '../project.js';
 import { cacheFamilies, copyFamily, fontCacheDir } from '../font-cache.js';
+import { bundleNodeFiles } from '@motionscript/server';
 import { compileTheme, THEME_STYLE_NAMES, type Theme } from '@motionscript/sdk/theme';
 import {
     baseOf as themeBase, COLOR_TOKENS, ENERGIES, ENTRANCES, loadThemes, themeFiles, matchesTag, pickAuto, resolveTheme, sourceOf, TEXT_STYLES, themeGuide, tokensFor, withTheme,
@@ -106,8 +108,29 @@ describe('arguments', () => {
         expect(nearestAlignment('somewhere')).toBeUndefined();
     });
 
+    it('tells a colour a script or a light takes from one that paints', () => {
+        const render = `Mat.shader(SEA, { uniforms: { deep: s.deep, spread: [s.tone[0]] } }); ctx.light({ type: 'lamp', color: s.glow }); ctx.draw(g.box({ fill: s.tint }))`;
+        expect(['deep', 'tone', 'glow', 'tint', 'dee'].map((name) => feedsScript(render, name))).toEqual([true, true, true, false, false]);
+        expect(feedsScript('Mat.shader(SEA, { uniforms: { ...s } })', 'deep')).toBe(true);
+        expect(feedsScript('const uniforms = { deep: s.deep };', 'deep')).toBe(true);
+    });
+
+    it('moves the camera of a 3D starter for as long as its scene is', () => {
+        const ends = (component3dNodes('mug', 4).commands as Array<{ at: number; duration: number }>).map(({ at, duration }) => at + duration);
+        expect(Math.max(...ends)).toBe(4);
+    });
+
+    it('says where code that components share goes, where there is none', async () => {
+        const root = tempDir(), at = path.join(root, 'components', 'hill');
+        fs.mkdirSync(at, { recursive: true });
+        fs.writeFileSync(path.join(at, 'node.tsx'), 'import { h } from "../shared/paper";\nexport default component3d({ key: "hill", state: { h } });\n');
+        const [hill] = scanComponents(root);
+        await expect(bundleNodeFiles(await import('esbuild'), hill.files, hill.shared)).rejects.toThrow('components/<name>/shared/');
+    });
+
     it('reads --at as names, frames and times', () => {
-        expect(parseAt('first,mid,last,42,2.5s,1.5', 30).map((a) => a.frame)).toEqual(['first', 'mid', 'last', 42, 75, 45]);
+        expect(parseAt('first,mid,last,42,59f,2.5s,1.5', 30).map((a) => a.frame)).toEqual(['first', 'mid', 'last', 42, 59, 75, 45]);
+        expect(() => parseAt('f', 30)).toThrow(CliError);
         expect(() => parseAt('soon', 30)).toThrow(CliError);
         expect(stillFileName('2.5s')).toBe('2.5s.png');
     });

@@ -219,7 +219,7 @@ export async function bundleNodeFiles(esbuild: NodeBundler, files: Readonly<Reco
             const wanted = sharedImport(importer, specifier);
             if (wanted === null) return { errors: [{ text: `"${specifier}" is not a file of this component.` }] };
             const file = fileNamed(shared?.files ?? {}, wanted);
-            return file ? { path: SHARED_FILE + file, external: true } : { errors: [{ text: `"${specifier}" is not in the kit's shared code.` }] };
+            return file ? { path: SHARED_FILE + file, external: true } : { errors: [{ text: shared ? `"${specifier}" is not in the kit's shared code.` : `"${specifier}" is not there: components that share code lie in one folder, as components/<name>/<component>/, with it in components/<name>/shared/.` }] };
         },
     });
     if (!shared || !text.includes(`require("${SHARED_FILE}`)) return BUNDLED_MARK + text;

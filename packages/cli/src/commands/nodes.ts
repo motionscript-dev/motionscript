@@ -1,3 +1,4 @@
+import { valueKinds3D, type ValueKind3D } from '@motionscript/core';
 import type { MotionScriptServerEngine, ServerNodeType } from '@motionscript/server';
 import type { Context } from '../context.js';
 import { CliError, type Outcome } from '../output.js';
@@ -79,6 +80,24 @@ async function sharedSets(engine: MotionScriptServerEngine, components: Readonly
     return baseSets(await describeAll(engine, Object.keys(types).filter((key) => !components.has(key))));
 }
 
+/** A kind of value as it is written: each type on a line with its defaults, then what every field is. */
+function kindText(name: string, kind: ValueKind3D): string[] {
+    const object = (type: string | null, keys: readonly string[]) => {
+        const defaults = { ...kind.defaults?.[''], ...(type !== null && kind.defaults?.[type]) };
+        const parts = keys.map((key) => (key in defaults ? `${key} = ${JSON.stringify(defaults[key])}` : key));
+        return `{ ${[...(type === null ? [] : [`type: ${JSON.stringify(type)}`]), ...parts].join(', ')} }`;
+    };
+    const own = kind.types ?? {};
+    const lines = Object.entries(own).map(([type, keys]) => object(type, keys));
+    if (kind.every) lines.push(kind.types ? `any of them also: ${object(null, kind.every)}` : object(null, kind.every));
+    const head = lines.length === 0 ? kind.says ?? '' : `${kind.list ? 'a list of these' : kind.types ? 'one of these' : 'an object'}${kind.says ? `, or ${kind.says}` : ''}`;
+    return [
+        `  ${name}: ${head}`,
+        ...lines.map((line) => `    ${line}`),
+        ...Object.entries(kind.fields ?? {}).filter(([key]) => kind.every?.includes(key) || Object.values(own).some((keys) => keys.includes(key))).map(([key, says]) => `      ${key}: ${says}`),
+    ];
+}
+
 /** One node type: its props and commands, under `--json` only what it adds to its base unless `all`. `origins`: the components by key, and the folder to name as where each is from. */
 export async function describeType(engine: MotionScriptServerEngine, key: string, { all, origins }: { all?: boolean; origins: ReadonlyMap<string, string> }): Promise<Outcome> {
     const type = await engine.nodeType(key);
@@ -93,12 +112,19 @@ export async function describeType(engine: MotionScriptServerEngine, key: string
     for (const [command, { args }] of Object.entries(type.commands)) {
         lines.push(`  ${command}(${args.map((a) => `${a.key}: ${a.kind}${a.default !== undefined ? ` = ${JSON.stringify(a.default)}` : ''}`).join(', ')})`);
     }
+    const valuesOf = (properties: Part['properties']) => {
+        const values = valueKinds3D(Object.values(properties).map((d) => d.kind));
+        return Object.keys(values).length > 0 && { values };
+    };
+    const { values } = valuesOf(type.properties) || {};
+    if (values) lines.push('', 'Values, as a document writes them:', ...Object.entries(values).flatMap(([name, kind]) => kindText(name, kind)));
     const origin = origins.get(type.key);
     if (origin) lines.splice(1, 0, `From ${origin}/`);
-    if (all) return { json: { ...type, ...(origin && { origin }) }, text: lines.join('\n') };
+    if (all) return { json: { ...type, ...(origin && { origin }), ...valuesOf(type.properties) }, text: lines.join('\n') };
     const base = baseOf(type);
     const { properties, commands, ...rest } = type;
-    return { json: { ...rest, base, ...(origin && { origin }), ...ownPart({ properties, commands }, (await sharedSets(engine, origins))[base]) }, text: lines.join('\n') };
+    const own = ownPart({ properties, commands }, (await sharedSets(engine, origins))[base]);
+    return { json: { ...rest, base, ...(origin && { origin }), ...own, ...valuesOf(own.properties) }, text: lines.join('\n') };
 }
 
 export async function nodes(ctx: Context): Promise<Outcome> {

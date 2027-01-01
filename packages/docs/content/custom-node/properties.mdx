@@ -106,7 +106,7 @@ An attribute builder is used bare (`Types.stroke`, its own default) or called wi
 | `Types.path` | `PathData` | `''` | An SVG string or command list. Morphs between arbitrary shapes |
 | `Types.insets` | `InsetsProps` | `0` | Scalar, symmetric or per edge. Lerps per edge |
 | `Types.alignment` | `Alignment` | `'center'` | A named position in `[-1, 1]` (y-up), resolved to a per-axis vector. `'centerLeft'` to `'centerRight'` slides |
-| `Types.vector2` | `Vector2` | `{ x: 0, y: 0 }` | A plain 2D point, lerped component-wise |
+| `Types.vector2` | `Vector2` | `{ x: 0, y: 0 }` | A plain 2D point, lerped component-wise. There is no `Types.vector3`: see [below](#rolling-your-own-pair) |
 | `Types.size` | `SizeInput` | `'fill'` | A pixel number or `'fill'` / `'hug'`. Numbers interpolate, keywords snap |
 
 And the rest:
@@ -251,6 +251,15 @@ const lerpRange = (from: Range, to: Range, t: number): Range => ({
 });
 
 span: Types.custom<Range | number, Range>(1, { resolve: resolveRange, lerp: lerpRange }),
+```
+
+A point or a direction in 3D is one of these too, with a lerp the SDK has:
+
+```ts
+import { lerpVector3, resolveVector3, Types } from '@motionscript/sdk/v1';
+
+// Set as [0, 1, 0] or { y: 1 }, read as { x, y, z }.
+aim: Types.custom([0, 1, 0], { kind: 'vector3', resolve: resolveVector3, lerp: lerpVector3 }),
 ```
 
 `lerpNumber`, `lerpVector2`, `lerpVector3`, `lerpEuler3` and `slerpQuaternion` are all exported if you are composing a lerp out of parts.

@@ -13,7 +13,7 @@ import { resolveVector3, type Vector3, type Vector3Input } from "./vector3";
 export interface CameraCommon3D extends Transform3D {
     /** The point the camera looks at, and orbits around. Default origin. */
     target?: Vector3Input;
-    /** Azimuth around {@link target}, in **degrees**. 0 looks down −Z. */
+    /** Azimuth around {@link target}, in **degrees**. 0 looks down −Z; a stage's own `orbit` counts from +X. */
     orbit?: number;
     /** Angle above the horizon, in **degrees**. Clamped just short of vertical. */
     elevation?: number;
