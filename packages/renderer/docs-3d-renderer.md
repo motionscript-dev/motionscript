@@ -824,10 +824,12 @@ strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach t
 defs        u count, then per def: u id, geometry      (v3)
 programs    u count, then per program (v5): u slot, f time, f step, u checkpoint, u target, f seed,
             u n + resource*n (0 buffer u count, u n + u init*n | 1 grid u w h d, u is3d, u format),
-            u n + texture*n, u n + buffer*n, u n + pass*n (init), u n + pass*n
+            u n + texture*n, u n + buffer*n,
+            u n + (u surface id, u n + 12 f*n: three rows, for each step or once)*n (v42), u n + pass*n (init), u n + pass*n
 pass        u kind, u program, (u 0, u resource | u 1, u x y z), u repeat, u n + (u n + u params*n)*n,
-            u n + (u 0 own | 1 texture | 2 buffer, u at)*n,
+            u n + (u 0 own | 1 texture | 2 buffer | 3 surface, u at)*n,
             u isDraw, [u count, u instances, u blend, u topology, u clear, u n + u target*n, u indirect, u depth]
+surfaces    u n + (u id, u n + word*n)*n: those not sent yet, four words a corner: its place, and its normal packed (v42)
 dropped     u n + u texture id*n: what the scene draws with no more (v11)
 ```
 
@@ -836,7 +838,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 a mesh's second uvs, and which pictures lie by them; version 37 how many drawn pixels one of the picture's is wide; version 38 heights by a mesh's pixels, passes that draw the scene (kind 16: after a pass's words, `u 1 list` of the ops it draws or `u 0`, and `u 1 material` or `u 0`), and grids as large as the picture (0 by 0), and, before the programs, the lights that are for some objects only: how many, and of each its place among the lights and the list of ops it lights. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 a mesh's second uvs, and which pictures lie by them; version 37 how many drawn pixels one of the picture's is wide; version 38 heights by a mesh's pixels, passes that draw the scene (kind 16: after a pass's words, `u 1 list` of the ops it draws or `u 0`, and `u 1 material` or `u 0`), and grids as large as the picture (0 by 0), and, before the programs, the lights that are for some objects only: how many, and of each its place among the lights and the list of ops it lights; version 42 the surfaces programs ask about. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)
@@ -1080,7 +1082,7 @@ map see, by the boxes around them. Passes ask `Draws::seen` for the runs to draw
 
 ## Scattered copies
 
-`web/src/r3d/scatter.ts` works out where they stand, `scatter-surface.ts` what they stand on and its edges, `scattered.ts` keeps what was worked out from frame to frame, `encode.ts` writes
+`web/src/r3d/scatter.ts` works out where they stand, `scatter-surface.ts` the edges of what they stand on, `nearby.ts` what a `near` mask measures to, `scattered.ts` keeps what was worked out from frame to frame, `encode.ts` writes
 one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs` with `stood` in `mesh/vertex.wgsl` draws them.
 
 - **The places are made in TypeScript**, the same code in a page and on a server, out of sums, products, square roots and
@@ -1097,6 +1099,10 @@ one op 13 for each thing, primitive and level of detail, and `renderer/copies.rs
   or a mask stands around it. Those are asked through the frame.
 - **Only where a mask can let something through** are points looked for: a cell of a triangle is halved while the masks may say
   different things of it, so a small patch of a large ground costs what the patch does.
+- **`near` another scatter** (`nearby.ts`): the other one is placed first, by the same code with the same key, so it is worked out once.
+  Each of its copies is a cylinder around its own up, as wide as the circle `spacing` keeps. All is measured in the asker's own space,
+  and where the other stands in it is in the asker's key, to eight decimals: two that move as one are placed once. Nothing of this
+  runs in a scene without such a mask.
 - **Edges** (`edgesOf`) are open, sharp, on the border of `part` or `slope`, or eased: the surface turns by a sharp edge's angle within half
   of `edge` ahead, and by less than half of that behind. A ball turns as much behind.
 - **A set of copies** (48 bytes each: position and size, a quaternion, a linear colour, a rank) goes in the stream once, with the first
@@ -1236,6 +1242,14 @@ end on its last element, where the extra invocations would race: 60 000 agents o
 carries them), so a frame's pixels don't depend on how it was reached: played, scrubbed, or entered by an export lane.
 Checkpoints (256 MB a simulation, thinned evenly past that) bound what a seek repeats; a parameter that changes in the
 past drops the checkpoints after it. Two GPUs may round a chaotic simulation apart.
+
+**Surfaces.** What kernels ask about (`Asked` in `programs.rs`, `asked_surface.part.txt`) is one storage buffer: a head, a tree over
+the triangles (`tree.rs`) and the triangles in its order, kept while a frame asks about it. It never moves: a question goes into the
+surface's space by the place of its step, in the uniform after `ms_Clock`. Where rays go through the same triangles, their tree is
+the same one (`tree_over`), copied and not built again; the buffers stay apart, since the rays' world is packed for itself. Of two
+triangles as near as each other, at an edge, the one turned to the point the most says which side it is on. Kernels that
+ask are counted, and a submission ends before 2^19 of their runs, or 2^16 on a GPU in a processor: one that is busy with a
+submission for seconds is reset. A single pass is never cut.
 
 **Limits.** A dispatch of at most 2^28 invocations; loops of 16 384 iterations an invocation; grids with 32-bit formats
 are sampled with nearest, everywhere, since filtering them is optional on a GPU. `enable f16;` and `enable subgroups;`

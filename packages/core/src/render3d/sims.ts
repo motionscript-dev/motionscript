@@ -2,6 +2,7 @@ import { lerpUniformValue, type ShaderUniformRecord } from "@/attributes/shape/s
 import type { Node } from "@/components/trees/node/node";
 import { isWrittenPass3D, simKey3D, type GpuPass3D, type GpuProgram3D } from "./gpu";
 import type { ShaderUniforms3D } from "./shader";
+import { sameSurfaces3D, surfacesOf3D, SURFACE_PLACE, type FoundSurface3D } from "./surfaces3d";
 import type { Scene3D } from "./scene3d";
 import { forEachProgram3D } from "./walk";
 
@@ -9,11 +10,17 @@ import { forEachProgram3D } from "./walk";
 export interface SimTrack3D {
     readonly step: number;
     readonly values: readonly ShaderUniforms3D[];
+    /** Its surfaces as they were when they were first there, and which of them have had another shape since. Where they are is in `values`. @internal */
+    readonly surfaces?: readonly FoundSurface3D[];
+    /** @internal */
+    readonly reshaped?: readonly string[];
 }
 
 /** One simulation a scene reads, under its {@link simKey3D}. */
 export interface Sim3D {
     readonly key: string;
+    /** @internal */
+    readonly program: GpuProgram3D;
     readonly track: SimTrack3D;
 }
 
@@ -23,13 +30,17 @@ export interface RecordedSim3D {
     readonly node: string;
     readonly program: GpuProgram3D;
     readonly elapsed: number;
+    /** With where each of its surfaces is, under {@link SURFACE_PLACE} and its name. */
     readonly uniforms: ShaderUniforms3D;
+    readonly surfaces: readonly FoundSurface3D[];
 }
 
 /** What knows a viewport's scene at other times than the one it is drawn at: the clip it belongs to. @internal */
 export interface SimPast3D {
     /** The uniforms a simulation `viewport` draws had at each step so far. */
     valuesOf(viewport: Node, sim: RecordedSim3D): readonly ShaderUniforms3D[];
+    /** Its surfaces over those steps. */
+    surfacesOf(viewport: Node, sim: RecordedSim3D): Pick<SimTrack3D, "surfaces" | "reshaped">;
     /** What `viewport` draws as its document writes it, before any command and whatever comes and goes; `null` where nothing in it ever changes. */
     atRest(viewport: Node): Scene3D | null;
     /** `viewport`'s scene as it was at the last of `fps` steps a second; `null` where that is what it is now. */
@@ -43,8 +54,12 @@ export function recordedSims3D(scene: Scene3D): RecordedSim3D[] {
     const found = new Map<string, RecordedSim3D>();
     forEachProgram3D(scene, (program, node, time) => {
         if (program.gpu !== "sim") return;
-        const key = simKey3D(node, program);
-        if (!found.has(key)) found.set(key, { key, node, program, elapsed: time ?? 0, uniforms: simUniforms3D(program) });
+        let key = simKey3D(node, program);
+        // Two of one node that only differ in the shape of what they ask about.
+        for (let known = found.get(key); known; known = found.get(key += "'")) if (sameSurfaces3D(known.program, program)) return;
+        const surfaces = surfacesOf3D(scene, node, program), uniforms = simUniforms3D(program);
+        const places = surfaces.filter((s) => !s.problem).map((s) => [SURFACE_PLACE + s.name, s.place]);
+        found.set(key, { key, node, program, elapsed: time ?? 0, uniforms: places.length ? { ...uniforms, ...Object.fromEntries(places) } : uniforms, surfaces });
     });
     return [...found.values()];
 }

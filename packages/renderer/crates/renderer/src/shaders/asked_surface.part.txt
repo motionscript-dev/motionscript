@@ -1,0 +1,203 @@
+fn ms_into_$(p: vec3f, moved: f32) -> vec3f {
+    let a = clock.places[#u];
+    let b = clock.places[#u + 1u];
+    let c = clock.places[#u + 2u];
+    let q = p - vec3f(a.w, b.w, c.w) * moved;
+    return a.xyz * q.x + b.xyz * q.y + c.xyz * q.z;
+}
+fn ms_answer_$(triangle: u32, on: vec2f, distance: f32, front: bool) -> Nearest {
+    let i = ms_f_$[0].y + triangle * 3u;
+    let r0 = ms_f_$[i];
+    let r1 = ms_f_$[i + 1u];
+    let r2 = ms_f_$[i + 2u];
+    let k0 = bitcast<vec3f>(r0.xyz);
+    let e1 = bitcast<vec3f>(r1.xyz) - k0;
+    let e2 = bitcast<vec3f>(r2.xyz) - k0;
+    let q = k0 + e1 * on.x + e2 * on.y;
+    var n = ms_unpacked(r0.w) * (1.0 - on.x - on.y) + ms_unpacked(r1.w) * on.x + ms_unpacked(r2.w) * on.y;
+    if (dot(n, n) < 1e-12) {
+        n = cross(e1, e2);
+    }
+    n = n / max(length(n), 1e-37);
+    let a = clock.places[#u];
+    let b = clock.places[#u + 1u];
+    let c = clock.places[#u + 2u];
+    return Nearest(true, distance, vec3f(dot(a.xyz, q) + a.w, dot(b.xyz, q) + b.w, dot(c.xyz, q) + c.w), vec3f(dot(a.xyz, n), dot(b.xyz, n), dot(c.xyz, n)), front);
+}
+//! nearest
+fn nearest_$(p: vec3f, reach: f32) -> Nearest {
+    let heads = ms_f_$[0];
+    let row = clock.places[#u].xyz;
+    if (heads.x == 0u || dot(row, row) == 0.0 || !(reach >= 0.0)) {
+        return Nearest(false, 1e9, p, vec3f(0.0, 1.0, 0.0), true);
+    }
+    let q = ms_into_$(p, 1.0);
+    // What rounding may make of two that are as near as each other.
+    let hair = (max(abs(q.x), max(abs(q.y), abs(q.z))) + bitcast<f32>(heads.z)) * 4e-7;
+    var best = min(reach, 1e18);
+    var found = false;
+    var triangle = 0u;
+    var on = vec2f(0.0);
+    var facing = -1.0;
+    var here = vec3f(0.0);
+    var front = true;
+    var stack: array<vec2u, 64>;
+    var height = 0u;
+    var at = 0u;
+    loop {
+        if ((at & 0x80000000u) == 0u) {
+            let i = 1u + at * 4u;
+            let a = ms_f_$[i];
+            let b = ms_f_$[i + 1u];
+            let c = ms_f_$[i + 2u];
+            let e = ms_f_$[i + 3u];
+            let d0 = length(max(max(bitcast<vec3f>(a.xyz) - q, q - bitcast<vec3f>(b.xyz)), vec3f(0.0)));
+            let d1 = length(max(max(bitcast<vec3f>(c.xyz) - q, q - bitcast<vec3f>(e.xyz)), vec3f(0.0)));
+            let within = vec2<bool>(d0 <= best + hair, d1 <= best + hair);
+            if (within.x && within.y) {
+                let swap = d1 < d0;
+                stack[height] = vec2u(select(b.w, a.w, swap), bitcast<u32>(select(d1, d0, swap)));
+                height = min(height + 1u, 63u);
+                at = select(a.w, b.w, swap);
+                continue;
+            }
+            if (within.x || within.y) {
+                at = select(b.w, a.w, within.x);
+                continue;
+            }
+        } else {
+            let first = at & 0x0fffffffu;
+            let count = ((at >> 28u) & 3u) + 1u;
+            for (var k = 0u; k < count; k++) {
+                let i = heads.y + (first + k) * 3u;
+                let k0 = bitcast<vec3f>(ms_f_$[i].xyz) - q;
+                let e1 = bitcast<vec3f>(ms_f_$[i + 1u].xyz) - q - k0;
+                let e2 = bitcast<vec3f>(ms_f_$[i + 2u].xyz) - q - k0;
+                let s = ms_nearest_of(k0, e1, e2);
+                let off = k0 + e1 * s.x + e2 * s.y;
+                let d = length(off);
+                if (d > best + select(0.0, hair, found)) {
+                    continue;
+                }
+                let face = cross(e1, e2);
+                let side = -dot(off, face) / max(length(face) * d, 1e-37);
+                let faces = select(abs(side), 1.0, d <= hair);
+                // Of those that meet there, at an edge or a corner, the one turned to the point the most says which side it is on.
+                let nearer = d < best;
+                let turned = facing < faces;
+                if (!found || select(nearer, turned, distance(off, here) <= hair * 8.0)) {
+                    triangle = first + k;
+                    on = s;
+                    facing = faces;
+                    here = off;
+                    front = side >= 0.0 || d <= hair;
+                }
+                found = true;
+                best = min(best, d);
+            }
+        }
+        var more = false;
+        while (height > 0u && !more) {
+            height--;
+            let next = stack[height];
+            at = next.x;
+            more = bitcast<f32>(next.y) <= best + hair;
+        }
+        if (!more) {
+            break;
+        }
+    }
+    if (!found) {
+        return Nearest(false, 1e9, p, vec3f(0.0, 1.0, 0.0), true);
+    }
+    return ms_answer_$(triangle, on, best, front);
+}
+//! trace
+fn trace_$(origin: vec3f, dir: vec3f) -> Nearest {
+    let heads = ms_f_$[0];
+    let row = clock.places[#u].xyz;
+    let long = length(dir);
+    if (heads.x == 0u || dot(row, row) == 0.0 || !(long > 0.0)) {
+        return Nearest(false, 1e9, origin, vec3f(0.0, 1.0, 0.0), true);
+    }
+    let o = ms_into_$(origin, 1.0);
+    let d = ms_into_$(dir / long, 0.0);
+    let least = vec3f(1e-20);
+    let over = 1.0 / select(d, select(-least, least, d >= vec3f(0.0)), abs(d) < least);
+    // The surface it starts on it goes through.
+    let off = (max(abs(o.x), max(abs(o.y), abs(o.z))) + bitcast<f32>(heads.z)) * 2e-6;
+    var best = 1e9;
+    var found = false;
+    var triangle = 0u;
+    var on = vec2f(0.0);
+    var front = true;
+    var stack: array<u32, 64>;
+    var height = 0u;
+    var at = 0u;
+    loop {
+        if ((at & 0x80000000u) == 0u) {
+            let i = 1u + at * 4u;
+            let a = ms_f_$[i];
+            let b = ms_f_$[i + 1u];
+            let c = ms_f_$[i + 2u];
+            let e = ms_f_$[i + 3u];
+            let a0 = (bitcast<vec3f>(a.xyz) - o) * over;
+            let a1 = (bitcast<vec3f>(b.xyz) - o) * over;
+            let b0 = (bitcast<vec3f>(c.xyz) - o) * over;
+            let b1 = (bitcast<vec3f>(e.xyz) - o) * over;
+            let l0 = min(a0, a1);
+            let l1 = min(b0, b1);
+            let h0 = max(a0, a1);
+            let h1 = max(b0, b1);
+            let near = max(vec2f(max(l0.x, max(l0.y, l0.z)), max(l1.x, max(l1.y, l1.z))), vec2f(0.0));
+            let far = min(vec2f(min(h0.x, min(h0.y, h0.z)), min(h1.x, min(h1.y, h1.z))), vec2f(best));
+            let within = near <= far * 1.000001;
+            if (within.x && within.y) {
+                let swap = near.y < near.x;
+                stack[height] = select(b.w, a.w, swap);
+                height = min(height + 1u, 63u);
+                at = select(a.w, b.w, swap);
+                continue;
+            }
+            if (within.x || within.y) {
+                at = select(b.w, a.w, within.x);
+                continue;
+            }
+        } else {
+            let first = at & 0x0fffffffu;
+            let count = ((at >> 28u) & 3u) + 1u;
+            for (var k = 0u; k < count; k++) {
+                let i = heads.y + (first + k) * 3u;
+                let k0 = bitcast<vec3f>(ms_f_$[i].xyz);
+                let e1 = bitcast<vec3f>(ms_f_$[i + 1u].xyz) - k0;
+                let e2 = bitcast<vec3f>(ms_f_$[i + 2u].xyz) - k0;
+                let p = cross(d, e2);
+                let det = dot(e1, p);
+                let s = o - k0;
+                let q = cross(s, e1);
+                let by = 1.0 / det;
+                let v = dot(s, p) * by;
+                let w = dot(d, q) * by;
+                let t = dot(e2, q) * by;
+                // No ray slips through between two that share an edge.
+                let slack = min(off * max(length(e1), length(e2)) / max(length(cross(e1, e2)), 1e-37), 0.01);
+                if (v >= -slack && w >= -slack && v + w <= 1.0 + slack && t > off && t < best) {
+                    best = t;
+                    found = true;
+                    triangle = first + k;
+                    on = vec2f(v, w);
+                    front = det > 0.0;
+                }
+            }
+        }
+        if (height == 0u) {
+            break;
+        }
+        height--;
+        at = stack[height];
+    }
+    if (!found) {
+        return Nearest(false, 1e9, origin, vec3f(0.0, 1.0, 0.0), true);
+    }
+    return ms_answer_$(triangle, on, best, front);
+}

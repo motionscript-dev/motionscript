@@ -53,7 +53,7 @@ impl Pace {
     }
 }
 
-fn is_card(device: &wgpu::Device) -> bool {
+pub(crate) fn is_card(device: &wgpu::Device) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
         // A page isn't told, but this vendor's are.

@@ -24,6 +24,7 @@ import type { PropLayer } from "./node-reactive";
 import { advanceNodeTime, createNodeTime, type MutableNodeTime, type NodeTime } from "@/components/trees/node/node-time";
 import type { PropInputs } from "@/attributes/properties/inputs";
 import { command } from "@/tween/command-decorator";
+import type { Meshes3D } from "@/render3d/on3d";
 import type { SimPast3D } from "@/render3d/sims";
 
 export type { NodeTime } from "@/components/trees/node/node-time";
@@ -400,6 +401,16 @@ export abstract class Node<P extends NodeProps = NodeProps> implements PropHost 
 
     /** @internal On a clip's root: what knows the uniforms its simulations had at their earlier steps. */
     _sims: SimPast3D | null = null;
+
+    /** @internal On a clip's root: the triangles its host has of 3D shapes. */
+    _meshes: Meshes3D | null = null;
+
+    /** @internal The clip's {@link _meshes}; `null` for a tree no clip built. */
+    _meshes3D(): Meshes3D | null {
+        let at: Node = this;
+        while (at._parent) at = at._parent;
+        return at._meshes;
+    }
 
     /** @internal The clip's {@link _sims}; `null` for a tree no clip built, and for a detached one. Reads nothing an observer hears. */
     _simPast(): SimPast3D | null {

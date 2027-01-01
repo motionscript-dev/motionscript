@@ -234,4 +234,30 @@ describe("3D user shaders", () => {
         expect(frames[3]).not.toBe(frames[8]);
         expect(c.issues).toEqual([]);
     });
+
+    it("let a kernel ask a surface for its nearest point and for what a ray meets", async () => {
+        // A floor at y = -0.5 under the middle of the picture: green where both answers are right.
+        const ask = component3d({
+            key: "probe",
+            render: (ctx) => {
+                const land = Geo.parametric({ segments: 8, vertex: (u: number, v: number) => [v * 4 - 2, 0, u * 4 - 2] });
+                const p = Gpu.program({
+                    buffers: { ok: Gpu.buffer({ type: "vec4f", count: 1 }) },
+                    inputs: { surfaces: { land: { geometry: land, position: [0, -0.5, 0], rotation: [0, 30, 0] } } },
+                    passes: [Gpu.kernel(`@compute @workgroup_size(1) fn go() {
+    let p = vec3f(0.3, 0.2, 0.1);
+    let n = nearest_land(p, 1.0);
+    let t = trace_land(p, vec3f(0.0, -2.0, 0.0));
+    let same = distance(n.position, t.position) < 1e-4 && abs(n.distance - 0.7) < 1e-4 && abs(t.distance - 0.7) < 1e-4;
+    let none = !nearest_land(p, 0.5).hit && !trace_land(p, vec3f(0.0, 1.0, 0.0)).hit;
+    ok[0] = vec4f(select(1.0, 0.0, n.hit && t.hit && same && none && abs(n.normal.y) > 0.999 && n.front == (n.normal.y > 0.0)), 1.0, 0.0, 1.0);
+}`, { over: "ok" })],
+                });
+                ctx.draw(new Graphics3D().plane({ width: 4, height: 4, material: Mat.shader("fn shade(in: SurfaceIn) -> vec4f { return ok[0]; }", { buffers: { ok: p.buffers.ok } }) }));
+            },
+        });
+        const c = await open(ask);
+        expect(middle(await c.frame(0))).toEqual([0, 255, 0]);
+        expect(c.issues).toEqual([]);
+    });
 });

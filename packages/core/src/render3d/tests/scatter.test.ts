@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Geo } from "@/render3d/builders";
 import { Graphics3D } from "@/render3d/graphics3d";
 import { looksOf3D } from "@/render3d/looks";
-import { hash3D, resolveScatter3D, scatterBounds3D, scatterLevels3D, turned3D, type ScatterOp3D, type ScatterOptions3D } from "@/render3d/scatter";
+import { hash3D, isScatterOf3D, resolveScatter3D, scatterBounds3D, scatterLevels3D, turned3D, type ScatterOp3D, type ScatterOptions3D } from "@/render3d/scatter";
 import { Scene3D } from "@/render3d/scene3d";
 import { forEachTexture3D } from "@/render3d/walk";
 import { Solid } from "@/render3d/solid/solid";
@@ -53,6 +53,16 @@ describe("what a scatter is asked for", () => {
             expect(pictures).toEqual([]);
             expect(said({ mask: mask as never }).all.length).toBe(mask === null ? 0 : 1);
         }
+    });
+
+    it("may be near a node, or another scatter by the options it was given", () => {
+        const stones = { on: Solid.box(), things: { geometry: Solid.box() }, count: 3 }, g = new Graphics3D().scatter(stones).scatter({ ...stones, mask: { near: stones, radius: 0, outside: true } });
+        const ops = g.ops() as unknown as ScatterOp3D[];
+        expect(ops.map((op) => isScatterOf3D(op, stones))).toEqual([true, false]);
+        expect(said({ mask: { near: stones, radius: 0 } as never }).all).toEqual([]);
+        expect(said({ mask: { near: "stones", radius: 1, soft: 1 } as never }).all).toEqual([]);
+        for (const near of ["", 3, {}]) expect(said({ mask: { near, radius: 1 } as never }).all.length).toBe(1);
+        expect(said({ mask: { near: "stones" } as never }).all.length).toBe(1);
     });
 
     it("is as large as what its masks, heights and line leave of the surface", () => {

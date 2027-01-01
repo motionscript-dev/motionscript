@@ -81,8 +81,8 @@ describe('Scene3D', () => {
 
         const track = { step: 0.5, values: [{ heat: 2, '0.gain': 3, 'init.0.fill': 4 }] };
         expect(scene.sims()).toEqual([
-            { key: simKey3D('a', smoke), track },
-            { key: simKey3D('', smoke), track },
+            { key: simKey3D('a', smoke), program: smoke, track },
+            { key: simKey3D('', smoke), program: smoke, track },
         ]);
         expect(new Scene3D().draw(new Graphics3D().box()).sims()).toEqual([]);
     });

@@ -1,6 +1,6 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { BufferGeometry3D, Geometry3D } from "./geometry";
-import { instancesIssue3D, type Instances3DInput } from "./copies";
+import { instancesIssue3D, isFlat3D, type Instances3DInput } from "./copies";
 import { shape, Solid } from "./solid/solid";
 import { shapeWords } from "./solid/shapes";
 import type {
@@ -15,6 +15,7 @@ import { shaderSource3D, type ShaderOptions3D } from "./shader";
 import { resolveFill3D, type Fill3D } from "./fill3d";
 import { lineMaterial3D, lineShape3D, type LineShape3D, type LineStroke3D } from "./line-stroke";
 import type { ScatteredThing3D, ScatterOp3D, ScatterOptions3D, ScatterStance3D, ScatterThing3D } from "./scatter";
+import { rememberScatter3D } from "./scatter";
 import type { Transform3D } from "./transform";
 import type { Vector3Input } from "./vector3";
 
@@ -155,7 +156,7 @@ export interface MaterialSurface3D extends Omit<ShaderOptions3D, "textures"> {
 export type MeshShorthand3D = Transform3D & MaterialShorthand3D;
 
 const TRANSFORM_KEYS = [
-    "position", "rotation", "quaternion", "scale", "lookAt",
+    "position", "rotation", "quaternion", "scale", "lookAt", "on",
     "visible", "shadow", "renderOrder",
 ] as const;
 
@@ -198,6 +199,12 @@ function othersOf(what: string, options: object, takes: ReadonlySet<string>): { 
         (out ??= {})[key] = `${what} has no \`${key}\`: ${guess(key, takes, false)}`;
     }
     return strayed(out);
+}
+
+/** With what to write for copies that are to stand on something, which only the whole set can. */
+function standing(places: Instances3DInput, strays: Strays | undefined): Strays | undefined {
+    if (isFlat3D(places) || !places.some((t) => t?.on !== undefined)) return strays;
+    return { ...strays, on: "A copy in `instances` has no `on`: it stays at its `position`. Use `scatter` to lay many on a surface, a `mesh` with `on` for each of a few, or `on` beside `instances` for the whole set." };
 }
 
 /** Stops a call written as the engine took it before 2.0: its shape, then its material, then where it stands. */
@@ -454,7 +461,7 @@ export class Graphics3D {
             instances: options.instances,
             colors: options.colors,
             transform: pickTransform(options),
-            ...strayed(straysOf("A set of instances", options, INSTANCES_WORDS)),
+            ...strayed(standing(options.instances, straysOf("A set of instances", options, INSTANCES_WORDS))),
         });
         return this;
     }
@@ -473,15 +480,16 @@ export class Graphics3D {
         /** Only this part of the surface. */
         part?: string;
         things: ScatterThing3D | readonly ScatterThing3D[];
-    } & Transform3D): this {
+    } & Omit<Transform3D, "on">): this {
         const { on, part, things, ...rest } = options;
-        const own: Record<string, unknown> = {};
+        const own: Record<string, unknown> = {}, scattered = (Array.isArray(things) ? things : [things]).filter((t) => t !== undefined && t !== null).map(scatteredThing);
+        rememberScatter3D(scattered, options);
         for (const key in rest) if (!(TRANSFORM_KEYS as readonly string[]).includes(key)) own[key] = rest[key as keyof typeof rest];
         this.record({
             kind: "scatter",
             ...(on && { on }),
             ...(part && { part }),
-            things: (Array.isArray(things) ? things : [things]).filter((t) => t !== undefined && t !== null).map(scatteredThing),
+            things: scattered,
             options: own as ScatterOptions3D,
             transform: pickTransform(rest),
         });

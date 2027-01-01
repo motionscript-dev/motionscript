@@ -9,6 +9,7 @@ import type { Clip } from "@/render/clip";
 import { NullRenderContext } from "@/render/null-render-context";
 import { Graphics2D as GraphicsClass } from "@/render/graphics2d";
 import { Node2D as Node2DClass } from "@/components/trees/2d/node2d";
+import { renderNow } from "@/components/trees/three/settled";
 import { Node3D } from "@/components/trees/three/node3d";
 import { Scene3D } from "@/render3d/scene3d";
 import type { BooleanOperation } from "@/attributes/mask/boolean";
@@ -183,20 +184,6 @@ const nodeViews = new WeakMap<Node, WeakMap<Node, NodeViewImpl>>();
 
 
 /** Which 3D `render` is running, `0` for none: while one does nothing moves, so how two nodes stand to each other is worked out once in it. */
-let renderNow = 0;
-let renders = 0;
-
-/** Run a 3D component's `render`. */
-export function reading(render: () => void): void {
-    const outer = renderNow;
-    renderNow = ++renders;
-    try {
-        render();
-    } finally {
-        renderNow = outer;
-    }
-}
-
 type Point = Vector2 | Vector3 | readonly number[];
 
 /** A node outside a component's own children (an ancestor, a referenced node), as one reader's fields read it. */
@@ -554,6 +541,7 @@ export class RenderContextImpl implements RenderContext2D {
         scene.elapsed = this.host._recordedTime();
         scene._recordedBy(this.host, this.host._simPast());
         for (const child of this.host._allChildren) if (child instanceof Node3D) child.render(scene);
+        scene._settle(this.host._meshes3D());
         this._declare({ scene });
         return scene;
     }

@@ -55,8 +55,13 @@ export type ScatterMask3D =
     | { box: readonly [number, number]; size: number | readonly [number, number]; soft?: number; outside?: boolean }
     /** Along `[x, z]` points. */
     | { path: readonly (readonly [number, number])[]; width: number; soft?: number; outside?: boolean }
+    /** Within `radius` metres of the outside of what a node draws: of each copy, where that is a scatter. By its id or `key`, or as the options `g.scatter` was given. */
+    | { near: string | ScatterGiven3D; radius: number; soft?: number; outside?: boolean }
     /** Where any of these does. */
     | { any: readonly ScatterMask3D[]; outside?: boolean };
+
+/** What `g.scatter` takes, as another scatter names it. */
+export type ScatterGiven3D = ScatterOptions3D & { things: ScatterThing3D | readonly ScatterThing3D[] };
 
 /** Wind over copies, each bent more the higher up. */
 export interface ScatterWind3D {
@@ -85,7 +90,7 @@ export interface ScatterOptions3D extends ScatterStance3D {
     mask?: ScatterMask3D | readonly ScatterMask3D[];
     /** How far the middle of a copy stays from the surface's edges: open ones, those it turns at within this far, sharp or eased, and the border of what `part` and `slope` leave of it. */
     edge?: number;
-    /** How far apart copies are kept, whichever way they are turned: 0 lets them touch. Of one scatter; another doesn't make room for it. Unset, they may overlap. */
+    /** How far apart copies are kept, whichever way they are turned: 0 lets them touch. Of one scatter; another makes room for it by a `mask` that is `near` it. Unset, they may overlap. */
     spacing?: number;
     /** How much they gather in clumps, 0 to 1, or that and how far a clump reaches. */
     clumps?: number | { amount?: number; size?: number };
@@ -197,6 +202,7 @@ const MASKS: Readonly<Record<string, { needs: Fits3D; takes: Fits3D }>> = {
     circle: { needs: { circle: spot, radius: length }, takes: SOFT },
     sphere: { needs: { sphere: point, radius: length }, takes: SOFT },
     box: { needs: { box: spot, size: width }, takes: SOFT },
+    near: { needs: { near: { takes: (v) => (typeof v === "string" && v !== "") || (typeof v === "object" && v !== null && "things" in v), says: "a node's id or key, or the options another scatter of this drawing was given" }, radius: numberFit({ least: 0 }, "metres") }, takes: SOFT },
     path: { needs: { path: { takes: (v) => Array.isArray(v) && v.length > 1 && v.every(pair), says: "two or more [x, z] points" }, width: length }, takes: SOFT },
 };
 
@@ -275,6 +281,12 @@ export function resolveScatter3D(options: ScatterOptions3D, things: readonly Sca
     };
 }
 
+const givens = new WeakMap<readonly ScatteredThing3D[], object>();
+/** Remembers the options a scatter was given, by which another names it. @internal */
+export const rememberScatter3D = (things: readonly ScatteredThing3D[], options: object): void => { givens.set(things, options); };
+/** Whether `op` is the scatter that was given `options`. @internal */
+export const isScatterOf3D = (op: ScatterOp3D, options: object): boolean => givens.get(op.things) === options;
+
 export interface ScatterOp3D {
     kind: "scatter";
     /** The surface; unset, what the node around draws. */
@@ -318,7 +330,7 @@ function maskSpan(mask: ScatterMask3D): readonly [number, number, number, number
         const all = mask.any.map(maskSpan);
         return all.length > 0 && all.every((s) => s !== null) ? [Math.min(...all.map((s) => s![0])), Math.min(...all.map((s) => s![1])), Math.max(...all.map((s) => s![2])), Math.max(...all.map((s) => s![3]))] : null;
     }
-    if ("noise" in mask) return null;
+    if ("noise" in mask || "near" in mask) return null;
     const around = (x: number, z: number, w: number, d: number) => [x - w, z - d, x + w, z + d] as const;
     const sides = (v: number | readonly [number, number]) => (typeof v === "number" ? [v, v] : v);
     if ("picture" in mask) {

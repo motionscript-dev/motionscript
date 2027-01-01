@@ -4,10 +4,11 @@
 // (crates/renderer/src/user_shader3d.rs `unpack`).
 
 import {
-    forEachProgram3D, Graphics3D, isGpuBufferRef3D, isGpuTextureRef3D, isWrittenPass3D, simKey3D, simSteps3D, simUniforms3D, Solid,
-    type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuScenePass3D, type GpuTextureRef3D, type RenderIssue,
-    type ShaderSource3D, type ShaderUniforms3D, type SimTrack3D, type Texture3D,
+    forEachProgram3D, Graphics3D, isGpuBufferRef3D, isGpuTextureRef3D, isWrittenPass3D, sameSurfaces3D, simKey3D, simSteps3D, simUniforms3D, Solid, SURFACE_PLACE,
+    type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuScenePass3D, type GpuTextureRef3D, type FoundSurface3D, type Meshes3D, type RenderIssue,
+    type ShaderSource3D, type ShaderUniforms3D, type Sim3D, type Texture3D,
 } from "@motionscript/core";
+import { SurfaceTable } from "./surfaces";
 import { packParams, type ShaderScope, type UserProgram } from "../user-shaders";
 
 /** What the encoder needs of the word writer. */
@@ -145,6 +146,10 @@ function passInputs(program: GpuProgram3D, pass: Exclude<GpuPass3D, GpuScenePass
         items.push(["buf", name, elementType(ref, name, own, types)].join(SEP.field));
         bound.push([2, i]);
     });
+    Object.keys(program.inputs.surfaces ?? {}).forEach((name, i) => {
+        items.push(["surface", name].join(SEP.field));
+        bound.push([3, i]);
+    });
     return { packed: pack(items, [program.types, ...types.values()].filter(Boolean), pass.source), bound };
 }
 
@@ -184,17 +189,19 @@ export class ProgramTable {
     private slots = new Map<string, number>();
     private live = new Map<string, { slot: number; program: GpuProgram3D; scope: ShaderScope3D }>();
     private order: string[] = [];
+    readonly surfaces = new SurfaceTable();
 
     begin(): void {
         this.live.clear();
         this.order = [];
+        this.surfaces.begin();
     }
 
     /** The slot of `program` as `scope` draws with it; what it reads comes before it. */
     slot(program: GpuProgram3D, scope: ShaderScope3D): number {
         let key = simKey3D(scope.node, program);
         let known = this.live.get(key);
-        // Two that draw the scene in different materials, for which a key says nothing.
+        // Two that draw the scene in different materials or ask about other shapes, for which a key says nothing.
         while (known && !madeOfTheSame(known.program, program)) known = this.live.get(key += "'");
         if (known) return known.slot;
         let slot = this.slots.get(key);
@@ -221,7 +228,7 @@ const scenePasses = (program: GpuProgram3D) => program.passes.filter((pass) => p
 function madeOfTheSame(a: GpuProgram3D, b: GpuProgram3D): boolean {
     if (a === b) return true;
     const [of, other] = [scenePasses(a), scenePasses(b)];
-    return of.every(({ material }, i) => material === other[i].material || materialText(material) === materialText(other[i].material));
+    return sameSurfaces3D(a, b) && of.every(({ material }, i) => material === other[i].material || materialText(material) === materialText(other[i].material));
 }
 
 /** A material as text; a program it reads is told by its key. */
@@ -234,6 +241,12 @@ function resourceOf(ref: GpuBufferRef3D | GpuTextureRef3D): number {
     const buffers = Object.keys(ref.program.bufferSpecs);
     if ("buffer" in ref) return buffers.indexOf(ref.buffer);
     return buffers.length + Object.keys(ref.program.textureSpecs).indexOf(ref.texture);
+}
+
+/** What the programs of a scene ask about: where the triangles come from, and the scene's own. */
+export interface Asking {
+    readonly meshes: Meshes3D;
+    surfacesOf(node: string, program: GpuProgram3D): readonly FoundSurface3D[];
 }
 
 /** Writes shaders and programs for one scene. */
@@ -251,7 +264,7 @@ export class ShaderWriter {
         private readonly report: { unsupported: Set<string>; issues?: RenderIssue[] },
     ) {}
 
-    private issue(kind: "shader" | "params", node: string, feature: string, message: string, lacks?: RenderIssue["lacks"]): void {
+    private issue(kind: "shader" | "params" | "data", node: string, feature: string, message: string, lacks?: RenderIssue["lacks"]): void {
         this.report.issues?.push({ kind, feature, message, ...(lacks && { lacks }), ...(node && { nodeId: node }) });
     }
 
@@ -330,14 +343,14 @@ export class ShaderWriter {
     }
 
     /** Every program the scene drew with, what each reads before it. `scenePass` writes which objects one of those draws, and of what. */
-    programs(tracks: readonly { key: string; track: SimTrack3D }[], scenePass: (pass: GpuScenePass3D, at: ShaderScope3D) => void): void {
+    programs(sims: readonly Sim3D[], asking: Asking, scenePass: (pass: GpuScenePass3D, at: ShaderScope3D) => void): void {
         // What a program's own inputs name is slotted while it is written, so the list is taken once.
         const list = this.table?.end() ?? [];
         this.w.u(list.length);
         for (const { slot, program, scope } of list) {
             const sim = program.gpu === "sim";
             const step = sim ? program.step ?? 0 : 0;
-            const track = sim ? tracks.find((t) => t.key === simKey3D(scope.node, program))?.track : undefined;
+            const key = sim ? simKey3D(scope.node, program) : "", track = sim ? sims.find((t) => t.key.startsWith(key) && madeOfTheSame(t.program, program))?.track : undefined;
             const rows: readonly ShaderUniforms3D[] = track && track.values.length ? track.values : [simUniforms3D(program)];
             const compile = (passes: readonly GpuPass3D[] | undefined, prefix: string) => (passes ?? []).map((pass, i) => {
                 if (!isWrittenPass3D(pass)) return { pass, bound: [], name: `${prefix}${i}`, p: null };
@@ -371,14 +384,40 @@ export class ShaderWriter {
             for (const t of textures) this.textureUse(t, scope);
             this.w.u(inputs.length);
             for (const b of inputs) this.ref(b, scope);
+            // Until a mesh it asks about is here it doesn't run, as when a shader of it isn't ready.
+            let ready = true;
+            if (program.inputs.surfaces) ready = this.surfaces(program, scope, track?.surfaces ?? asking.surfacesOf(scope.node, program), track?.reshaped ?? [], track ? rows : null, asking.meshes);
+            else this.w.u(0);
             for (const group of [init, passes]) {
                 this.w.u(group.length);
                 for (const x of group) {
-                    this.pass(program, x.pass, x.bound, x.p, x.name, rows, scope);
+                    this.pass(program, x.pass, x.bound, ready ? x.p : null, x.name, rows, scope);
                     if (x.pass.kind === "scene") scenePass(x.pass, scope);
                 }
             }
         }
+    }
+
+    /** Whether all of them are here. */
+    private surfaces(program: GpuProgram3D, at: ShaderScope3D, found: readonly FoundSurface3D[], reshaped: readonly string[], rows: readonly ShaderUniforms3D[] | null, meshes: Meshes3D): boolean {
+        let ready = true;
+        this.w.u(found.length);
+        for (const s of found) {
+            const say = (message: string) => this.issue("data", at.node, `gpu:surface:${s.name}`, `The surface "${s.name}" ${message}`);
+            const id = s.problem === undefined ? this.table!.surfaces.slot(s, meshes) : null;
+            if (s.problem !== undefined) say(`finds nothing: ${s.problem}`);
+            else if (id === null) ready = false;
+            else if (id === "bare") say(s.part ? `finds nothing: nothing of it is called "${s.part}".` : "finds nothing: it has no triangles.");
+            if (reshaped.includes(s.name)) say("changes its shape or its size while the simulation runs, which keeps to the one it had first. It may move and turn. Let its size and shape stay as they are, or simulate nothing with it.");
+            this.w.u(typeof id === "number" ? id : NONE);
+            const places = rows ? rows.map((row) => row[SURFACE_PLACE + s.name] as readonly number[] | undefined) : [s.place];
+            this.w.u(places.length);
+            for (const place of places) {
+                const square = place && place.length === 12 ? squared(place) : null;
+                for (let k = 0; k < 12; k++) this.w.f(square ? square[k] : 0);
+            }
+        }
+        return ready;
     }
 
     private pass(program: GpuProgram3D, pass: GpuPass3D, bound: readonly [number, number][], p: UserProgram | null, name: string, rows: readonly ShaderUniforms3D[], at: ShaderScope3D): void {
@@ -417,6 +456,18 @@ export class ShaderWriter {
         this.w.u(pass.indirect === undefined ? NONE : place(pass.indirect));
         this.w.u(pass.depth ? 1 : 0);
     }
+}
+
+/** Three rows whose turn is one again: between two frames each number of it is a blend of theirs. */
+function squared(m: readonly number[]): number[] {
+    let [a, b, c] = [m[0], m[4], m[8]], [d, e, f] = [m[1], m[5], m[9]];
+    const l = Math.hypot(a, b, c) || 1;
+    a /= l; b /= l; c /= l;
+    const along = a * d + b * e + c * f;
+    d -= a * along; e -= b * along; f -= c * along;
+    const n = Math.hypot(d, e, f) || 1;
+    d /= n; e /= n; f /= n;
+    return [a, d, b * f - c * e, m[3], b, e, c * d - a * f, m[7], c, f, a * e - b * d, m[11]];
 }
 
 /** Whether it is a surface that leaves light to the renderer: one with a `fn surface` (`IS_LIT` in crates/render3d/src/programs.rs). */

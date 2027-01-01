@@ -456,7 +456,7 @@ fn what_scripts_ask_of_a_scene_is_told_by_its_clusters() {
         shown.textures = vec![TextureUse::Gpu { at: ResourceRef { program: 1, resource: 0 }, sampler: 0 }];
         let of = SceneUse { ops: Some(vec![0]), material };
         let pass = PassDesc { kind: KIND_SCENE, program: 0, over: Over::Resource(0), repeat: 1, params: Vec::new(), inputs: Vec::new(), draw: None, scene: Some(Box::new(of)) };
-        s.programs = vec![GpuProgramDesc { slot: 1, resources: vec![ResourceDesc::Grid { size, three_d: false, format: 0 }], textures: Vec::new(), buffers: Vec::new(), init: Vec::new(), passes: vec![pass], time: 0.0, step: 0.0, checkpoint: 1, target: 0, seed: 0.0 }];
+        s.programs = vec![GpuProgramDesc { slot: 1, resources: vec![ResourceDesc::Grid { size, three_d: false, format: 0 }], textures: Vec::new(), buffers: Vec::new(), surfaces: Vec::new(), init: Vec::new(), passes: vec![pass], time: 0.0, step: 0.0, checkpoint: 1, target: 0, seed: 0.0 }];
         s
     };
     let swelling = MaterialDesc { surface: Some(SurfaceDesc { shader: uses[4].clone(), mirror: false, reach: 0.03, steps: 0, volume: false }), ..lit() };
@@ -525,7 +525,7 @@ fn scripts_with_buffers_of_their_own_leave_room_for_clusters_or_go_without() {
         ("a lighting", on_a_floor(MaterialDesc { lighting: Some(uses[3].clone()), ..lit() }, LightKind::Directional), false),
     ] {
         let fill = PassDesc { kind: KIND_KERNEL, program: uses[4].program, over: Over::Groups([1; 3]), repeat: 1, params: vec![Vec::new()], inputs: vec![PassInput::Own(0)], draw: None, scene: None };
-        scene.programs = vec![GpuProgramDesc { slot: 1, resources: vec![ResourceDesc::Buffer { count: 2, init: Vec::new() }], textures: Vec::new(), buffers: Vec::new(), init: Vec::new(), passes: vec![fill], time: 0.0, step: 0.0, checkpoint: 1, target: 0, seed: 0.0 }];
+        scene.programs = vec![GpuProgramDesc { slot: 1, resources: vec![ResourceDesc::Buffer { count: 2, init: Vec::new() }], textures: Vec::new(), buffers: Vec::new(), surfaces: Vec::new(), init: Vec::new(), passes: vec![fill], time: 0.0, step: 0.0, checkpoint: 1, target: 0, seed: 0.0 }];
         let of = |pixels| {
             let mut r = gpu.renderer(pixels);
             (gpu.picture(&mut r, scene.clone(), &programs), r.stats.clustered)
