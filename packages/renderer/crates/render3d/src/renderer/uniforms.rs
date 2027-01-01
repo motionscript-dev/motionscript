@@ -153,12 +153,11 @@ pub(super) struct DrawU {
     pub(super) ray: [u32; 4],
 }
 
-/// Per instance: model matrix, normal matrix (3 columns), colour.
+/// Per instance: model matrix, colour, and which of its draw's copies it is.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(super) struct InstanceU {
     pub(super) model: [[f32; 4]; 4],
-    pub(super) normal: [[f32; 4]; 3],
     pub(super) color: [f32; 4],
 }
 

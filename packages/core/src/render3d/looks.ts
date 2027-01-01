@@ -3,9 +3,9 @@
 import { lightScripts3D } from "./light";
 import { lightingOf, type LightingData3D } from "./lighting";
 import { parseColor, type Color } from "@/attributes/shape/fill/color/parser";
-import type { Graphics3D, MaterialParts3D } from "./graphics3d";
+import type { Graphics3D, Graphics3DOp, MaterialParts3D } from "./graphics3d";
 import { isGpuTextureRef3D, isWrittenPass3D, type GpuBufferRef3D, type GpuPass3D, type GpuProgram3D, type GpuTextureRef3D } from "./gpu";
-import type { LitMaterial3D, Material3D, MaterialCommon3D, MaterialMaps3D, SurfaceMaterial3D } from "./material";
+import { isPlain3D, type LitMaterial3D, type Material3D, type MaterialCommon3D, type MaterialMaps3D, type SurfaceMaterial3D } from "./material";
 import { isBasicLit, isLitMaterial3D, onFolds3D, overSurface3D, partMaterial3D, resolveLitMaterial3D, type ResolvedLitMaterial3D } from "./material-lit";
 import { Mask, type Mask3D } from "./masks";
 import { masksOfLayer, type MaterialLayer3D } from "./material-layers";
@@ -20,7 +20,11 @@ interface LitBy3D {
 
 export type Look3D = LitBy3D & (
     /** A drawable, with a material that has every group and picture the real one has, and none of their values. */
-    | { readonly kind: "mesh" | "points" | "line" | "sprite" | "particles" | "copies"; readonly material: Material3D }
+    | {
+          readonly kind: "mesh" | "points" | "line" | "sprite" | "particles" | "copies"; readonly material: Material3D;
+          /** Its mesh or its copies have colours of their own. */
+          readonly colored?: true;
+      }
     /** A model's own materials, with what is different in them; `copies` of it, for `scatter`. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D; readonly copies?: true; readonly lighting?: LightingData3D }
     /** What a scene does with all it draws. */
@@ -34,7 +38,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
     const looks = new Map<string, Look3D>();
     const lights = bareLights(g3);
     const add = (look: Look3D) => looks.set(JSON.stringify(look), lights.length > 0 && look.kind !== "frame" ? { ...look, lights } : look);
-    const meshes = new Set<Material3D>();
+    const meshes = new Set<Material3D>(), coloredMeshes = new Set<Material3D>();
     const lighting = "lightingDescriptor" in g3 ? g3.lightingDescriptor() : null;
     const lit = bareLighting(lighting);
     for (const op of g3.ops()) {
@@ -45,15 +49,18 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
                 for (const m of all) {
                     // How the vertices of a program's mesh come in is only known once it runs.
                     const material = m?.type === "surface" && op.geometry.type === "gpu" ? null : bareMaterial3D(m, lighting);
-                    if (material && !meshes.has(material)) add({ kind: "mesh", material });
-                    if (material) meshes.add(material);
+                    if (!material) continue;
+                    const colored = isColored(op, m);
+                    const known = colored ? coloredMeshes : meshes;
+                    if (!known.has(material)) add({ kind: "mesh", material, ...(colored && { colored }) });
+                    known.add(material);
                 }
                 break;
             }
             case "line": {
                 // In metres it is a body as any other.
                 const material = bareMaterial3D(op.material, lighting);
-                if (material) add({ kind: op.shape.weightUnit === "m" ? "mesh" : "line", material });
+                if (material) add(op.shape.weightUnit === "m" ? { kind: "mesh", material, colored: true } : { kind: "line", material });
                 break;
             }
             case "points":
@@ -61,7 +68,8 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             case "particles": {
                 const material = bareMaterial3D(op.material, lighting);
                 const blended = op.kind === "particles" && (op.sort !== undefined || (op.soft ?? 0) > 0);
-                if (material) add({ kind: op.kind, material: blended ? { ...material, transparent: true } : material });
+                const colored = op.kind === "points" && isColored(op, op.material);
+                if (material) add({ kind: op.kind, material: blended ? { ...material, transparent: true } : material, ...(colored && { colored }) });
                 break;
             }
             case "scatter":
@@ -100,6 +108,10 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
         if ((frame.shadows || indirect) && g3.groundLevel() !== null) add({ kind: "mesh", material: bareMaterial3D({ type: "shadow", depthWrite: false })! });
     }
     return [...looks.values()];
+}
+
+function isColored(op: Extract<Graphics3DOp, { kind: "mesh" | "instances" | "points" }>, material: Material3D): boolean {
+    return (op.kind === "instances" && (op.colors?.length ?? 0) > 0) || ("color" in op.geometry && op.geometry.color !== undefined && !isPlain3D(material));
 }
 
 function lensBlurs(scene: Scene3D): boolean {

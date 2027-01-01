@@ -37,6 +37,10 @@ pub(super) struct PipeKey {
     pub(super) moved: bool,
     pub(super) sunk: bool,
     pub(super) mapped: bool,
+    /// Any picture at all, or what lies by the mesh's uvs as one does; off, they aren't handed on.
+    pub(super) pictured: bool,
+    /// Its mesh or its copies have colours of their own.
+    pub(super) colored: bool,
     pub(super) noisy: bool,
     pub(super) projected: bool,
     /// and each part of their light.
@@ -71,6 +75,8 @@ pub(super) struct Switches {
     pub moved: bool,
     pub sunk: bool,
     pub mapped: bool,
+    pub pictured: bool,
+    pub colored: bool,
     pub noisy: bool,
     pub projected: bool,
     pub coated: bool,
@@ -95,7 +101,7 @@ pub(super) struct Switches {
 impl Switches {
     /// For what is drawn for its place alone, or for where its colour lets light through (`base_color`), whichever material it has.
     pub fn colour(shape: VertexShape) -> Switches {
-        Switches { reflections: false, shadows: false, areas: false, many: false, lit: false, toon: false, ground: false, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, second: true, scatter: false, cuts: true, copies: shape.copies, hit: false, facing: false, clustered: shape.clustered }
+        Switches { reflections: false, shadows: false, areas: false, many: false, lit: false, toon: false, ground: false, moved: true, sunk: false, mapped: true, pictured: true, colored: true, noisy: true, projected: true, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked: false, rich: false, worn: false, masked: false, broken: true, second: true, scatter: false, cuts: true, copies: shape.copies, hit: false, facing: false, clustered: shape.clustered }
     }
 
     /// The same for what an author draws, who says its colour.
@@ -105,11 +111,11 @@ impl Switches {
 
     /// For an author's pass over the picture, which may light what it likes.
     pub fn all() -> Switches {
-        Switches { reflections: true, shadows: true, areas: true, many: false, lit: true, toon: true, ground: true, moved: true, sunk: false, mapped: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, second: true, scatter: true, cuts: true, copies: false, hit: false, facing: false, clustered: false }
+        Switches { reflections: true, shadows: true, areas: true, many: false, lit: true, toon: true, ground: true, moved: true, sunk: false, mapped: true, pictured: true, colored: true, noisy: true, projected: true, coated: true, glassy: true, sheened: true, brushed: true, filmed: true, stacked: true, rich: true, worn: true, masked: true, broken: true, second: true, scatter: true, cuts: true, copies: false, hit: false, facing: false, clustered: false }
     }
 
     /// `prefix`: what the module's names begin with (`ms_` in a user shader's).
-    pub fn told(&self, prefix: &str) -> [(String, bool); 29] {
+    pub fn told(&self, prefix: &str) -> [(String, bool); 31] {
         [
             ("REFLECTIONS", self.reflections),
             ("SHADOWS", self.shadows),
@@ -121,6 +127,8 @@ impl Switches {
             ("MOVED", self.moved),
             ("SUNK", self.sunk),
             ("MAPPED", self.mapped),
+            ("PICTURED", self.pictured),
+            ("COLORED", self.colored),
             ("NOISY", self.noisy),
             ("PROJECTED", self.projected),
             ("COATED", self.coated),
@@ -242,7 +250,7 @@ impl Told {
         // What is seen through is told by how much of it there is.
         let cuts = key.cuts || self == Told::Motion && key.blend != 0;
         let (stacked, rich, worn, masked) = (key.stacked && over, key.rich && over, key.worn && over, key.masked && over);
-        PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, many: false, lit: false, toon: false, ground: false, moved: false, sunk: false, mapped: false, noisy: false, projected: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked, rich, worn, masked, broken: false, second: false, scatter: false, cuts: own && cuts && self != Told::Object, ..key }
+        PipeKey { blend: 0, depth_write: true, depth_test: true, into: Into::Scene, reflections: false, shadows: false, areas: false, many: false, lit: false, toon: false, ground: false, moved: false, sunk: false, mapped: false, pictured: false, colored: false, noisy: false, projected: false, coated: false, glassy: false, sheened: false, brushed: false, filmed: false, stacked, rich, worn, masked, broken: false, second: false, scatter: false, cuts: own && cuts && self != Told::Object, ..key }
     }
 
     pub(super) fn format(self) -> wgpu::TextureFormat {
@@ -298,14 +306,14 @@ impl std::hash::Hash for PipeKey {
 
 impl PipeKey {
     /// All it says yes or no to, in the order `read_key` has them.
-    pub(super) fn flags(&self) -> [bool; 30] {
-        let PipeKey { lines, cw, depth_write, depth_test, background, reflections, shadows, areas, many, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, cull: _, blend: _, into: _, bias: _, shape: _ } = *self;
-        [lines, cw, depth_write, depth_test, background, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, masked, second, sunk, many]
+    pub(super) fn flags(&self) -> [bool; 32] {
+        let PipeKey { lines, cw, depth_write, depth_test, background, reflections, shadows, areas, many, lit, toon, ground, moved, sunk, mapped, pictured, colored, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, cull: _, blend: _, into: _, bias: _, shape: _ } = *self;
+        [lines, cw, depth_write, depth_test, background, reflections, shadows, areas, lit, toon, ground, moved, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, broken, scatter, cuts, masked, second, sunk, many, pictured, colored]
     }
 
     fn switches(self) -> Switches {
-        let PipeKey { reflections, shadows, areas, many, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, shape, into, .. } = self;
-        Switches { reflections, shadows, areas, many, lit, toon, ground, moved, sunk, mapped, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, copies: shape.copies, hit: into.hit(), facing: matches!(into, Into::Facing | Into::FacingGlass), clustered: shape.clustered }
+        let PipeKey { reflections, shadows, areas, many, lit, toon, ground, moved, sunk, mapped, pictured, colored, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, shape, into, .. } = self;
+        Switches { reflections, shadows, areas, many, lit, toon, ground, moved, sunk, mapped, pictured, colored, noisy, projected, coated, glassy, sheened, brushed, filmed, stacked, rich, worn, masked, broken, second, scatter, cuts, copies: shape.copies, hit: into.hit(), facing: matches!(into, Into::Facing | Into::FacingGlass), clustered: shape.clustered }
     }
 
     /// The pictures it binds in an author's shader (bits by slot), which has its own beside them: a stage reads sixteen at most.

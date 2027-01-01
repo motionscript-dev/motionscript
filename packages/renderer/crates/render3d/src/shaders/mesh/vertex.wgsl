@@ -9,9 +9,7 @@ struct VsIn {
     @location(5) m1: vec4<f32>,
     @location(6) m2: vec4<f32>,
     @location(7) m3: vec4<f32>,
-    @location(8) n0: vec4<f32>,
-    @location(9) n1: vec4<f32>,
-    @location(10) n2: vec4<f32>,
+    // and which copy it is
     @location(11) icolor: vec4<f32>,
     // how the uvs lie on the mesh (`charts::Lay`), where the material asks: metres in a unit of u and v and how far they
     // go around once (0 open); the way u runs, and which side of it v is on
@@ -72,7 +70,7 @@ fn vs_main(v: VsIn, @builtin(vertex_index) vi: u32) -> VsOut {
 // The clusters a view draws (`clusters.wgsl`): of which copy each is, and where its vertices are named.
 @group(1) @binding(4) var<storage, read> cluster_slots: array<vec2<u32>>;
 @group(1) @binding(5) var<storage, read> cluster_corners: array<u32>;
-// what the vertex buffers hold: positions, normals and uvs; colours; and eight a copy, or three of a scattered one
+// what the vertex buffers hold: positions, normals and uvs; colours; and five a copy, or three of a scattered one
 @group(1) @binding(6) var<storage, read> cluster_vertices: array<f32>;
 @group(1) @binding(7) var<storage, read> cluster_colors: array<vec4<f32>>;
 @group(1) @binding(8) var<storage, read> cluster_copies: array<vec4<f32>>;
@@ -106,15 +104,12 @@ fn cluster_vertex(at: u32) -> VsIn {
         v.m1 = cluster_copies[copy_here * 3u + 1u];
         v.m2 = cluster_copies[copy_here * 3u + 2u];
     } else {
-        let c = copy_here * 8u;
+        let c = copy_here * 5u;
         v.m0 = cluster_copies[c];
         v.m1 = cluster_copies[c + 1u];
         v.m2 = cluster_copies[c + 2u];
         v.m3 = cluster_copies[c + 3u];
-        v.n0 = cluster_copies[c + 4u];
-        v.n1 = cluster_copies[c + 5u];
-        v.n2 = cluster_copies[c + 6u];
-        v.icolor = cluster_copies[c + 7u];
+        v.icolor = cluster_copies[c + 4u];
     }
     // @maps
     let l = min(vertex_here, arrayLength(&cluster_lays) / 6u - 1u) * 6u;
@@ -125,6 +120,16 @@ fn cluster_vertex(at: u32) -> VsIn {
     v.still = vec3<f32>(cluster_bodies[b + 4u], cluster_bodies[b + 5u], cluster_bodies[b + 6u]);
     // @end
     return v;
+}
+
+// What turns its normals: its axes' inverse, transposed.
+fn normals_of(v: VsIn) -> mat3x3<f32> {
+    if (COPIES) {
+        return stood_normals;
+    }
+    let x = cross(v.m1.xyz, v.m2.xyz);
+    let room = dot(v.m0.xyz, x);
+    return mat3x3<f32>(x, cross(v.m2.xyz, v.m0.xyz), cross(v.m0.xyz, v.m1.xyz)) * select(0.0, 1.0 / room, room != 0.0);
 }
 
 fn seen_vertex(raw: VsIn) -> VsOut {
@@ -167,7 +172,7 @@ fn seen_vertex(raw: VsIn) -> VsOut {
         out.clip = vec4<f32>(out.clip.xy + v.uv * size * 2.0 * frame.viewport.zw * frame.wide.zw * out.clip.w, out.clip.zw);
     }
     out.world_pos = world.xyz;
-    var n = mat3x3<f32>(v.n0.xyz, v.n1.xyz, v.n2.xyz) * normal;
+    var n = normals_of(v) * normal;
     if (has(F_FLIP_SIDED)) {
         n = -n;
     }
@@ -198,7 +203,7 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     out.body = vec4<f32>(v.body.x * 3.0 / max(scale.x + scale.y + scale.z, 1e-12), select(v.body.y * along, v.body.y, v.body.y < 0.0), 0.0, 0.0);
     let moves = v.body.z <= 1.5;
     out.still_pos = select(raw.position, v.still, moves) * draw.unit.xyz;
-    out.still_normal = vec4<f32>(select(raw.normal, unfolded(v.body.zw), moves), select(v.n0.w, raw.m2.w * 977.0, COPIES));
+    out.still_normal = vec4<f32>(select(raw.normal, unfolded(v.body.zw), moves), select(v.icolor.w, raw.m2.w * 977.0, COPIES));
     if (WORN) {
         // As one that doesn't know, where nobody asked.
         var f = vec4<u32>(0u, UNKNOWN, 0u, UNKNOWN);
@@ -214,8 +219,12 @@ fn seen_vertex(raw: VsIn) -> VsOut {
     }
     // @end
     // Line geometry carries its distance in normal.x (renderer.rs).
-    let bulge = max(v.color.w, -1.0 - v.color.w);
-    out.depth_and_off = vec4<f32>(-mv.z, draw.layer2.w * v.normal.x + draw.unit.w * bulge * max(scale.x, max(scale.y, scale.z)), vec2<f32>(0.0));
+    var off = 0.0;
+    if (CUTS || SHADOWS) {
+        let bulge = max(v.color.w, -1.0 - v.color.w);
+        off = draw.layer2.w * v.normal.x + draw.unit.w * bulge * max(scale.x, max(scale.y, scale.z));
+    }
+    out.depth_and_off = vec4<f32>(-mv.z, off, vec2<f32>(0.0));
     if (SECOND) {
         out.depth_and_off = vec4<f32>(out.depth_and_off.xy, select(v.uv, v.color.yz, v.color.w < 0.0));
     }
@@ -271,6 +280,8 @@ fn stood(raw: VsIn) -> VsIn {
     return stood_in(raw, frame.proj * frame.view);
 }
 
+// What turns its normals, lit as it was before it was made wider.
+var<private> stood_normals: mat3x3<f32>;
 // How far across the view a vertex of a copy far off was moved.
 var<private> stood_aside: f32 = 0.0;
 
@@ -381,12 +392,10 @@ fn stood_in(raw: VsIn, view: mat4x4<f32>) -> VsIn {
         out.body.y *= length(x * n.x + y * n.y + z * n.z) * own / max(length(out.m0.xyz * n.x + out.m1.xyz * n.y + out.m2.xyz * n.z), 1e-12);
     }
     // @end
-    // The inverse, transposed, but for its length: lit as it was before it was made wider.
+    // The inverse, transposed, but for its length.
     let room = dot(x, cross(y, z));
     let by = select(0.0, 1.0 / room, abs(room) > 1e-30) * scale;
-    out.n0 = vec4<f32>(cross(y, z) * by, 0.0);
-    out.n1 = vec4<f32>(cross(z, x) * by, 0.0);
-    out.n2 = vec4<f32>(cross(x, y) * by, 0.0);
+    stood_normals = mat3x3<f32>(cross(y, z) * by, cross(z, x) * by, cross(x, y) * by);
     out.icolor = vec4<f32>(raw.m2.rgb, 1.0);
     return out;
 }

@@ -666,7 +666,7 @@ impl Renderer3D {
                 };
                 let inner = g.inner.clone().filter(|_| (m.scatters(lines) || m.folds(lines) && g.deform.is_some()) && shape.gpu.is_none());
                 let shape = VertexShape { laid: reads_lay, within: inner.is_some(), ..shape };
-                let look = Look::new(m, d.kind, lines, shape, item_uses);
+                let look = Look::new(m, d.kind, lines, shape, item_uses, colored || m.vertex_colors && g.has_color);
                 let wide = look.prepass || m.kind == MaterialKind::Shadow && m.metalness > 0.5;
                 if wide {
                     flags |= F_INDIRECT;

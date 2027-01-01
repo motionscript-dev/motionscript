@@ -28,7 +28,7 @@ fn vs_shadow(v: ShadowIn) -> @builtin(position) vec4<f32> {
 fn vs_shadow_clusters(@builtin(vertex_index) at: u32) -> @builtin(position) vec4<f32> {
     let slot = cluster_slots[at >> 8u];
     let p = cluster_corners[slot.y + (at & 0xffu)] * 8u;
-    let c = slot.x * 8u;
+    let c = slot.x * 5u;
     let position = vec3<f32>(cluster_vertices[p], cluster_vertices[p + 1u], cluster_vertices[p + 2u]);
     return onto_map(ShadowIn(position, cluster_copies[c], cluster_copies[c + 1u], cluster_copies[c + 2u], cluster_copies[c + 3u]));
 }

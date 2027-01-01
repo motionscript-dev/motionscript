@@ -234,8 +234,12 @@ override GROUND: bool;
 override MOVED: bool;
 // Or each pixel looks for them (`sunk.wgsl`).
 override SUNK: bool;
+// Any picture, or what lies by the mesh's uvs as one does.
+override PICTURED: bool;
 // Pictures beyond the colour's own.
 override MAPPED: bool;
+// Its mesh or its copies have colours of their own.
+override COLORED: bool;
 // Noise, of anything.
 override NOISY: bool;
 // Its pictures are projected from three sides.

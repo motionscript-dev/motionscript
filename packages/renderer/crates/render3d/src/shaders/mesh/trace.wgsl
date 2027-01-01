@@ -4,7 +4,7 @@
 // drawn as, where the rest that is known of it lies, and its instance (15 of them slow every ray by an eighth). What light goes through comes last, and has a
 // tree of its own.
 
-const COPY_WORDS: u32 = 14u;
+const COPY_WORDS: u32 = 11u;
 const RAY_NOTHING: u32 = 0xffffffffu;
 const RAY_LEAF: u32 = 0x80000000u;
 

@@ -1,7 +1,7 @@
 // What a clip is going to draw in 3D, for the renderer to compile before it does: core's looks, which carry a material's
 // structure and none of its values, in the words `Shared3D::prepare` reads.
 
-import { bareMaterial3D, partMaterial3D, type LightingData3D, type Look3D, type Material3D } from "@motionscript/core";
+import { bareMaterial3D, isPlain3D, partMaterial3D, type LightingData3D, type Look3D, type Material3D } from "@motionscript/core";
 import type { Renderer } from "../../pkg/ms_renderer.js";
 import { Compiler } from "../compiler";
 import { Writer } from "./encode";
@@ -12,12 +12,15 @@ import { ShaderWriter, type ProgramHost } from "./programs";
 import { TextureTable } from "./textures";
 
 const KIND = { mesh: 0, points: 1, line: 2, sprite: 3, particles: 4, copies: 5, clusters: 6 } as const;
+/** As `COLORED` in crates/render3d/src/scene.rs. */
+const COLORED = 16;
 /** As `MANY` in crates/render3d/src/renderer/clusters.rs: a wrong guess here only has a frame wait for what it is drawn with. */
 const CLUSTERED = 2_000_000;
 
 export interface Drawn {
     readonly kind: keyof typeof KIND;
     readonly material: Material3D;
+    readonly colored?: true;
 }
 
 /** What drawing `file` takes, with `parts` different. */
@@ -33,7 +36,8 @@ function drawnOf(file: ModelFile, parts: Extract<Look3D, { kind: "model" }>["par
             if (copies && primitive.kind !== "mesh") continue;
             const { prepared, index } = primitive.geometry, drawn = ((index?.length ?? 0) / 3) * (node.instances ? node.instances.length / 16 : 1);
             const kind = copies ? "copies" : primitive.kind === "segments" ? "line" : prepared && drawn >= CLUSTERED ? "clusters" : primitive.kind;
-            if (bare) out.set(`${kind}${JSON.stringify(bare)}`, { kind, material: bare });
+            const colored = primitive.geometry.color !== undefined && !isPlain3D(material);
+            if (bare) out.set(`${kind}${colored}${JSON.stringify(bare)}`, { kind, material: bare, ...(colored && { colored }) });
         }
     }
     return [...out.values()];
@@ -68,8 +72,8 @@ export function encodeLook3D({ does, drawn, lights = [], tone }: ReadLook3D, hos
     w.u(tone ? 1 : 0);
     if (tone) ctx.shaders.shader("tone", tone, ctx.at);
     w.u(drawn.length);
-    for (const { kind, material } of drawn) {
-        w.u(KIND[kind]);
+    for (const { kind, material, colored } of drawn) {
+        w.u(KIND[kind] | (colored ? COLORED : 0));
         writeMaterial(w, material, ctx);
     }
     return w.result();

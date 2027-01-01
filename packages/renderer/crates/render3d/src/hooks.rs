@@ -126,7 +126,7 @@ pub fn hooked(fragment: Fragment) -> String {
         "    return seen_vertex(v);",
         &format!(
             "    var out = seen_vertex({seen});\n    out.user_local = raw.position;\n    \
-             out.user_instance = user_instance_of(ii);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;"
+             out.user_instance = user_instance_of(ii);\n    let turns = normals_of(v);\n    out.user_n0 = turns[0];\n    out.user_n1 = turns[1];\n    out.user_n2 = turns[2];\n    return out;"
         ),
         2,
     );
@@ -134,7 +134,7 @@ pub fn hooked(fragment: Fragment) -> String {
         "    return seen_vertex(cluster_vertex(at));",
         &format!(
             "    let raw = cluster_vertex(at);\n    let v = {};\n    var out = seen_vertex({seen});\n    out.user_local = raw.position;\n    \
-             out.user_instance = user_instance_of(copy_here);\n    out.user_n0 = v.n0.xyz;\n    out.user_n1 = v.n1.xyz;\n    out.user_n2 = v.n2.xyz;\n    return out;",
+             out.user_instance = user_instance_of(copy_here);\n    let turns = normals_of(v);\n    out.user_n0 = turns[0];\n    out.user_n1 = turns[1];\n    out.user_n2 = turns[2];\n    return out;",
             if ours { "stood(raw)" } else { "user_vertex(stood(raw), copy_here, vertex_here)" }
         ),
         1,
@@ -151,7 +151,7 @@ pub fn hooked(fragment: Fragment) -> String {
         edit(stood, "fn seen_vertex(v: VsIn, raw: VsIn) -> VsOut {\n");
         edit("    var out = seen_vertex(v);\n    out.clip", "    var out = seen_vertex(stood(v), v);\n    out.clip");
         // It has no picture of its own: its author reads those.
-        edit("    if (has(F_MAP)) {", "    if (MAPPED && has(F_MAP)) {");
+        edit("    if (PICTURED && has(F_MAP)) {", "    if (MAPPED && has(F_MAP)) {");
     }
     let view_n = "    let view_n = (frame.view * vec4<f32>(n, 0.0)).xyz;";
     // The depth and normal pass sees the surface the author made, with what it cuts away.

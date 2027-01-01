@@ -24,13 +24,16 @@ fn own_spot(in: VsOut) -> Spot {
 
 // Its colour and coverage.
 fn base_color(in: VsOut) -> vec4<f32> {
-    var c = vec4<f32>(draw.color.rgb * in.color, draw.color.a);
+    var c = draw.color;
+    if (COLORED) {
+        c = vec4<f32>(c.rgb * in.color, c.a);
+    }
     // @maps
     // Relief by pixels found it already.
-    if (!SUNK) {
+    if (PICTURED && !SUNK) {
         spot = own_spot(in);
     }
-    if (has(F_MAP)) {
+    if (PICTURED && has(F_MAP)) {
         if (has(F_FILL)) {
             let at = vec3<f32>(select(in.uv, in.local_pos.xy, has(F_FILL_OBJECT)), 1.0);
             let laid = flipped(S_COLOR, vec2<f32>(dot(draw.fill0.xyz, at), dot(draw.fill1.xyz, at)));

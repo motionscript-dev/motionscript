@@ -19,6 +19,7 @@ describe("a look", () => {
         const of = (material: object) => words({ kind: "mesh", material: Mat.lit(material) }).join();
         expect(of({ coat: {} })).not.toBe(of({}));
         expect(of({ maps: { color: "picture" } })).not.toBe(of({}));
+        expect(words({ kind: "mesh", material: Mat.lit({}), colored: true })).not.toEqual(words({ kind: "mesh", material: Mat.lit({}) }));
     });
 
     it("of a model with its clusters is drawn by them where it is large enough", () => {

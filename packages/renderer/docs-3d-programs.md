@@ -54,6 +54,7 @@ materials that differ in values share a program, and a value that moves never ma
 |---|---|
 | `LIT`, `TOON`, `GROUND` | the kind of light it takes; none of them: unlit, a normal, a depth, the background |
 | `MOVED` | heights that move its vertices |
+| `PICTURED`, `COLORED` | any picture, and colours of its mesh or its copies: without them a vertex hands on neither its uv nor a colour |
 | `MAPPED`, `NOISY`, `PROJECTED`, `BROKEN` | pictures beside its colour's, a noise, pictures from three sides, a hidden repeat |
 | `COATED`, `GLASSY`, `SHEENED`, `BRUSHED`, `FILMED`, `SCATTER` | each part of its light by itself |
 | `STACKED`, `RICH`, `WORN`, `MASKED` | layers on it: any, with more than a colour, on edges or on top, and under many masks or an author's |

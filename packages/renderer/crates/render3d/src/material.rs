@@ -371,6 +371,11 @@ impl MaterialDesc {
         m.opacity.is_some() || (self.shades(lines) && [&m.normal, &m.emission, &m.occlusion, &m.roughness, &m.metalness].iter().any(|m| m.is_some()))
     }
 
+    /// Whether any picture is read, or an author's shader may ask where one would lie.
+    pub fn pictured(&self) -> bool {
+        self.surface.is_some() || self.any(|m| m.maps.any())
+    }
+
     /// Whether a noise is read, of its heights too.
     pub fn noisy(&self, lines: bool) -> bool {
         let [color, roughness, normal, height] = self.noise.of.each_ref().map(|n| n.is_some());

@@ -466,16 +466,13 @@ impl Renderer3D {
 pub(super) fn vertex_layouts(shape: VertexShape) -> [Option<wgpu::VertexBufferLayout<'static>>; 5] {
     const GEOM: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
     const COLOR: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![3 => Float32x4];
-    const INST: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
-        4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
-        8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4
-    ];
+    const INST: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 11 => Float32x4];
     // The stage declares all of an instance's, so what a copy hasn't is given its place again.
-    const COPY: [wgpu::VertexAttribute; 8] = {
+    const COPY: [wgpu::VertexAttribute; 5] = {
         const fn at(offset: u64, shader_location: u32) -> wgpu::VertexAttribute {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset, shader_location }
         }
-        [at(0, 4), at(16, 5), at(32, 6), at(0, 7), at(0, 8), at(0, 9), at(0, 10), at(0, 11)]
+        [at(0, 4), at(16, 5), at(32, 6), at(0, 7), at(0, 11)]
     };
     const LAY: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![12 => Float32x4, 13 => Snorm16x4];
     const WITHIN: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![14 => Float32x4, 15 => Float32x3];

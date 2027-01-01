@@ -38,6 +38,12 @@ describe("what a renderer compiles for a scene", () => {
         expect(whole).toEqual([{ kind: "model", src: "a.glb", parts: { lid: { alphaTest: 0 } } }]);
     });
 
+    it("tells what has colors of its own, beside the same thing without", () => {
+        const geometry = { type: "buffer" as const, position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }, painted = { ...geometry, color: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+        const g3 = new Graphics3D().mesh(geometry).mesh(painted).mesh(painted).instances(geometry, { instances: [{}] }).instances(geometry, { instances: [{}], colors: ["red"] });
+        expect(looksOf3D(g3)).toEqual([{ kind: "mesh", material: {} }, { kind: "mesh", material: {}, colored: true }]);
+    });
+
     it("tells a picture that a model file lays by its second coordinates", () => {
         const of = (more: object) => lit({ maps: { occlusion: { src: "a.png", ...more } } });
         expect(of({ second: true })).not.toBe(of({}));

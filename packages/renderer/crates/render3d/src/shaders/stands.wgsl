@@ -26,10 +26,10 @@ fn copy_of(k: u32) -> VsIn {
         v.m2 = copies[k * 3u + 2u];
         return stood_in(v, u.view_proj);
     }
-    v.m0 = copies[k * 8u];
-    v.m1 = copies[k * 8u + 1u];
-    v.m2 = copies[k * 8u + 2u];
-    v.m3 = copies[k * 8u + 3u];
+    v.m0 = copies[k * 5u];
+    v.m1 = copies[k * 5u + 1u];
+    v.m2 = copies[k * 5u + 2u];
+    v.m3 = copies[k * 5u + 3u];
     return v;
 }
 

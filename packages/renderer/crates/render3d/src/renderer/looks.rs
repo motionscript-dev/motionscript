@@ -7,7 +7,7 @@ use super::compiled::{Of, Program, Stage};
 use super::*;
 use crate::passes;
 use crate::programs::Program3D;
-use crate::scene::read_looks;
+use crate::scene::{read_looks, COLORED};
 
 /// The roughness at which a traced reflection has faded out (`trace_reflection`).
 const SSR_ROUGHEST: f32 = 0.7;
@@ -32,8 +32,9 @@ pub(super) struct Look {
 }
 
 impl Look {
-    /// `own`: what its shaders read of the frame and do (`programs::USES_*`), if it has any.
-    pub(super) fn new(m: &MaterialDesc, kind: DrawKind, lines: bool, shape: VertexShape, own: u32) -> Look {
+    /// `own`: what its shaders read of the frame and do (`programs::USES_*`), if it has any. `colored`: its mesh or its copies
+    /// have colours of their own.
+    pub(super) fn new(m: &MaterialDesc, kind: DrawKind, lines: bool, shape: VertexShape, own: u32, colored: bool) -> Look {
         let shading = shader_kind(m.kind);
         let blend = match (m.blend, m.transparent) {
             (Blend::None, _) | (Blend::Normal, false) => 0,
@@ -91,6 +92,8 @@ impl Look {
                 moved: kind == DrawKind::Mesh && m.moves(lines),
                 sunk: kind == DrawKind::Mesh && m.sunk(lines),
                 mapped: m.mapped(lines),
+                pictured: m.pictured(),
+                colored: colored || m.surface.is_some(),
                 noisy: m.noisy(lines),
                 projected: m.projected(),
                 coated: m.has(lines, |m| m.coat.amount > 0.0),
@@ -148,6 +151,8 @@ pub(super) const BACKGROUND: PipeKey = PipeKey {
     moved: false,
     sunk: false,
     mapped: false,
+    pictured: false,
+    colored: false,
     noisy: false,
     projected: false,
     coated: false,
@@ -197,11 +202,13 @@ pub(super) mod does {
     pub const DATA: u32 = 524288;
 }
 
-/// Whether a mesh comes as scattered copies, and whether by its clusters.
-type Comes = (bool, bool);
+/// Whether a mesh comes as scattered copies, whether by its clusters, and whether in colours of its own.
+type Comes = (bool, bool, bool);
 
 fn comes(words: &[u32]) -> Comes {
-    (words.first() == Some(&5), words.first() == Some(&6))
+    let first = words.first().copied().unwrap_or(0);
+    let kind = first & !COLORED;
+    (kind == 5, kind == 6, first & COLORED != 0)
 }
 
 /// Something that is going to be drawn with an author's shader. The renderer that added the shader lets go of it.
@@ -248,10 +255,10 @@ impl Ahead {
         let users = self.user_looks.iter().filter_map(|u| Some((&u.kind, &u.material, &u.comes, Some(Of(u.program.upgrade()?)))));
         let looks: Vec<(DrawKind, &MaterialDesc, Look, Option<Of>)> = own
             .chain(users)
-            .map(|(kind, m, (copies, clustered), program)| {
+            .map(|(kind, m, (copies, clustered, colored), program)| {
                 let shape = VertexShape { shared_instance: *kind == DrawKind::Particles, laid: !m.wireframe && matches!(kind, DrawKind::Mesh | DrawKind::Sprite | DrawKind::Particles) && m.reads_lay(), within: *kind == DrawKind::Mesh && m.scatters(m.wireframe), copies: *copies, ..MESH_SHAPE };
                 let uses = program.as_ref().map_or(0, |p| p.0.source.uses);
-                let mut look = Look::new(m, *kind, m.wireframe, shape, uses);
+                let mut look = Look::new(m, *kind, m.wireframe, shape, uses, *colored || *copies || *kind == DrawKind::Line && m.vertex_colors);
                 // As `fits_clusters` has it, where that can be told so early.
                 if *clustered && program.is_none() && !look.pipe.lines && look.blend == 0 && m.depth_write && m.depth_test {
                     look.pipe = look.pipe.clustered(true);

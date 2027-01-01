@@ -119,6 +119,8 @@ fn read_key(w: &mut Words) -> Option<PipeKey> {
         masked: has(26),
         second: has(27),
         sunk: has(28),
+        pictured: has(30),
+        colored: has(31),
         cull: w.u()? as u8,
         blend: w.u()? as u8,
         into: w.of(&PASSES)?,

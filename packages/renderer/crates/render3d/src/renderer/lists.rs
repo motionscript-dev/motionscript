@@ -54,8 +54,7 @@ impl Standing {
 
 /// What the shader reads of a copy, the `k`th of its draw.
 pub(super) fn instance(k: usize, m: &Mat4, color: Vec3) -> InstanceU {
-    let nm = Mat3::from_mat4(*m).inverse().transpose();
-    InstanceU { model: mat(*m), normal: [v4(nm.x_axis, k as f32), v4(nm.y_axis, 0.0), v4(nm.z_axis, 0.0)], color: v4(color, 1.0) }
+    InstanceU { model: mat(*m), color: v4(color, k as f32) }
 }
 
 impl KeptList {

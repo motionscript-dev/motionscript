@@ -548,7 +548,7 @@ const BEFORE_LIGHT: [&str; 8] = ["main_light", "light_at", "shadow_at", "light_h
 
 const SURFACE_BRIDGE: &str = "fn ms_user_vertex(raw: ms_VsIn, ii: u32, vi: u32) -> ms_VsIn {
     var v = raw;
-    ms_normal_matrix = mat3x3f(raw.n0.xyz, raw.n1.xyz, raw.n2.xyz);
+    ms_normal_matrix = ms_normals_of(raw);
     let o = MS_VERTEX(VertexIn(raw.position, raw.normal, raw.uv, raw.color.rgb, ms_engine.time, ms_user_instance_of(ii), vi));
     v.position = o.position;
     v.normal = o.normal;

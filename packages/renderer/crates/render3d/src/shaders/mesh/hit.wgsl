@@ -82,7 +82,7 @@ fn stood_again(ids: vec4<u32>, copy: u32, vi: u32, place: vec3<f32>) -> VsOut {
     let v = VsIn(
         a.xyz, vec3<f32>(a.w, b.xy), b.zw, ray_world[ids.w + vi],
         ray_world[at], ray_world[at + 1u], ray_world[at + 2u], ray_world[at + 3u],
-        ray_world[at + 4u], ray_world[at + 5u], ray_world[at + 6u], ray_world[at + 7u],
+        ray_world[at + 4u],
         lay, tangent, body, still,
     );
     var out = vertex_again(v, ray_drawn(copy).y, vi);

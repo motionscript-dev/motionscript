@@ -1479,6 +1479,9 @@ fn read_camera(r: &mut Reader, parent: &Mat4) -> Result<CameraDesc, String> {
 /// Decodes a scene stream (see `docs-3d-renderer.md`).
 /// What is going to be drawn (`Shared3D::prepare`): each kind of drawable with a material, and what the frame does with them all.
 /// `lights`: the scripts of the scene's lights, in the order a frame has them.
+/// On the kind of a look whose mesh or copies have colours of their own.
+pub(crate) const COLORED: u32 = 16;
+
 pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32], DrawKind, MaterialDesc)) -> Result<(u32, Vec<ShaderUse>), String> {
     let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
     let does = r.u()?;
@@ -1486,7 +1489,7 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32
     let tones = r.list(read_shader)?;
     for _ in 0..r.u()? {
         let from = r.i;
-        let kind = match r.u()? {
+        let kind = match r.u()? & !COLORED {
             0 => DrawKind::Mesh,
             1 => DrawKind::Points,
             2 => DrawKind::Line,
