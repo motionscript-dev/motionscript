@@ -142,7 +142,7 @@ impl Shared3D {
                 entries: &[entry(0, wgpu::BufferBindingType::Uniform), entry(1, storage(true)), entry(2, storage(true)), entry(3, storage(true)), entry(4, storage(false)), entry(5, storage(true)), entry(6, storage(false))],
             });
             let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-deform"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-            let pipeline = self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipeline = crate::kept::works(&self.device, (), wgpu::ComputePipelineDescriptor {
                 label: Some("r3d-deform"),
                 layout: Some(&pl),
                 module: &module,

@@ -393,7 +393,7 @@ impl Shared3D {
             let own = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-clusters"), bind_group_layouts: &[Some(&passes.layout)], immediate_size: 0 });
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-clusters"), source: wgpu::ShaderSource::Wgsl(crate::hooks::CLUSTERS_WGSL.into()) });
             ["mark", "add", "total", "write"].map(|entry| {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("r3d-clusters"), layout: Some(&own), module: &module, entry_point: Some(entry), compilation_options: Default::default(), cache: None })
+                crate::kept::works(device, (), wgpu::ComputePipelineDescriptor { label: Some("r3d-clusters"), layout: Some(&own), module: &module, entry_point: Some(entry), compilation_options: Default::default(), cache: None })
             })
         })
     }

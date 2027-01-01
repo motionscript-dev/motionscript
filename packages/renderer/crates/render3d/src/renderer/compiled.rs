@@ -98,6 +98,8 @@ pub(super) struct Compiled {
     /// But for those of an author's shader, which go with it.
     made: RefCell<HashMap<Program, Made>>,
     hosted: Cell<bool>,
+    /// Whether what drawing lacks is only told, for `compile_lacking`.
+    gathers: Cell<bool>,
     lacking: RefCell<HashSet<Program>>,
     /// What the host has drawn, for one that keeps it.
     pub(super) drawn: RefCell<Drawn>,
@@ -144,6 +146,12 @@ impl Shared3D {
     /// Whether the host compiles what drawing lacks from now on, rather than the draw that lacks it.
     pub fn leave_to_host(&self, on: bool) {
         self.compiled.hosted.set(on);
+    }
+
+    /// Whether a draw goes without what it lacks from now on, rather than make it: the whole of that is compiled at once with
+    /// [`compile_lacking`](Self::compile_lacking), and what was drawn is drawn again.
+    pub fn gather(&self, on: bool) {
+        self.compiled.gathers.set(on);
     }
 
     pub(super) fn hosted(&self) -> bool {
@@ -203,7 +211,25 @@ impl Shared3D {
 
     /// Compiles all that is known to be drawn, ahead of it.
     pub fn compile(&self) {
-        let told: Vec<(Program, Result<Making, String>)> = dearest_first(self.missing()).into_iter().map(|(p, _)| (p.clone(), self.told(&p))).collect();
+        // What frames do alone tells little: a frame says itself what it lacks.
+        if self.ahead.borrow().told() {
+            self.compile_all(self.missing());
+        }
+    }
+
+    /// Compiles what the last draw lacked; `spare`: what it was whole without, too.
+    pub fn compile_lacking(&self, spare: bool) {
+        let (now, later) = self.compiled.wanted.take().into_iter().partition(|(_, waited)| *waited || spare);
+        self.compiled.wanted.replace(later);
+        let mut seen = HashSet::new();
+        self.compile_all(Vec::into_iter(now).filter(|(p, _)| seen.insert(p.clone()) && self.known(p).is_none()).collect());
+    }
+
+    fn compile_all(&self, programs: Vec<(Program, bool)>) {
+        if programs.is_empty() {
+            return;
+        }
+        let told: Vec<(Program, Result<Making, String>)> = dearest_first(programs).into_iter().map(|(p, _)| (p.clone(), self.told(&p))).collect();
         let device = &self.device;
         let made = at_once(&told.iter().map(|t| (t.1.as_ref().ok(), matches!(t.0, Program::User(..)))).collect::<Vec<_>>(), |(recipe, authored)| recipe.map(|r| r.made(device, *authored)));
         for ((program, told), made) in told.iter().zip(made) {
@@ -271,7 +297,7 @@ impl Shared3D {
         if let Some(made) = self.known(program) {
             return Some(made);
         }
-        if self.compiled.hosted.get() {
+        if self.compiled.hosted.get() || self.compiled.gathers.get() {
             self.compiled.lacking.borrow_mut().insert(program.clone());
             return None;
         }

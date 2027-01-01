@@ -219,7 +219,7 @@ impl Shared3D {
         let entries: Vec<_> = (0..read + 2).map(|k| entry(k, if k == 0 { wgpu::BufferBindingType::Uniform } else { storage(k <= read) })).collect();
         let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &entries });
         let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-        let pipeline = self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = crate::kept::works(&self.device, (), wgpu::ComputePipelineDescriptor {
             label: Some(label),
             layout: Some(&pl),
             module: &module,

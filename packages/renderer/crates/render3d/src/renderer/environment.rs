@@ -223,7 +223,7 @@ impl EnvPasses {
                 entries: &[(0, uniform), (5, storage(false)), (6, storage(true)), (7, storage(true))].map(|(at, ty)| entry(at, wgpu::ShaderStages::COMPUTE, ty)),
             });
             let compute = |l: &wgpu::BindGroupLayout, name| {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                crate::kept::works(device, (), wgpu::ComputePipelineDescriptor {
                     label: Some("r3d-environment-light"),
                     layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-environment-light"), bind_group_layouts: &[Some(l)], immediate_size: 0 })),
                     module: &module,

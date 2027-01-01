@@ -163,7 +163,7 @@ fn make(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline, 
     });
     let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("average3d"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
     let pipeline = |entry: &str| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        ms_render3d::kept::draws(device, (), wgpu::RenderPipelineDescriptor {
             label: Some("average3d"),
             layout: Some(&pl),
             vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },

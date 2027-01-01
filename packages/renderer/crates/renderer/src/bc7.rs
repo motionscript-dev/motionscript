@@ -51,7 +51,7 @@ impl Bc7 {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = ms_render3d::kept::works(device, (), wgpu::ComputePipelineDescriptor {
             label: Some("bc7"),
             layout: Some(&pl),
             module: &module,
@@ -161,7 +161,7 @@ mod tests {
         let texels = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         let read = buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(READ.into()) });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = ms_render3d::kept::works(device, (), wgpu::ComputePipelineDescriptor {
             label: None,
             layout: None,
             module: &module,

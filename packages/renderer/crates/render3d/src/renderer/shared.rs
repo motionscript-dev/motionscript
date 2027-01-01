@@ -235,7 +235,7 @@ impl Shared3D {
             bind_group_layouts: &[Some(&mip_layout)],
             immediate_size: 0,
         });
-        let mip_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let mip_pipeline = crate::kept::draws(device, (), wgpu::RenderPipelineDescriptor {
             label: Some("r3d-mip"),
             layout: Some(&mip_pipe_layout),
             vertex: wgpu::VertexState { module: &mip_module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
@@ -266,7 +266,7 @@ impl Shared3D {
             bind_group_layouts: &[Some(&reduce_layout)],
             immediate_size: 0,
         });
-        let reduce_pipelines = ["fs_first", "fs_next"].map(|entry| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let reduce_pipelines = ["fs_first", "fs_next"].map(|entry| crate::kept::draws(device, (), wgpu::RenderPipelineDescriptor {
             label: Some("r3d-reduce"),
             layout: Some(&reduce_pipe_layout),
             vertex: wgpu::VertexState { module: &reduce_module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },

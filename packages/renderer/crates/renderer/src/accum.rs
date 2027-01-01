@@ -149,7 +149,7 @@ impl Accum {
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipeline = ms_render3d::kept::works(device, (), wgpu::ComputePipelineDescriptor {
                 label: Some("accum-add"),
                 layout: Some(&pl),
                 module: &module,
@@ -222,7 +222,7 @@ impl Accum {
             (layout, pl, module)
         });
         let pipeline = self.resolve.entry(format).or_insert_with(|| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            ms_render3d::kept::draws(device, (), wgpu::RenderPipelineDescriptor {
                 label: Some("accum-resolve"),
                 layout: Some(pl),
                 vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },

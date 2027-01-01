@@ -200,7 +200,7 @@ impl ReflectedPasses {
         let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
         let picture = |filterable| wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
         ReflectedPasses {
-            module: Module::of("r3d-reflected", REFLECTED_WGSL.into()),
+            module: Module::of("r3d-reflected", || REFLECTED_WGSL.into()),
             mark_layout: layout("r3d-mark", wgpu::ShaderStages::COMPUTE, &[(0, uniform), (2, picture(false)), (3, words(false)), (15, words(false)), (16, words(false))]),
             aim_layout: layout("r3d-aim", wgpu::ShaderStages::COMPUTE, &[(0, uniform), (1, words(true)), (2, picture(false)), (3, words(false)), (14, words(true))]),
             soft_layout: layout("r3d-soften", wgpu::ShaderStages::FRAGMENT, &[(0, uniform), (2, picture(false)), (4, words(true)), (5, picture(true)), (6, picture(true)), (7, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering))]),

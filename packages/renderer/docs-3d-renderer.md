@@ -679,7 +679,7 @@ fragment reads thirteen textures of the sixteen a stage may: **three are free**.
 - **Compiled ahead** (`core render3d/looks.ts`, `renderer/looks.rs`). Core declares each drawable's *look*, its
   material without its values, as a resource of the clip, so it is loaded ahead as a picture is. `encodeLook3D` writes
   it as a list of materials, and `prepare3d` works out its pipelines with the code a frame uses (`Look`). Each is told as a
-  `Recipe` (`recipe.rs`), which any thread can make. Native compiles all of them there and then, on three quarters of its threads; a browser, whose own call would block, is asked twice for each (`Pipelines3D` in
+  `Recipe` (`recipe.rs`), which any thread can make, the text of its shaders too. A browser, whose own call would block, is asked twice for each (`Pipelines3D` in
   `web/src/r3d/looks.ts`): for its descriptor, which goes to `createRenderPipelineAsync` or its like for compute, and with what came of
   it. The first is only once there is room to compile it (`begin3d`), what a frame waits for before the rest: a browser reads a page's
   modules one after the other, and 100 at once held up the first compile for 4.5 s. What only a frame knows (its pass, fog, whether it reflects something) is taken from the frame before; what a
@@ -690,6 +690,14 @@ fragment reads thirteen textures of the sixteen a stage may: **three are free**.
   pipelines (`Program::User`) are made with the rest and kept in the program. A frame that comes sooner builds what it needs
   itself (`UserShaders.now`), so none is shown without its surfaces. Volumes, skies, post passes, GPU programs and meshes a program fills
   are still compiled by the first frame that draws them.
+- **Natively a frame is asked, not guessed** (`Gpu::draw_scenes3d`). It is drawn for what it lacks (`Shared3D::gather`), all of that is
+  compiled side by side on three quarters of the threads (`compile_lacking`), and it is drawn again, until nothing is lacking: only that one
+  is the frame. Guessing ahead there made pipelines no frame used, and the draw then made the rest one after another. What a frame is
+  whole without, but a later one would rather have, is compiled before the next.
+- **Kept between runs** (`kept.rs`). With `MS_PIPELINES` naming a folder, what Vulkan's driver makes of each pipeline is a file there, in a
+  folder for the GPU and its driver, named by what the pipeline is made of. The driver still looks in it for just what it is asked for, so a
+  changed shader only misses, and a damaged file, or one from elsewhere, counts as none. Past 512 MB, what was used longest ago goes.
+  Every pipeline is made through `kept::draws` or `kept::works`. Direct3D 12 hands out nothing to keep.
 - **What a texel is** (`TextureKind`, `TEXELS` in `textures.ts`) says how a picture's smaller levels are made: a measurement
   is averaged as it is, a colour in linear light, a normal as a direction. A normal map's level keeps in alpha the root of
   how much the normals under a texel differ (`1 - |mean|²`, twice the variance of their slope, added up from level to

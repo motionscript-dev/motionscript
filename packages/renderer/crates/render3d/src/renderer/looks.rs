@@ -230,6 +230,11 @@ impl Ahead {
         Ahead { canvas: Some(canvas), ..Default::default() }
     }
 
+    /// Whether anything is known that is going to be drawn.
+    pub(super) fn told(&self) -> bool {
+        !self.looks.is_empty() || !self.user_looks.is_empty()
+    }
+
     /// All that takes, if there is any news. `first`: a frame may lay its depth down before its light (`Shared3D::depth_first`).
     pub(super) fn take_news(&mut self, first: bool) -> Vec<Program> {
         if std::mem::take(&mut self.news) { self.programs(first) } else { Vec::new() }

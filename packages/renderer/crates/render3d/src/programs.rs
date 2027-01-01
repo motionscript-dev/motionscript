@@ -3,8 +3,9 @@
 //! from its start, so it depends only on what the scene says; checkpoints bound how much of that a seek repeats.
 
 use crate::parts::{self, joined, Part};
+use crate::kept;
 use crate::recipe::Module;
-use crate::trimmed::{trimmed, Modules};
+use crate::trimmed::{trimmed_later, Modules};
 use crate::scene::{GpuProgramDesc, Over, PassDesc, PassInput, ResourceDesc, ResourceRef, ShaderUse};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -318,18 +319,16 @@ impl Program3D {
     /// What `entries` take of its module with its switches as `told` has them; all of it where there are none.
     pub(crate) fn module(&self, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
         self.modules.get(told, entries, || {
-            let mut wgsl = std::borrow::Cow::from(&self.source.wgsl);
-            if !entries.is_empty() {
-                let answered = parts::told(self.source.uses).map(|(name, on)| (format!("ms_{name}"), on));
-                let told: Vec<(&str, bool)> = told.iter().copied().chain(answered.iter().map(|(name, on)| (name.as_str(), *on))).collect();
-                wgsl = trimmed(&wgsl, &told, entries).into();
-            }
-            // Naga works a stage's overrides out itself natively, and loses what a call is given when a constant behind a `let` is
-            // part of it (`InvalidCall … NotInScope`).
-            if !cfg!(target_arch = "wasm32") && !wgsl.contains("@id(") {
-                wgsl = without_overrides(&wgsl).into();
-            }
-            Module::of("user-3d", wgsl.into_owned())
+            let wgsl = self.source.wgsl.clone();
+            let answered = parts::told(self.source.uses).map(|(name, on)| (format!("ms_{name}"), on));
+            let told: Vec<(&str, bool)> = told.iter().copied().chain(answered.iter().map(|(name, on)| (name.as_str(), *on))).collect();
+            let left = trimmed_later(&told, entries, move || wgsl);
+            Module::of("user-3d", move || {
+                let wgsl = left();
+                // Naga works a stage's overrides out itself natively, and loses what a call is given when a constant behind a `let` is
+                // part of it (`InvalidCall … NotInScope`).
+                if !cfg!(target_arch = "wasm32") && !wgsl.contains("@id(") { without_overrides(&wgsl) } else { wgsl }
+            })
         })
     }
 
@@ -411,7 +410,7 @@ impl Program3D {
                     bind_group_layouts: &[Some(&self.layout)],
                     immediate_size: 0,
                 });
-                Rc::new(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                Rc::new(kept::works(device, module.told(), wgpu::ComputePipelineDescriptor {
                     label: Some("user-compute"),
                     layout: Some(&layout),
                     module: module.get(device),
@@ -1136,7 +1135,7 @@ impl State {
                 _ => None,
             };
             let targets: Vec<_> = formats.iter().map(|f| Some(wgpu::ColorTargetState { format: *f, blend, write_mask: wgpu::ColorWrites::ALL })).collect();
-            run.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            kept::draws(run.device, module.told(), wgpu::RenderPipelineDescriptor {
                 label: Some("user-draw"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState { module: module.get(run.device), entry_point: program.source.vertex.as_deref(), compilation_options: Default::default(), buffers: &[] },

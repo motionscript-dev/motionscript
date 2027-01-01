@@ -130,7 +130,7 @@ impl Shared3D {
         let IndirectPasses { layout, module, .. } = self.indirect();
         let (entry, bounce) = PASSES[i];
         let bounce = bounce.map(|on| ("BOUNCE", on as u32 as f64));
-        over_all(&self.device, &[Some(layout)], Module::made(module), ["vs", entry], &[HDR_FORMAT], None, bounce.as_slice())
+        over_all(&self.device, &[Some(layout)], Module::made("r3d-indirect", module), ["vs", entry], &[HDR_FORMAT], None, bounce.as_slice())
     }
 }
 

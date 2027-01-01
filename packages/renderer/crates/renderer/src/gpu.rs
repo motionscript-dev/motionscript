@@ -3,7 +3,7 @@
 //! filters). Everything is single-sample: shapes, paths and clips all carry
 //! analytic coverage, so there is no MSAA and no stencil.
 
-use ms_render3d::TextureKind;
+use ms_render3d::{TextureKind, kept};
 use wgpu::util::DeviceExt;
 
 #[cfg(feature = "native")]
@@ -335,7 +335,7 @@ impl std::ops::Deref for Pipe {
     fn deref(&self) -> &wgpu::RenderPipeline {
         let PipeOf { device, label, layout, module, vs, fs, target, made } = &*self.0;
         made.get_or_init(|| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            kept::draws(device, (), wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState { module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
@@ -527,10 +527,11 @@ fn raised_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
     l
 }
 
-/// What the device is asked for, where the adapter has it: what a user shader may turn on, compressed pictures, and natively with
-/// `MS_GPU_TIMERS=1` the timestamps 3D passes are timed with.
+/// What the device is asked for, where the adapter has it: what a user shader may turn on, compressed pictures, and natively what
+/// `kept.rs` keeps, and with `MS_GPU_TIMERS=1` the timestamps 3D passes are timed with.
 fn wanted_features() -> wgpu::Features {
     let wanted = wgpu::Features::SHADER_F16 | wgpu::Features::SUBGROUP | wgpu::Features::TEXTURE_COMPRESSION_BC;
+    let wanted = if cfg!(target_arch = "wasm32") { wanted } else { wanted | wgpu::Features::PIPELINE_CACHE };
     if !cfg!(target_arch = "wasm32") && std::env::var("MS_GPU_TIMERS").is_ok_and(|v| v == "1") {
         return wanted | wgpu::Features::TIMESTAMP_QUERY;
     }
@@ -554,30 +555,15 @@ async fn shared_device() -> Result<SharedDevice, String> {
     if let Some(d) = SHARED.with(|s| s.borrow().clone()) {
         return Ok(d);
     }
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    // Native (feature `native`): whichever backends the host enabled.
-    desc.backends = if cfg!(target_arch = "wasm32") { wgpu::Backends::BROWSER_WEBGPU } else { wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY) };
-    let backends = desc.backends;
-    let instance = wgpu::Instance::new(desc);
     #[cfg(feature = "native")]
-    let named = native::adapter_named(&instance, backends).await;
+    let (instance, adapter) = native::adapter().await?;
     #[cfg(not(feature = "native"))]
-    let named: Option<wgpu::Adapter> = {
-        let _ = backends;
-        None
-    };
-    let adapter = match named {
-        Some(a) => a,
-        None => instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                // Native: `WGPU_FORCE_FALLBACK_ADAPTER=1` asks for the software adapter (lavapipe, WARP).
-                force_fallback_adapter: !cfg!(target_arch = "wasm32") && std::env::var("WGPU_FORCE_FALLBACK_ADAPTER").is_ok_and(|v| v == "1"),
-                apply_limit_buckets: false,
-            })
-            .await
-            .map_err(|e| format!("adapter: {e}"))?,
+    let (instance, adapter) = {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = wgpu::Backends::BROWSER_WEBGPU;
+        let instance = wgpu::Instance::new(desc);
+        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() }).await;
+        (instance, adapter.map_err(|e| format!("adapter: {e}"))?)
     };
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
@@ -1008,6 +994,8 @@ struct UserProgram {
     /// From `Gpu::changes`: another source under the same id is another program.
     version: u64,
     module: wgpu::ShaderModule,
+    /// The hash of its source.
+    told: u64,
     pipes: Vec<wgpu::RenderPipeline>,
 }
 
@@ -1254,7 +1242,7 @@ impl Gpu {
             self.user.resize_with(i + 1, || None);
         }
         self.changes += 1;
-        self.user[i] = Some(UserProgram { kind, version: self.changes, module, pipes: Vec::new() });
+        self.user[i] = Some(UserProgram { kind, version: self.changes, module, told: kept::hash(wgsl), pipes: Vec::new() });
     }
 
     /// Creates program `id`'s pipelines (after the browser compiled them
@@ -1290,7 +1278,7 @@ impl Gpu {
             return Ok(());
         }
         let make = |layout: &wgpu::PipelineLayout, vs: &str, fs: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
-            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            kept::draws(&self.device, p.told, wgpu::RenderPipelineDescriptor {
                 label: Some("user"),
                 layout: Some(layout),
                 vertex: wgpu::VertexState { module: &p.module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
@@ -1983,8 +1971,26 @@ impl Gpu {
     }
 
     /// Draws the 3D scenes that changed into their images. `hosted`: one that lacks a pipeline is left for when the host has compiled it
-    /// (`Shared3D::ask`), and the answer is false; else the pipeline is made here.
+    /// (`Shared3D::ask`), and the answer is false; else what they lack is compiled here, side by side, and they are drawn again.
     pub fn draw_scenes3d(&mut self, hosted: bool) -> bool {
+        let Some(shared) = self.shared3d.clone().filter(|_| !hosted && cfg!(not(target_arch = "wasm32")) && !self.dirty3d.is_empty()) else {
+            return self.draw_dirty3d(hosted);
+        };
+        shared.compile_lacking(true);
+        // What is drawn with one thing may show that another is lacking. It ends sooner, or each is made where it is drawn.
+        for _ in 0..8 {
+            shared.gather(true);
+            let whole = self.draw_dirty3d(false);
+            shared.gather(false);
+            if self.lacks3d.is_empty() {
+                return whole;
+            }
+            shared.compile_lacking(false);
+        }
+        self.draw_dirty3d(false)
+    }
+
+    fn draw_dirty3d(&mut self, hosted: bool) -> bool {
         if self.dirty3d.is_empty() {
             return true;
         }

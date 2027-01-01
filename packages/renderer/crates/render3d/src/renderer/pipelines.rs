@@ -3,7 +3,7 @@
 use super::drawn::flags;
 use super::*;
 use crate::programs::Program3D;
-use crate::trimmed::trimmed;
+use crate::trimmed::trimmed_later;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PipeKey {
@@ -463,7 +463,7 @@ impl Shared3D {
     }
 
     pub(super) fn mesh_module(&self, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
-        self.modules.get(told, entries, || Module::of("r3d-mesh", trimmed(crate::hooks::MESH_WGSL, &unscripted(told), entries)))
+        self.modules.get(told, entries, || Module::of("r3d-mesh", trimmed_later(&unscripted(told), entries, || crate::hooks::MESH_WGSL.into())))
     }
 
     /// What draws `key` as what is `asked` of it: opaque.
@@ -490,7 +490,7 @@ impl Shared3D {
         // `told.part.txt` has only that of a vertex.
         let entries: &[&str] = if bare { &[&vertex, "world_pos"] } else { &[&vertex, &fragment] };
         let module = if program.is_some() || bare { self.stage(program, &told, entries) } else { self.telling_module(asked, &told, entries) };
-        let written = if bare { (self.told_module.get_or_init(|| Module::of("r3d-told", crate::hooks::told())).clone(), fs.into()) } else { (module.clone(), fragment) };
+        let written = if bare { (self.told_module.get_or_init(|| Module::of("r3d-told", crate::hooks::told)).clone(), fs.into()) } else { (module.clone(), fragment) };
         Recipe {
             label: "r3d-ids",
             layout: clustered.unwrap_or_else(|| layout.clone()),
@@ -526,7 +526,7 @@ impl Shared3D {
 
     fn telling_module(&self, asked: Told, told: &[(&str, bool)], entries: &[&str]) -> Arc<Module> {
         let (made, label, source): (_, _, fn() -> String) = if asked.plain() { (&self.id_modules, "r3d-ids", crate::hooks::identified) } else { (&self.traced_modules, "r3d-traced", crate::hooks::traced) };
-        made.get(told, entries, || Module::of(label, trimmed(&source(), &unscripted(told), entries)))
+        made.get(told, entries, || Module::of(label, trimmed_later(&unscripted(told), entries, source)))
     }
 
     pub(super) fn make_shadow_pipeline(&self, shape: VertexShape) -> Recipe {
@@ -541,7 +541,7 @@ impl Shared3D {
         Recipe {
             label: "r3d-shadow",
             layout: layout.clone(),
-            module: Module::made(&self.shadow_module),
+            module: Module::made("r3d-shadow", &self.shadow_module),
             entry: entry.into(),
             buffers: if shape.clustered { Vec::new() } else { vec![
                 Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: geom }),
