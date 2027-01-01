@@ -136,7 +136,7 @@ fn a_mesh_drawn_by_its_clusters_looks_the_same() {
     let Some(gpu) = gpu() else { return };
     let source = "fn surface(in: SurfaceIn) -> Surface {\n    var s = new_surface(in);\n    s.color = 0.5 + 0.5 * sin(in.local * 6.0 + f32(in.instance));\n    s.roughness = 0.7;\n    return s;\n}";
     let program = ms_renderer::user_shader::compile(ms_render3d::programs::KIND_SURFACE, source).unwrap().program(ms_render3d::programs::KIND_SURFACE);
-    let programs = Programs3D::from([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
+    let programs = Programs3D::from_iter([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
     let surface = SurfaceDesc { shader: ShaderUse { program: 3, time: 0.0, params: Vec::new(), textures: Vec::new(), buffers: Vec::new() }, mirror: false, reach: 0.0, steps: 0, volume: false };
     let authors = MaterialDesc { surface: Some(surface), ..lit() };
     let both = MaterialDesc { side: Side::Both, kind: MaterialKind::Lit, ..lit() };
@@ -175,7 +175,7 @@ fn every_kind_of_mesh_looks_the_same_by_its_clusters() {
     let Some(gpu) = gpu() else { return };
     let source = "fn surface(in: SurfaceIn) -> Surface {\n    return new_surface(in);\n}\nfn vertex(in: VertexIn) -> Vertex {\n    var v = new_vertex(in);\n    v.position += in.normal * 0.03 * sin(in.position.y * 9.0);\n    return v;\n}";
     let program = ms_renderer::user_shader::compile(ms_render3d::programs::KIND_SURFACE, source).unwrap().program(ms_render3d::programs::KIND_SURFACE);
-    let programs = Programs3D::from([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
+    let programs = Programs3D::from_iter([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
     let moved = |reach| MaterialDesc { surface: Some(SurfaceDesc { shader: ShaderUse { program: 3, time: 0.0, params: Vec::new(), textures: Vec::new(), buffers: Vec::new() }, mirror: false, reach, steps: 0, volume: false }), ..lit() };
     let on = |m: MaterialDesc| scene(m, 0.4, CameraKind::Perspective);
     let bumpy = MaterialDesc { noise: Noises { of: [None, None, None, Some([4.0, 2.0, 1.0, 0.0])], ..Default::default() }, relief: Relief { height: 0.05, ..Default::default() }, ..lit() };
@@ -221,7 +221,7 @@ fn shadows_by_clusters_look_the_same() {
     let Some(gpu) = gpu() else { return };
     let source = "fn surface(in: SurfaceIn) -> Surface {\n    return new_surface(in);\n}\nfn vertex(in: VertexIn) -> Vertex {\n    var v = new_vertex(in);\n    v.position += in.normal * 0.03 * sin(in.position.y * 9.0);\n    return v;\n}";
     let program = ms_renderer::user_shader::compile(ms_render3d::programs::KIND_SURFACE, source).unwrap().program(ms_render3d::programs::KIND_SURFACE);
-    let programs = Programs3D::from([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
+    let programs = Programs3D::from_iter([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
     let moved = MaterialDesc { surface: Some(SurfaceDesc { shader: ShaderUse { program: 3, time: 0.0, params: Vec::new(), textures: Vec::new(), buffers: Vec::new() }, mirror: false, reach: 0.03, steps: 0, volume: false }), ..lit() };
     let bumpy = MaterialDesc { noise: Noises { of: [None, None, None, Some([4.0, 2.0, 1.0, 0.0])], ..Default::default() }, relief: Relief { height: 0.05, ..Default::default() }, ..lit() };
     let waxy = MaterialDesc { subsurface: Subsurface { amount: 0.8, color: Vec3::new(1.0, 0.4, 0.2), radius: 0.2 }, ..lit() };
@@ -250,7 +250,7 @@ fn indirect_light_and_mirrors_by_clusters_look_the_same() {
     for (name, scene) in [("indirect", indirect), ("mirror", mirror)] {
         let of = |pixels| {
             let mut r = gpu.renderer(pixels);
-            (gpu.picture(&mut r, scene.clone(), &Programs3D::new()), r.stats.clustered)
+            (gpu.picture(&mut r, scene.clone(), &Programs3D::default()), r.stats.clustered)
         };
         let ((whole, _), (cut, views)) = (of(None), of(Some(0.25)));
         let (near, holes) = compared(&whole, &cut);
@@ -283,7 +283,7 @@ fn a_crowd_picked_on_the_card_is_the_one_a_processor_picks() {
             let ball = s.draws.remove(0);
             s.draws.extend(all.chunks(all.len() / parts).enumerate().map(|(k, some)| Draw { instances: some.to_vec(), order: 2 + k as u32, made: (2 + k as u32, 0), render_order: k as f32, ..ball.clone() }));
             let mut r = gpu.renderer(Some(0.25));
-            (gpu.picture(&mut r, s, &Programs3D::new()), r.stats.clustered, r.stats.clustered_shadows)
+            (gpu.picture(&mut r, s, &Programs3D::default()), r.stats.clustered, r.stats.clustered_shadows)
         };
         let ((one, by_one, casts_one), (two, by_two, casts_two)) = (picture(1), picture(2));
         eprintln!("{kind:?}: {:.1} dB, {by_one} and {by_two} draws, {casts_one} and {casts_two} casters", compared(&two, &one).0);
@@ -323,7 +323,7 @@ fn scattered_copies_look_the_same_by_their_clusters() {
     let Some(gpu) = gpu() else { return };
     let source = "fn surface(in: SurfaceIn) -> Surface {\n    var s = new_surface(in);\n    s.color = 0.5 + 0.5 * sin(in.local * 6.0 + f32(in.instance));\n    return s;\n}\nfn vertex(in: VertexIn) -> Vertex {\n    var v = new_vertex(in);\n    v.position += in.normal * 0.003 * sin(in.position.y * 9.0);\n    return v;\n}";
     let program = ms_renderer::user_shader::compile(ms_render3d::programs::KIND_SURFACE, source).unwrap().program(ms_render3d::programs::KIND_SURFACE);
-    let programs = Programs3D::from([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
+    let programs = Programs3D::from_iter([(3, Rc::new(Program3D::new(&gpu.device, program)))]);
     let own = MaterialDesc { surface: Some(SurfaceDesc { shader: ShaderUse { program: 3, time: 0.0, params: Vec::new(), textures: Vec::new(), buffers: Vec::new() }, mirror: false, reach: 0.003, steps: 0, volume: false }), ..lit() };
     let copies = |tall: bool, strength: f32| CopiesDesc { set: 5, error: 0.0, simpler: 0.0, base: -1.0, height: 2.0, high: 0.7, fine: 0.05, tall, blades: 0.0, grow: 1.0, wind: WindDesc { way: 30.0, strength, speed: 2.0, gust: 5.0, time: 1.3 } };
     for (name, material) in [("lit", lit()), ("own", own)] {
@@ -540,7 +540,7 @@ fn scripts_with_buffers_of_their_own_leave_room_for_clusters_or_go_without() {
 #[test]
 fn lines_and_what_is_refilled_are_drawn_whole() {
     let Some(gpu) = gpu() else { return };
-    let none = Programs3D::new();
+    let none = Programs3D::default();
     let coil = (0..12_000).flat_map(|i| { let a = i as f32 * 0.05; [a.cos(), i as f32 / 6000.0 - 1.0, a.sin()] }).collect();
     let line = ms_render3d::lines::LineDesc { solid: true, width: 0.02, ..Default::default() };
     let mut coiled = on_a_floor(lit(), LightKind::Directional);
@@ -569,13 +569,13 @@ fn lines_and_what_is_refilled_are_drawn_whole() {
 fn a_frame_hangs_on_its_view_alone() {
     let Some(gpu) = gpu() else { return };
     let mut r = gpu.renderer(Some(0.5));
-    let mut at = |orbit: f32| gpu.picture(&mut r, scene(lit(), orbit, CameraKind::Perspective), &Programs3D::new());
+    let mut at = |orbit: f32| gpu.picture(&mut r, scene(lit(), orbit, CameraKind::Perspective), &Programs3D::default());
     let first = at(0.3);
     let other = at(2.0);
     assert!(first != other);
     assert!(at(0.3) == first);
     let mut fresh = gpu.renderer(Some(0.5));
-    assert!(gpu.picture(&mut fresh, scene(lit(), 0.3, CameraKind::Perspective), &Programs3D::new()) == first);
+    assert!(gpu.picture(&mut fresh, scene(lit(), 0.3, CameraKind::Perspective), &Programs3D::default()) == first);
 }
 
 /// What a worker sends back.
@@ -613,7 +613,7 @@ fn clusters_that_came_with_a_file_are_taken() {
         let mut r = gpu.renderer_with(shared);
         let mut scene = scene(lit(), 0.3, CameraKind::Perspective);
         scene.draws[0].geometry = GeometryDesc::Buffer(BufferDesc { positions: ball.positions.clone(), compute_normals: true, indices: ball.indices.clone(), stays: true, ..Default::default() });
-        (gpu.picture(&mut r, scene, &Programs3D::new()), r.stats.clustered)
+        (gpu.picture(&mut r, scene, &Programs3D::default()), r.stats.clustered)
     });
     assert_eq!(pictures.each_ref().map(|p| p.1), [1, 0, 1]);
     assert!(pictures[0].0 == pictures[2].0);
@@ -622,7 +622,7 @@ fn clusters_that_came_with_a_file_are_taken() {
 #[test]
 fn only_what_came_with_its_clusters_is_drawn_by_them_unasked() {
     let Some(gpu) = gpu() else { return };
-    let none = Programs3D::new();
+    let none = Programs3D::default();
     let now = |prepared: bool| {
         let mut scene = scene(lit(), 0.3, CameraKind::Perspective);
         scene.geometry_defs[0].1 = GeometryDesc::Buffer(BufferDesc { prepared, ..ball() });
@@ -648,7 +648,7 @@ fn only_what_came_with_its_clusters_is_drawn_by_them_unasked() {
 #[test]
 fn a_frame_waits_for_clusters() {
     let Some(gpu) = gpu() else { return };
-    let none = Programs3D::new();
+    let none = Programs3D::default();
     let now = || scene(lit(), 0.3, CameraKind::Perspective);
     let whole = gpu.picture(&mut gpu.renderer(None), now(), &none);
     let by_clusters = gpu.picture(&mut gpu.renderer(Some(0.25)), now(), &none);
