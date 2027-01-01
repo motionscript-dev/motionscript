@@ -7,7 +7,7 @@ use crate::record::Recorder;
 use crate::renderer::HDR_FORMAT;
 use crate::scratch::Scratch;
 use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use foldhash::HashMap;
 use std::sync::Arc;
 
 const FS: wgpu::ShaderStages = wgpu::ShaderStages::FRAGMENT;

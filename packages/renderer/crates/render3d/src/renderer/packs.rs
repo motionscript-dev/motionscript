@@ -45,7 +45,7 @@ pub(super) struct Packs {
     packs: HashMap<Sources, Pack>,
     next: u32,
     /// The pictures this frame's materials name.
-    named: std::collections::HashSet<u32>,
+    named: foldhash::HashSet<u32>,
 }
 
 /// The one picture that already has `sources` in its channels.

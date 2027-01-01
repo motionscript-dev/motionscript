@@ -1,6 +1,6 @@
 //! Equal objects drawn one by one, a wall of bricks or a crowd, gathered into one draw with a copy for each.
 
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashSet};
 
 use glam::{Mat3, Mat4};
 
@@ -65,7 +65,7 @@ impl<'a> Gather<'a> {
             if some.is_empty() {
                 return vec![lot];
             }
-            let mut by: HashMap<Vec<bool>, Vec<usize>> = HashMap::new();
+            let mut by: HashMap<Vec<bool>, Vec<usize>> = HashMap::default();
             lot.into_iter().for_each(|k| by.entry(some.iter().map(|only| only.binary_search(&draws[k].made.0).is_ok()).collect()).or_default().push(k));
             by.into_values().collect()
         };
@@ -162,7 +162,7 @@ mod tests {
         draws.iter().enumerate().for_each(|(k, d)| gather.note(k, d, 0));
         gather.gather(&mut draws, &[], &[]);
         assert_eq!((draws.len(), draws[0].instances.len()), (1, 40));
-        part(&mut draws, Some(&HashSet::from([0, 7, 99])));
+        part(&mut draws, Some(&HashSet::from_iter([0, 7, 99])));
         let there = |d: &Draw| (d.made.0, d.order, d.members.len(), d.world.w_axis.x);
         assert_eq!(draws.iter().map(there).collect::<Vec<_>>(), [(1, 1, 38, 0.0), (0, 0, 0, 0.0), (7, 7, 0, 7.0)]);
         assert_eq!(draws[0].instances[5].w_axis.x, 6.0);

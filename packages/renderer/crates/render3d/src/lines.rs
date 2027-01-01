@@ -597,7 +597,7 @@ mod tests {
             let m = LineDesc { solid: true, width: 0.1, mode: 2, join, ..Default::default() }.mesh(&along(&knot));
             assert!(m.positions.iter().flatten().all(|v| v.is_finite()));
             // Each edge has a face on both sides.
-            let mut edges = std::collections::HashMap::new();
+            let mut edges = foldhash::HashMap::default();
             for t in m.indices.as_ref().unwrap().chunks_exact(3) {
                 for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
                     *edges.entry((a, b)).or_insert(0) += 1;

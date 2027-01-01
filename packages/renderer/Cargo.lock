@@ -485,6 +485,7 @@ version = "0.0.1"
 dependencies = [
  "bytemuck",
  "console_error_panic_hook",
+ "foldhash",
  "glam",
  "js-sys",
  "ms-clusters",

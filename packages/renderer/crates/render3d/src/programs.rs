@@ -10,7 +10,7 @@ use crate::tree::{Box3, Node, Tree};
 use crate::trimmed::{trimmed_later, Modules};
 use crate::scene::{GpuProgramDesc, Over, PassDesc, PassInput, ResourceDesc, ResourceRef, ShaderUse};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use foldhash::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -400,6 +400,11 @@ impl Program3D {
     /// How many pipelines scenes are drawn with.
     pub fn compiled(&self) -> usize {
         self.pipelines.borrow().len()
+    }
+
+    /// Whether numbers are all it is given: what it binds is the same in every frame.
+    pub(crate) fn is_bare(&self) -> bool {
+        self.source.bindings.is_empty() && self.parts.is_empty() && !self.uses(TRACES)
     }
 
     pub fn uses(&self, bit: u32) -> bool {

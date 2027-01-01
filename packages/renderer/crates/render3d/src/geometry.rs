@@ -4,7 +4,7 @@
 use glam::{DVec3, Vec3};
 use ms_model::math::{D3, dot, unit};
 use ms_model::shapes::FACES;
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashSet};
 
 use crate::scene::ShapeDesc;
 
@@ -333,7 +333,7 @@ impl MeshData {
 
     /// Every triangle as four, in order, so the parts stay runs of them.
     fn halved(&mut self, indices: &[u32]) -> Vec<u32> {
-        let mut seen: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut seen: HashMap<(u32, u32), u32> = HashMap::default();
         let mut middle = |m: &mut MeshData, a: u32, b: u32| {
             *seen.entry((a.min(b), a.max(b))).or_insert_with(|| {
                 let (i, j) = (a as usize, b as usize);
@@ -365,7 +365,7 @@ impl MeshData {
     }
 
     fn join_edges(&mut self, extent: f32) {
-        let mut at: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+        let mut at: HashMap<[i64; 3], Vec<usize>> = HashMap::default();
         for (i, p) in self.positions.iter().enumerate() {
             at.entry(p.map(|v| (v / (extent * 1e-5)).round() as i64)).or_default().push(i);
         }
@@ -443,7 +443,7 @@ pub fn edges(src: &MeshData, threshold_deg: f32) -> MeshData {
         normal: DVec3,
         live: bool,
     }
-    let mut keys: HashMap<(H, H), usize> = HashMap::new();
+    let mut keys: HashMap<(H, H), usize> = HashMap::default();
     let mut data: Vec<Edge> = Vec::new();
     let mut out: Vec<[f32; 3]> = Vec::new();
     for t in tri.chunks_exact(3) {
@@ -481,7 +481,7 @@ pub fn edges(src: &MeshData, threshold_deg: f32) -> MeshData {
 /// `WireframeGeometry(source)`: every unique triangle edge once, as segment
 /// pairs (by group for an indexed source, as three walks it).
 pub fn wireframe(src: &MeshData) -> MeshData {
-    let mut seen: HashSet<[u32; 6]> = HashSet::new();
+    let mut seen: HashSet<[u32; 6]> = HashSet::default();
     let mut out: Vec<[f32; 3]> = Vec::new();
     let mut edge = |a: [f32; 3], b: [f32; 3], out: &mut Vec<[f32; 3]>| {
         let k = |p: [f32; 3], q: [f32; 3]| [p[0].to_bits(), p[1].to_bits(), p[2].to_bits(), q[0].to_bits(), q[1].to_bits(), q[2].to_bits()];

@@ -5,7 +5,7 @@ use super::*;
 use crate::gather;
 use crate::programs::{KIND_SCENE, With};
 use crate::scene::{EnvSource, GpuProgramDesc, ResourceDesc, ResourceRef, SceneUse, ShaderUse, TextureUse};
-use std::collections::HashSet;
+use foldhash::HashSet;
 
 /// Which programs a script reads.
 fn read_by(s: &ShaderUse) -> impl Iterator<Item = u32> {
@@ -25,7 +25,7 @@ fn reads(d: &Draw) -> impl Iterator<Item = u32> {
 /// The programs in the order they run: those that draw the scene, and what reads them, after all others, so that what they draw
 /// has what it is made of.
 fn in_turn(all: &[GpuProgramDesc]) -> (Vec<&GpuProgramDesc>, Vec<&GpuProgramDesc>) {
-    let mut late = HashSet::new();
+    let mut late = HashSet::default();
     all.iter().partition(|p| {
         let inputs = p.textures.iter().filter_map(|t| if let TextureUse::Gpu { at, .. } = t { Some(at.program) } else { None }).chain(p.buffers.iter().flatten().map(|at| at.program));
         let waits = p.passes.iter().any(|pass| pass.scene.is_some()) || inputs.into_iter().any(|slot| late.contains(&slot));
@@ -58,7 +58,7 @@ impl Renderer3D {
                 }
             });
         }
-        let mut sizes = HashSet::new();
+        let mut sizes = HashSet::default();
         let mut there: HashSet<u32> = first.iter().map(|p| p.slot).collect();
         for desc in late {
             if self.with_programs(programs, |gpu, with| gpu.ensure(with, desc)) {

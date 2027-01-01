@@ -2,7 +2,7 @@
 //! pipeline is made. In a page that would hold up all the page draws, so there the frame is left for when the host has compiled it.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use foldhash::HashSet;
 
 use super::*;
 use crate::passes::Over;
@@ -223,7 +223,7 @@ impl Shared3D {
     pub fn compile_lacking(&self, spare: bool) {
         let (now, later) = self.compiled.wanted.take().into_iter().partition(|(_, waited)| *waited || spare);
         self.compiled.wanted.replace(later);
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         self.compile_all(Vec::into_iter(now).filter(|(p, _)| seen.insert(p.clone()) && self.known(p).is_none()).collect());
     }
 

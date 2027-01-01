@@ -456,9 +456,9 @@ impl Renderer3D {
         }
 
         scene.draws.iter().filter_map(|d| d.list).for_each(|id| self.upload_list(id));
-        let mut models: HashMap<u32, u32> = HashMap::new();
+        let mut models: HashMap<u32, u32> = HashMap::default();
         // Each material's number, its layers' after it.
-        let mut numbers: (u32, HashMap<u64, u32>) = (1, HashMap::new());
+        let mut numbers: (u32, HashMap<u64, u32>) = (1, HashMap::default());
         // Only the wide view asks (`Plan::wide`), and rays.
         let closes = scene.settings.indirect.is_some() || lighting.panels || scene.lights.iter().any(|l| l.kind == LightKind::Area) || scene.settings.mirrored_by_rays().is_some() || user::sends_rays(scene, programs);
         for (at, r) in placed.iter().enumerate() {

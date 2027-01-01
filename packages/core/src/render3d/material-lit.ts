@@ -657,9 +657,18 @@ export function isBasicLit(material: LitMaterial3D): boolean {
     return true;
 }
 
+const NO_PICTURES: readonly Texture3D[] = [];
+const pictures = new WeakMap<LitMaterial3D, readonly Texture3D[]>();
+
 /** Every picture a lit material draws. */
-export function texturesOfLit3D(material: LitMaterial3D): Texture3D[] {
-    if (isBasicLit(material)) return [];
+export function texturesOfLit3D(material: LitMaterial3D): readonly Texture3D[] {
+    if (!isObject(material) || isBasicLit(material)) return NO_PICTURES;
+    let out = pictures.get(material);
+    if (!out) pictures.set(material, (out = picturesOf(material)));
+    return out;
+}
+
+function picturesOf(material: LitMaterial3D): readonly Texture3D[] {
     const m = resolveLitMaterial3D(material);
     const out: (Texture3D | undefined)[] = [...Object.values(m.maps), m.brushed.map, m.film.map, m.lighting.type === "toon" ? m.lighting.ramp : undefined, ...m.layers.flatMap(({ picture, material }) => [picture, ...Object.values(material.maps)])];
     // Hidden layers' too, so showing one draws at once.

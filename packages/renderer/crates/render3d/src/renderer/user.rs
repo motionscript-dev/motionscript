@@ -1,5 +1,7 @@
 //! The renderer's side of user shaders: their bind groups and pipelines, the sky's map, the targets they read, post.
 
+use std::collections::hash_map::Entry;
+
 use super::*;
 use crate::programs::*;
 use crate::scene::{ResourceRef, ShaderUse, TextureUse};
@@ -309,17 +311,27 @@ impl Renderer3D {
             self.user_cap = bytes.next_power_of_two();
             let grown = buffer(&self.device, "r3d-user", self.user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
             std::mem::replace(&mut self.user_buf, grown).destroy();
+            self.bare_groups.clear();
         }
+        self.bare_groups.retain(|_, (program, _)| program.strong_count() > 0);
         if !draws.staged.data.is_empty() {
             self.queue.write_buffer(&self.user_buf, 0, &draws.staged.data);
         }
         // Of many draws of one program most bind the same.
         type Uses<'a> = [(&'a ShaderUse, u32)];
-        let mut made: HashMap<*const Program3D, Vec<(&Uses, wgpu::BindGroup)>> = HashMap::new();
+        let mut made: HashMap<*const Program3D, Vec<(&Uses, wgpu::BindGroup)>> = HashMap::default();
+        let mut bare = std::mem::take(&mut self.bare_groups);
         let users: Vec<Option<UserDraw>> = draws
             .pending
             .iter()
             .map(|p| {
+                if p.sorted.is_none() && p.program.is_bare() {
+                    let (_, group) = match bare.entry(Rc::as_ptr(&p.program)) {
+                        Entry::Occupied(kept) => kept.into_mut(),
+                        Entry::Vacant(free) => free.insert((Rc::downgrade(&p.program), self.user_group(&p.program, &p.uses, &self.user_buf, ENGINE_SIZE, &self.no_order)?)),
+                    };
+                    return Some(UserDraw { program: p.program.clone(), group: group.clone(), params: p.uses[0].1, engine: p.engine });
+                }
                 let order = p.sorted.and_then(|o| self.orders.get(&o)).unwrap_or(&self.no_order);
                 let alike = made.entry(Rc::as_ptr(&p.program)).or_default();
                 let same = |uses: &Uses| uses.iter().zip(&p.uses).enumerate().all(|(i, ((a, at), (b, bt)))| a.textures == b.textures && a.buffers == b.buffers && (i == 0 || at == bt));
@@ -336,6 +348,7 @@ impl Renderer3D {
                 Some(UserDraw { program: p.program.clone(), group, params: p.uses[0].1, engine: p.engine })
             })
             .collect();
+        self.bare_groups = bare;
         for list in [&mut draws.opaque, &mut draws.readers, &mut draws.transparent] {
             list.retain_mut(|it| {
                 let there = it.user.is_none_or(|u| users[u].is_some());

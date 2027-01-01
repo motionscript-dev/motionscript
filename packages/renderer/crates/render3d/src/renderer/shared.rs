@@ -424,7 +424,7 @@ impl Shared3D {
             passes: Passes::new(device),
             compiled: Default::default(),
             ahead: RefCell::new(looks::Ahead::new(canvas)),
-            samplers: Mutex::new(HashMap::new()),
+            samplers: Mutex::new(HashMap::default()),
         }
     }
 

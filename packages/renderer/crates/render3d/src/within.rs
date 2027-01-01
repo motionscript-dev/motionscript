@@ -8,7 +8,7 @@ use crate::geometry::MeshData;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use ms_model::fast::FastMap;
-use std::collections::HashMap;
+use foldhash::HashMap;
 
 /// A vertex's share, as `mesh/vertex.wgsl` reads it.
 #[repr(C)]

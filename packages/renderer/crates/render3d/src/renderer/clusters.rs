@@ -557,7 +557,7 @@ impl Renderer3D {
         if now.0 == Some(view.index()) {
             return;
         }
-        *now = (Some(view.index()), HashMap::new());
+        *now = (Some(view.index()), HashMap::default());
         let Some(picked) = f.cuts.picked.get(&view.index()) else { return };
         let items: Vec<&Item> = f.draws.items().collect();
         for (p, work) in picked.iter().zip(&self.clusters.work) {

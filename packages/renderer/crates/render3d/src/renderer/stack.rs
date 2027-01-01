@@ -124,7 +124,7 @@ pub(super) struct Stacks {
 impl Stacks {
     pub(super) fn new(device: &wgpu::Device) -> Stacks {
         let cap = 64 * 16;
-        Stacks { atlases: HashMap::new(), next: 0, most: device.limits().max_texture_dimension_2d / PITCH, staged: Vec::new(), buf: storage(device, cap), cap }
+        Stacks { atlases: HashMap::default(), next: 0, most: device.limits().max_texture_dimension_2d / PITCH, staged: Vec::new(), buf: storage(device, cap), cap }
     }
 
     /// Grows the buffer to this frame's blocks; true when it is a new one (the draw group binds it).

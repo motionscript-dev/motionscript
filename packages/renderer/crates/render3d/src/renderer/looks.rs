@@ -227,7 +227,7 @@ pub(super) struct Ahead {
     user_looks: Vec<UserLook>,
     /// The tone curves of authors.
     tones: Vec<std::rc::Weak<user_programs::Program3D>>,
-    said: std::collections::HashSet<Vec<u32>>,
+    said: foldhash::HashSet<Vec<u32>>,
     does: u32,
     /// Something new is known since `take_news`.
     pub(super) news: bool,

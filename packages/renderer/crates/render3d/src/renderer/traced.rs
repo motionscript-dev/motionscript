@@ -142,7 +142,7 @@ fn depth(view: &wgpu::TextureView) -> Option<wgpu::RenderPassDepthStencilAttachm
 impl Renderer3D {
     /// What a host marks or goes around is drawn by itself, not with all that is like it.
     pub(super) fn stand_out(&self, scene: &mut Scene) {
-        let ops: std::collections::HashSet<u32> = self.mark.iter().map(|m| &m.made).chain(self.outlines.iter().map(|o| &o.made)).flatten().map(|m| m.0).collect();
+        let ops: foldhash::HashSet<u32> = self.mark.iter().map(|m| &m.made).chain(self.outlines.iter().map(|o| &o.made)).flatten().map(|m| m.0).collect();
         if !ops.is_empty() {
             gather::part(&mut scene.draws, Some(&ops));
         }

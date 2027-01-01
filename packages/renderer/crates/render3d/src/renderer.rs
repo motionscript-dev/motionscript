@@ -26,7 +26,7 @@ use crate::within::Within;
 use bytemuck::{Pod, Zeroable};
 use glam::{BVec3, Mat3, Mat4, Vec2, Vec3, Vec4};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -170,7 +170,7 @@ pub struct Renderer3D {
     format: wgpu::TextureFormat,
     textures: HashMap<u32, wgpu::TextureView>,
     /// Those of `textures` this renderer uploaded, and must destroy.
-    uploaded: std::collections::HashSet<u32>,
+    uploaded: foldhash::HashSet<u32>,
     /// One-channel pictures packed together.
     packs: Packs,
     covers: Covers,
@@ -208,6 +208,8 @@ pub struct Renderer3D {
     user_buf: wgpu::Buffer,
     user_cap: u64,
     no_order: wgpu::Buffer,
+    /// What those of `user_buf`'s programs bind that are given numbers alone.
+    bare_groups: HashMap<*const crate::Program3D, (std::rc::Weak<crate::Program3D>, wgpu::BindGroup)>,
     /// What scripts' rays go through this frame, and a world with nothing in it for where there is none.
     sent_through: Option<wgpu::Buffer>,
     no_world: wgpu::Buffer,
@@ -367,7 +369,7 @@ impl Renderer3D {
         let stacks = Stacks::new(device);
         let draw_group = stack::draw_group(device, &shared.draw_layout, &draw_buf, &stacks.buf, &shared.no_folds, &shared.no_folds);
         let shadow_group = make_dyn_group(device, &shared.shadow_layout, &shadow_pass_buf, "r3d-shadow", 64);
-        let mut textures = HashMap::new();
+        let mut textures = HashMap::default();
         textures.insert(WHITE.0, shared.white.clone());
         textures.insert(NO_ARRAY.0, shared.no_layers.clone());
         Renderer3D {
@@ -379,7 +381,7 @@ impl Renderer3D {
             uploaded: Default::default(),
             packs: Packs::default(),
             covers: Covers::default(),
-            map_groups: HashMap::new(),
+            map_groups: HashMap::default(),
             user_map_groups: Default::default(),
             frame_buf,
             mirror_frame_buf,
@@ -408,30 +410,31 @@ impl Renderer3D {
             user_buf,
             user_cap,
             no_order,
+            bare_groups: HashMap::default(),
             sent_through: None,
             no_world,
-            orders: HashMap::new(),
+            orders: HashMap::default(),
             environments: Environments::default(),
             ids: None,
             lines: None,
-            deformed: HashMap::new(),
-            bands: HashMap::new(),
+            deformed: HashMap::default(),
+            bands: HashMap::default(),
             bloom: None,
             issues: Vec::new(),
             refusals: Default::default(),
             shape_errors: Vec::new(),
-            geoms: HashMap::new(),
+            geoms: HashMap::default(),
             clusters: Default::default(),
             spare: Vec::new(),
-            laid: HashMap::new(),
-            folded: HashMap::new(),
-            felt: HashMap::new(),
+            laid: HashMap::default(),
+            folded: HashMap::default(),
+            felt: HashMap::default(),
             spare_laid: Vec::new(),
             spare_lists: Vec::new(),
-            defs: HashMap::new(),
-            remade: HashMap::new(),
-            sets: HashMap::new(),
-            lists: HashMap::new(),
+            defs: HashMap::default(),
+            remade: HashMap::default(),
+            sets: HashMap::default(),
+            lists: HashMap::default(),
             frame_no: 0,
             nets: Default::default(),
             lamps_off: Default::default(),
@@ -451,9 +454,9 @@ impl Renderer3D {
     }
 
     fn take_defs(&mut self, scene: &mut Scene) {
-        let live: std::collections::HashSet<u32> = scene.geometry_refs.iter().copied().collect();
+        let live: foldhash::HashSet<u32> = scene.geometry_refs.iter().copied().collect();
         self.remade.clear();
-        let mut left: HashMap<u32, usize> = HashMap::new();
+        let mut left: HashMap<u32, usize> = HashMap::default();
         for (_, def) in &scene.geometry_defs {
             if let GeometryDesc::Moved { of, .. } = def {
                 *left.entry(*of).or_default() += 1;
@@ -771,7 +774,7 @@ impl Renderer3D {
         self.issues.append(self.refusals.get_mut());
         if !self.asides.is_empty() || scene.programs.iter().flat_map(|p| &p.passes).any(|p| p.scene.is_some()) {
             // What is drawn twice is wrong twice.
-            let (mut said, mut shapes) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+            let (mut said, mut shapes) = (foldhash::HashSet::default(), foldhash::HashSet::default());
             self.issues.retain(|i| said.insert(i.clone()));
             self.shape_errors.retain(|e| shapes.insert(e.clone()));
         }

@@ -2,7 +2,7 @@
 //! switch that is off, once for every pipeline, and that is a third of the time a scene's shaders take. What is left does the same.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -363,7 +363,7 @@ fn reached(wgsl: &str, entries: &[&str], end: usize) -> String {
 fn reached_in(tokens: &Tokens, entries: &[&str], end: usize) -> String {
     let named = tokens.declared();
     let by_name: HashMap<&str, &Range<usize>> = named.iter().map(|(name, range)| (*name, range)).collect();
-    let mut live: HashSet<&str> = HashSet::new();
+    let mut live: HashSet<&str> = HashSet::default();
     let mut next: Vec<&str> = named.iter().map(|f| f.0).filter(|name| entries.contains(name)).collect();
     while let Some(name) = next.pop() {
         if live.insert(name) {

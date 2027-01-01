@@ -127,7 +127,7 @@ fn directs(line: &str) -> bool {
 fn renamed(own: &str, prefix: &str, numbers: &[(u32, u32)]) -> String {
     let tokens = Tokens::of(own);
     let declared = tokens.declared();
-    let names: std::collections::HashSet<&str> = declared.iter().map(|d| d.0).collect();
+    let names: foldhash::HashSet<&str> = declared.iter().map(|d| d.0).collect();
     let mut structs = vec![false; tokens.all.len()];
     for (_, range) in declared.iter().filter(|(_, r)| tokens.all[r.clone()].iter().any(|t| t.0 == Token::Word("struct"))) {
         structs[range.clone()].fill(true);
