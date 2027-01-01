@@ -422,6 +422,8 @@ ctx.fog(Fog.volume(HAZE, { uniforms: { thickness: 0.02 }, steps: 48, reach: 200 
 
 `reach` (default `200`) is how far from the camera it is marched. The air lies over all that is behind it, also where there is nothing but the canvas's `fill`: a lamp's glow goes on over an empty background. On a see-through canvas it is light put onto the page, and hides of it only what its density does.
 
+`steps` (default `48`) grow longer with distance, and every three by three pixels look at nine different places of each. So 24 to 32 are enough for a lamp's glow, and more are for air with fine detail in it, such as smoke or the edge of a beam. Each step costs: halve them and the air takes half as long.
+
 ## When a shader is wrong
 
 A shader that does not compile draws nothing (a surface material draws its `fallback` material, when it has one) and is reported as a render issue naming the node and the line, and `motionscript still` exits with 3 when an object is missing for it. A uniform `struct Params` declares and you do not give reads as `0` and is reported too. A mistake the descriptor can see, such as a bad name, a ninth texture or a kernel over a resource that is not there, throws where you build it.

@@ -19,6 +19,7 @@ struct PostU {
     size: vec4<f32>,
     // dof: focus, blur for each |d - focus| / d as a share of the height, widest blur (px). outline: half thickness (id texels), id texels per pixel. around: width (px), how dark its edge is.
     a: vec4<f32>,
+    // air: how far it goes
     // outline, mark, around: the colour
     b: vec4<f32>,
 };
@@ -172,4 +173,37 @@ fn fs_around(o: Out) -> @location(0) vec4<f32> {
     let alpha = max(line * left, textureLoad(data, p, 0).g * 0.75 * u.b.a);
     let under = dark * u.a.y * left * (1.0 - alpha);
     return vec4<f32>(u.b.rgb * alpha, alpha + under);
+}
+
+fn near_by(p: vec2<i32>) -> f32 {
+    return 1.0 / max(min(at(p), u.a.x), 1e-4);
+}
+
+fn air_at(p: vec2<i32>) -> vec4<f32> {
+    return textureLoad(src, clamp(p, vec2<i32>(0), vec2<i32>(textureDimensions(src)) - 1), 0);
+}
+
+// What is in the air before a pixel. Any three by three each looked at other places of their steps (`ms_NINTHS`), and together at nine times
+// as many. One counts that ends as far off, or with the one across from it as a flat face goes on.
+@fragment
+fn fs_air(o: Out) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(o.pos.xy);
+    let own = near_by(p);
+    var sum = air_at(p);
+    var all = 1.0;
+    for (var k = 0; k < 4; k = k + 1) {
+        let to = select(vec2<i32>(k - 1, 1), vec2<i32>(1, 0), k == 3);
+        let a = near_by(p + to);
+        let b = near_by(p - to);
+        let even = abs(a + b - own * 2.0) < own * 0.02;
+        if (even || abs(a - own) < own * 0.05) {
+            sum = sum + air_at(p + to);
+            all = all + 1.0;
+        }
+        if (even || abs(b - own) < own * 0.05) {
+            sum = sum + air_at(p - to);
+            all = all + 1.0;
+        }
+    }
+    return sum / all;
 }

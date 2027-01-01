@@ -78,7 +78,13 @@ impl Renderer3D {
             *cur = 1 - *cur;
         };
         if let Some(air) = plan.air {
-            full(enc, "r3d-air", &air.shader, air.steps, if air.reach.is_nan() { reach } else { air.reach }, &mut cur);
+            let reach = if air.reach.is_nan() { reach } else { air.reach };
+            let scene = cur;
+            full(enc, "r3d-air", &air.shader, air.steps, reach, &mut cur);
+            if cur != scene {
+                self.post(enc, "fs_air", &p.views[scene], HDR_FORMAT, &p.views[cur], distance, [[0.0; 4], [reach, 0.0, 0.0, 0.0], [0.0; 4]]);
+                cur = scene;
+            }
         }
         let [width, height, ..] = frame.viewport;
         if let Some(blur) = plan.blur {

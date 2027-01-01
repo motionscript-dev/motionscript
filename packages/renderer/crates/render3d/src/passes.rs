@@ -123,6 +123,7 @@ pub const LENS_BLUR: [Over; 3] = [Over::Depth, Over::Post("fs_dof", HDR_FORMAT),
 pub const MOTION: [Over; 7] = [Over::Depth, Over::Motion("fs_moved"), Over::Motion("fs_tiles"), Over::Motion("fs_near"), Over::Motion("fs_next"), Over::Motion("fs_edges"), Over::Motion("fs_smear")];
 /// What reflections take beside those, where what they show moves.
 pub const SLID: [Over; 2] = [Over::Slid("fs_edges"), Over::Slid("fs_smear")];
+pub const AIR: Over = Over::Post("fs_air", HDR_FORMAT);
 pub const RESOLVE: Over = Over::End("fs_resolve", HDR_FORMAT);
 
 /// What a frame puts on a canvas: its samples, or of the one picture its effects left all, what stands still, or what moves.
@@ -153,12 +154,12 @@ pub fn end(shows: Shows, marks: bool, format: wgpu::TextureFormat) -> Over {
 pub fn all(canvas: wgpu::TextureFormat) -> Vec<Over> {
     let ends = |shows: [Shows; 2]| shows.into_iter().flat_map(move |s| [false, true].map(|marks| end(s, marks, canvas)));
     let over = ["fs_outline", "fs_mark", "fs_around"].map(|entry| Over::Post(entry, canvas));
-    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends([Shows::Samples, Shows::Picture])).chain(over).chain(MOTION.into_iter().skip(1)).chain(ends([Shows::Rest, Shows::Ghosts])).chain(SLID).collect()
+    BLOOM.into_iter().chain(LENS_BLUR).chain([RESOLVE]).chain(ends([Shows::Samples, Shows::Picture])).chain(over).chain(MOTION.into_iter().skip(1)).chain(ends([Shows::Rest, Shows::Ghosts])).chain(SLID).chain([AIR]).collect()
 }
 
 /// Whether `entry` of `post.wgsl` is drawn over what is there.
 pub fn onto(entry: &str) -> bool {
-    matches!(entry, "fs_outline" | "fs_mark" | "fs_around")
+    matches!(entry, "fs_outline" | "fs_mark" | "fs_around" | "fs_air")
 }
 
 pub struct Passes {

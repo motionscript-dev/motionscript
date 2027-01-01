@@ -697,15 +697,18 @@ fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {{
     )
 }
 
-const AIR_BRIDGE: &str = "@fragment
+/// What is in the air before each pixel, premultiplied: `fs_air` in post.wgsl lays it over the picture.
+const AIR_BRIDGE: &str = "// Which ninth of each step a pixel looks at: any three by three have all, and any three in a row are as far on together.
+const ms_NINTHS = array<f32, 9>(7.5, 0.5, 5.5, 2.5, 4.5, 6.5, 3.5, 8.5, 1.5);
+@fragment
 fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
-    let behind = ms_layer_at(ms_frame.places.z, in.uv, 0.0);
     let dir_view = vec3f((in.uv.x * 2.0 - 1.0 + ms_frame.proj[2][0]) / ms_frame.proj[0][0], (1.0 - in.uv.y * 2.0 + ms_frame.proj[2][1]) / ms_frame.proj[1][1], -1.0);
     let ray = (ms_frame.unview * vec4f(dir_view, 0.0)).xyz;
     let toward = normalize(ray);
     let far = min(scene_depth(in.uv) * length(ray), ms_engine.size.x);
     let steps = clamp(ms_engine.steps, 1u, 512u);
-    let jitter = ms_interleaved_gradient_noise(in.pos.xy);
+    let at = vec2u(in.pos.xy) % 3u;
+    let jitter = ms_NINTHS[at.y * 3u + at.x] / 9.0;
     var seen = vec3f(0.0);
     var through = 1.0;
     var from_t = 0.0;
@@ -723,7 +726,7 @@ fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
         }
         from_t = to_t;
     }
-    return vec4f(behind.rgb * through + seen, 1.0 - (1.0 - behind.a) * through);
+    return vec4f(seen, 1.0 - through);
 }
 ";
 

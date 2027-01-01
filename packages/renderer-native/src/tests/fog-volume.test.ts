@@ -9,6 +9,7 @@ afterAll(() => NativeRenderer.releaseDevice());
 
 const SIZE = 192;
 const glowing = (steps: number) => Fog.volume("fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = 0.004; m.albedo = vec3f(0.0); m.emission = vec3f(4.0, 1.5, 9.0); return m; }", { steps, reach: 20 });
+const lit = (steps: number) => Fog.volume("fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = 0.02; m.albedo = vec3f(1.0); return m; }", { steps, reach: 20 });
 const black = Mat.lit({ fill: "#000000", roughness: 1, ior: 1 });
 const view = (g: Graphics3D) => new Scene3D().perspective({ position: [0, 0, 0], target: [0, 0, -1], fov: 40 }).indirect(false).environment(null).draw(g);
 /** A wall farther off than the air goes, over the left half. */
@@ -26,5 +27,38 @@ describe.skipIf(!adapter)("fog of type volume", () => {
         one.free();
         expect(Math.max(...covered.slice(0, 3))).toBeGreaterThan(60);
         for (let c = 0; c < 3; c++) expect(Math.abs(covered[c]! - open[c]!)).toBeLessThanOrEqual(1);
+    });
+
+    it("has no grain round a lamp at few steps", async () => {
+        const one = lab(SIZE);
+        const scene = (steps: number) => view(wall()).light({ type: "lamp", position: [0.4, 0.2, -6], intensity: 6, color: "#ffffff" } as never).fog(lit(steps)).tone({ mapping: null });
+        const few = (await one.draw(scene(24))).slice(), many = await one.draw(scene(512));
+        expect(one.issues()).toEqual([]);
+        one.free();
+        let grain = 0, off = 0, n = 0, brightest = 0;
+        for (let y = 40; y < 150; y++) for (let x = 40; x < 150; x++) {
+            const value = (px: Uint8Array, dx: number, dy: number) => at(px, x + dx, y + dy)[1]!;
+            const rough = (px: Uint8Array) => Math.abs(4 * value(px, 0, 0) - value(px, 1, 0) - value(px, -1, 0) - value(px, 0, 1) - value(px, 0, -1)) / 4;
+            grain += rough(few) - rough(many);
+            off += Math.abs(value(few, 0, 0) - value(many, 0, 0));
+            brightest = Math.max(brightest, value(many, 0, 0));
+            n++;
+        }
+        expect(brightest).toBeGreaterThan(100);
+        expect(grain / n).toBeLessThan(0.1);
+        expect(off / n).toBeLessThan(0.5);
+    });
+
+    it("doesn't leak over the edge of what stands before it", async () => {
+        const one = lab(SIZE), near: Rgb = [0, 0, -2];
+        const px = await one.draw(view(wall().box({ width: 0.5, height: 0.5, depth: 0.1, position: near, material: black })).fog(glowing(16)).tone({ mapping: null }));
+        one.free();
+        const row = Array.from({ length: SIZE }, (_, x) => at(px, x, 96)[2]!), middle = row[96]!, away = row[30]!;
+        expect(away).toBeGreaterThan(middle + 60);
+        const inside = row.flatMap((v, x) => (Math.abs(v - middle) <= 2 ? [x] : []));
+        // All but the pixel its edge goes through.
+        const between = row.filter((v) => v > middle + 2 && v < away - 12);
+        expect(inside.length).toBeGreaterThan(40);
+        expect(between.length).toBeLessThanOrEqual(2);
     });
 });
