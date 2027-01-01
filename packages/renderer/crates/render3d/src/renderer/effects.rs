@@ -38,12 +38,12 @@ impl Renderer3D {
             }
             _ => &self.shared.far,
         };
-        let asked = self.asked.as_ref().filter(|_| plan.told || plan.moves);
+        let asked = self.asked.as_ref().filter(|_| plan.told || plan.data || plan.moves);
         if let Some(asked) = asked {
-            self.draw_asked(enc, f, asked, plan, moves, distance);
+            self.draw_asked(enc, f, asked, plan, moves, distance, single);
         }
         // A shader over the picture reads it where the opaque scene would be.
-        self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], wide: [-1.0, 0.0, 1.0, 1.0], reflections: [plan.blur.map_or(0.0, |b| b.focus), 0.0, 0.0, 0.0], ..*frame }));
+        self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], glass: [0.0, 0.0, if plan.data { plan.told as u32 as f32 + 1.0 } else { 0.0 }, 0.0], wide: [-1.0, 0.0, 1.0, 1.0], reflections: [plan.blur.map_or(0.0, |b| b.focus), 0.0, 0.0, 0.0], ..*frame }));
         let mut cur = 0;
         let full = |enc: &mut Recorder, label: &str, shader: &ShaderUse, steps: u32, reach: f32, cur: &mut usize| {
             let Some(laid) = self.laid(programs, shader, Stage::Post, (steps, reach), plan.many, lights) else { return };
@@ -134,6 +134,13 @@ impl Renderer3D {
         let Some(pipeline) = self.pipe(Program::Over(Over::Depth)) else { return };
         let u = self.scratch.push(bytemuck::cast_slice(&[a, [f32::from(nearest), 0.0, 0.0, 0.0]]));
         cover(&self.device, enc, "r3d-depth", target, false, &self.shared.passes.layout(Over::Depth), &pipeline, &[(0, u.binding()), (1, wgpu::BindingResource::TextureView(depth))]);
+    }
+
+    /// What scripts passed on, as one value a pixel: the mean of its samples, or where a pixel shows a `single` one, that one's.
+    pub(super) fn resolve_data(&self, enc: &mut Recorder, samples: &wgpu::TextureView, target: &wgpu::TextureView, single: bool) {
+        let over = passes::DATA[single as usize];
+        let Some(pipeline) = self.pipe(Program::Over(over)) else { return };
+        cover(&self.device, enc, "r3d-data", target, false, &self.shared.passes.layout(over), &pipeline, &[(0, wgpu::BindingResource::TextureView(samples))]);
     }
 
     /// The frame on its canvas: tone mapped, encoded, premultiplied. `toned`: by an author's curve.

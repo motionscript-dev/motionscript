@@ -44,7 +44,7 @@ const RAY: u32 = 9;
 const HAZED: u32 = 10;
 
 const TELLINGS: [Told; 6] = [Told::Object, Told::Material, Told::Share, Told::Shown, Told::Motion, Told::Seen];
-const PASSES: [Into; 19] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through, Into::Hit, Into::HitMatt, Into::Facing, Into::Hides, Into::HitThrough, Into::Cells, Into::Stand, Into::FacingGlass, Into::HidesGlass, Into::Clears, Into::ClearsMarked];
+const PASSES: [Into; 21] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through, Into::Hit, Into::HitMatt, Into::Facing, Into::Hides, Into::HitThrough, Into::Cells, Into::Stand, Into::FacingGlass, Into::HidesGlass, Into::Clears, Into::ClearsMarked, Into::Data, Into::ClearsData];
 
 struct Words<'a>(std::slice::Iter<'a, u32>);
 

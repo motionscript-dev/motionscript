@@ -2,7 +2,7 @@
 
 use super::drawn::flags;
 use super::*;
-use crate::programs::Program3D;
+use crate::programs::{Program3D, SENDS_DATA};
 use crate::trimmed::trimmed_later;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,6 +160,8 @@ pub(super) enum Into {
     Scene,
     /// The same, with what of it the tone curve leaves alone in a second target.
     Marked,
+    /// The same, with what scripts pass on in a third.
+    Data,
     /// Distance, one sample.
     Prepass,
     /// The wide view's shapes (`Indirect`), and with the light they send; one sample.
@@ -187,9 +189,20 @@ pub(super) enum Into {
     /// Nothing, as much as it covers of what is behind it: its light then comes on top.
     Clears,
     ClearsMarked,
+    ClearsData,
 }
 
 impl Into {
+    /// It draws the picture itself, as light.
+    pub(super) fn pictures(self) -> bool {
+        matches!(self, Into::Scene | Into::Marked | Into::Data)
+    }
+
+    /// What the tone curve leaves alone has a target of its own.
+    pub(super) fn marks(self) -> bool {
+        matches!(self, Into::Marked | Into::Data)
+    }
+
     pub(super) fn hit(self) -> bool {
         matches!(self, Into::Hit | Into::HitMatt | Into::HitThrough | Into::Cells)
     }
@@ -344,8 +357,13 @@ impl PipeKey {
     }
 
     /// What takes away what is behind glass that shows it by rays, or first `lays` that glass's depth alone.
-    pub(super) fn clears(self, marked: bool, lays: bool) -> PipeKey {
-        PipeKey { into: if marked { Into::ClearsMarked } else { Into::Clears }, blend: !lays as u8, depth_write: lays, ..self.prepass() }
+    pub(super) fn clears(self, from: Into, lays: bool) -> PipeKey {
+        let into = match from {
+            Into::Data => Into::ClearsData,
+            Into::Marked => Into::ClearsMarked,
+            _ => Into::Clears,
+        };
+        PipeKey { into, blend: !lays as u8, depth_write: lays, ..self.prepass() }
     }
 
     /// Its light, on top of what that leaves.
@@ -405,6 +423,13 @@ impl Shared3D {
             Into::First => ("", Vec::new()),
             Into::Scene => ("fs_main", vec![color]),
             Into::Marked => ("fs_marked", vec![color, target(MARKS_FORMAT, marks_blend(key.blend))]),
+            Into::Data => {
+                let sends = program.is_some_and(|p| p.uses(SENDS_DATA));
+                // What is see-through and passes nothing on leaves what is behind it its own.
+                let data = if key.blend != 0 && !sends { unwritten(HDR_FORMAT) } else { target(HDR_FORMAT, None) };
+                let thin = sends && key.blend != 0 && !key.depth_write;
+                (if thin { "fs_data_thin" } else { "fs_data" }, vec![color, target(MARKS_FORMAT, marks_blend(key.blend)), data])
+            }
             Into::Prepass | Into::FarSides => ("fs_prepass", vec![target(DISTANCE_FORMAT, None)]),
             Into::Wide => ("fs_wide", vec![target(HDR_FORMAT, None)]),
             Into::WideLit => ("fs_wide_lit", vec![target(HDR_FORMAT, None); 2]),
@@ -415,6 +440,7 @@ impl Shared3D {
             Into::HidesGlass => ("fs_prepass", vec![target(reflected::FACING_FORMAT, None), unwritten(reflected::FACING_FORMAT)]),
             Into::Clears => ("fs_clears", vec![cleared(HDR_FORMAT)]),
             Into::ClearsMarked => ("fs_clears_marked", vec![cleared(HDR_FORMAT), cleared(MARKS_FORMAT)]),
+            Into::ClearsData => ("fs_clears_marked", vec![cleared(HDR_FORMAT), cleared(MARKS_FORMAT), unwritten(HDR_FORMAT)]),
             Into::Hit => ("fs_hit", vec![target(HDR_FORMAT, Some(reflected::MEAN))]),
             Into::HitThrough => ("fs_hit", vec![target(HDR_FORMAT, under_state(key.blend))]),
             Into::Cells => ("fs_cells", vec![target(stood::CELLS_FORMAT, None)]),

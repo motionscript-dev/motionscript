@@ -10,6 +10,7 @@ pub(super) struct SceneTarget {
     pub(super) color: wgpu::TextureView,
     pub(super) depth: wgpu::TextureView,
     pub(super) marks: Option<wgpu::TextureView>,
+    pub(super) data: Option<wgpu::TextureView>,
     textures: Vec<wgpu::Texture>,
 }
 
@@ -157,16 +158,17 @@ impl Renderer3D {
         })
     }
 
-    pub(super) fn ensure_scene_target(&mut self, w: u32, h: u32, marks: bool) {
-        if self.target.as_ref().is_some_and(|t| t.w == w && t.h == h && (t.marks.is_some() || !marks)) {
+    pub(super) fn ensure_scene_target(&mut self, w: u32, h: u32, marks: bool, data: bool) {
+        if self.target.as_ref().is_some_and(|t| t.w == w && t.h == h && (t.marks.is_some() || !marks) && (t.data.is_some() || !data)) {
             return;
         }
         self.target.take().iter().for_each(SceneTarget::destroy);
         let color = self.image("r3d-scene", (w, h), SAMPLE_COUNT, HDR_FORMAT, READ);
         let depth = self.image("r3d-depth", (w, h), SAMPLE_COUNT, DEPTH_FORMAT, READ);
         let marked = marks.then(|| self.image("r3d-marks", (w, h), SAMPLE_COUNT, MARKS_FORMAT, READ));
+        let handed = data.then(|| self.image("r3d-data", (w, h), SAMPLE_COUNT, HDR_FORMAT, READ));
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        self.target = Some(SceneTarget { w, h, color: view(&color), depth: view(&depth), marks: marked.as_ref().map(view), textures: [color, depth].into_iter().chain(marked).collect() });
+        self.target = Some(SceneTarget { w, h, color: view(&color), depth: view(&depth), marks: marked.as_ref().map(view), data: handed.as_ref().map(view), textures: [color, depth].into_iter().chain(marked).chain(handed).collect() });
     }
 
     pub(super) fn ensure_prepass(&mut self, w: u32, h: u32) {

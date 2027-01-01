@@ -96,7 +96,8 @@ impl MarkTarget {
     }
 }
 
-/// What effects ask about each pixel, by layer: what is there (`seen.part.txt`), and last how far it moved (`motion.wgsl`).
+/// What effects ask about each pixel, by layer: what is there (`seen.part.txt`), what scripts pass on, and last how far it moved
+/// (`motion.wgsl`).
 pub(super) struct Asked {
     size: (u32, u32),
     layers: Vec<wgpu::TextureView>,
@@ -147,8 +148,8 @@ impl Renderer3D {
         }
     }
 
-    pub(super) fn ensure_asked(&mut self, size: (u32, u32), told: bool, moves: bool) {
-        let count = told as u32 + moves as u32;
+    pub(super) fn ensure_asked(&mut self, size: (u32, u32), told: bool, data: bool, moves: bool) {
+        let count = told as u32 + data as u32 + moves as u32;
         if self.asked.as_ref().is_some_and(|a| a.size == size && a.layers.len() == count as usize && a.depth.is_some() == told) {
             return;
         }
@@ -172,13 +173,16 @@ impl Renderer3D {
         });
     }
 
-    pub(super) fn draw_asked(&self, enc: &mut Recorder, f: &Frame, asked: &Asked, plan: &Plan, moves: Option<&Motion>, distance: &wgpu::TextureView) {
+    pub(super) fn draw_asked(&self, enc: &mut Recorder, f: &Frame, asked: &Asked, plan: &Plan, moves: Option<&Motion>, distance: &wgpu::TextureView, single: bool) {
         if let Some(deep) = &asked.depth {
             let mut pass = enc.render("r3d-asked", &[cleared(&asked.layers[0], None)], depth(deep));
             pass.set_bind_group(0, &f.standins, &[]);
             for it in f.draws.items().filter(|it| it.solid || it.line || it.pipe.lines) {
                 self.draw_told(&mut pass, f, it, Told::Seen);
             }
+        }
+        if let Some(from) = self.target.as_ref().and_then(|t| t.data.as_ref()).filter(|_| plan.data) {
+            self.resolve_data(enc, from, &asked.layers[plan.told as usize], single);
         }
         if let Some(to) = asked.layers.last().filter(|_| plan.moves) {
             match moves {

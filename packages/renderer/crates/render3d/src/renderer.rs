@@ -615,7 +615,7 @@ impl Renderer3D {
         self.shared.learn(plan.does(background));
         let moves = before.as_ref().filter(|_| plan.moves).and_then(|before| Motion::of(&scene, &mut draws, &placed, &eye, before, (width, height), true));
 
-        self.ensure_scene_target(width, height, plan.marks);
+        self.ensure_scene_target(width, height, plan.marks, plan.data);
         self.ensure_layers(width, height, plan.layers);
         if plan.prepass || plan.late_depth {
             self.ensure_prepass(width, height);
@@ -640,8 +640,8 @@ impl Renderer3D {
         if let Some(motion) = plan.motion {
             self.ensure_moved(motion);
         }
-        if plan.told || plan.moves {
-            self.ensure_asked((width, height), plan.told, plan.moves);
+        if plan.told || plan.data || plan.moves {
+            self.ensure_asked((width, height), plan.told, plan.data, plan.moves);
         }
         if settings.post.iter().any(|p| matches!(p, PostDesc::Bloom { .. })) {
             self.ensure_bloom(width, height);

@@ -43,9 +43,9 @@ impl Program {
     pub(super) fn cost(&self) -> u8 {
         match self {
             // The built-in shader answers for every kind of material at once: the longest there is.
-            Program::Draw(key) if matches!(key.into, Into::Scene | Into::Marked) && !key.background => 6,
+            Program::Draw(key) if key.into.pictures() && !key.background => 6,
             Program::Draw(key) | Program::User(_, Stage::Draw(key)) => match key.into {
-                Into::Scene | Into::Marked if !key.background => 5,
+                into if into.pictures() && !key.background => 5,
                 Into::Hit | Into::HitThrough => 5,
                 Into::WideLit | Into::HitMatt | Into::Facing | Into::FacingGlass => 4,
                 Into::First | Into::Through | Into::Stand => 1,

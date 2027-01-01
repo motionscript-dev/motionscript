@@ -1,4 +1,4 @@
-import { Env, Graphics2D, Graphics3D, looksOf3D, Scene3D, type DataTexture3D, type EnvironmentData3D, type Material3D, type OutlineDraw, type RenderIssue, type RenderSurface, type Subframe } from "@motionscript/core";
+import { Env, Fills, Graphics2D, Graphics3D, looksOf3D, Scene3D, type DataTexture3D, type EnvironmentData3D, type Material3D, type OutlineDraw, type RenderIssue, type RenderSurface, type Subframe } from "@motionscript/core";
 import { buildSolid, NativeRenderer } from "../index.js";
 
 /** One 3D scene drawn by this renderer from the page's side of it, to measure light on. */
@@ -86,7 +86,7 @@ export function boards(...all: { name: string; stored?: number; uv?: boolean; mo
 }
 
 /** `size`: how many pixels its square canvas is on a side. `page`: what is painted under the scene. `drawn`: how many times as large it is drawn, as for an export. */
-export function lab(size = SIZE, page?: string, drawn = 1) {
+export function lab(size = SIZE, page?: string, drawn = 1, antialias = true) {
     const renderer = NativeRenderer.create(size * drawn, size * drawn);
     const backend = new WgpuBackend();
     backend.attach(renderer, renderer.memory, size * drawn, size * drawn);
@@ -97,7 +97,7 @@ export function lab(size = SIZE, page?: string, drawn = 1) {
     const draw = async (scene: Scene3D, pictures: Record<string, Panorama> = {}, model?: unknown, sample?: Subframe, of = 64, motion?: { before: Scene3D; blur: object; share: number }): Promise<Uint8Array> => {
         ctx.execute(() => {
             if (page) ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(page));
-            ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(scene));
+            ctx.draw(new Graphics2D().rect({ width: size, height: size }).fill(antialias ? scene : Fills.canvas3D(scene, { antialias })));
         });
         for (const image of (ctx.doc as { images: Array<{ scene3d?: unknown; links3d?: unknown; sample3d?: number[]; motion3d?: object }> }).images) {
             if (image.scene3d && motion) image.motion3d = motion;

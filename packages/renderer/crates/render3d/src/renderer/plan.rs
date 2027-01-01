@@ -43,6 +43,8 @@ pub(super) struct Plan<'a> {
     pub(super) many: bool,
     /// Some of the colour is a display colour already, and there is a tone curve to keep off it.
     pub(super) marks: bool,
+    /// A script passes values on and an effect reads them.
+    pub(super) data: bool,
     /// Where the layers array holds each picture. A pass draws into a later layer than any it reads.
     pub(super) mirrored: Option<u32>,
     pub(super) capture: Option<u32>,
@@ -50,6 +52,15 @@ pub(super) struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
+    /// What the picture's pass draws into.
+    pub(super) fn into(&self) -> Into {
+        match (self.data, self.marks) {
+            (true, _) => Into::Data,
+            (_, true) => Into::Marked,
+            _ => Into::Scene,
+        }
+    }
+
     /// Whether `it` shows what rays sent off it met.
     pub(super) fn told_by_rays(&self, it: &Item) -> bool {
         self.reflected.is_some() && it.glossy && (it.prepass || it.bent) && !self.mirror.is_some_and(|m| m.shows_in(it))
@@ -70,7 +81,7 @@ impl<'a> Plan<'a> {
         let blur = eye.blur.filter(|_| !sampled);
         let mut effects = air.is_some() || blur.is_some() || motion.is_some();
         let mut late_depth = effects;
-        let (mut told, mut moves) = (false, false);
+        let (mut told, mut moves, mut read) = (false, false, false);
         for p in &settings.post {
             match p {
                 PostDesc::Shader(s) => {
@@ -79,11 +90,13 @@ impl<'a> Plan<'a> {
                     late_depth |= program.is_some_and(|p| p.uses(user_programs::USES_DEPTH));
                     told |= program.is_some_and(|p| p.uses(user_programs::USES_TOLD));
                     moves |= program.is_some_and(|p| p.uses(user_programs::USES_MOTION));
+                    read |= program.is_some_and(|p| p.uses(user_programs::READS_DATA));
                 }
                 PostDesc::Bloom { .. } => effects = true,
                 PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
             }
         }
+        let data = read && draws.uses & user_programs::SENDS_DATA != 0;
         let rays = traced && settings.mirrored_by_rays().is_some();
         // What light goes through has only what the picture shows.
         let marches = ssr.is_some() && (!rays || draws.readers.iter().chain(&draws.transparent).any(|it| it.glossy && !it.bent));
@@ -125,7 +138,8 @@ impl<'a> Plan<'a> {
             shadows: settings.shadows,
             areas,
             many,
-            marks: settings.tone as u32 != 0 && draws.marked(settings.fog > 0),
+            marks: data || settings.tone as u32 != 0 && draws.marked(settings.fog > 0),
+            data,
             mirrored,
             capture,
             layers,
@@ -135,7 +149,8 @@ impl<'a> Plan<'a> {
     /// What it shows the next frames may do too (`Shared3D::learn`).
     pub(super) fn does(&self, background: bool) -> u32 {
         [
-            (self.marks, does::MARKS),
+            (self.marks && !self.data, does::MARKS),
+            (self.data, does::DATA),
             (!self.marks, does::PLAIN),
             (self.indirect.is_some() && !self.traced, does::INDIRECT),
             (self.indirect.is_some_and(|i| i.bounce > 0.0) && !self.traced, does::BOUNCE),

@@ -207,7 +207,7 @@ impl Renderer3D {
             let aside = at.map(|i| self.asides.swap_remove(i));
             std::mem::replace(&mut self.target, aside)
         });
-        self.ensure_scene_target(width, height, false);
+        self.ensure_scene_target(width, height, false, false);
         self.draw_apart(encoder, &f, &group, target);
         if let Some(own) = own {
             self.asides.extend(std::mem::replace(&mut self.target, own));

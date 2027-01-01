@@ -40,6 +40,9 @@ pub const USES_TOLD: u32 = 16384;
 pub const USES_MOTION: u32 = 32768;
 /// It sends rays of its own through the scene.
 pub const TRACES: u32 = 65536;
+/// It passes values on to the passes over the picture; and one of those reads them.
+pub const SENDS_DATA: u32 = 131072;
+pub const READS_DATA: u32 = 262144;
 /// Where a program that does binds what they go through; where rays shade what they met it is with the frame's (mesh/hit.wgsl).
 pub const RAYS_AT: u32 = 31;
 

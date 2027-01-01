@@ -194,6 +194,7 @@ pub(super) mod does {
     pub const FEW: u32 = 131072;
     /// Has air a script says; learned from the frames, too.
     pub const AIR: u32 = 262144;
+    pub const DATA: u32 = 524288;
 }
 
 /// Whether a mesh comes as scattered copies, and whether by its clusters.
@@ -272,6 +273,9 @@ impl Ahead {
         if marks {
             passes.push(Into::Marked);
         }
+        if on(does::DATA) {
+            passes.push(Into::Data);
+        }
         if on(does::PLAIN) || !marks {
             passes.push(Into::Scene);
         }
@@ -309,6 +313,9 @@ impl Ahead {
         if on(does::LENS_BLUR) {
             out.extend(passes::LENS_BLUR.map(Program::Over));
         }
+        if on(does::DATA) {
+            out.push(Program::Over(passes::DATA[0]));
+        }
         if on(does::MOTION_BLUR) {
             out.extend(passes::MOTION.map(Program::Over));
             out.extend(passes::SLID.map(Program::Over).into_iter().filter(|_| on(does::MIRRORED_BY_RAYS)));
@@ -323,7 +330,7 @@ impl Ahead {
             // An effect may come later than what it is over.
             use passes::Shows::*;
             let from = if on(does::MOTION_BLUR) { &[Samples, Picture, Rest, Ghosts][..] } else if picture { &[Samples, Picture][..] } else { &[Samples] };
-            let ends: Vec<_> = from.iter().flat_map(|shows| passes.iter().map(|into| passes::end(*shows, *into == Into::Marked, format))).collect();
+            let ends: Vec<_> = from.iter().flat_map(|shows| passes.iter().map(|into| passes::end(*shows, into.marks(), format))).collect();
             out.extend(ends.iter().map(|over| Program::Over(*over)));
             out.extend(self.tones.iter().filter_map(|t| t.upgrade()).flat_map(|t| ends.iter().map(move |over| Program::User(Of(t.clone()), Stage::End(*over)))));
         }
@@ -342,7 +349,7 @@ impl Ahead {
                 let bent = !own && bent(*kind, look, program);
                 if bent {
                     out.extend(passes.iter().flat_map(|into| with(pipe).map(|pipe| draw(PipeKey { into: *into, reflections: look.glossy, ..pipe.laid_over() }))));
-                    out.extend(passes.iter().flat_map(|into| [true, false].map(|lays| plain(pipe.clears(*into == Into::Marked, lays)))));
+                    out.extend(passes.iter().flat_map(|into| [true, false].map(|lays| plain(pipe.clears(*into, lays)))));
                     out.push(draw(pipe.facing_glass(false)));
                 }
                 for into in passes.iter().filter(|_| !bent) {
