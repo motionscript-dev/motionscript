@@ -214,6 +214,11 @@ export class Scene3D extends RenderContext3D {
         return this;
     }
 
+    /** Whether something in it stands where its `position` puts it until a mesh is there. @internal */
+    _unsettled(): boolean {
+        return this._waits;
+    }
+
     /** The camera, or `null` to let the renderer supply a default framing. */
     cameraDescriptor(): CameraData3D | null {
         return this._camera;
@@ -331,7 +336,11 @@ export class Scene3D extends RenderContext3D {
         const origin = this.#origin;
         return recordedSims3D(this).map((sim) => ({
             key: sim.key,
-            track: { step: sim.program.step!, values: origin?.past.valuesOf(origin.viewport, sim) ?? [sim.uniforms] },
+            program: sim.program,
+            track: {
+                step: sim.program.step!, values: origin?.past.valuesOf(origin.viewport, sim) ?? [sim.uniforms],
+                ...(sim.surfaces.length > 0 && (origin?.past.surfacesOf(origin.viewport, sim) ?? { surfaces: sim.surfaces })),
+            },
         }));
     }
 

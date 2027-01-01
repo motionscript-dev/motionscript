@@ -11,7 +11,8 @@ import { isSurfaceTexture3D, resolveSurfaceSource, texture3DSource } from "./tex
 import { canvas3DResourceKey, type Canvas3DResourceKind } from "./resources";
 import { looksOf3D, type Look3D } from "./looks";
 import { scatterLevels3D } from "./scatter";
-import { forEachTexture3D } from "./walk";
+import { surfaceSpec3D } from "./surfaces3d";
+import { forEachProgram3D, forEachTexture3D } from "./walk";
 import { fillOps } from "@/attributes/shape/fill/registry";
 import { strokeOps } from "@/attributes/shape/stroke/stroke";
 import type { Graphics2D } from "@/render/graphics2d";
@@ -76,12 +77,16 @@ export function declare3DResources(g3: Graphics3D | Scene3D, assets: AssetScope,
         }
     }
 
+    forEachProgram3D(g3, ({ inputs: { surfaces } }) => {
+        for (const name in surfaces) declareOn3D(surfaceSpec3D(surfaces[name]), assets, `${owner}|${nth++}`);
+    });
+
     if (g3 instanceof Scene3D) declareEnvironment(g3.environmentDescriptor(), assets);
     for (const look of looksOf3D(g3)) declareLook(look, assets);
 }
 
 /** What something stands on, and the modeler: a plain shape is asked for its triangles too, that of a node it names as well as its own. */
-export function declareOn3D({ geometry, src }: On3D, assets: AssetScope, slot: string): void {
+export function declareOn3D({ geometry, src }: Pick<On3D, "geometry" | "src">, assets: AssetScope, slot: string): void {
     assets.loader(MODELER, loadModeler);
     if (src) declareLoader("gltf", src, assets);
     if (geometry?.type === "solid") declareSolid(solidOf(geometry), assets, slot, true);

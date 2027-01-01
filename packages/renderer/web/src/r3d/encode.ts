@@ -13,7 +13,7 @@ import {
     cameraIssues3D, fitCamera3D, fitLight3D, fogLengths3D, LENS_DEFAULTS, isParallel3D, lightColor3D, lightIssues3D, lightScripts3D, NO_PASS, resolveCameraPlacement, sunPlace3D, TWO_LENSES, wholeLight3D,
     type Lens3D, type LightType3D, type BufferGeometry3D, type CameraData3D, type Color, type EnvironmentData3D, type Geometry3D,
     type LightData3D, type Material3D, type MaterialParts3D, type RenderIssue, type Scene3D, type Scene3DOp, type Solid,
-    onFolds3D,
+    onFolds3D, surfacesOf3D,
     isFlat3D, type Instances3DInput, type ScatterOp3D,
     resolveTexture3D, shadowCasts, shadowIssue3D, shadowReceives, studioData3D, studioPanel3D, toneOf, type Shadow3D, type StudioData3D, type ToneData3D, type Transform3D,
 } from "@motionscript/core";
@@ -33,7 +33,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 40;
+export const VERSION = 41;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -893,7 +893,8 @@ export function encodeScene3D(
         }
     };
     // One that core recorded is settled already; this is for one made by hand.
-    scene._settle(hostMeshes((solid) => host?.solid?.(solid, "") ?? null, (src) => host?.model?.(src) ?? null));
+    const meshes = hostMeshes((solid) => host?.solid?.(solid, "") ?? null, (src) => host?.model?.(src) ?? null);
+    scene._settle(meshes);
     if (scene.issues.length > 0) (report.issues ??= []).push(...scene.issues);
     w.u(MAGIC);
     w.u(VERSION);
@@ -1255,7 +1256,7 @@ export function encodeScene3D(
         w.u(draws.length);
         w.words(draws);
     }
-    shaders.programs(programs ? scene.sims() : [], (pass, by) => {
+    shaders.programs(programs ? scene.sims() : [], { meshes, surfacesOf: (node, program) => surfacesOf3D(scene, node, program) }, (pass, by) => {
         w.u(pass.only ? 1 : 0);
         if (pass.only) {
             const { draws, missing } = drawsIn(ops, pass.only, scattered);
@@ -1266,6 +1267,13 @@ export function encodeScene3D(
         w.u(pass.material ? 1 : 0);
         if (pass.material) writeMaterial(w, pass.material, { ...ctx(), at: by });
     });
+    const asked = programs?.table.surfaces.end() ?? [];
+    w.u(asked.length);
+    for (const { id, words } of asked) {
+        w.u(id);
+        w.u(words.length);
+        w.words(words);
+    }
     const gone = textures?.end() ?? [];
     w.u(gone.length);
     w.words(gone);

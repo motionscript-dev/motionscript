@@ -40,11 +40,13 @@ export { Buf, Gpu } from "./gpu";
 export type {
     GpuBufferRef3D, GpuTextureRef3D, GpuBufferSpec3D, GpuGridSpec3D, GpuGridFormat3D, GpuTopology3D,
     GpuPass3D, GpuKernelPass3D, GpuTexelPass3D, GpuElementPass3D, GpuDrawPass3D, GpuScenePass3D,
-    GpuInputs3D, GpuProgram3D, GpuProgramOptions3D, GpuSimOptions3D,
+    GpuInputs3D, GpuSurface3D, GpuSurfaceSpec3D, GpuProgram3D, GpuProgramOptions3D, GpuSimOptions3D,
 } from "./gpu";
 
 /** @internal */ export { simSteps3D, simUniforms3D } from "./sims";
 export type { Sim3D, SimTrack3D } from "./sims";
+/** @internal */ export { sameSurfaces3D, surfacesOf3D, SURFACE_PLACE } from "./surfaces3d";
+/** @internal */ export type { FoundSurface3D, SurfacePiece3D } from "./surfaces3d";
 
 export { WRAP_MAP, WRAP_TILE, wrapNumber, wrapNumberRead } from "./wrapped";
 export type { WrappedOptions3D } from "./wrapped";

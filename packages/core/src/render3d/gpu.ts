@@ -3,7 +3,8 @@ import {
 } from "./shader";
 import type { Material3D } from "./material";
 import type { Texture3D, TextureOptions3D } from "./texture";
-import type { Blend3D } from "./transform";
+import type { Geometry3D } from "./geometry";
+import type { Blend3D, Transform3D } from "./transform";
 
 /** A buffer a program owns, for a shader, a geometry or another program to read. */
 export interface GpuBufferRef3D {
@@ -95,10 +96,26 @@ export function isWrittenPass3D(pass: GpuPass3D): pass is Exclude<GpuPass3D, Gpu
     return pass.kind !== "scene";
 }
 
+/** A surface by what it is made of, one of these, and where: a geometry or a model's file by the transform beside it, a node by its own. */
+export interface GpuSurfaceSpec3D extends Pick<Transform3D, "position" | "rotation" | "quaternion" | "scale"> {
+    /** A node by its id or `key`: all that it and its children draw, hidden or not. */
+    readonly node?: string;
+    readonly geometry?: Geometry3D;
+    /** A glTF/GLB file, at rest. */
+    readonly src?: string;
+    /** Only this named part of it. */
+    readonly part?: string;
+}
+
+/** A surface kernels can ask about; a geometry alone stands in the space of the node that draws the program. */
+export type GpuSurface3D = Geometry3D | GpuSurfaceSpec3D;
+
 /** What a program reads and does not own. */
 export interface GpuInputs3D {
     readonly textures?: Readonly<Record<string, Texture3D | GpuTextureRef3D>>;
     readonly buffers?: Readonly<Record<string, GpuBufferRef3D>>;
+    /** One called `land` gives `nearest_land(p, reach)` and `trace_land(origin, dir)`, and counts as one of the buffers. */
+    readonly surfaces?: Readonly<Record<string, GpuSurface3D>>;
 }
 
 /**
@@ -229,16 +246,19 @@ export function gpuProgram3D<B extends string, T extends string>(
     const textureSpecs = (shaderResources3D(where, "texture", o.textures) ?? {}) as Readonly<Record<string, GpuGridSpec3D>>;
     const inputTextures = shaderResources3D(where, "texture", o.inputs?.textures);
     const inputBuffers = shaderResources3D(where, "buffer", o.inputs?.buffers);
-    const names = [bufferSpecs, textureSpecs, inputTextures ?? {}, inputBuffers ?? {}].flatMap((bag) => Object.keys(bag));
+    const inputSurfaces = shaderResources3D(where, "surface", o.inputs?.surfaces);
+    for (const name in inputSurfaces) assertSurface(where, name, inputSurfaces[name]);
+    const names = [bufferSpecs, textureSpecs, inputTextures ?? {}, inputBuffers ?? {}, inputSurfaces ?? {}].flatMap((bag) => Object.keys(bag));
     const twice = names.find((name, i) => names.indexOf(name) !== i);
     if (twice !== undefined) throw new TypeError(`${where} names "${twice}" twice; a program's buffers, textures and inputs share one set of names.`);
     assertResourceCount(where, "texture", Object.keys(textureSpecs).length + Object.keys(inputTextures ?? {}).length);
-    assertResourceCount(where, "buffer", Object.keys(bufferSpecs).length + Object.keys(inputBuffers ?? {}).length);
+    assertResourceCount(where, "buffer", Object.keys(bufferSpecs).length + Object.keys(inputBuffers ?? {}).length + Object.keys(inputSurfaces ?? {}).length);
 
     const passes = [...o.passes];
     if (passes.length === 0) throw new TypeError(`${where} needs at least one pass.`);
     const init = o.init && [...o.init];
-    for (const pass of [...passes, ...(init ?? [])]) assertPass(where, pass, new Set(names), bufferSpecs, textureSpecs);
+    const over = new Set(names.filter((name) => !Object.hasOwn(inputSurfaces ?? {}, name)));
+    for (const pass of [...passes, ...(init ?? [])]) assertPass(where, pass, over, bufferSpecs, textureSpecs);
 
     if (gpu === "sim") {
         if ([...passes, ...(init ?? [])].some((pass) => pass.kind === "scene")) throw new TypeError(`${where} can't draw the scene: its steps are of other moments than the picture. Draw it in a Gpu.program and read that.`);
@@ -254,7 +274,7 @@ export function gpuProgram3D<B extends string, T extends string>(
         types: o.types ?? "",
         bufferSpecs,
         textureSpecs,
-        inputs: { ...(inputTextures && { textures: inputTextures }), ...(inputBuffers && { buffers: inputBuffers }) },
+        inputs: { ...(inputTextures && { textures: inputTextures }), ...(inputBuffers && { buffers: inputBuffers }), ...(inputSurfaces && Object.keys(inputSurfaces).length > 0 && { surfaces: inputSurfaces }) },
         uniforms: shaderUniforms3D(where, o.uniforms, sources) ?? {},
         passes,
         buffers,
@@ -294,6 +314,14 @@ function assertPass(
     }
     if (pass.over.length !== 3) throw new TypeError(`${where}: a pass runs over a resource's name, or [x, y, z] workgroups.`);
     for (const groups of pass.over) assertCount(where, "each workgroup count", groups);
+}
+
+function assertSurface(where: string, name: string, surface: GpuSurface3D): void {
+    if (typeof surface !== "object" || surface === null) throw new TypeError(`${where}: the surface "${name}" is a geometry, or { node }, { geometry } or { src }.`);
+    if ("type" in surface) return;
+    const { node, geometry, src, position, rotation, quaternion, scale } = surface;
+    if ([node, geometry, src].filter((of) => of !== undefined).length !== 1) throw new TypeError(`${where}: the surface "${name}" is made of one of \`node\`, \`geometry\` and \`src\`.`);
+    if (node !== undefined && [position, rotation, quaternion, scale].some((of) => of !== undefined)) throw new TypeError(`${where}: the surface "${name}" is a node, which stands where it stands. Move the node.`);
 }
 
 function assertCount(where: string, what: string, count: number): void {
@@ -403,6 +431,8 @@ function keyOf(program: GpuProgram3D, open: Set<GpuProgram3D>): string {
         sorted(program.inputs.buffers, (ref: GpuBufferRef3D) => [keyOf(ref.program, open), ref.buffer]),
         program.passes.map(pass), (program.init ?? []).map(pass),
         program.step ?? null, program.checkpoint ?? null, program.seed ?? null,
+        // By what it is, not by its shape: one that changes shape is still the same program.
+        ...(program.inputs.surfaces ? [sorted(program.inputs.surfaces, (of: GpuSurface3D) => ("type" in of ? of.type : [of.node, of.geometry?.type, of.src, of.part]))] : []),
     ]));
     open.delete(program);
     programKeys.set(program, key);

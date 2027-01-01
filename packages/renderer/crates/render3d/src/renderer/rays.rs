@@ -97,10 +97,10 @@ fn corners(m: &MeshData, words: &mut Vec<V4>) {
 }
 
 impl RayMesh {
-    fn new(m: &MeshData, all: Vec<[u32; 3]>, faces: u64) -> RayMesh {
+    fn new(m: &MeshData, all: Vec<[u32; 3]>, faces: u64, built: impl FnOnce(&[[u32; 3]]) -> Option<Rc<Tree>>) -> RayMesh {
         let p = |i: u32| Vec3::from(m.positions[i as usize]);
         let boxes: Vec<Box3> = all.iter().map(|t| around(t.map(p))).collect();
-        let mut tree = Tree::build(&boxes, 4);
+        let mut tree = built(&all).map_or_else(|| Tree::build(&boxes, 4), |t| Tree { nodes: t.nodes.clone(), order: t.order.clone() });
         let cost = if boxes.is_empty() { 0.0 } else { tree::refit(&mut tree.nodes, |i| boxes[tree.order[i as usize] as usize]) };
         let bounds = boxes.iter().copied().reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))).unwrap_or_default();
         let mut words: Vec<V4> = bytemuck::cast_slice::<Node, V4>(&tree.nodes).to_vec();
@@ -274,7 +274,11 @@ impl Renderer3D {
                 let was = world.meshes.iter().find(|(k, m)| m.faces == named && !met.contains(k)).map(|(k, _)| *k).and_then(|k| world.meshes.remove(&k));
                 let (kept, list) = match was.map(|mut m| (m.moved(&mesh), m)) {
                     Some((true, m)) => (m, &mut moved),
-                    _ => (RayMesh::new(&mesh, faces, named), &mut fresh),
+                    _ => {
+                        // One that simulations ask about has its tree already.
+                        let built = |all: &[[u32; 3]]| self.gpu.tree_over(all.iter().flatten().map(|i| mesh.positions[*i as usize].into()));
+                        (RayMesh::new(&mesh, faces, named, built), &mut fresh)
+                    }
                 };
                 list.push(key);
                 world.meshes.insert(key, kept);

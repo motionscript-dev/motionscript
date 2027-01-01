@@ -16,7 +16,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 40;
+pub const VERSION: u32 = 41;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -226,6 +226,24 @@ pub enum PassInput {
     /// A texture or buffer from outside, by place in the program's own lists.
     Texture(u32),
     Buffer(u32),
+    /// One of its surfaces, by place (v41).
+    Surface(u32),
+}
+
+/// A surface a program's kernels ask about (v41).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfaceUse {
+    /// Which of [`Scene::surfaces`]; `None` for one that isn't there.
+    pub id: Option<u32>,
+    /// Three rows that take its own space to the program's: one place, or one per step. All 0 where it isn't there.
+    pub places: Vec<[u32; 12]>,
+}
+
+impl SurfaceUse {
+    /// Where it was at step `k`; the last there is for any after.
+    pub(crate) fn place(&self, k: u32) -> [u32; 12] {
+        self.places.get(k as usize).or(self.places.last()).copied().unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -295,6 +313,7 @@ pub struct GpuProgramDesc {
     pub resources: Vec<ResourceDesc>,
     pub textures: Vec<TextureUse>,
     pub buffers: Vec<Option<ResourceRef>>,
+    pub surfaces: Vec<SurfaceUse>,
     pub init: Vec<PassDesc>,
     pub passes: Vec<PassDesc>,
     pub time: f32,
@@ -744,6 +763,8 @@ pub struct Scene {
     pub dropped_textures: Vec<u32>,
     /// What the scene's GPU programs keep (v5).
     pub programs: Vec<GpuProgramDesc>,
+    /// Surfaces its programs ask about that the renderer hasn't got yet (v41): four words for each corner of each triangle, its place and its normal.
+    pub surfaces: Vec<(u32, Vec<u32>)>,
 }
 
 /// How a scene is smeared by its movement since the frame before.
@@ -1330,7 +1351,8 @@ fn read_pass(r: &mut Reader) -> Result<PassDesc, String> {
         Ok(match kind {
             0 => PassInput::Own(at),
             1 => PassInput::Texture(at),
-            _ => PassInput::Buffer(at),
+            2 => PassInput::Buffer(at),
+            _ => PassInput::Surface(at),
         })
     })?;
     let draw = if r.u()? != 0 {
@@ -1373,6 +1395,17 @@ fn read_program(r: &mut Reader) -> Result<GpuProgramDesc, String> {
         })?,
         textures: r.list(read_texture_use)?,
         buffers: r.list(|r| r.resource())?,
+        surfaces: r.list(|r| {
+            let id = Some(r.u()?).filter(|v| *v != NONE);
+            let places = r.list(|r| {
+                let mut rows = [0; 12];
+                for v in &mut rows {
+                    *v = r.u()?;
+                }
+                Ok(rows)
+            })?;
+            Ok(SurfaceUse { id, places })
+        })?,
         init: r.list(read_pass)?,
         passes: r.list(read_pass)?,
     })
@@ -1978,6 +2011,11 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         }
     }
     scene.programs = r.list(read_program)?;
+    for _ in 0..r.u()? {
+        let id = r.u()?;
+        let words = r.u()? as usize;
+        scene.surfaces.push((id, r.words(words)?));
+    }
     scene.dropped_textures = r.list(|r| r.u())?;
     if r.i < words.len() {
         scene.settings.under = r.color()?;

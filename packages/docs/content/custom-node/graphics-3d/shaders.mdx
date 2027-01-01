@@ -275,7 +275,7 @@ fn wear(@builtin(global_invocation_id) id: vec3u) {
 * **`types`** declares structs every pass sees. `Gpu.buffer({ type, count, init? })` is an array of one; it starts at zero, or at `init`. `Gpu.grid([w, h])` or `[w, h, d]` is a texture, `rgba16float` unless `format` says otherwise. `Gpu.grid('frame')` is as large as the picture.
 * **`over`** runs a kernel once per element or texel of a resource, or over `[x, y, z]` workgroups. `repeat` runs it again. A kernel over a resource stops at its end by itself; one that uses a barrier checks for itself (`clock.over` is where it ends), since all of a workgroup must reach the barrier.
 * **A kernel reads and writes by name**: `cells[i]`, `load_relief(at)`, `store_relief(at, value)`, `size_relief()`. `at` is a `vec2u`, `id.xy` for one, and a `vec3u` in a grid of three. `prev_cells` is the copy the last pass left, for reading while you write. `clock` has `time`, `dt`, `index`, `seed` and `over`.
-* **`inputs`** are textures and buffers the program reads and does not own, another program's included.
+* **`inputs`** are textures and buffers the program reads and does not own, another program's included, and [surfaces](#asking-a-surface) its kernels can ask about.
 * **`program.buffers.cells`** and **`program.textures.relief`** are what you hand on.
 * **`Gpu.draw(source, { count, targets })`** is a pass with your own `@vertex` and `@fragment` functions, drawn into grids of the program. It also takes `depth`, `blend`, `indirect` and `topology`.
 * **`Gpu.scene({ into, only, material })`** is a pass that draws [the scene itself](#the-scene-in-a-grid).
@@ -390,6 +390,43 @@ fn advect(@builtin(global_invocation_id) id: vec3u) {
 * **Two simulations alike in everything but uniforms, in one node, are one.** Give one of them another `seed`, or a node of its own.
 
 Two GPUs may differ slightly in the last digits of a long simulation. A still and an export on one machine agree.
+
+### Asking a surface
+
+A ball that rolls over hills or a cloth that falls on a statue has to know where the surface is. Give it to the program under `inputs.surfaces`, and the kernels can ask:
+
+```ts
+const ROLL = Gpu.sim({
+  step: 1 / 120,
+  buffers: { ball: Gpu.buffer({ type: 'vec4f', count: 2, init: [0, 3, 0, 0, 0, 0, 0, 0] }) },
+  inputs: { surfaces: { land: { node: 'hills' } } },
+  passes: [Gpu.kernel(FALL, { over: [1, 1, 1] })],
+});
+```
+
+```wgsl
+@compute @workgroup_size(1)
+fn fall() {
+  var v = ball[1].xyz + vec3f(0.0, -9.8, 0.0) * clock.dt;
+  var p = ball[0].xyz + v * clock.dt;
+  let s = nearest_land(p, 0.4);
+  if (s.hit) {
+    // out of the surface, on the side its front is
+    let out = select(-1.0, 1.0, s.front) * (p - s.position) / max(s.distance, 1e-6);
+    p = s.position + out * 0.4;
+    v -= out * min(dot(v, out), 0.0);
+  }
+  ball[0] = vec4f(p, 1.0);
+  ball[1] = vec4f(v, 0.0);
+}
+```
+
+* **`nearest_land(p, reach)`** is the nearest point of the surface no farther than `reach`. **`trace_land(origin, dir)`** is what a ray from `origin` meets first. Both are named after the key, and give a `Nearest`: `hit`, `distance`, `position`, `normal` (away from the surface's front) and `front`, which is false when `p` is behind the surface or a ray meets it from behind. In a closed shape, behind is inside.
+* **A surface** is a geometry, or `{ node }` by its id or `key`, `{ geometry }` or `{ src }` (a model's file, at rest). `part` keeps to a named part. A geometry and a model take `position`, `rotation` and `scale`; a node is where it is, with all that is in it. A hidden node counts, so a plain shape can stand in for a detailed one.
+* **Points are in the space of the node that draws the program**, as its drawing is.
+* **A node may move and turn**, and every step meets it where it was at that step. Its shape and its size are the ones it had first: a surface that bends, grows or is scaled meanwhile is reported.
+* **Not surfaces**: `Geo.gpu`, particles, lines, scattered copies, and what a material's `vertex` moves.
+* **It counts as a buffer**, of which a program has 8. Ask with the shortest `reach` that does, and once for each element in a step. A question from far off a dense mesh costs many times one from close by: a hundred thousand of them on a million triangles are too much for a GPU built into a processor. Give it a simpler shape to ask, such as a hidden node.
 
 ## Volumes and air
 
