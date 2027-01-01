@@ -35,7 +35,7 @@ pub(super) fn passes(takes: Takes) -> Vec<RayPass> {
     with(lit && mirrored, &[("look_far", 0, 0), ("show_far", 0, 0)]);
     with(lit && through, &[("look_through", 0, 0), ("show_through", 0, 0)]);
     with(lit, &[("sort_spots", 0, 0)]);
-    with(mirrored, &[("sort_pixels", 0, 0), ("mark", 0, 0), ("aim", 0, 0), ("fs_missed", 0, 0), ("fs_width", 0, 0), ("fs_soften", 0, 0)]);
+    with(mirrored, &[("sort_pixels", 0, 0), ("mark", 0, 0), ("aim", 0, 0), ("fs_missed", 0, 0), ("fs_width", 0, 0), ("fs_soften", 0, 0), ("fs_soften_again", 0, 0), ("fs_soften_last", 0, 0)]);
     with(mirrored && through, &[("past_first", 0, 0), ("past_next", 0, 0), ("fs_over", 0, 0)]);
     with(mirrored && glass, &[("bend", 0, 0), ("fs_over_bent", 0, 0), ("fs_width_bent", 0, 0)]);
     with(mirrored && smeared, &[("fs_slid", 0, 0)]);
@@ -53,7 +53,7 @@ pub(super) fn all() -> Vec<RayPass> {
 impl Shared3D {
     pub(super) fn make_ray_pass(&self, pass: RayPass) -> Making {
         match pass.entry {
-            "mark" | "aim" | "bend" | "fs_over_bent" | "fs_width_bent" | "past_first" | "past_next" | "fs_missed" | "fs_over" | "fs_width" | "fs_soften" | "fs_slid" => self.reflected().make(&self.device, pass.entry),
+            "mark" | "aim" | "bend" | "fs_over_bent" | "fs_width_bent" | "past_first" | "past_next" | "fs_missed" | "fs_over" | "fs_width" | "fs_soften" | "fs_soften_again" | "fs_soften_last" | "fs_slid" => self.reflected().make(&self.device, pass.entry),
             "stand_triangles" | "stand_nodes" | "stand_things" | "pack_cells" => self.stood().make(&self.device, pass.entry),
             _ => self.bounced().make(&self.device, pass),
         }

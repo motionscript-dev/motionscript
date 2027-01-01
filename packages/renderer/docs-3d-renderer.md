@@ -242,8 +242,12 @@ bit however it was reached.
    Where light goes through some of what they meet, that is peeled off one after the other, the nearest first (`go_through`), and laid over the rest. It has the
    light of what stands behind it, and before the sky all of the sky's.
 4. `fs_width` says how far apart the rays of neighbours end, and from that how many pixels wide a surface's lobe is there: sharp where a thing touches the
-   surface, soft where it is far off. `fs_soften` adds up 32 places over that width, along the same face only. Each is read from a mip, which may
-   hold another surface's picture too: the mean of one over the distance there tells, and such a place counts less, or a bright ball would leave streaks on the floor around it.
+   surface, soft where it is far off. Three passes then soften by that width, the widest first, each what the one before made (`softened`): 20, 12 and 9
+   places are thousands together. All are on the same face, and what falls beside it is looked for nearer, first the way its slant narrows it. The first reads
+   mips, which may hold other faces too: the means of two numbers that go evenly across a flat face and not on to the next (`told_by`) tell, and a finer one is
+   read there. Averages across its edge tore the reflections on the top of a box seen at a slant.
+   Where a surface turns so fast that the rays of neighbours pass by most of what is there, as at a ball's rim and on a bevel, neighbours are evened out
+   by a pixel, or a lamp would be on one of them and not on the next.
 
 - **A lamp's glint on what a ray meets** is as wide as things turn from one ray to the next (`spread` in `mesh/hit.wgsl`). One thinner than that would be on a ray in one
   frame and between two in the next, and all it is softened over would flicker.
@@ -255,7 +259,7 @@ bit however it was reached.
 - **There is no noise**, and nothing is kept from frame to frame: a rough surface shows a mirror's picture softened, not rays drawn at random.
 - **Between roughness 0.35 and 0.5** it gives way to the environment, darkened by what stands near.
 - **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before, but for glass.
-- An RTX 5070 Ti takes 2.9 ms for it at 1440 x 1440, over what the light that bounces takes.
+- An RTX 5070 Ti takes 3.1 ms for it at 1440 x 1440, over what the light that bounces takes.
 
 ### A preview with fewer rays
 

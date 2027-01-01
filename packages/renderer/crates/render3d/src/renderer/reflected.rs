@@ -450,13 +450,15 @@ impl Renderer3D {
         }
         let (met, kept) = if let Some(motion) = slid {
             self.smear_reflected(enc, motion, raw, last);
-            (aimed.told.layer(seen), raw)
+            (aimed.told.layer(seen), first)
         } else {
-            (first, last)
+            (first, aimed.told.layer(seen))
         };
         self.draw_mips(enc, met);
         self.draw_mips(enc, first + 1);
-        self.soften(enc, "fs_soften", kept, &self.softening(&ends, [&layers.one(met), &layers.one(first + 1)]));
+        for (entry, from, into) in [("fs_soften", met, kept), ("fs_soften_again", kept, met), ("fs_soften_last", met, kept)] {
+            self.soften(enc, entry, &layers.levels[into as usize][0], &self.softening(&ends, [&layers.one(from), &layers.one(first + 1)]));
+        }
     }
 
     /// How far what each pixel reflects went on the picture, by the first ray of each.
