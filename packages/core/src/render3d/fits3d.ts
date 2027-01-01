@@ -38,6 +38,8 @@ export const COLOR: Fit3D = {
     says: 'a colour: a CSS string such as "#ffd9a0", or [r, g, b, a] of 0 to 1',
 };
 
+export const NODES: Fit3D = { takes: (v) => Array.isArray(v) && v.every(TEXT.takes), says: 'a list of nodes by their `key` or `id`, `["hero"]`' };
+
 export const POINT: Fit3D = {
     takes: (v) => Number.isFinite(v) || (Array.isArray(v) ? v.length === 3 && v.every(Number.isFinite)
         : typeof v === "object" && v !== null && ["x", "y", "z"].every((axis) => Number.isFinite((v as Record<string, unknown>)[axis]))),

@@ -50,6 +50,7 @@ mod ground;
 mod indirect;
 mod lamps;
 mod lights;
+mod lines;
 mod lists;
 mod looks;
 mod materials;
@@ -213,6 +214,7 @@ pub struct Renderer3D {
     orders: HashMap<u32, wgpu::Buffer>,
     environments: Environments,
     ids: Option<IdTarget>,
+    lines: Option<lines::LineTarget>,
     /// Skinned and morphed draws' vertices, by the draw's order.
     deformed: HashMap<u32, Deformed>,
     /// The bands lines are drawn as, by draw, and the frame each was last in.
@@ -306,6 +308,7 @@ impl Drop for Renderer3D {
         self.bands.values().for_each(|(b, _)| b.destroy());
         self.felt.values().for_each(GpuFelt::destroy);
         self.laid.values().map(|l| &l.buf).chain(self.folded.values().map(|f| &f.buf)).chain(&self.spare_laid).chain(&self.spare_lists).for_each(wgpu::Buffer::destroy);
+        self.lines.iter().flat_map(lines::LineTarget::textures).for_each(wgpu::Texture::destroy);
         if let Some(t) = &self.ids {
             t.textures.iter().for_each(wgpu::Texture::destroy);
         }
@@ -410,6 +413,7 @@ impl Renderer3D {
             orders: HashMap::new(),
             environments: Environments::default(),
             ids: None,
+            lines: None,
             deformed: HashMap::new(),
             bands: HashMap::new(),
             bloom: None,
@@ -752,8 +756,12 @@ impl Renderer3D {
         }
         self.finish(encoder, target, ghosts, &scene, &f, &plan, moves.as_ref(), &frame, &eye, area, &shadow, &sky, air_goes, programs, &written.uses);
         for p in &settings.post {
-            let PostDesc::Outline { color, thickness } = p else { continue };
-            self.draw_outline(encoder, target, width, height, &f, *color, *thickness, scene.settings.single);
+            let PostDesc::Outline(o) = p else { continue };
+            if o.only.is_some() || o.crease.1 > 0.0 {
+                self.draw_lines(encoder, target, width, height, &f, o, scene.settings.single);
+            } else {
+                self.draw_outline(encoder, target, width, height, &f, o.edge.0, o.edge.1, scene.settings.single);
+            }
         }
         self.draw_mark(encoder, target, width, height, &f, &frame);
         self.draw_outlines(encoder, target, width, height, &f, &frame);

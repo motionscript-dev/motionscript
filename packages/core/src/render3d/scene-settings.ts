@@ -169,8 +169,13 @@ export interface ToneSettings3D {
 export type PostEffect3D =
     /** Bleeds light from bright pixels, in HDR. What makes `emission` actually glow. */
     | { type: "bloom"; strength?: number; radius?: number; threshold?: number }
-    /** A line around each object, where one ends and another (or nothing) begins. `thickness` in pixels of the viewport (default 2), black by default. */
-    | { type: "outline"; color?: Color; thickness?: number }
+    /**
+     * Lines over the finished picture. `edge` is where an object ends and another (or nothing) begins, `crease` a fold within one.
+     * A kind that isn't named isn't drawn; with none named it is the edges. `weight` is in pixels of the viewport (default 2),
+     * `color` black by default, and the pass' own are the defaults of its kinds. `only` are the nodes it draws, by their `key` or
+     * `id`, each with all that is in it; what stands in front of those still hides their lines.
+     */
+    | { type: "outline"; color?: Color; weight?: number; edge?: { color?: Color; weight?: number }; crease?: { color?: Color; weight?: number }; only?: readonly string[] }
     /**
      * Screen-space reflections: glossy surfaces reflect what is on screen, and the environment where a reflected ray
      * leaves the picture or finds nothing. Blurred by each surface's `roughness`, faded out on rough ones and at the

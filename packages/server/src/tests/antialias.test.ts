@@ -109,7 +109,7 @@ describe('a 3D stage without antialiasing', () => {
     });
 
     it('keeps to it in a layer and a turned one, through effects and with lines around things', async () => {
-        const post = [{ type: 'shader', source: 'fn post(in: PostIn) -> vec4f { return in.color; }' }, { type: 'outline', color: '#ffffff', thickness: 1 }];
+        const post = [{ type: 'shader', source: 'fn post(in: PostIn) -> vec4f { return in.color; }' }, { type: 'outline', color: '#ffffff', weight: 1 }];
         const of = document({ post, effects: [{ type: 'invert' }] });
         const seen = await still(of, 1);
         expect(colours(seen)).toEqual(['#000000', '#0000ff', '#00ff00', '#00ffff', '#ff00ff', '#ffff00', '#ffffff']);

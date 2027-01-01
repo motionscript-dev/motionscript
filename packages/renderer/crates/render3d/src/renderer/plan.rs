@@ -93,7 +93,7 @@ impl<'a> Plan<'a> {
                     read |= program.is_some_and(|p| p.uses(user_programs::READS_DATA));
                 }
                 PostDesc::Bloom { .. } => effects = true,
-                PostDesc::Ssr { .. } | PostDesc::Outline { .. } => {}
+                PostDesc::Ssr { .. } | PostDesc::Outline(_) => {}
             }
         }
         let data = read && draws.uses & user_programs::SENDS_DATA != 0;

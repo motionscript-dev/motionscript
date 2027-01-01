@@ -1,6 +1,6 @@
 import { orbitPosition } from "@/attributes/render3d/orbit";
 import type { Color, NormalizedColor } from "@/attributes/shape/fill/color/parser";
-import { COLOR, FLAG, fitting3D, isComputed3D, misfit3D, numberFit, POINT, shown3D, type Fits3D } from "./fits3d";
+import { COLOR, FLAG, fitting3D, isComputed3D, misfit3D, NODES, numberFit, POINT, shown3D, type Fits3D } from "./fits3d";
 import { SCRIPT_FIELDS, script3D, shaderSource3D, type ShaderOptions3D, type ShaderSource3D, type StageShader3D } from "./shader";
 import { resolveVector3, type Vector3, type Vector3Input } from "./vector3";
 
@@ -183,7 +183,7 @@ const FITS: Fits3D = {
     width: numberFit({ above: 0 }, "metres"),
     height: numberFit({ above: 0 }, "metres"),
     shadow: FLAG,
-    only: { takes: (v) => Array.isArray(v) && v.every((name) => typeof name === "string"), says: 'a list of nodes by their `key` or `id`, `["hero"]`' },
+    only: NODES,
 };
 
 /** What each field of a light has to be. */

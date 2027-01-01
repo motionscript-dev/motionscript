@@ -20,7 +20,7 @@ export { STAGE_POST_TYPES } from "./stage-kinds3d";
 /** What each pass does when it says nothing else: the renderer's own values. A length left out follows the scene's size. */
 export const STAGE_POST_DEFAULTS = {
     bloom: { type: "bloom", threshold: 1, strength: 0.6, radius: 0.6 },
-    outline: { type: "outline", color: "#000000", thickness: 2 },
+    outline: { type: "outline", color: "#000000", weight: 2 },
     ssr: { type: "ssr", strength: 1 },
     shader: { type: "shader" },
 } as const;
@@ -33,9 +33,29 @@ type Bag = Record<string, unknown>;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** How much of a pass there is: what one fades in by. A pass with none swaps. */
-const AMOUNT: Partial<Record<string, string>> = { bloom: "strength", outline: "thickness", ssr: "strength" };
+const AMOUNT: Partial<Record<string, string>> = { bloom: "strength", outline: "weight", ssr: "strength" };
+
+type Outline3D = Extract<PostEffect3D, { type: "outline" }>;
+const LINES = ["edge", "crease"] as const;
+
+/** The kinds of line `pass` names, with what each takes from it. */
+function linesOf(pass: Outline3D): Partial<Record<(typeof LINES)[number], { color: Color; weight: number }>> {
+    const { color = STAGE_POST_DEFAULTS.outline.color, weight = STAGE_POST_DEFAULTS.outline.weight } = pass;
+    const named = LINES.filter((kind) => pass[kind]);
+    return Object.fromEntries((named.length ? named : (["edge"] as const)).map((kind) => [kind, { color, weight, ...pass[kind] }]));
+}
+
+/** Kind by kind: one only an end draws grows from nothing. */
+function lerpLines(from: Outline3D, to: Outline3D, t: number): Partial<Outline3D> {
+    const a = linesOf(from), b = linesOf(to);
+    return Object.fromEntries(LINES.flatMap((kind) => {
+        const x = a[kind] ?? { ...b[kind]!, weight: 0 }, y = b[kind] ?? { ...x, weight: 0 };
+        return a[kind] || b[kind] ? [[kind, { weight: mix(x.weight, y.weight, t), color: lerpColor3D(resolveColor3D(x.color), resolveColor3D(y.color), t) }]] : [];
+    }));
+}
 
 function without(pass: PostEffect3D): PostEffect3D {
+    if (pass.type === "outline") return { ...pass, weight: 0, ...Object.fromEntries(LINES.filter((kind) => pass[kind]).map((kind) => [kind, { ...pass[kind], weight: 0 }])) };
     const amount = AMOUNT[pass.type];
     return amount ? ({ ...pass, [amount]: 0 } as PostEffect3D) : pass;
 }
@@ -55,6 +75,7 @@ function lerpPass(from: PostEffect3D, to: PostEffect3D, t: number): PostEffect3D
         if (typeof x === "number" && typeof y === "number") out[key] = mix(x, y, t);
         else if (key === "color" && x !== undefined) out[key] = lerpColor3D(resolveColor3D(x as Color), resolveColor3D(y as Color), t);
     }
+    if (from.type === "outline" && to.type === "outline" && LINES.some((kind) => from[kind] || to[kind])) Object.assign(out, lerpLines(from, to, t));
     return out as unknown as PostEffect3D;
 }
 
@@ -90,6 +111,7 @@ export const postTo = {
         strength: optionalNumber({ min: 0, step: 0.05 }),
         radius: optionalNumber({ min: 0, step: 0.05 }),
         threshold: optionalNumber({ min: 0, step: 0.05 }),
+        weight: optionalNumber({ min: 0, step: 0.5 }),
         thickness: optionalNumber({ min: 0, step: 0.5 }),
         reach: optionalNumber({ min: 0, step: 0.5 }),
         color: optionalColor(),

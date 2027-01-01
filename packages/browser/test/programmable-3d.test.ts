@@ -194,6 +194,11 @@ describe("3D user shaders", () => {
         expect([middle(await one.frame(0)), one.issues]).toEqual([[255, 255, 0], []]);
     });
 
+    it("draw the folds of an outline, and its edges only where they are named", async () => {
+        const one = await open(probe((g3) => g3.box({ width: 1, height: 2, depth: 1, rotation: [0, 45, 0], material: Mat.lit({ fill: "#ffffff" }) })), { lighting: { type: "unlit" }, post: Post.outline({ color: "#0000ff", crease: { weight: 6 } }) }), px = await one.frame(0);
+        expect([middle(px), one.issues]).toEqual([[0, 0, 255], []]);
+    });
+
     it("read a generated texture, a computed buffer and a kernel's grid", async () => {
         const c = await open(probe((g3) => {
             const tex = Tex.shader("fn texel(in: TexelIn) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }", { width: 16, height: 16 });

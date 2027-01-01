@@ -5,7 +5,6 @@ import type { StudioOptions3D } from "./studio";
 import type {
     BufferGeometry3D, EdgesGeometry3D, Geometry3D, GpuGeometry3D, ModelGeometry3D, ParametricGeometry3D, WireframeGeometry3D,
 } from "./geometry";
-import type { Color } from "@/attributes/shape/fill/color/parser";
 import { shaderTexture3D, type GpuTextureRef3D } from "./gpu";
 import type {
     DepthMaterial3D, LineBasicMaterial3D, LineDashedMaterial3D, LitMaterial3D, MaterialCommon3D, NormalMaterial3D,
@@ -137,8 +136,8 @@ export const Fog = {
 export const Post = {
     /** Light bleeding from what is brighter than `threshold`. */
     bloom: (o?: { threshold?: number; strength?: number; radius?: number }): Extract<PostEffect3D, { type: "bloom" }> => ({ type: "bloom", ...o }),
-    /** A line around each object. */
-    outline: (o?: { color?: Color; thickness?: number }): Extract<PostEffect3D, { type: "outline" }> => ({ type: "outline", ...o }),
+    /** A line around each object, or the kinds of line named: `{ edge: { weight: 6 }, crease: { weight: 3 } }`. */
+    outline: (o?: Omit<Extract<PostEffect3D, { type: "outline" }>, "type">): Extract<PostEffect3D, { type: "outline" }> => ({ type: "outline", ...o }),
     /** Screen-space reflections on glossy surfaces, `reach` metres long. With `rays`, of the whole scene, which glass then bends as well. */
     ssr: (o?: { strength?: number; reach?: number; thickness?: number; rays?: boolean }): Extract<PostEffect3D, { type: "ssr" }> => ({ type: "ssr", ...o }),
     /** A pass of your own, `fn post(in: PostIn) -> vec4f`. */

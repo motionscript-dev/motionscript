@@ -107,6 +107,7 @@ fn decodes_a_scene_stream() {
     w.u(2);
     w.u(0); // no geometry defs
     w.u(1).u(0).u(2).u(4).u(3); // the first light is for what ops 3 and 4 draw
+    w.u(0); // no outline for some of them
     w.u(0); // no GPU programs
     w.u(1).u(3).u(2).u(7).u(9); // a surface they'd ask about, of two words
     w.u(2).u(6).u(8); // textures to let go of
@@ -157,7 +158,7 @@ fn decodes_what_moved() {
     cube(&mut w);
     w.u(0);
     w.u(2);
-    w.u(0).u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     let motion = s.motion.expect("a motion blur");
     assert_eq!((motion.blur, motion.ghosts), (blur, Some(5)));
@@ -180,7 +181,7 @@ fn geometry_defs_and_refs() {
     w.u(5).u(16).u(7).material(0, [1.0; 4]).u(0).u(0);
     w.u(5).u(16).u(9).material(0, [1.0; 4]).u(0).u(32);
     // def 7 is new this frame: a sphere of radius 2
-    w.u(1).u(7).ball(2.0).u(0).u(0).u(0).u(0);
+    w.u(1).u(7).ball(2.0).u(0).u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws.len(), 1);
     assert_eq!(s.draws[0].geometry, GeometryDesc::Ref(7));
@@ -199,7 +200,7 @@ fn decodes_polygon_offset() {
     w.common(1, [1.0; 4], 512).f(1.0).f(2.0).lit(0).u(0).u(0);
     w.u(5).cube();
     w.material(1, [1.0; 4]).u(0).u(0);
-    w.u(0).u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws[0].materials[0].polygon_offset, Some((1.0, 2.0)));
     assert_eq!(s.draws[1].materials[0].polygon_offset, None);
@@ -249,7 +250,7 @@ fn decodes_every_group_of_a_lit_material() {
     w.f(0.7).color(Some([1.0, 0.5, 0.0, 1.0])).f(0.2);
     w.u(0).u(0);
     w.u(5).cube().material(0, [1.0; 4]).u(0).u(0);
-    w.u(0).u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     let m = &s.draws[0].materials[0];
     assert_eq!((m.place.projection, m.place.metres, m.place.rows, m.place.sharpness), (scene::Projection::Object, false, [2.0, 0.0, 0.1, 0.0, 3.0, 0.2], 6.0));
@@ -289,9 +290,10 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     // no ground; indirect light, as strong as by default; no air
     w.u(0).u(1).f(0.8).f(0.25).f(f32::NAN).f(0.5).u(0);
     w.u(2);
-    w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0);
+    w.u(4).color(Some([1.0, 0.0, 0.0, 0.5])).f(3.0).color(None).f(0.0);
     w.u(5).f(f32::NAN).f(6.0).f(f32::NAN);
-    w.u(0).u(0).u(0).u(0).u(0).u(0).u(0);
+    // no motion, ops, geometry or lights for some; the outline is of ops 5 and 2
+    w.u(0).u(0).u(0).u(0).u(1).u(0).u(2).u(5).u(2).u(0).u(0).u(0);
     let scene::Scene { settings: s, lights, .. } = scene::decode(&w.0).expect("decodes");
     let env = &s.environments[0];
     assert_eq!((&env.source, env.intensity, env.weight), (&scene::EnvSource::Image(7), 1.5, 1.0));
@@ -301,7 +303,7 @@ fn decodes_a_panorama_and_the_built_in_post_passes() {
     assert!(lights[0].shadow == scene::Casts::Default && lights[0].kind == LightKind::Directional);
     assert!(lights[0].position.abs_diff_eq(-Vec3::Z, 1e-6) && lights[0].color.abs_diff_eq(Vec3::new(3.0, 1.5, 0.0), 1e-6));
     assert_eq!(s.indirect, Some(scene::IndirectDesc { reach: 0.8, own_reach: 0.25, strength: 1.0, bounce: 0.5, rays: false }));
-    assert_eq!(s.post[0], PostDesc::Outline { color: Vec4::new(1.0, 0.0, 0.0, 0.5), thickness: 3.0 });
+    assert_eq!(s.post[0], PostDesc::Outline(scene::OutlineDesc { edge: (Vec4::new(1.0, 0.0, 0.0, 0.5), 3.0), crease: (Vec4::W, 0.0), only: Some(std::sync::Arc::new(vec![2, 5])) }));
     assert!(matches!(s.post[1], PostDesc::Ssr { strength, reach, thickness, rays: false } if strength == 1.0 && reach == 6.0 && thickness.is_nan()));
 }
 
@@ -341,7 +343,7 @@ fn decodes_a_models_parts() {
     w.u(0);
     // a hidden model is read past
     w.u(10).u(32).u(0);
-    w.u(0).u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.draws.len(), 2);
     let pose = s.draws[0].deform.as_ref().unwrap();
@@ -393,7 +395,7 @@ fn decodes_a_material_stack() {
     w.common(0, [1.0; 4], 0).lit(256);
     stack(&mut w, 2);
     w.u(0).u(0);
-    w.u(0).u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     let layers = &s.draws[0].materials[0].layers;
     assert_eq!(layers.len(), 2);
@@ -466,7 +468,7 @@ fn a_lens_sees_and_blurs_as_a_thin_one() {
     w.u(1);
     // 50 mm at f/2.8 on a full frame, 2 m to what is sharp
     w.u(4).f(0.0).u(0).u(0).f(f32::NAN).f(50.0).f(36.0).f(2.8).u(0).f(2.0).f(0.0).f(0.0).f(10.0).f(f32::NAN).f(f32::NAN).f(2.0);
-    w.u(0).u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0).u(0);
     let camera = scene::decode(&w.0).expect("decodes").camera.expect("a camera");
     assert_eq!((camera.focus, camera.f_stop, camera.distance), (scene::Focus::At(2.0), 2.8, 2.0));
     let wide = 16.0 / 9.0;
@@ -503,7 +505,7 @@ fn copies_come_with_the_first_draw_of_their_set() {
     copies(&mut w, false, 1.0);
     // Not grown at all: nothing to draw, and still kept.
     copies(&mut w, false, 0.0);
-    w.u(0).u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!((s.draws.len(), s.copy_refs.as_slice()), (2, &[3, 3, 3][..]));
     let [(3, set)] = &s.copy_sets[..] else { panic!("{} sets", s.copy_sets.len()) };
@@ -532,7 +534,7 @@ fn a_list_of_copies_comes_with_the_draw_that_brings_it() {
     copies(&mut w, 7, true);
     copies(&mut w, 7, false);
     copies(&mut w, 0, true);
-    w.u(0).u(0).u(0).u(0).u(0);
+    w.u(0).u(0).u(0).u(0).u(0).u(0);
     let s = scene::decode(&w.0).expect("decodes");
     assert_eq!(s.list_refs, [7, 7]);
     let [(7, list)] = &s.lists[..] else { panic!("{} lists", s.lists.len()) };
@@ -569,7 +571,7 @@ fn flat_places_are_those_of_a_list() {
             }
         }
         w.u(0);
-        w.u(0).u(0).u(0).u(0).u(0);
+        w.u(0).u(0).u(0).u(0).u(0).u(0);
         scene::decode(&w.0).expect("decodes").draws[0].instances.clone()
     };
     for (scale, turned) in [(0, false), (0, true), (1, false), (1, true), (3, true)] {
@@ -590,7 +592,7 @@ fn many_equal_objects_are_one_draw_with_a_copy_for_each() {
             w.material(0, [if odd(k) { 0.5 } else { 1.0 }, 1.0, 1.0, 1.0]).u(0);
             w.u(1).f(k as f32).f(0.0).f(0.0);
         }
-        w.u(0).u(0).u(0).u(0).u(0);
+        w.u(0).u(0).u(0).u(0).u(0).u(0);
         scene::decode(&w.0).expect("decodes")
     };
     // One in four is of another colour: with 40 of the rest, they alone are gathered.

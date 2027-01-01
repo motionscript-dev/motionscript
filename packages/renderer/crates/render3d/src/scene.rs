@@ -16,7 +16,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 43;
+pub const VERSION: u32 = 44;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -206,8 +206,16 @@ pub enum PostDesc {
     Bloom { threshold: f32, strength: f32, radius: f32 },
     /// Screen-space reflections, shaded with the surfaces: `reach` and `thickness` NaN for the renderer's own.
     Ssr { strength: f32, reach: f32, thickness: f32, rays: bool },
-    /// The colour as the screen shows it; `thickness` in pixels.
-    Outline { color: Vec4, thickness: f32 },
+    Outline(OutlineDesc),
+}
+
+/// Lines where an object ends, and at the folds within one: the colour as the screen shows it, and the width in pixels, 0 for none.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutlineDesc {
+    pub edge: (Vec4, f32),
+    pub crease: (Vec4, f32),
+    /// The ops it is of, in order.
+    pub only: Option<Arc<Vec<u32>>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1563,7 +1571,10 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         Ok(match r.u()? {
             0 => PostDesc::Shader(read_shader(r)?),
             1 => PostDesc::Bloom { threshold: or(r.f()?, 1.0), strength: or(r.f()?, 0.6), radius: or(r.f()?, 0.6) },
-            4 => PostDesc::Outline { color: r.color()?.unwrap_or(Vec4::W), thickness: r.f()? },
+            4 => {
+                let mut line = || Ok::<_, String>((r.color()?.unwrap_or(Vec4::W), r.f()?));
+                PostDesc::Outline(OutlineDesc { edge: line()?, crease: line()?, only: None })
+            }
             kind => {
                 fewer |= kind == 7;
                 PostDesc::Ssr { strength: or(r.f()?, 1.0), reach: r.f()?, thickness: r.f()?, rays: kind >= 6 }
@@ -2022,6 +2033,15 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             (light.kind, light.ground, light.position) = (LightKind::Hemisphere, light.color, Vec3::Y);
         }
     }
+    // v44: the outlines that are of some objects only.
+    for _ in 0..r.u()? {
+        let nth = r.u()? as usize;
+        let mut only = r.list(|r| r.u())?;
+        only.sort_unstable();
+        if let Some(PostDesc::Outline(o)) = scene.settings.post.get_mut(nth) {
+            o.only = Some(Arc::new(only));
+        }
+    }
     scene.programs = r.list(read_program)?;
     for _ in 0..r.u()? {
         let id = r.u()?;
@@ -2037,6 +2057,6 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
         scene.settings.under = r.color()?;
     }
     scene.geometry_refs = r.refs;
-    gather.gather(&mut scene.draws, &scene.lights);
+    gather.gather(&mut scene.draws, &scene.lights, &scene.settings.post);
     Ok(scene)
 }

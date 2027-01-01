@@ -142,7 +142,8 @@ impl Renderer3D {
         let arrays = self.layers.iter().map(|t| &t.texture).chain(self.shadow_maps.iter().map(|t| &t.texture));
         let glow = self.bloom.iter().flatten().flat_map(|(a, _, b, _)| [a, b]);
         let ids = self.ids.iter().flat_map(|t| &t.textures);
-        scene.chain(early).chain(rest).chain(arrays).chain(glow).chain(ids).map(bytes).sum()
+        let lines = self.lines.iter().flat_map(lines::LineTarget::textures);
+        scene.chain(early).chain(rest).chain(arrays).chain(glow).chain(ids).chain(lines).map(bytes).sum()
     }
 
     fn image(&self, label: &str, (w, h): (u32, u32), samples: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {

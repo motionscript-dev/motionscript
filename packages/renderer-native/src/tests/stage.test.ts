@@ -259,7 +259,7 @@ describe.skipIf(!adapter)("a stage", { timeout: 60_000 }, () => {
     it("draws no line around the ground, which is not seen", async () => {
         const one = lab(200);
         const px = await one.draw(new Scene3D().perspective({ position: [0, 3, 8], target: [0, 0.5, 0], fov: 60 }).environment(Env.studio()).shadows().ground(true)
-            .post([Post.outline({ color: "#ff0000", thickness: 3 })]).draw(new Graphics3D().box({ width: 1, height: 1, depth: 1, position: [0, 0.5, 0], fill: "#ffffff" })));
+            .post([Post.outline({ color: "#ff0000", weight: 3 })]).draw(new Graphics3D().box({ width: 1, height: 1, depth: 1, position: [0, 0.5, 0], fill: "#ffffff" })));
         let around = 0, elsewhere = 0;
         for (let i = 0; i < px.length; i += 4) {
             if (px[i]! < 150 || px[i + 1]! > 60 || px[i + 3]! < 100) continue;
