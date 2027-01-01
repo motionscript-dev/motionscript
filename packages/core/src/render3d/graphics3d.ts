@@ -201,9 +201,15 @@ function othersOf(what: string, options: object, takes: ReadonlySet<string>): { 
     return strayed(out);
 }
 
+/** Whether a list has a copy with `on`, which is asked of each list once. */
+const standers = new WeakMap<object, boolean>();
+
 /** With what to write for copies that are to stand on something, which only the whole set can. */
 function standing(places: Instances3DInput, strays: Strays | undefined): Strays | undefined {
-    if (isFlat3D(places) || !places.some((t) => t?.on !== undefined)) return strays;
+    if (isFlat3D(places)) return strays;
+    let stands = standers.get(places);
+    if (stands === undefined) standers.set(places, (stands = places.some((t) => t?.on !== undefined)));
+    if (!stands) return strays;
     return { ...strays, on: "A copy in `instances` has no `on`: it stays at its `position`. Use `scatter` to lay many on a surface, a `mesh` with `on` for each of a few, or `on` beside `instances` for the whole set." };
 }
 

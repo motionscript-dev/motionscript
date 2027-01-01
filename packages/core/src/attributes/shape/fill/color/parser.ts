@@ -101,7 +101,7 @@ export interface ThemeScope {
     readonly finishes: ReadonlyMap<string, object>;
     readonly styles: ReadonlyMap<string, ScopedStyle>;
     /** @internal Colours already parsed against this scope, by the string as given: a scene repeats its strings every frame. */
-    readonly _parsed: Map<string, NormalizedColor>;
+    readonly _parsed: Map<string, NormalizedColor | null>;
 }
 
 function emptyScope(): ThemeScope {
@@ -394,8 +394,14 @@ export function parseColor(cssStr: string, theme: ThemeScope = ACTIVE.current): 
 
 /** Whether `cssStr` is a colour against the theme a session entered, as {@link parseColor} reads it; says nothing. */
 export function isColorString(cssStr: string): boolean {
-    const theme = ACTIVE.current;
-    return theme._parsed.has(cssStr) || parseNamed(cssStr.trim().toLowerCase(), theme) !== null;
+    const theme = ACTIVE.current, cache = theme._parsed;
+    let color = cache.get(cssStr);
+    if (color === undefined) {
+        color = parseNamed(cssStr.trim().toLowerCase(), theme);
+        if (cache.size >= PARSED_MAX) cache.clear();
+        cache.set(cssStr, color);
+    }
+    return color !== null;
 }
 
 const PARSED_MAX = 16384;

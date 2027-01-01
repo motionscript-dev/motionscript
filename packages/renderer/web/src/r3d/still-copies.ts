@@ -7,6 +7,8 @@ const fround = Math.fround;
 /** What a place may say here, as the flags in encode.ts. One that says more is written out to be compared. */
 const POSITION = 1, ROTATION = 2, QUATERNION = 4, SCALE = 8, LOOKS = 16, HIDDEN = 32;
 const TURNED_XYZ = 0;
+/** Colour names kept at hand while a list is read. */
+const FEW = 8;
 
 /** Whether `of` and `colors` would be written as `words`. False where it takes writing them to tell. */
 export function isAsSent(words: Uint32Array, of: Instances3DInput, colors: readonly Color[] | undefined): boolean {
@@ -63,13 +65,18 @@ function sameVector(floats: Float32Array, at: number, v: unknown): boolean {
 
 function sameColors(words: Uint32Array, floats: Float32Array, at: number, colors: readonly Color[]): boolean {
     if (words[at++] !== colors.length || words.length !== at + colors.length * 4) return false;
-    // By name a colour may be the theme's, so each name is asked for once a frame.
-    const named = new Map<string, readonly number[]>();
+    // By name a colour may be the theme's, so a name is asked for again each frame. Most lists go round a few.
+    const names: string[] = [], known: (readonly number[])[] = [];
     for (const c of colors) {
         let rgba = c as readonly number[];
         if (typeof c === "string") {
-            rgba = named.get(c) ?? (parseColor(c) as readonly number[]);
-            named.set(c, rgba);
+            let k = names.indexOf(c);
+            if (k < 0) {
+                k = names.length < FEW ? names.length : FEW - 1;
+                names[k] = c;
+                known[k] = parseColor(c) as readonly number[];
+            }
+            rgba = known[k];
         }
         if (floats[at] !== fround(rgba[0]) || floats[at + 1] !== fround(rgba[1]) || floats[at + 2] !== fround(rgba[2]) || floats[at + 3] !== fround(rgba[3] ?? 1)) return false;
         at += 4;
