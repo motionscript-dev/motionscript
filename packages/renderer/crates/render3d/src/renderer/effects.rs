@@ -45,22 +45,7 @@ impl Renderer3D {
         self.queue.write_buffer(&self.post_frame_buf, 0, bytemuck::bytes_of(&FrameU { places: [-1.0, -1.0, 0.0, -1.0], wide: [-1.0, 0.0, 1.0, 1.0], reflections: [plan.blur.map_or(0.0, |b| b.focus), 0.0, 0.0, 0.0], ..*frame }));
         let mut cur = 0;
         let full = |enc: &mut Recorder, label: &str, shader: &ShaderUse, steps: u32, reach: f32, cur: &mut usize| {
-            let Some(program) = programs.get(&shader.program) else { return };
-            let engine = EngineU {
-                shadow_vp: mat(Mat4::IDENTITY),
-                model: mat(Mat4::IDENTITY),
-                inv_model: mat(Mat4::IDENTITY),
-                time: shader.time,
-                soft: 0.0,
-                first_instance: 0,
-                steps,
-                size: [reach, 0.0, 0.0, 0.0],
-            };
-            let program = &if program.uses(user_programs::READS_LIGHTS) { program.with(&self.device, lights.0.iter().map(|l| l.1.clone()).collect()) } else { program.clone() };
-            let (buf, at, uses) = self.full_uniforms(program, shader, lights, engine_bytes(&engine));
-            let Some(group) = self.user_group(program, &uses, &buf, ENGINE_SIZE, &self.no_order) else { return };
-            let many = plan.many && program.uses(user_programs::READS_LIGHTS);
-            let Some(pipeline) = self.user_pipe(program, Stage::Post(many)) else { return };
+            let Some(laid) = self.laid(programs, shader, Stage::Post, (steps, reach), plan.many, lights) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, asked.map_or(&self.shared.no_layers, |a| &a.view));
             for (k, tile) in enc.tiles().into_iter().enumerate() {
                 enc.next();
@@ -68,12 +53,7 @@ impl Renderer3D {
                 if let Some([x, y, w, h]) = tile {
                     pass.set_scissor_rect(x, y, w, h);
                 }
-                pass.set_pipeline(&pipeline);
-                pass.set_bind_group(0, &read, &[]);
-                pass.set_bind_group(1, &self.draw_group, &[0]);
-                pass.set_bind_group(2, &self.user_map_group(NO_MAPS, OWN_SLOTS), &[]);
-                pass.set_bind_group(3, &group, &at);
-                pass.draw(0..3, 0..1);
+                self.lay(&mut pass, &laid, &read);
             }
             *cur = 1 - *cur;
         };

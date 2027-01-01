@@ -262,6 +262,10 @@ bit however it was reached.
   end, whatever the mirror's shape, how many pixels that is. The smear then runs over the reflections alone, before they are softened, by
   what the later one over the whole picture lacks (`lacking`). It runs only where something moves by itself. A mirror that moves smears what
   it shows as itself, still things too, and what the camera's movement does to a reflection is what it does to its surface.
+- **The air is in it too** (`Fog.volume`; not what is seen through glass, which the picture's own air lies over). `fs_ways` takes the first ray of one pixel
+  in sixteen, the air's script goes along it in at most 12 steps (`ms_fs_hazed`), and `fs_haze` gives each pixel the mean of those around it that go
+  the same way as far, every ninth of a step among them. It is laid over what the rays met before that is softened. On a wet street with 18 neon tubes an
+  RTX 5070 Ti takes 0.9 ms for it at 1920 x 1080, where all the rays take 5.6.
 - **There is no noise**, and nothing is kept from frame to frame: a rough surface shows a mirror's picture softened, not rays drawn at random.
 - **Between roughness 0.35 and 0.5** it gives way to the environment, darkened by what stands near.
 - **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before, but for glass.

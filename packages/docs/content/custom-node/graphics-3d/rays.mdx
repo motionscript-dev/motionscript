@@ -30,6 +30,8 @@ A script sends rays of its own with [`trace(origin, dir)`](./shaders#rays), whet
 
 Solid things as they are drawn: moved by a `vertex` script or a height map, cut by `discard` or `alphaTest`, posed by a skeleton, morphed, and each copy of an instance. Things light goes through show in a reflection too.
 
+[Fog](./scene#fog) of type `'volume'` hangs in a reflection as it does in the picture: chrome shows the glow round a lamp behind the camera. It is looked at in at most 12 steps there and for one pixel in sixteen, so the edge of a beam is a little softer in a mirror. Fog of the other types lies on what a ray meets by how far the ray went.
+
 They don't meet scattered copies, particles, `gpu` meshes, sprites, and lines measured in pixels. Those are drawn as ever, but no reflection shows them and they keep no light off. [Relief by pixels](./materials) is flat to them.
 
 ## What it costs

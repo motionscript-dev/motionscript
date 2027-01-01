@@ -700,12 +700,7 @@ fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {{
 /// What is in the air before each pixel, premultiplied: `fs_air` in post.wgsl lays it over the picture.
 const AIR_BRIDGE: &str = "// Which ninth of each step a pixel looks at: any three by three have all, and any three in a row are as far on together.
 const ms_NINTHS = array<f32, 9>(7.5, 0.5, 5.5, 2.5, 4.5, 6.5, 3.5, 8.5, 1.5);
-@fragment
-fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
-    let dir_view = vec3f((in.uv.x * 2.0 - 1.0 + ms_frame.proj[2][0]) / ms_frame.proj[0][0], (1.0 - in.uv.y * 2.0 + ms_frame.proj[2][1]) / ms_frame.proj[1][1], -1.0);
-    let ray = (ms_frame.unview * vec4f(dir_view, 0.0)).xyz;
-    let toward = normalize(ray);
-    let far = min(scene_depth(in.uv) * length(ray), ms_engine.size.x);
+fn ms_in_air(in: ms_FullOut, start: vec3f, toward: vec3f, far: f32) -> vec4f {
     let steps = clamp(ms_engine.steps, 1u, 512u);
     let at = vec2u(in.pos.xy) % 3u;
     let jitter = ms_NINTHS[at.y * 3u + at.x] / 9.0;
@@ -713,11 +708,11 @@ fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
     var through = 1.0;
     var from_t = 0.0;
     for (var i = 0u; i < steps; i++) {
-        // Steps grow with distance: detail is near the camera.
+        // Steps grow with distance: detail is near where it is looked from.
         let k = (f32(i) + 1.0) / f32(steps);
         let to_t = far * k * k;
         let t = mix(from_t, to_t, jitter);
-        let world = ms_frame.camera.xyz + toward * t;
+        let world = start + toward * t;
         let m = medium(VolumeIn(world, world, vec3f(in.uv, k), ms_engine.time));
         let taken = 1.0 - exp(-max(m.density, 0.0) * (to_t - from_t));
         if (taken > 0.0) {
@@ -727,6 +722,22 @@ fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
         from_t = to_t;
     }
     return vec4f(seen, 1.0 - through);
+}
+@fragment
+fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {
+    let dir_view = vec3f((in.uv.x * 2.0 - 1.0 + ms_frame.proj[2][0]) / ms_frame.proj[0][0], (1.0 - in.uv.y * 2.0 + ms_frame.proj[2][1]) / ms_frame.proj[1][1], -1.0);
+    let ray = (ms_frame.unview * vec4f(dir_view, 0.0)).xyz;
+    return ms_in_air(in, ms_frame.camera.xyz, normalize(ray), min(scene_depth(in.uv) * length(ray), ms_engine.size.x));
+}
+// The same before what rays met: `fs_ways` in reflected.wgsl says where those start, which way and how far they go.
+@fragment
+fn ms_fs_hazed(in: ms_FullOut) -> @location(0) vec4f {
+    let at = vec2i(in.pos.xy);
+    let way = textureLoad(ms_layers, at, 1, 0);
+    if (way.w <= 0.0) {
+        return vec4f(0.0);
+    }
+    return ms_in_air(in, ms_frame.camera.xyz + textureLoad(ms_layers, at, 0, 0).xyz, way.xyz, way.w);
 }
 ";
 

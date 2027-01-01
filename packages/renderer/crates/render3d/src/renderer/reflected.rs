@@ -3,6 +3,7 @@
 
 use super::bounced::Tiles;
 use super::scene_passes::How;
+use super::user::Laid;
 use super::*;
 use crate::passes::over_all;
 
@@ -66,6 +67,10 @@ const SIDE: u32 = 8;
 const RAYS: usize = 4;
 /// How many things light goes through each of them shows, one behind the other.
 const THROUGH: usize = 4;
+/// What is in the air before what rays met is worked out for one pixel in so many across and down (`APART` in
+/// shaders/reflected.wgsl), in so many steps at most.
+const APART: u32 = 4;
+const HAZE_STEPS: u32 = 12;
 
 /// What they are drawn into, as large as the picture.
 pub(super) struct Reflected {
@@ -83,7 +88,29 @@ pub(super) struct Reflected {
     light: Option<Light>,
     /// Only where rays go through something.
     through: Option<Through>,
+    /// Only where something is in the air.
+    haze: Option<Haze>,
     texture: wgpu::Texture,
+}
+
+/// The rays that look for what is in the air, where they start and which way and how far they go, and what they found.
+struct Haze {
+    textures: [wgpu::Texture; 2],
+    rays: [wgpu::TextureView; 2],
+    both: wgpu::TextureView,
+    found: wgpu::TextureView,
+}
+
+impl Haze {
+    fn destroy(&self) {
+        self.textures.iter().for_each(wgpu::Texture::destroy);
+    }
+}
+
+/// The air's script, as it is asked along those rays.
+pub(super) struct Air {
+    pub(super) laid: Laid,
+    pub(super) reach: f32,
 }
 
 struct Look {
@@ -164,6 +191,7 @@ impl Reflected {
         self.tiles.destroy();
         self.light.iter().for_each(|l| l.texture.destroy());
         self.through.iter().for_each(Through::destroy);
+        self.haze.iter().for_each(Haze::destroy);
     }
 
     /// What lights where its rays ended, where rays find that.
@@ -217,13 +245,16 @@ impl ReflectedPasses {
             "fs_over_bent" | "fs_width_bent" => &self.bent_layout,
             _ => &self.soft_layout,
         };
-        let picture = |blend| Making::Draws(over_all(device, &[Some(layout)], self.module.clone(), ["vs", entry], &[HDR_FORMAT], blend, &[]));
+        let pictures = |formats: &[wgpu::TextureFormat], blend| Making::Draws(over_all(device, &[Some(layout)], self.module.clone(), ["vs", entry], formats, blend, &[]));
+        let picture = |blend| pictures(&[HDR_FORMAT], blend);
         match entry {
             "mark" => Working::of(device, &[Some(&self.mark_layout)], &self.module, entry, &[]),
             "aim" => Working::of(device, &[Some(&self.aim_layout)], &self.module, entry, &[]),
             "bend" => Working::of(device, &[Some(&self.bend_layout)], &self.module, entry, &[]),
             "past_first" | "past_next" => Working::of(device, &[Some(&self.past_layout)], &self.module, entry, &[]),
             "fs_over" | "fs_over_bent" | "fs_missed" => picture(Some(MEAN)),
+            "fs_ways" => pictures(&[HDR_FORMAT; 2], None),
+            "fs_through_haze" => picture(Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
             _ => picture(None),
         }
     }
@@ -245,6 +276,8 @@ pub(super) struct Aimed {
 pub(super) struct Beyond<'a> {
     pub(super) sky: &'a wgpu::TextureView,
     pub(super) seen: bool,
+    /// What is in the air on the way.
+    pub(super) air: Option<Air>,
 }
 
 impl Renderer3D {
@@ -288,7 +321,7 @@ impl Renderer3D {
                     env_turn: frame.env_turn,
                     under: frame.under,
                     // `RAYS_END` in mesh/reflection.wgsl; what is seen through glass has no other way.
-                    sends: [if seen == Sight::Bent { 2.0 } else { 0.5 }, 0.0, 0.0, 0.0],
+                    sends: [if seen == Sight::Bent { 2.0 } else { 0.5 }, beyond.air.as_ref().map_or(0.0, |a| a.reach), 0.0, 0.0],
                 }));
                 let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
                 let picture = |binding, view| entry(binding, wgpu::BindingResource::TextureView(view));
@@ -378,6 +411,8 @@ impl Renderer3D {
             });
             (self.frame_group_of(&t.frame, sky.shadow, &t.behind, &sh.far, sky.view, wide, Some([world, &t.hits])), past)
         });
+        // What is seen through glass the picture's own air lies over.
+        let haze = beyond.air.as_ref().filter(|_| !bends).zip(r.haze.as_ref());
         for ray in 0..rays.len() {
             if ray > 0 {
                 self.send(r, enc, aimed, seen, ray);
@@ -446,7 +481,21 @@ impl Renderer3D {
                 } else {
                     self.soften(enc, "fs_width", width, &self.softening(&ends, white));
                 }
+                if let Some((air, haze)) = haze {
+                    if let Some(pipeline) = self.ray_picture("fs_ways") {
+                        let mut pass = enc.over_all("r3d-reflected-haze", &haze.rays.each_ref(), false);
+                        pass.set_pipeline(&pipeline);
+                        pass.set_bind_group(0, &self.softening(&ends, white), &[]);
+                        pass.draw(0..3, 0..1);
+                    }
+                    let read = self.frame_group_for(&r.frame, sky.shadow, &haze.both, &sh.far, sky.view, &sh.no_layers);
+                    self.lay(&mut enc.over("r3d-reflected-haze", &haze.found, false), &air.laid, &read);
+                    self.draw_haze(enc, "fs_haze", last, false, &self.softening(&ends, [&haze.found, &haze.rays[1]]));
+                }
             }
+        }
+        if haze.is_some() {
+            self.draw_haze(enc, "fs_through_haze", raw, true, &self.softening(&ends, [&layers.one(aimed.told.layer(seen)), &sh.white]));
         }
         let (met, kept) = if let Some(motion) = slid {
             self.smear_reflected(enc, motion, raw, last);
@@ -459,6 +508,21 @@ impl Renderer3D {
         for (entry, from, into) in [("fs_soften", met, kept), ("fs_soften_again", kept, met), ("fs_soften_last", met, kept)] {
             self.soften(enc, entry, &layers.levels[into as usize][0], &self.softening(&ends, [&layers.one(from), &layers.one(first + 1)]));
         }
+    }
+
+    fn draw_haze(&self, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, keep: bool, group: &wgpu::BindGroup) {
+        let Some(pipeline) = self.ray_picture(entry) else { return };
+        let mut pass = enc.over("r3d-reflected-haze", target, keep);
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// The air's script for where rays go, if they do and there is any.
+    pub(super) fn air_met(&self, plan: &Plan, programs: &Programs3D, lights: &Uses, reach: f32) -> Option<Air> {
+        let air = plan.air.filter(|_| plan.reflected.is_some_and(|told| told.has(Sight::Mirrored) || told.has(Sight::Glass)))?;
+        let reach = if air.reach.is_nan() { reach } else { air.reach };
+        Some(Air { laid: self.laid(programs, &air.shader, Stage::Hazed, (air.steps.min(HAZE_STEPS), reach), plan.many, lights)?, reach })
     }
 
     /// How far what each pixel reflects went on the picture, by the first ray of each.
@@ -492,8 +556,8 @@ impl Renderer3D {
     }
 
     /// As large as the picture, for what is `told`, and with room for that many `things`; `lit`: rays find what lights what they meet;
-    /// `through`: they go through some of it.
-    pub(super) fn ensure_reflected(&self, kept: &mut Option<Reflected>, size: (u32, u32), told: Told, things: u32, lit: bool, through: bool) {
+    /// `through`: they go through some of it; `hazed`: something is in the air.
+    pub(super) fn ensure_reflected(&self, kept: &mut Option<Reflected>, size: (u32, u32), told: Told, things: u32, lit: bool, through: bool, hazed: bool) {
         let whole = wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 };
         let image = |label, format, usage| {
             self.device.create_texture(&wgpu::TextureDescriptor { label: Some(label), size: whole, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage, view_formats: &[] })
@@ -514,6 +578,7 @@ impl Renderer3D {
                 frame: buffer(&self.device, "r3d-frame-reflected", std::mem::size_of::<FrameU>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
                 light: None,
                 through: None,
+                haze: None,
                 texture,
             });
         }
@@ -554,6 +619,24 @@ impl Renderer3D {
                 views: pictures.each_ref().map(|t| t.create_view(&Default::default())),
                 pictures,
             });
+        }
+        if !hazed {
+            r.haze.take().iter().for_each(Haze::destroy);
+        } else if r.haze.is_none() {
+            let textures = [("r3d-haze-rays", 2), ("r3d-haze", 1)].map(|(label, layers)| {
+                self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d { width: size.0.div_ceil(APART), height: size.1.div_ceil(APART), depth_or_array_layers: layers },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: HDR_FORMAT,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+            });
+            let layer = |i| textures[0].create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() });
+            r.haze = Some(Haze { rays: [layer(0), layer(1)], both: textures[0].create_view(&Default::default()), found: textures[1].create_view(&Default::default()), textures });
         }
         if !lit {
             r.light.take().iter().for_each(|l| l.texture.destroy());

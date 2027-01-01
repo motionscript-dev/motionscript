@@ -1,4 +1,4 @@
-import { Fog, Graphics3D, Mat, Scene3D } from "@motionscript/core";
+import { Fog, Graphics3D, Mat, Post, Scene3D } from "@motionscript/core";
 import { NativeRenderer } from "../index.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { adapter, lab, type Rgb } from "./lab.js";
@@ -60,5 +60,35 @@ describe.skipIf(!adapter)("fog of type volume", () => {
         const between = row.filter((v) => v > middle + 2 && v < away - 12);
         expect(inside.length).toBeGreaterThan(40);
         expect(between.length).toBeLessThanOrEqual(2);
+    });
+
+    it("shows in what rays meet as it looks from behind the mirror", async () => {
+        const one = lab(SIZE);
+        // The eye at 0 and the mirror 2 in front of it, or the eye where the mirror shows it. The air is behind both, with a lamp in it and a board half before that.
+        const air = Fog.volume("fn medium(in: VolumeIn) -> Medium { var m = new_medium(in); m.density = 0.06 * step(0.5, in.world.z); m.albedo = vec3f(0.9); return m; }", { steps: 400, reach: 24 });
+        const scene = (mirror: boolean, hazy: boolean) => {
+            const g = new Graphics3D().box({ width: 2, height: 1.2, depth: 0.1, position: [-1.2, -0.5, 4], material: black });
+            if (mirror) g.box({ width: 9, height: 9, depth: 0.1, position: [0, 0, -2.05], material: Mat.lit({ fill: "#ffffff", metalness: 1, roughness: 0 }) });
+            const at = mirror ? { position: [0, 0, 0], target: [0, 0, -1] } as const : { position: [0, 0, -4], target: [0, 0, -3] } as const;
+            return new Scene3D().perspective({ ...at, fov: 40 }).tone({ mapping: null }).indirect(false).environment(null).light({ type: "lamp", position: [0.5, 0.3, 5], intensity: 3 }).fog(hazy ? air : null).post([Post.ssr({ rays: true })]).draw(g);
+        };
+        const seen = (await one.draw(scene(true, true))).slice(), clear = (await one.draw(scene(true, false))).slice(), truth = await one.draw(scene(false, true));
+        expect(one.issues()).toEqual([]);
+        one.free();
+        let most = 0, off = 0, n = 0, brightest = 0;
+        for (let y = 8; y < SIZE - 8; y++) for (let x = 8; x < SIZE - 8; x++) {
+            // The lamp itself glints in the mirror.
+            if (at(clear, x, y)[1]! > 2) continue;
+            // A mirror swaps left and right.
+            const want = at(truth, SIZE - 1 - x, y)[1]!, got = at(seen, x, y)[1]!;
+            most = Math.max(most, Math.abs(want - got));
+            brightest = Math.max(brightest, want);
+            off += Math.abs(want - got);
+            n++;
+        }
+        expect(n).toBeGreaterThan(SIZE * SIZE * 0.6);
+        expect(brightest).toBeGreaterThan(100);
+        expect(off / n).toBeLessThan(1);
+        expect(most).toBeLessThan(8);
     });
 });

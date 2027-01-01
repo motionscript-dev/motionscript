@@ -15,7 +15,7 @@ struct ReflectedU {
     env: vec4<f32>,
     env_turn: array<vec4<f32>, 3>,
     under: vec4<f32>,
-    // x: how rough a surface is that sends no more rays
+    // x: how rough a surface is that sends no more rays; y: how far from the eye there is anything in the air
     sends: vec4<f32>,
 };
 
@@ -370,6 +370,71 @@ fn lacking(all: vec2<f32>, had: vec2<f32>) -> vec2<f32> {
         return vec2<f32>(0.0);
     }
     return normalize(way) * (sqrt(most) * select(-1.0, 1.0, dot(way, all) >= 0.0));
+}
+
+// ─── What is in the air on the way ──────────────────────────────────────────
+
+// One pixel in so many across and down asks the air's script about its ray, and the others take it from those around them.
+const APART: i32 = 4;
+
+struct Ways {
+    // from the eye to where a ray starts
+    @location(0) from_eye: vec4<f32>,
+    // w: how far it goes through the air, 0 where no ray is
+    @location(1) way: vec4<f32>,
+};
+
+// Where the air ends it goes on without.
+fn in_air(t: f32, distance: f32) -> f32 {
+    return clamp(min(t, u.sends.y - distance), 1e-3, 6e4);
+}
+
+@fragment
+fn fs_ways(@builtin(position) at: vec4<f32>) -> Ways {
+    for (var k = 0; k < 4; k = k + 1) {
+        let pixel = vec2<i32>(at.xy) * APART + vec2<i32>(1 + (k & 1), 1 + (k >> 1u));
+        let own = sent_at(pixel);
+        if (own.ok) {
+            return Ways(vec4<f32>(own.ray.start - u.eye.xyz, 1.0), vec4<f32>(own.ray.way, in_air(own.t, textureLoad(facing_tex, pixel, 0).x)));
+        }
+    }
+    return Ways(vec4<f32>(0.0), vec4<f32>(0.0));
+}
+
+// Of three by three each looked at other places (`ms_NINTHS`), and a square as wide as that has all of them, wherever it is. What goes
+// another way, or not as far, counts for little.
+@fragment
+fn fs_haze(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(at.xy);
+    let own = sent_at(pixel);
+    if (!own.ok) {
+        return vec4<f32>(0.0);
+    }
+    let t = in_air(own.t, textureLoad(facing_tex, pixel, 0).x);
+    let place = at.xy / f32(APART) - 0.5;
+    let first = floor(place);
+    let part = place - first;
+    let last = vec2<i32>(textureDimensions(raw_tex)) - 1;
+    var sum = vec4<f32>(0.0);
+    var all = 0.0;
+    for (var k = 0; k < 16; k = k + 1) {
+        let to = vec2<i32>(k & 3, k >> 2u) - 1;
+        let q = clamp(vec2<i32>(first) + to, vec2<i32>(0), last);
+        let other = textureLoad(width_tex, q, 0);
+        if (other.w > 0.0) {
+            let inside = select(select(vec2<f32>(1.0), part, to == vec2<i32>(2)), 1.0 - part, to == vec2<i32>(-1));
+            let off = (other.w - t) / max(other.w, t);
+            let w = inside.x * inside.y * (exp(-60.0 * (1.0 - dot(other.xyz, own.ray.way)) - 16.0 * off * off) + 1e-4);
+            sum = sum + textureLoad(raw_tex, q, 0) * w;
+            all = all + w;
+        }
+    }
+    return sum / max(all, 1e-6);
+}
+
+@fragment
+fn fs_through_haze(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(raw_tex, vec2<i32>(at.xy), 0);
 }
 
 // ─── Softened by how rough it is ────────────────────────────────────────────

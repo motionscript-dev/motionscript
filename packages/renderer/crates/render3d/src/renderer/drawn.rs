@@ -41,6 +41,7 @@ const USER: u32 = 6;
 const SKY: u32 = 7;
 const POST: u32 = 8;
 const RAY: u32 = 9;
+const HAZED: u32 = 10;
 
 const TELLINGS: [Told; 6] = [Told::Object, Told::Material, Told::Share, Told::Shown, Told::Motion, Told::Seen];
 const PASSES: [Into; 19] = [Into::First, Into::Scene, Into::Marked, Into::Prepass, Into::Wide, Into::WideLit, Into::FarSides, Into::Through, Into::Hit, Into::HitMatt, Into::Facing, Into::Hides, Into::HitThrough, Into::Cells, Into::Stand, Into::FacingGlass, Into::HidesGlass, Into::Clears, Into::ClearsMarked];
@@ -166,6 +167,7 @@ fn write(program: &Program, overs: &[Over], shader: &impl Fn(&Of) -> Option<u32>
                 }
                 Stage::Sky => out.push(SKY),
                 Stage::Post(many) => out.extend([POST, *many as u32]),
+                Stage::Hazed(many) => out.extend([HAZED, *many as u32]),
                 Stage::End(over) => out.extend([OVER, place(overs, over)?]),
             }
         }
@@ -190,6 +192,7 @@ fn read(w: &mut Words, overs: &[Over], shader: &impl Fn(u32) -> Option<Of>) -> O
                 TOLD => Stage::Told(w.of(&TELLINGS)?, read_key(w)?),
                 SKY => Stage::Sky,
                 POST => Stage::Post(w.u()? != 0),
+                HAZED => Stage::Hazed(w.u()? != 0),
                 OVER => Stage::End(w.of(overs)?),
                 _ => return None,
             };

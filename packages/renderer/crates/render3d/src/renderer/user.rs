@@ -157,6 +157,13 @@ impl UserUniforms {
     }
 }
 
+/// An author's shader that draws a whole picture, and all it binds but the frame.
+pub(super) struct Laid {
+    pipeline: wgpu::RenderPipeline,
+    group: wgpu::BindGroup,
+    at: [u32; 2],
+}
+
 pub(super) fn engine_bytes(e: &EngineU) -> &[u8] {
     bytemuck::bytes_of(e)
 }
@@ -353,6 +360,36 @@ impl Renderer3D {
         let slice = self.scratch.push(&u.data);
         uses[1..].iter_mut().for_each(|(_, at)| *at += slice.offset);
         (slice.buffer, [slice.offset + params, slice.offset + at], uses)
+    }
+
+    /// `shader` over a whole picture, in so many steps that far. `stage` is told whether it goes by the grid of `many` lamps.
+    pub(super) fn laid(&self, programs: &Programs3D, shader: &ShaderUse, stage: fn(bool) -> Stage, (steps, reach): (u32, f32), many: bool, lights: &Uses) -> Option<Laid> {
+        let program = programs.get(&shader.program)?;
+        let engine = EngineU {
+            shadow_vp: mat(Mat4::IDENTITY),
+            model: mat(Mat4::IDENTITY),
+            inv_model: mat(Mat4::IDENTITY),
+            time: shader.time,
+            soft: 0.0,
+            first_instance: 0,
+            steps,
+            size: [reach, 0.0, 0.0, 0.0],
+        };
+        let lit = program.uses(READS_LIGHTS);
+        let program = &if lit { program.with(&self.device, lights.0.iter().map(|l| l.1.clone()).collect()) } else { program.clone() };
+        let (buf, at, uses) = self.full_uniforms(program, shader, lights, engine_bytes(&engine));
+        let group = self.user_group(program, &uses, &buf, ENGINE_SIZE, &self.no_order)?;
+        Some(Laid { pipeline: self.user_pipe(program, stage(many && lit))?, group, at })
+    }
+
+    /// Draws it, with what it reads of the `frame`.
+    pub(super) fn lay(&self, pass: &mut wgpu::RenderPass, laid: &Laid, frame: &wgpu::BindGroup) {
+        pass.set_pipeline(&laid.pipeline);
+        pass.set_bind_group(0, frame, &[]);
+        pass.set_bind_group(1, &self.draw_group, &[0]);
+        pass.set_bind_group(2, &self.user_map_group(NO_MAPS, OWN_SLOTS), &[]);
+        pass.set_bind_group(3, &laid.group, &laid.at);
+        pass.draw(0..3, 0..1);
     }
 
     /// Orders what the scene's sorted particles draw, back to front, into each one's own buffer.
