@@ -9,7 +9,7 @@ import {
     type ShaderSource3D, type ShaderUniforms3D, type Sim3D, type Texture3D,
 } from "@motionscript/core";
 import { SurfaceTable } from "./surfaces";
-import { packParams, type ShaderScope, type UserProgram } from "../user-shaders";
+import { packParams, shaderPlace, type ShaderScope, type UserProgram } from "../user-shaders";
 
 /** What the encoder needs of the word writer. */
 export interface WordWriter {
@@ -264,8 +264,8 @@ export class ShaderWriter {
         private readonly report: { unsupported: Set<string>; issues?: RenderIssue[] },
     ) {}
 
-    private issue(kind: "shader" | "params" | "data", node: string, feature: string, message: string, lacks?: RenderIssue["lacks"]): void {
-        this.report.issues?.push({ kind, feature, message, ...(lacks && { lacks }), ...(node && { nodeId: node }) });
+    private issue(kind: "shader" | "params" | "data", node: string, feature: string, message: string, lacks?: RenderIssue["lacks"], place?: Pick<RenderIssue, "at">): void {
+        this.report.issues?.push({ kind, feature, message, ...place, ...(lacks && { lacks }), ...(node && { nodeId: node }) });
     }
 
     private compiled(scope: ShaderScope, packed: string, at: ShaderScope3D): UserProgram | null {
@@ -277,7 +277,7 @@ export class ShaderWriter {
         const d = p.report.diagnostics[0] ?? (p.state === "failed" ? p.browser.find((m) => m.message.startsWith("error")) ?? p.browser[0] : undefined);
         if (p.state === "failed") {
             const where = d?.line ? ` (line ${d.line}:${d.column})` : "";
-            this.issue("shader", at.node, `3d:${scope}`, `A 3D ${scope} shader does not compile${where}: ${d?.message ?? "the GPU refused it"}`, shaderLacks(scope));
+            this.issue("shader", at.node, `3d:${scope}`, `A 3D ${scope} shader does not compile${where}: ${d?.message ?? "the GPU refused it"}`, shaderLacks(scope), shaderPlace(packed, d));
             return null;
         }
         return p;

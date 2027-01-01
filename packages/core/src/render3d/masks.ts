@@ -1,3 +1,4 @@
+import type { ShaderCode } from "@/attributes/shape/shaders/source";
 import { didYouMean } from "@/util/nearest-word";
 import { SCRIPT_FIELDS, script3D, shaderSource3D, type ShaderOptions3D, type ShaderSource3D, type StageShader3D } from "./shader";
 import type { Texture3D } from "./texture";
@@ -98,7 +99,7 @@ export const Mask = {
      *
      *   Mask.shader(RUST, { uniforms: { spread: s.spread } })
      */
-    shader: (source: string, o?: ShaderOptions3D): ShaderMask3D => ({ type: "shader", ...shaderSource3D("Mask.shader", source, o) }),
+    shader: (source: ShaderCode, o?: ShaderOptions3D): ShaderMask3D => ({ type: "shader", ...shaderSource3D("Mask.shader", source, o) }),
 } as const;
 
 /** What each kind takes besides its `type`. */

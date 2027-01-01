@@ -17,7 +17,7 @@ import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
 import { checkMaterialLayers3D, type DrawnMaterialPlace, type EnvironmentData3D, isWgslShader, type LitMaterial3D, type Material3D, normalizeUniforms, type PrepareShadersOptions, type RenderIssue, type ShaderList, type Solid, withTheme } from "@motionscript/core";
 import { breath, Compiler } from "./compiler";
 import { EffectPrograms } from "./effects/_programs";
-import { EFFECT_BLEND, packParams, type ShaderScope, type UserProgram, UserShaders } from "./user-shaders";
+import { EFFECT_BLEND, packParams, shaderPlace, type ShaderScope, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
 const USER_EFFECT = 0x4000_0000;
@@ -300,14 +300,15 @@ export class WgpuBackend {
     private doc: Doc | null = null;
     private readonly drawnWith = new Set<UserProgram>();
     /** User shader problems seen while syncing, by message; drained by the host. */
-    readonly shaderIssues = new Set<string>();
+    readonly shaderIssues = new Map<string, RenderIssue>();
 
     private userProgram(scope: "fill" | "effect" | "brush", source: string): UserProgram {
         const p = this.shaders.program(scope, source);
         this.drawnWith.add(p);
         const d = p.report.diagnostics[0] ?? p.browser.find((m) => m.message.startsWith("error"));
         if (p.state === "failed" && d) {
-            this.shaderIssues.add(`A WGSL shader ${scope} does not compile${d.line ? ` (line ${d.line}:${d.column})` : ""}: ${d.message}`);
+            const message = `A WGSL shader ${scope} does not compile${d.line ? ` (line ${d.line}:${d.column})` : ""}: ${d.message}`;
+            this.shaderIssues.set(message, { kind: "shader", message, ...shaderPlace(source, d) });
         }
         return p;
     }

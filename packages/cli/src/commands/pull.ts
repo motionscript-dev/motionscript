@@ -6,6 +6,8 @@ import { readLink, writeLink } from '../links.js';
 import { scanAssets } from '../manifest.js';
 import { CliError, type Outcome } from '../output.js';
 import { editorsDir } from '../paths.js';
+import { readDocument } from '../project.js';
+import { namingShaderFiles, withShaderFiles, type ShaderFile } from '../shader-files.js';
 
 /**
  * Writes the project open in the editor back to the document: the edits made there, with the media it uses under
@@ -26,12 +28,15 @@ export async function pull(ctx: Context): Promise<Outcome> {
     const projectId = flags.project ?? readLink(documentPath, editor.id, workspace)?.projectId ?? null;
 
     let backup: string | null = null;
+    let shaders: ShaderFile[] = [];
     if (fs.existsSync(documentPath)) {
+        shaders = shaderFilesOf(documentPath);
         backup = path.join(path.dirname(documentPath), '.motionscript', `${path.basename(documentPath, '.json')}.before-pull.json`);
         fs.mkdirSync(path.dirname(backup), { recursive: true });
         fs.copyFileSync(documentPath, backup);
     }
     const exported = await postExport(editor, documentPath, { projectId });
+    if (shaders.length > 0) fs.writeFileSync(documentPath, `${JSON.stringify(namingShaderFiles(readDocument(documentPath), shaders), null, 2)}\n`);
     if (exported.projectId) writeLink(documentPath, { editor: editor.id, ...(workspace && { workspace }), projectId: exported.projectId, ...(exported.name && { name: exported.name }) });
 
     // The editor reports families it held no file for, such as its own catalog's; a render only needs them here.
@@ -49,4 +54,13 @@ export async function pull(ctx: Context): Promise<Outcome> {
         json: { editor: { id: editor.id, name: editor.name }, document: documentPath, backup, ...exported, missingFonts },
         text: lines.join('\n'),
     };
+}
+
+/** The shader files the document names now, so that what the editor has not changed goes on naming them. One that cannot be read is replaced all the same. */
+function shaderFilesOf(documentPath: string): ShaderFile[] {
+    try {
+        return withShaderFiles(readDocument(documentPath), path.dirname(documentPath)).files;
+    } catch {
+        return [];
+    }
 }

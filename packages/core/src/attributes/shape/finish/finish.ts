@@ -1,5 +1,6 @@
 import { activeTheme, type Color, type NormalizedColor, type ThemeScope } from "../fill/color/parser";
 import { colorOps } from "../fill/lerp";
+import { unreadShaderFile } from "../shaders/source";
 
 /**
  * How a colour becomes a surface: a WGSL function that takes a colour, the light on it and where it is on the
@@ -23,7 +24,7 @@ export interface FinishDefinition {
 }
 
 /** One of the theme's finishes by name, that finish with some fields changed, one of its own, or `null` for none. */
-export type Finish = string | (Partial<FinishDefinition> & { name?: string }) | null | undefined;
+export type Finish = string | (Partial<FinishDefinition> & { name?: string; file?: string }) | null | undefined;
 
 export interface FinishResolved {
     readonly source: string;
@@ -66,6 +67,7 @@ function resolve(value: Finish): FinishResolved | null {
     const base = name === undefined ? undefined : named(name, theme);
     const at: Partial<FinishDefinition> = { ...base };
     for (const [key, field] of Object.entries(own ?? {})) if (field !== undefined && key !== "name") (at as Record<string, unknown>)[key] = field;
+    if (own?.file !== undefined && own.source === undefined) throw new TypeError(unreadShaderFile("A finish", own.file));
     if (typeof at.source !== "string" || at.source.trim() === "") return null;
     return {
         source: at.source,

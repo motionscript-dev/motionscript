@@ -1,6 +1,7 @@
 /**
  * One script from a component's files: the format a host registers with `registerNode`. A component is a folder,
- * `node.tsx` plus any `.ts`, `.tsx`, `.js`, `.jsx` or `.json` files beside it; its relative imports are inlined and
+ * `node.tsx` plus any `.ts`, `.tsx`, `.js`, `.jsx`, `.json` or `.wgsl` files beside it; its relative imports and the
+ * shader files it names (`{ file: "look.wgsl" }`) are inlined and
  * its bare ones (`@motionscript/sdk/v1`, a kit's `/v1`) are left as `require` calls the registry answers from the
  * sdk and its `modules`, so a component never carries a second copy of core. esbuild is the host's, injected:
  * native in Node, esbuild-wasm in a page.
@@ -25,7 +26,7 @@ export interface SharedCode {
 export const BUNDLED_MARK = "/* motionscript:bundled */\n";
 
 /** The extensions of a component's source files. */
-export const NODE_SOURCE_EXTENSIONS: readonly string[] = [".tsx", ".ts", ".jsx", ".js", ".json"];
+export const NODE_SOURCE_EXTENSIONS: readonly string[] = [".tsx", ".ts", ".jsx", ".js", ".json", ".wgsl"];
 
 /**
  * The extensions of media a component may keep beside its source and import (`import logo from "./assets/logo.png"`).
@@ -187,10 +188,92 @@ export function sharedImport(importer: string, specifier: string): string | null
     return path.startsWith(`../${SHARED_DIR}/`) ? path.slice(SHARED_DIR.length + 4) : null;
 }
 
+/** A file's text as a shader is given it: no byte order mark, and `\n` at a line's end, whatever wrote it. */
+function shaderFileText(text: string): string {
+    return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
+
+interface ShaderFileRef {
+    /** From the property's name to the end of its value. */
+    from: number;
+    to: number;
+    file: string;
+}
+
+/** Each `file: "….wgsl"` of an object literal in `text`, and whether the object has a `source` as well. */
+function shaderFileRefs(text: string): (ShaderFileRef & { twice: boolean })[] {
+    const out: (ShaderFileRef & { twice: boolean })[] = [];
+    const open: { source: boolean; refs: ShaderFileRef[] }[] = [];
+    const property = /(["']?)(file|source)\1\s*([:,}])\s*/y, literal = /(["'`])((?:(?!\1)[^\\\n$])+\.wgsl)\1/iy;
+    const pattern = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//y;
+    let before = "";
+    for (let i = 0; i < text.length;) {
+        const c = text[i];
+        if (/\s/.test(c)) { i++; continue; }
+        const two = text.slice(i, i + 2);
+        if (two === "//" || two === "/*") {
+            const end = text.indexOf(two === "//" ? "\n" : "*/", i + 2);
+            i = end === -1 ? text.length : end + two.length - (two === "//" ? 1 : 0);
+            continue;
+        }
+        const inside = open.at(-1);
+        if (inside && (before === "{" || before === ",")) {
+            property.lastIndex = i;
+            const named = property.exec(text);
+            if (named?.[2] === "source") inside.source = true;
+            else if (named?.[3] === ":") {
+                literal.lastIndex = property.lastIndex;
+                const value = literal.exec(text);
+                if (value) {
+                    inside.refs.push({ from: i, to: literal.lastIndex, file: value[2] });
+                    i = literal.lastIndex;
+                    before = '"';
+                    continue;
+                }
+            }
+        }
+        if (c === '"' || c === "'" || c === "`") i = stringEnd(text, i);
+        else if (c === "/" && /^$|[(,=:[!&|?{};+]/.test(before)) {
+            pattern.lastIndex = i;
+            i = pattern.test(text) ? pattern.lastIndex : i + 1;
+        } else {
+            if (c === "{") open.push({ source: false, refs: [] });
+            else if (c === "}") {
+                const closed = open.pop();
+                for (const ref of closed?.refs ?? []) out.push({ ...ref, twice: closed!.source });
+            }
+            i++;
+        }
+        before = c;
+    }
+    return out.sort((a, b) => a.from - b.from);
+}
+
+/** `source` with the text of each shader file it names in place of its name, lines unmoved, or what is wrong with one, as esbuild's errors. */
+function withShaderFiles(source: string, path: string, namespace: string, find: (importer: string, file: string) => string | null | undefined): { contents: string } | { errors: object[] } {
+    const errors: object[] = [];
+    let contents = "", at = 0;
+    for (const { from, to, file, twice } of source.includes(".wgsl") ? shaderFileRefs(source) : []) {
+        const outside = /^[/\\]|^[a-z]:|\\/i.test(file);
+        const text = outside ? null : find(path, file);
+        const wrong = twice ? `"${file}" is given together with \`source\`. Keep one.`
+            : text === null ? `"${file}" is outside this component: name a file in its own folder${namespace === SHARED_DIR ? "" : `, or in \`../${SHARED_DIR}/\``}, with "/" between folders.`
+            : text === undefined ? `"${file}" is not there: a shader's file is named from the file that names it.` : null;
+        if (wrong !== null) {
+            const line = source.lastIndexOf("\n", from - 1) + 1;
+            errors.push({ text: wrong, location: { file: `${namespace}:${path}`, line: source.slice(0, from).split("\n").length, column: from - line } });
+            continue;
+        }
+        contents += `${source.slice(at, from)}source: ${JSON.stringify(shaderFileText(text!))}`;
+        at = to;
+    }
+    return errors.length > 0 ? { errors } : { contents: contents + source.slice(at) };
+}
+
 /** A `.tsx` or `.jsx` file compiles as plain TS or JS (a component has no JSX runtime), and media as its key. */
 function loaderOf(path: string): string {
     const ext = path.slice(path.lastIndexOf(".") + 1);
-    if (NODE_ASSET_EXTENSIONS.includes(`.${ext.toLowerCase()}`)) return "text";
+    if (ext === "wgsl" || NODE_ASSET_EXTENSIONS.includes(`.${ext.toLowerCase()}`)) return "text";
     return ({ ts: "ts", tsx: "ts", js: "js", jsx: "js", json: "json" } as Record<string, string>)[ext] ?? "ts";
 }
 
@@ -215,11 +298,16 @@ export async function bundleNodeFiles(esbuild: NodeBundler, files: Readonly<Reco
             ? `export { default } from "./${NODE_ENTRY}"`
             : `import * as main from "./${NODE_ENTRY}"\n` +
             `export default Object.values(main).find((value) => typeof value === "function" && value.key === ${JSON.stringify(exported.key)})`,
+        shader(importer, file) {
+            const path = joined(dirOf(importer), file);
+            const common = sharedImport(importer, `./${file}`);
+            return common !== null ? shared?.files[common] : path.startsWith("../") ? null : files[path];
+        },
         outside(importer, specifier) {
             const wanted = sharedImport(importer, specifier);
             if (wanted === null) return { errors: [{ text: `"${specifier}" is not a file of this component.` }] };
             const file = fileNamed(shared?.files ?? {}, wanted);
-            return file ? { path: SHARED_FILE + file, external: true } : { errors: [{ text: shared ? `"${specifier}" is not in the kit's shared code.` : `"${specifier}" is not there: components that share code lie in one folder, as components/<name>/<component>/, with it in components/<name>/shared/.` }] };
+            return file ? { path: SHARED_FILE + file, external: true } : { errors: [{ text: shared ? `"${specifier}" is not in ${shared.kit}/${SHARED_DIR}/, the code these components share.` : `"${specifier}" is not there. Components of a project share code when they lie in one folder: components/<name>/<component>/node.tsx for each, and what they share in components/<name>/${SHARED_DIR}/.` }] };
         },
     });
     if (!shared || !text.includes(`require("${SHARED_FILE}`)) return BUNDLED_MARK + text;
@@ -227,6 +315,10 @@ export async function bundleNodeFiles(esbuild: NodeBundler, files: Readonly<Reco
         namespace: SHARED_DIR,
         files: shared.files,
         entry: `module.exports = {${Object.keys(shared.files).sort().map((path) => `${JSON.stringify(path)}: () => require(${JSON.stringify(`./${path}`)})`).join(", ")}}`,
+        shader: (importer, file) => {
+            const path = joined(dirOf(importer), file);
+            return path.startsWith("../") ? null : shared.files[path];
+        },
         outside: (_, specifier) => ({ errors: [{ text: `"${specifier}" is not in the shared code.` }] }),
     });
     return `${BUNDLED_MARK}require = require("${SHARED_CODE}").link(require, ${JSON.stringify(shared.kit)}, function (module, exports, require) {\n${code}\n});\n${text}`;
@@ -240,9 +332,11 @@ interface Bundled {
     entry: string;
     /** What a relative import none of `files` answers resolves to. */
     outside(importer: string, specifier: string): object;
+    /** The text of a shader file by its name in `importer`: `null` for one outside, `undefined` for one that isn't there. */
+    shader(importer: string, file: string): string | null | undefined;
 }
 
-async function build(esbuild: NodeBundler, { namespace, files, entry, outside }: Bundled): Promise<string> {
+async function build(esbuild: NodeBundler, { namespace, files, entry, outside, shader }: Bundled): Promise<string> {
     const result = await esbuild.build({
         ...NODE_TRANSFORM,
         entryPoints: ["entry"],
@@ -264,7 +358,10 @@ async function build(esbuild: NodeBundler, { namespace, files, entry, outside }:
                     contents: entry,
                     loader: "ts",
                 }));
-                build.onLoad({ filter: /.*/, namespace }, (args) => ({ contents: files[args.path], loader: loaderOf(args.path) }));
+                build.onLoad({ filter: /.*/, namespace }, (args) => {
+                    const loader = loaderOf(args.path);
+                    return { loader, ...(loader === "ts" || loader === "js" ? withShaderFiles(files[args.path], args.path, namespace, shader) : { contents: files[args.path] }) };
+                });
             },
         }],
     });

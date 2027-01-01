@@ -187,9 +187,9 @@ function openCandidates(value: unknown): OpenCandidate[] {
 }
 
 /** `new` asks for a copy even beside a same-named project; an editor that does not know it imports one anyway. */
-export async function postOpen(editor: EditorFile, documentPath: string, options: { into?: string | null; new?: boolean; timeoutMs?: number } = {}): Promise<OpenResult> {
+export async function postOpen(editor: EditorFile, documentPath: string, options: { into?: string | null; new?: boolean; document?: unknown; timeoutMs?: number } = {}): Promise<OpenResult> {
     const running = requireRunning(editor);
-    const body = { path: documentPath, ...(options.into && { into: options.into }), ...(options.new && { new: true }) };
+    const body = { path: documentPath, ...(options.into && { into: options.into }), ...(options.new && { new: true }), ...(options.document !== undefined && { document: options.document }) };
     const json = await postJson(editor, running.open, body, options.timeoutMs ?? 120_000, { verb: 'open the document', code: 'OPEN_FAILED' });
     return {
         ...(typeof json.projectId === 'string' && { projectId: json.projectId }),

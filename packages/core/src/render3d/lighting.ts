@@ -1,3 +1,4 @@
+import type { ShaderCode } from "@/attributes/shape/shaders/source";
 import { lerpScript3D, SCRIPT_FIELDS, script3D, shaderSource3D, type ShaderOptions3D, type ShaderSource3D, type StageShader3D } from "./shader";
 import type { Texture3D } from "./texture";
 
@@ -48,7 +49,7 @@ export const Lighting = {
      *
      *   Lighting.shader(HATCHING, { uniforms: { spacing: s.spacing } })
      */
-    shader: (source: string, o?: ShaderOptions3D): ShaderLighting3D => ({ type: "shader", ...shaderSource3D("Lighting.shader", source, o) }),
+    shader: (source: ShaderCode, o?: ShaderOptions3D): ShaderLighting3D => ({ type: "shader", ...shaderSource3D("Lighting.shader", source, o) }),
 } as const;
 
 /** What each kind takes besides its `type`. */

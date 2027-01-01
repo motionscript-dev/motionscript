@@ -367,6 +367,7 @@ export async function componentIssues(registered: RegisteredComponents, engine: 
             sources.push(...Object.entries(component.shared.files).map(([file, source]): [string, string] => [`${COMPONENTS_DIR}/${component.shared!.kit}/${SHARED_DIR}/${file}`, source]));
         }
         for (const [file, source] of sources) {
+            if (file.endsWith('.wgsl')) continue;
             const text = blankSource(source);
             for (const m of text.matchAll(IMPORT)) {
                 const specifier = m[2] ?? m[4] ?? m[6];

@@ -254,6 +254,8 @@ Your names can't collide with the renderer's own: everything else in the module 
 Keep the source constant. It is the compile cache's key, so building it per frame — interpolating a changing value into a template literal — compiles a new GPU program every frame. Hoist it to module scope and put everything that moves in a uniform, which is an in-place write and costs nothing.
 :::
 
+A project can keep the source in [a file of its own](/docs/custom-node/graphics-3d/shaders#in-a-file-of-its-own): `Fills.shader({ file: 'look/ramp.wgsl' })`.
+
 #### Uniforms
 
 Declare uniforms as the members of `struct Params`; your code reads them as `u.<name>`. Values are supplied **by name**, in any order, and laid out by WGSL's own uniform rules (the renderer reflects the struct, so a `vec3f` followed by an `f32` just works):

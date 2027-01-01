@@ -19,6 +19,8 @@ export interface RenderIssue {
     feature?: string;
     /** The node it was found on, when the backend knows. */
     nodeId?: string;
+    /** Where in its WGSL a shader does not compile: the text it was given, and the line and column in it, from 1. */
+    at?: { source: string; line: number; column: number };
     /**
      * What the picture is without because of it: a whole `object` that isn't in it, or a `detail` of one that is
      * (a bevel, a crease, triangles as fine as asked for). Unset where nothing is known to be missing.

@@ -561,7 +561,7 @@ describe('motionscript', () => {
         writeFiles(kit, { 'shared/scale.ts': 'export const SCALE = ;\n', 'curve/parts/side.ts': 'export { axis } from "../../shared/axis";\n' });
         const issues = issuesOf(await run(['check', doc, '--cwd', dir]));
         expect(issues.filter((issue) => issue.path.startsWith('components/plots/shared/scale.ts:1'))).toHaveLength(1);
-        expect(issues).toContainEqual(expect.objectContaining({ path: expect.stringMatching(/^components\/plots\/curve\/parts\/side\.ts:1:/), message: expect.stringMatching(/not in the kit's shared code/) }));
+        expect(issues).toContainEqual(expect.objectContaining({ path: expect.stringMatching(/^components\/plots\/curve\/parts\/side\.ts:1:/), message: expect.stringMatching(/is not in plots\/shared\/, the code these components share/) }));
         if (!canRender) context.skip();
     });
 

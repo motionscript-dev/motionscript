@@ -4,15 +4,21 @@ import type { Context } from './context.js';
 import { keepIssue, lackingText } from './drawn.js';
 import { CliError, errorJson } from './output.js';
 import { openEngine, readDocument, resolveProject, type EngineOptions, type OpenedEngine, type Project } from './project.js';
+import { componentShaders, namedIssue, refuseShaderFiles, withShaderFiles, type ShaderFile } from './shader-files.js';
 import { withSourceTheme } from './themes.js';
+import type { CheckIssue } from './commands/check.js';
 import { addsType } from './kit-parts.js';
 
 export interface EngineSession {
     project: Project;
     engine: MotionScriptServerEngine;
     opened: OpenedEngine;
-    /** The document as read from disk, with the theme it names compiled in if it carries none, or `undefined` when a code project renders its entry's default. */
+    /** The document as read from disk, with the text of the shader files it names and the theme it names compiled in if it carries none, or `undefined` when a code project renders its entry's default. */
     document: unknown;
+    /** The project's shaders that are in files: those the document names, then its components'. */
+    shaders: ShaderFile[];
+    /** What is wrong with the files the document names, which only `check` goes on after. */
+    shaderIssues: CheckIssue[];
     /** What the engine logged (undeclared fonts, missing images…): mostly soft failures a render does not throw for. */
     messages: Array<{ type: string; text: string }>;
     /** What a picture was drawn without: `drawn` tells them. */
@@ -25,6 +31,7 @@ export async function withEngine<T>(ctx: Context, work: (session: EngineSession)
     const project = resolveProject(cwd, positionals[0], withoutDocument);
     const messages: EngineSession['messages'] = [];
     const issues: EngineSession['issues'] = [];
+    const shaders: ShaderFile[] = [];
     const opened = await openEngine(project, {
         ...extra,
         software: flags.software,
@@ -32,14 +39,17 @@ export async function withEngine<T>(ctx: Context, work: (session: EngineSession)
         onMessage: (message) => {
             if (message.type === 'warn' || message.type === 'warning' || message.type === 'error') messages.push(message);
         },
-        onIssue: (issue) => keepIssue({ issues, messages }, issue),
+        onIssue: (issue) => keepIssue({ issues, messages }, namedIssue(issue, shaders)),
     });
     if (opened.versionWarning) ctx.io.err(`warning: ${opened.versionWarning}`);
     try {
         const families = new Set(Object.values(opened.assets.manifest.font).map((f) => f.fontFamily));
-        const document = project.documentPath ? withSourceTheme(readDocument(project.documentPath), project.root, families) : undefined;
+        const read = withShaderFiles(project.documentPath ? readDocument(project.documentPath) : undefined, project.root);
+        if (ctx.inv.command !== 'check') refuseShaderFiles(read.issues);
+        shaders.push(...read.files, ...componentShaders(opened.components.found));
+        const document = withSourceTheme(read.document, project.root, families);
         if (ctx.inv.command !== 'check') issues.push(...await unknownNodes(opened, document));
-        return await work({ project, engine: opened.engine, opened, document, messages, issues });
+        return await work({ project, engine: opened.engine, opened, document, shaders, shaderIssues: read.issues, messages, issues });
     } catch (error) {
         // A document that was refused says it all itself.
         if (issues.length === 0 || (error as { code?: string }).code === 'INVALID_DOCUMENT') throw error;

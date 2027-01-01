@@ -30,9 +30,31 @@ Keep the source in a constant: it is what the shader is compiled under, so a sou
 
 WGSL keeps words for itself that would make good names, and a variable called one of them does not compile: `from`, `set`, `get`, `target`, `filter`, `final`, `active`, `common`, `pass`, `patch`, `mod`, `move`, `new`, `of`, `ref`, `self`, `shared`, `smooth`, `type`, `use`, `where`, `with` and `as` are the likely ones.
 
+### In a file of its own
+
+Anything that takes WGSL takes a file in its place, `{ file }`, where an editor colours it and nothing has to be escaped:
+
+```ts
+Lighting.shader({ file: 'look/ink.wgsl' }, { uniforms: { shade: [0.1, 0.1, 0.4] } });
+Effects.shader({ file: 'look/ripple.wgsl', uniforms: { amount: 0.02 } });
+```
+
+```json
+"lighting": { "type": "shader", "file": "look/ink.wgsl", "uniforms": { "shade": [0.1, 0.1, 0.4] } }
+```
+
+| In | The path is from |
+|---|---|
+| A document | The project's folder |
+| A component of the project | The file that names it. It lies in the component's folder, or in the [`shared/`](/docs/framework-quickstarts/command-line#node-types-of-your-own) beside it |
+
+Use `/` between folders. A path out of the project, or through a link that leads out of it, is refused. In a component the name is written out in quotes, as in an import, and not put together as the code runs.
+
+The [command line](/docs/framework-quickstarts/command-line) puts the text in as it loads the project, so a render and an editor get a scene without files. `check` names the file and the line of a mistake: `look/ink.wgsl:5:45`. In an app of your own, which loads no project, give the text itself.
+
 ### In a document
 
-What a builder gives is plain data, so a document holds the same written out, with the WGSL as one string and `\n` where a line ends:
+What a builder gives is plain data, so a document holds the same written out, with the WGSL in [a file](#in-a-file-of-its-own), or as one string and `\n` where a line ends:
 
 ```json
 { "id": "viewport", "type": "canvas3d", "parentId": null, "layerOrder": 0,
@@ -56,7 +78,7 @@ What a builder gives is plain data, so a document holds the same written out, wi
 | A stage's `fog` | `"volume"` |
 | A mesh's `material` | `"surface"` |
 
-`npx @motionscript/cli nodes canvas3d` lists every kind of each with its fields, and `nodes box3d` those of a material. A document can't name a `.wgsl` file. To keep a script in one, write the document with a few lines of code: `JSON.stringify(Lighting.shader(source, { uniforms }))` is the value. A [program](#programs) and what reads its grids or buffers can't be written out: they go in a component, whose `children` may hold the `Canvas3D`.
+`npx @motionscript/cli nodes canvas3d` lists every kind of each with its fields, and `nodes box3d` those of a material. A [program](#programs) and what reads its grids or buffers can't be written out: they go in a component, whose `children` may hold the `Canvas3D`.
 
 ## Surfaces
 

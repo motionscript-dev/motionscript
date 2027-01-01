@@ -1,3 +1,4 @@
+import type { ShaderCode } from "@/attributes/shape/shaders/source";
 import { orbitPosition } from "@/attributes/render3d/orbit";
 import type { Color, NormalizedColor } from "@/attributes/shape/fill/color/parser";
 import { COLOR, FLAG, fitting3D, isComputed3D, misfit3D, numberFit, POINT, shown3D, type Fits3D } from "./fits3d";
@@ -142,7 +143,7 @@ export const Light = {
      *
      * With `fn shadow` alone it is also what another light's shadow looks like: `{ type: "sun", shadow: Light.shader(INK) }`.
      */
-    shader: (source: string, o: ShaderOptions3D & Omit<ShaderLight3D, "type" | keyof ShaderSource3D> = {}): ShaderLight3D => {
+    shader: (source: ShaderCode, o: ShaderOptions3D & Omit<ShaderLight3D, "type" | keyof ShaderSource3D> = {}): ShaderLight3D => {
         const { uniforms, textures, buffers, ...light } = o;
         return { type: "shader", ...light, ...shaderSource3D("Light.shader", source, { uniforms, textures, buffers }) };
     },

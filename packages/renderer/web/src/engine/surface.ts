@@ -255,9 +255,7 @@ export class WgpuSurfaceContext extends WgpuRenderContext {
         const add = (issue: RenderIssue) => out.set(renderIssueKey(issue), issue);
         for (const issue of this.faults.splice(0)) add(issue);
         const backend = this.halted ? null : this.backend;
-        for (const message of backend?.shaderIssues ?? []) {
-            add({ kind: "shader", message });
-        }
+        for (const issue of backend?.shaderIssues.values() ?? []) add(issue);
         backend?.shaderIssues.clear();
         for (const issue of this.shaderIssues) add(issue);
         for (const kind of this.missing) {

@@ -11,6 +11,7 @@ import { MEDIA_EXTENSIONS, type ScannedAssets } from '../manifest.js';
 import { CliError, type Outcome } from '../output.js';
 import { withEngine, type EngineSession } from '../session.js';
 import { assetPublicPath, sourceTheme } from '../themes.js';
+import { namedIssue } from '../shader-files.js';
 import { themeRuleIssues } from '../theme-rules.js';
 import { addsType } from '../kit-parts.js';
 
@@ -37,7 +38,9 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
     const { engine, document, opened } = session;
     const issues: CheckIssue[] = [...opened.components.issues];
     const validation = await engine.validate(document);
-    for (const issue of validation.issues) issues.push({ severity: 'error', ...issue, ...fixFor(issue.message) });
+    issues.push(...session.shaderIssues);
+    const unread = session.shaderIssues.map(({ path: at }) => at.replace(/\.file$/, ''));
+    for (const issue of validation.issues) if (!unread.some((at) => issue.path.startsWith(at))) issues.push({ severity: 'error', ...issue, ...fixFor(issue.message) });
     const themed = document !== undefined ? documentTheme(document, session.project.root) : { issues: [] };
     const rules = new Set((themed.found ? [...(themed.found.base?.rules ?? []), ...(themed.found.theme.rules ?? [])] : []).map((r) => r?.kind));
     if (document !== undefined && validation.issues.every((i) => i.path !== '')) {
@@ -59,6 +62,7 @@ export async function checkDocument(session: EngineSession, options: { layout?: 
     if (options.layout && document !== undefined && issues.every((i) => i.severity !== 'error')) {
         try {
             sample = await sampleLayout(engine, document);
+            for (const frame of sample.frames) frame.issues = frame.issues?.map((issue) => namedIssue(issue, session.shaders));
             const missing = drawnAssetIssues(sample, opened.assets, opened.components.found);
             const drawn = layoutIssues(sample, { safeArea: !rules.has('safeArea'), missing: new Set(missing.keys()) });
             // What a material hasn't is told by the document and again by the frame.

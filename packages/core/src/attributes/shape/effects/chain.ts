@@ -1,3 +1,4 @@
+import { shaderText } from "@/attributes/shape/shaders/source";
 import { NodeEffect } from "./union";
 import type { BlendMode } from "../fill/blend";
 import type { EffectOptions } from "./effect-data";
@@ -357,8 +358,9 @@ export class EffectChain {
         return this.append(buildEffect(glowSpec, options));
     }
 
-    shader(options: ShaderEffectOptions) {
-        const pack = typeof options.source === "string" ? undefined : options.source;
+    shader(given: ShaderEffectOptions | (Omit<ShaderEffectOptions, "source"> & { file: string })) {
+        const options = given as ShaderEffectOptions;
+        const pack = typeof options.source === "object" ? options.source : undefined;
         if (pack && pack.scope !== "effect") {
             throw new Error(
                 `Effects.shader was given a "${(pack as { scope: string }).scope}" shader ` +
@@ -368,7 +370,7 @@ export class EffectChain {
         }
         // A backdrop pack supplies the default; a caller may still say otherwise.
         const mode = options.mode ?? (pack?.backdrop ? "backdrop" : "foreground");
-        const source = pack ? pack.source : (options.source as string);
+        const source = pack ? pack.source : typeof options.source === "string" && !("file" in given) ? options.source : shaderText("Effects.shader", given);
         const uniforms = pack
             ? { ...resolveShaderProperties(pack, options.values), ...normalizeUniforms(options.uniforms ?? {}) }
             : (options.uniforms ?? {});
