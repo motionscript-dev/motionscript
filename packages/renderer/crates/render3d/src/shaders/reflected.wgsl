@@ -512,11 +512,12 @@ fn fs_width(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 
 // How much a pixel is of the face a softened one is on, or one that goes on from it. `near`: how far off that one's plane any may be,
-// whichever way it faces, as a bevel does that is narrow beside what is softened.
+// whichever way it faces, as a bevel does that is narrow beside what is softened. One too rough to send a ray knows nothing, which
+// isn't the sky.
 fn alike(other: vec4<f32>, pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>, distance: f32, near: f32) -> f32 {
     let off = abs(dot(place_of(vec2<f32>(pixel) + 0.5, other.x) - p, n));
     let faces = max(saturate(dot(normal_of(other.zw), n) * 8.0 - 6.5), saturate(2.0 - off / near));
-    return select(0.0, faces * saturate(1.5 - off / max(distance, 1e-6) * 30.0), other.y > 0.0);
+    return select(0.0, faces * saturate(1.5 - off / max(distance, 1e-6) * 30.0), other.y > 0.0 && other.y < u.sends.x);
 }
 
 // The widths about a place on a face, of as much of it as `most` says, or less where anything else is in that; z: which level that is.

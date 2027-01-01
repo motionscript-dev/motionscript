@@ -87,4 +87,37 @@ describe.skipIf(!adapter)("a room lit by rays", () => {
         const steps = (a: number[]) => Math.max(...a.map((v, k) => (k % 6 ? Math.abs(v - a[k - 1]!) : 0)));
         expect(steps(many), `${steps(few)}`).toBeLessThan(15);
     }, 120_000);
+
+    it("shows no open sky where a surface gets too rough for rays", async () => {
+        const one = lab(SIZE);
+        // From smooth on the left to matt on the right, in a black room that a red sky comes into through a window.
+        const strip = Mat.shader("fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); s.color = vec3f(0.8); s.metalness = 1.0; s.roughness = 0.5 + in.world.x * 0.25; return s; }");
+        const black = Mat.lit({ fill: "#000000", roughness: 1 });
+        const g = new Graphics3D().box({ width: 3.2, height: 0.05, depth: 3.2, position: [0, -0.025, 0], material: strip })
+            .box({ width: 5.2, height: 0.1, depth: 5.2, position: [0, 2.65, 0], material: black }).box({ width: 5.2, height: 0.1, depth: 5.2, position: [0, -0.1, 0], material: black })
+            .box({ width: 0.1, height: 2.6, depth: 5.2, position: [2.6, 1.3, 0], material: black }).box({ width: 0.1, height: 2.6, depth: 5.2, position: [-2.6, 1.3, 0], material: black }).box({ width: 5.2, height: 2.6, depth: 0.1, position: [0, 1.3, 2.6], material: black })
+            .box({ width: 5.2, height: 0.8, depth: 0.1, position: [0, 0.4, -2.6], material: black }).box({ width: 5.2, height: 0.5, depth: 0.1, position: [0, 2.35, -2.6], material: black }).box({ width: 3.4, height: 1.3, depth: 0.1, position: [-0.9, 1.45, -2.6], material: black });
+        const px = await one.draw(new Scene3D().perspective({ position: [0, 1.5, 2.45], target: [0, 0.1, -0.5], fov: 62 }).tone({ mapping: null }).environment(Env.shader("fn sky(dir: vec3f) -> vec3f { return vec3f(1.0, 0.0, 0.0); }")).indirect({ rays: true }).post([Post.ssr({ rays: true })]).draw(g));
+        expect(one.issues()).toEqual([]);
+        one.free();
+        // Nothing before the limit, which is in the middle, is brighter than what lies past it.
+        const row = Array.from({ length: 24 }, (_, k) => Array.from({ length: 8 }, (_, i) => px[(Math.round(SIZE * 0.85) * SIZE + 40 + k * 10 + i) * 4]!).reduce((a, b) => a + b) / 8);
+        expect(Math.max(...row.slice(0, 12)), row.map((v) => v.toFixed(0)).join(" ")).toBeLessThan(Math.max(...row.slice(13, 18)) + 5);
+        expect(Math.max(...row.slice(1).map((v, k) => Math.abs(v - row[k]!)))).toBeLessThan(6);
+    }, 120_000);
+
+    it("has no row of spots along the foot of a wall", async () => {
+        const one = lab(SIZE);
+        // How high the floor is says how near to it the lowest spots stand: at the last two, a hair above.
+        for (const h of [0.04, 0.019, 0.058]) {
+            const g = room().box({ width: 5, height: h, depth: 6, position: [0, h / 2, 0], material: paint("#6a4a30", 0.9) });
+            const px = await one.draw(new Scene3D().perspective({ position: [0.6, h + 0.25, -2], target: [0.6, h, -3], fov: 30 }).tone({ mapping: null }).environment(Env.shader(SKY)).indirect({ rays: true }).draw(g));
+            // Just above the floor, which begins in the middle of the picture.
+            const row = Array.from({ length: 70 }, (_, k) => Array.from({ length: 8 }, (_, i) => px[((SIZE / 2 - 4 - (i >> 2)) * SIZE + 20 + k * 4 + (i % 4)) * 4 + 1]!).reduce((a, b) => a + b) / 8);
+            const off = row.slice(6, -6).map((v, k) => Math.abs(v - row.slice(k, k + 13).reduce((a, b) => a + b) / 13));
+            expect(off.reduce((a, b) => a + b) / off.length, `floor at ${h}: ${row.map((v) => v.toFixed(0)).join(" ")}`).toBeLessThan(0.7);
+        }
+        expect(one.issues()).toEqual([]);
+        one.free();
+    }, 120_000);
 });

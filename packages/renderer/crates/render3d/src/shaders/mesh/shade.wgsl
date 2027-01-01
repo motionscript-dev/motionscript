@@ -497,14 +497,13 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 specular_seen = mix(specular_seen, 1.0, saturate(draw.layer1.z));
                 // A ray says it of the mirror's way alone, not of what comes from all around.
                 rough_seen = mix(specular_seen, visibility, reflection_told);
-                specular_seen = mix(specular_seen, 1.0, reflection_told);
             } else {
                 rough_seen = specular_seen;
             }
         }
         // What hides the rest is lit as what lights the surface from there is.
         let nearby = bounce / max(1.0 - visibility, 0.02);
-        var indirect_specular = specular_surroundings(spec_radiance, reflection, specular_seen, nearby) * single + multi * mix(nearby, cos_w, rough_seen);
+        var indirect_specular = specular_surroundings(spec_radiance, reflection, reflection_told, specular_seen, nearby) * single + multi * mix(nearby, cos_w, rough_seen);
         var indirect_diffuse = indirect_diffuse_amb + m.diffuse_contribution * (1.0 - total_d) * matt_around;
         // What a sheen leaves of the light for the layers under it.
         var under_sheen = 1.0;
@@ -589,7 +588,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             // What the coat sends back is not there for what lies under it.
             let sent = coat * environment_brdf(coat_n, v, vec3<f32>(0.04), 1.0, coat_roughness);
             let coat_seen = specular_visibility(saturate(dot(coat_n, v)), visibility, coat_roughness);
-            let mirrored = specular_surroundings(env_radiance(reflect(-v, coat_n), coat_roughness) * environment, vec4<f32>(0.0), coat_seen, nearby);
+            let mirrored = specular_surroundings(env_radiance(reflect(-v, coat_n), coat_roughness) * environment, vec4<f32>(0.0), 0.0, coat_seen, nearby);
             outgoing = outgoing * (1.0 - sent) + mirrored * sent + coat_direct * coat;
         }
         if (alpha_t < 1.0) {
