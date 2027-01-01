@@ -48,7 +48,7 @@ impl Frame<'_> {
             Into::Facing | Into::Hides => key.facing(how.into == Into::Hides),
             Into::FacingGlass | Into::HidesGlass => key.facing_glass(how.into == Into::HidesGlass),
             // What is in a mirror sends no rays.
-            Into::Scene | Into::Marked if it.bent && !how.flip => key.laid_over(),
+            into if into.pictures() && it.bent && !how.flip => key.laid_over(),
             Into::Stand => key.stand(),
             Into::Wide | Into::WideLit => key.wide(how.into == Into::WideLit),
             _ => key,
@@ -276,7 +276,7 @@ impl Renderer3D {
     /// drawn in a second pass on the same targets, after that part is captured into its layer.
     pub(super) fn draw_scene(&self, encoder: &mut Recorder, f: &Frame, plan: &Plan, groups: &SceneGroups) {
         self.cut_view(encoder, f, View::Picture);
-        let how = How { into: if plan.marks { Into::Marked } else { Into::Scene }, flip: false };
+        let how = How { into: plan.into(), flip: false };
         let mirrors = |it: &Item| plan.mirror.is_some_and(|m| m.shows_in(it));
         let shows = |it: &Item| mirrors(it) || plan.told_by_rays(it);
         let store_depth = if plan.late_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
@@ -304,7 +304,7 @@ impl Renderer3D {
         let passes = match view {
             View::Picture => {
                 let mirrored = plan.mirror.is_some_and(|m| m.shows_in(it));
-                let into = if plan.marks { Into::Marked } else { Into::Scene };
+                let into = plan.into();
                 let again = plan.capture.is_some() && plan.ssr.is_some() && it.glossy;
                 let [off, behind] = plan.reflected.map_or([false; 2], |told| told.faces()).map(|on| on && it.prepass);
                 let facing = if it.glossy && !mirrored { Into::Facing } else { Into::Hides };
@@ -421,8 +421,11 @@ impl Renderer3D {
         let load = if begin.onto { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) };
         let into = |view, resolve_target| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target, ops: wgpu::Operations { load, store: begin.store } });
         let mut color = vec![into(&t.color, begin.resolve)];
-        if how.into == Into::Marked {
+        if how.into.marks() {
             color.push(into(t.marks.as_ref().unwrap(), None));
+        }
+        if how.into == Into::Data {
+            color.push(into(t.data.as_ref().unwrap(), None));
         }
         let depth = wgpu::RenderPassDepthStencilAttachment {
             view: &t.depth,
@@ -438,7 +441,7 @@ impl Renderer3D {
             if it.bent {
                 // Only the nearest of it, over nothing of what lies straight behind.
                 for lays in [true, false] {
-                    let key = f.key(it, how, false).clears(how.into == Into::Marked, lays);
+                    let key = f.key(it, how, false).clears(how.into, lays);
                     self.draw_with(&mut pass, f, it, key, View::Picture);
                 }
             }

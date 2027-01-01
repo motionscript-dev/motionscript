@@ -112,14 +112,27 @@ Start from `new_surface(in)` and `new_vertex(in)` and change what you need:
 
 | | Fields |
 |---|---|
-| `Surface` | `color: vec3f` (linear), `alpha: f32`, `normal: vec3f` (in the world), `roughness: f32`, `metalness: f32`, `emission: vec3f` |
+| `Surface` | `color: vec3f` (linear), `alpha: f32`, `normal: vec3f` (in the world), `roughness: f32`, `metalness: f32`, `emission: vec3f`, `data: vec4f` ([for the post passes](#values-of-your-own)) |
 | `Vertex` | `position: vec3f`, `normal: vec3f`, `uv: vec2f`, `color: vec3f`, in the mesh's own space |
 
 `in.normal` is the normal `fn vertex` gave, and moving a point does not turn it. So a `vertex` that bends a shape sets `v.normal` too, or `fn surface` works the normal out, or the light falls as on the shape before.
 
 ### Bumps of your own
 
-A lit material has [`relief`](./materials) for bumps from a picture. In a script, take a height at the point and a little to each side, and lean the normal away from where it rises:
+A lit material has [`relief`](./materials) for bumps from a picture. In a script, `bump_normal(in, height)` leans the normal by a height you work out, in the scene's units:
+
+```wgsl
+fn surface(in: SurfaceIn) -> Surface {
+  var s = new_surface(in);
+  // Worked out from in.local, so that the bumps move with the thing.
+  s.normal = bump_normal(in, noise3(in.local * 9.0) * 0.03);
+  return s;
+}
+```
+
+It takes the slope from one pixel to the next, so the bumps are as steep and as wide in an export as in a preview. Bumps narrower than a few pixels flicker as the camera moves, so let fine ones fade: `height * (1.0 - smoothstep(0.15, 0.3, length(fwidth(in.local * 9.0))))`.
+
+Two pixels share a slope, which shows as a fine grid in the highlights of polished things. For those, take the height at the point and a little to each side, and lean the normal away from where it rises:
 
 ```ts
 const HAMMERED = `
@@ -201,6 +214,7 @@ These ask about the scene. A surface, a volume, volumetric fog, a [lighting](./l
 | `world_normal(n: vec3f) -> vec3f`, `view_normal(n: vec3f) -> vec3f` | A direction from the mesh's space to the world's; from the world's to the camera's |
 | `camera_position() -> vec3f`, `to_screen(world: vec3f) -> vec2f`, `viewport() -> vec2f` | Where the camera is; where a point lands, 0 to 1 with `y` down as `uv` is; the picture's size, in the pixels `in.pixel` counts |
 | `to_camera(world: vec3f) -> vec3f` | The direction from a point to the camera |
+| `bump_normal(in: SurfaceIn, height: f32) -> vec3f` | [The normal of bumps](#bumps-of-your-own) from a height |
 | `to_world(local: vec3f) -> vec3f`, `to_local(world: vec3f) -> vec3f` | A point of the mesh's space in the world, and back. An instance's own transform is not in them. In a material, a lighting and a mask |
 | `scene_color(uv: vec2f) -> vec3f`, `scene_color_level(uv: vec2f, level: f32) -> vec3f` | The opaque scene behind, in linear light, and the same blurred: each `level` is twice as soft |
 | `scene_depth(uv: vec2f) -> f32` | How far away that is, in scene units along the camera's axis. `100000` where nothing is |
@@ -306,10 +320,12 @@ Canvas3D({ post: [Post.bloom({ threshold: 1, strength: 0.6 }), Post.shader(LENS,
 | `material: u32` | `scene_material(uv)` | A number for each material, from 1. A layer has one of its own, told where it shows most. |
 | `shadow: f32` | `scene_shadow(uv)` | How much of the main light gets there, 0 to 1. What faces away from it is at 0. |
 | `motion: vec2f` | `scene_motion(uv)` | How far it moved since the frame before, in `uv`. It needs no motion blur. |
+| `world: vec3f` | `scene_world(uv)` | Where in the scene it is, as a surface's `in.world`. |
+| `data: vec4f` | `scene_data(uv)` | [What a script passed on](#values-of-your-own) there, 0 where none did. |
 | | `scene_depth(uv)` | How far it is from the camera, in scene units. |
 | | `scene_color(uv)` | The pass before, in linear light. |
 
-Where there is nothing, the numbers are 0, the direction is zero, the light is 1 and the distance is `100000`, so ask for `in.object == 0u` rather than for a distance. So before you compare normals to find a fold, ask that both places have an `object`: next to nothing, every normal is another. Something see-through tells of itself, all but its distance and its light, which are of what is behind it. A line whose width is in pixels faces the camera. The words of a `Callout3D` are an object too, all of the rectangle around them.
+Where there is nothing, the numbers are 0, the direction is zero, the light is 1 and the distance is `100000`, so ask for `in.object == 0u` rather than for a distance. `in.world` is that far away there too, in the direction the camera sees: no place, but still good for a sky. So before you compare normals to find a fold, ask that both places have an `object`: next to nothing, every normal is another. Something see-through tells of itself, all but its distance, its place and its light, which are of what is behind it. A line whose width is in pixels faces the camera. The words of a `Callout3D` are an object too, all of the rectangle around them.
 
 `in.color` and `scene_color` are smooth at an edge, a blend of what lies on both sides, and the numbers, normals and distances are those of one side.
 
@@ -333,6 +349,57 @@ fn post(in: PostIn) -> vec4f {
 ```
 
 A number can't be blended, so one look at a neighbour is a yes or a no and gives a line with steps. How many of 24 places around are another thing goes up smoothly instead, and `smoothstep` makes that a line with a soft edge, about `width` pixels wide. It is drawn where a floor ends against the sky too: to leave that out, ask for `in.object != 0u && scene_object(there) != 0u && (…)` with the comparison in the brackets, which WGSL wants where `&&` meets `||`. Without a script, `Post.outline()` draws one line around each object.
+
+### Values of your own
+
+A surface script passes four numbers on in `s.data`, and a lighting script with `set_data(value)`. A post pass reads them as `in.data`, or `scene_data(uv)` at another pixel. Here the lighting says which way a place faces and whether it is in the shade. The pass draws ink where a thing ends or folds, heavier in the shade, and a thin line where the shade begins:
+
+```ts
+import { Canvas3D, Lighting, Post } from '@motionscript/sdk/v1';
+
+const DRAWN = `
+fn lighting(in: SurfaceIn, s: Surface, around: vec3f) -> vec3f {
+  var light = around;
+  for (var i = 0u; i < light_count(); i++) {
+    let l = light_here(i);
+    light += l.color * l.shadow * max(dot(s.normal, l.direction), 0.0);
+  }
+  let shade = 1.0 - smoothstep(0.25, 0.35, dot(light, vec3f(0.3333)));
+  set_data(vec4f(s.normal, shade));
+  return mix(s.color, s.color * vec3f(0.55, 0.6, 0.8), shade);
+}`;
+
+const INK = `
+struct Params { ink: vec3f, width: f32 }
+
+fn post(in: PostIn) -> vec4f {
+  var fold = 0.0;
+  var shade = 0.0;
+  let width = u.width * mix(0.6, 1.4, in.data.w);
+  for (var i = 0; i < 24; i++) {
+    let way = rotate(vec2f(sqrt((f32(i) + 0.5) / 24.0), 0.0), f32(i) * 2.399963);
+    let at = in.uv + way * width / in.size;
+    let there = scene_data(at);
+    let turned = smoothstep(0.5, 0.8, distance(there.xyz, in.data.xyz));
+    fold += select(turned, 1.0, scene_object(at) != in.object) / 24.0;
+    shade += abs(there.w - in.data.w) / 24.0;
+  }
+  let line = max(smoothstep(0.1, 0.4, fold), smoothstep(0.3, 0.45, shade));
+  return vec4f(mix(in.color.rgb, to_linear(u.ink), line), max(in.color.a, line));
+}`;
+
+Canvas3D({
+  lighting: Lighting.shader(DRAWN),
+  post: [Post.shader(INK, { uniforms: { ink: [0.08, 0.08, 0.16], width: 5 } })],
+});
+```
+
+* **The lighting's word is the last.** Where a surface and its lighting both pass something on, the pass reads the lighting's, since that runs after. It finds what the surface wrote in `s.data`, so it can keep part of it: `set_data(vec4f(s.data.xyz, shade))`. In `fn respond`, asked once for each light, the last call counts.
+* **At an edge a pixel has the mean** of what lies on both sides, as `in.color` does, so lines made of it are smooth. With `antialias: false` it has one side's. For which object it is, ask `in.object`.
+* **Each number is a half float**: about three digits, from -60000 to 60000.
+* **What hides a thing hides its `data`.** Something without a script gives 0. Only what is see-through and passes nothing on lets you read what is behind it.
+
+A surface with `fn shade` passes nothing on. It costs a picture of its own, in scenes where one script writes it and another reads it.
 
 ## Textures and buffers
 

@@ -89,7 +89,7 @@ struct FrameU {
     // z: from 1, which of `layers` holds what rays found the smooth surfaces reflect (`reflected.wgsl`), 0 where none does;
     // w: the first of two layers of `wide_tex` with what lights the nearest thing light goes through, as the third and the second, or 0
     rays: vec4<f32>,
-    // from 1, which of `layers` holds what rays found behind the glass, and which what that reflects; 0 where none does
+    // from 1, which of `layers` holds what rays found behind the glass, and which what that reflects; 0 where none does. z: in a pass over the picture, from 1, which of `wide_tex` holds what scripts pass on
     glass: vec4<f32>,
     // world to panorama directions, columns; w of the second: where the lamps past the first sixteen lights start in `stack`, from 1
     // on, 0 for none

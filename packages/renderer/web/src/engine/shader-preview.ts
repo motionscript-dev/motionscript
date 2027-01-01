@@ -117,6 +117,7 @@ struct Traced {
 fn trace(origin: vec3f, dir: vec3f) -> Traced   // what stands that way; not in vertex
 
 // You write one of these, and vertex if it moves:
+fn bump_normal(in: SurfaceIn, height: f32) -> vec3f   // for s.normal: bumps of that height, in the scene's units
 fn surface(in: SurfaceIn) -> Surface    // lit
 fn shade(in: SurfaceIn) -> vec4f        // the final linear colour
 fn vertex(in: VertexIn) -> Vertex
@@ -196,7 +197,7 @@ fn sky(dir: vec3f) -> vec3f             // linear light from a direction
 `,
     post: `// Provided to every post pass:
 struct PostIn { uv: vec2f, pixel: vec2f, size: vec2f, time: f32, color: vec4f,
-    normal: vec3f, object: u32, material: u32, shadow: f32, motion: vec2f }
+    normal: vec3f, object: u32, material: u32, shadow: f32, motion: vec2f, data: vec4f, world: vec3f }
 fn scene_color(uv: vec2f) -> vec3f      // the pass before, linear
 fn scene_depth(uv: vec2f) -> f32
 fn scene_normal(uv: vec2f) -> vec3f     // which way it faces, in the world
@@ -204,6 +205,8 @@ fn scene_object(uv: vec2f) -> u32       // a number for each object, 0 for none
 fn scene_material(uv: vec2f) -> u32     // one for each material and layer
 fn scene_shadow(uv: vec2f) -> f32       // how much of the main light gets there
 fn scene_motion(uv: vec2f) -> vec2f     // how far it moved since the frame before, in uv
+fn scene_world(uv: vec2f) -> vec3f      // where in the scene it is, 100000 away for nothing
+fn scene_data(uv: vec2f) -> vec4f       // what its surface or lighting passed on, 0 for nothing
 
 // You write:
 fn post(in: PostIn) -> vec4f            // linear, premultiplied

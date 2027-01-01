@@ -355,6 +355,8 @@ fn bumped(n: vec3<f32>, p: vec3<f32>, dhx: f32, dhy: f32) -> vec3<f32> {
     return bent(n, world_dx(p), world_dy(p), dhx, dhy);
 }
 
+// @end
+
 // The same where the position goes by sx and sy from pixel to pixel.
 fn bent(n: vec3<f32>, sx: vec3<f32>, sy: vec3<f32>, dhx: f32, dhy: f32) -> vec3<f32> {
     let r1 = cross(sy, n);
@@ -365,4 +367,3 @@ fn bent(n: vec3<f32>, sx: vec3<f32>, sy: vec3<f32>, dhx: f32, dhy: f32) -> vec3<
     let len = length(out);
     return select(n, out / len, len > 1e-12);
 }
-// @end

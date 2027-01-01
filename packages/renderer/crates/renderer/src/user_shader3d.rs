@@ -14,7 +14,7 @@ const API: &str = ms_render3d::bare!(include_str!("shaders/surface_api.part.txt"
 const LIB: &str = ms_render3d::bare!(include_str!("shaders/lib.wgsl"));
 
 /// Joined the contract after 1.0, so each gives way to an author's function of its name.
-const SPACES: [(&str, &str); 3] = [
+const SPACES: [(&str, &str); 4] = [
     ("to_camera", "// The direction from a world point to the camera, the same everywhere for an orthographic one.
 fn to_camera(world: vec3f) -> vec3f {
     if (ms_seen_along()) {
@@ -30,6 +30,11 @@ fn to_world(local: vec3f) -> vec3f {
 "),
     ("to_local", "fn to_local(world: vec3f) -> vec3f {
     return (ms_engine.inv_model * vec4f(world, 1.0)).xyz;
+}
+"),
+    ("bump_normal", "// The normal where a height (in the scene's units) stands out of the surface.
+fn bump_normal(in: SurfaceIn, height: f32) -> vec3f {
+    return ms_bent(in.normal, dpdxFine(in.world), dpdyFine(in.world), dpdxFine(height), dpdyFine(height));
 }
 "),
 ];
@@ -402,9 +407,15 @@ var<private> ms_own_surface: Surface;
 fn ms_own_here(in: ms_VsOut, face: vec3f, n: vec3f, diffuse: vec4f, roughness: f32, metalness: f32, emission: vec3f, front: bool) {
     ms_take(0u);
     ms_own_in = ms_surface_in(in, face, front);
-    ms_own_surface = Surface(diffuse.rgb, diffuse.a, n, roughness, metalness, emission);
+    ms_own_surface = Surface(diffuse.rgb, diffuse.a, n, roughness, metalness, emission, ms_handed_on);
 }
 ";
+
+/// What a lighting passes on for the post passes, in place of what the surface did.
+const HANDS: [(&str, &str); 1] = [("set_data", "fn set_data(data: vec4f) {
+    ms_handed_on = data;
+}
+")];
 
 /// By the function a lighting has for it: what it is, how an author writes it, and what asks it.
 const LIGHTING_STEPS: [(&str, u32, &str, &str); 3] = [
@@ -686,8 +697,8 @@ fn ms_fs_sky(in: ms_FullOut) -> @location(0) vec4f {
 ";
 
 /// What a post pass may ask about any pixel, by the function that says it, and its type; `PostIn` has it of its own, by the same name.
-pub(crate) const POST_ASKS: [(&str, &str, &str); 5] =
-    [("scene_normal", "normal", "vec3f"), ("scene_object", "object", "u32"), ("scene_material", "material", "u32"), ("scene_shadow", "shadow", "f32"), ("scene_motion", "motion", "vec2f")];
+pub(crate) const POST_ASKS: [(&str, &str, &str); 7] =
+    [("scene_normal", "normal", "vec3f"), ("scene_object", "object", "u32"), ("scene_material", "material", "u32"), ("scene_shadow", "shadow", "f32"), ("scene_motion", "motion", "vec2f"), ("scene_data", "data", "vec4f"), ("scene_world", "world", "vec3f")];
 
 const POST_API: &str = "fn ms_asked(uv: vec2f, layer: i32) -> vec4f {
     let size = vec2f(textureDimensions(ms_wide_tex));
@@ -732,6 +743,22 @@ fn scene_shadow(uv: vec2f) -> f32 {
     ms_lit_pixel = select(far, 1.0, ms_frame.camera.w > 0.5) / (ms_frame.proj[1][1] * ms_frame.viewport.y);
     let l = ms_light(ms_frame.lights[u32(i)], ms_placed(uv, far), n, uv * ms_frame.viewport.xy, false);
     return l.shadow * smoothstep(0.0, 0.1, dot(n, l.direction));
+}
+
+// Where in the scene what is there is; 1e5 away where there is nothing.
+fn scene_world(uv: vec2f) -> vec3f {
+    // Through the sample its distance is of, or a slope seen from the side would be missed by some of a pixel.
+    let size = ms_frame.viewport.xy;
+    return ms_placed((floor(clamp(uv * size, vec2f(0.0), size - 1.0)) + vec2f(0.375, 0.125)) / size, scene_depth(uv));
+}
+
+// What its surface or its lighting passed on: the mean of a pixel's samples; 0 where nothing did.
+fn scene_data(uv: vec2f) -> vec4f {
+    let layer = i32(ms_frame.glass.z) - 1;
+    if (layer < 0) {
+        return vec4f(0.0);
+    }
+    return ms_asked(uv, layer);
 }
 
 // How far what is there moved since the frame before, in uv.
@@ -869,9 +896,15 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
         let [told, shadow, motion] = [(0..3).any(asks), asks(3), asks(4)];
         flag(told || shadow, USES_TOLD);
         flag(motion, USES_MOTION);
-        flag(shadow || motion, USES_DEPTH);
+        flag(shadow || motion || asks(6), USES_DEPTH);
         flag(shadow, READS_LIGHTS);
+        flag(asks(5), READS_DATA);
     }
+    let sets = calls(source, "set_data") && !has("set_data");
+    if sets && kind != KIND_LIGHTING {
+        return Err("`set_data` is a lighting's: a surface passes values on as the `data` of what it returns (`s.data = ...`)".into());
+    }
+    flag(sets || kind == KIND_SURFACE && has("surface") && reads(source, "data"), SENDS_DATA);
     flag(mentions(source, "discard") || kind == KIND_VOLUME, DISCARDS);
     let trace = if calls(source, "trace") { TRACE } else { "" };
     if !trace.is_empty() {
@@ -956,6 +989,7 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
             out.push_str(OWN);
             out.push_str(trace);
             out.push_str(&called(&SPACES, source));
+            out.push_str(&called(&HANDS, source));
             out.push_str(&given(kind));
             inputs(3, 2, &mut out)?;
             out.push_str(&surface_in(source, "ms_time"));
@@ -1122,10 +1156,10 @@ fn surface(in: SurfaceIn) -> Surface {
         ok(KIND_POST, "fn post(in: PostIn) -> vec4f { return vec4f(scene_color(in.uv) * scene_depth(in.uv), in.color.a); }");
         // What it asks about a pixel, of its own or of one beside it, by the field or the function.
         for (ask, field, ty) in POST_ASKS {
-            let one = |of: &str| match ty { "u32" => format!("vec4f(f32({of}))"), "f32" => format!("vec4f({of})"), "vec2f" => format!("vec4f({of}, 0.0, 1.0)"), _ => format!("vec4f({of}, 1.0)") };
+            let one = |of: &str| match ty { "u32" => format!("vec4f(f32({of}))"), "f32" => format!("vec4f({of})"), "vec2f" => format!("vec4f({of}, 0.0, 1.0)"), "vec4f" => of.into(), _ => format!("vec4f({of}, 1.0)") };
             for of in [format!("in.{field}"), format!("{ask}(in.uv + 0.01)")] {
                 let uses = ok(KIND_POST, &format!("fn post(in: PostIn) -> vec4f {{ return {}; }}", one(&of))).uses;
-                assert_eq!((uses & USES_TOLD != 0, uses & USES_MOTION != 0, uses & READS_LIGHTS != 0), (field != "motion", field == "motion", field == "shadow"), "{of}");
+                assert_eq!((uses & USES_TOLD != 0, uses & USES_MOTION != 0, uses & READS_LIGHTS != 0, uses & READS_DATA != 0), (!matches!(field, "motion" | "data" | "world"), field == "motion", field == "shadow", field == "data"), "{of}");
             }
         }
         let own = ok(KIND_POST, "struct Params { motion: f32 }\nfn post(in: PostIn) -> vec4f { let shadow = u.motion; return in.color * shadow; }").uses;

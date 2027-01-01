@@ -54,7 +54,7 @@ The functions you write say which step is yours. What you leave out stays as in 
 All answers are linear light: `1` is the white of the page.
 
 - **`in`** is the place: `world`, `local`, `normal` (of the shape), `view`, `uv`, `screen`, `pixel`, `time` and the rest of [`SurfaceIn`](./shaders#surfaces). `pixel` counts the picture's own, as a line's `weight` does, in every script that has it: dots of 6 px are 6 px in a preview and in a 4K video of it.
-- **`s`** is what the surface is there, pictures, noise and layers worked out: `color`, `alpha`, `normal` (with its relief), `roughness`, `metalness`, `emission`.
+- **`s`** is what the surface is there, pictures, noise and layers worked out: `color`, `alpha`, `normal` (with its relief), `roughness`, `metalness`, `emission`, and the `data` a surface script passes on. `set_data(value)` passes on values of the lighting's own, which [a post pass reads](./shaders#values-of-your-own) as `in.data`.
 - **`l`** is the light at this place: `direction` (towards it), `color` (what a white surface that faces it sends back) and `shadow` (`0` in full shadow to `1` in none). `l.color * l.shadow` is what arrives. Nothing has been taken off for a surface that faces away.
 - **`around`** is what a white matt surface sends back of the light all around, with what stands near already taken off it. `s.color * around` is the plain answer.
 

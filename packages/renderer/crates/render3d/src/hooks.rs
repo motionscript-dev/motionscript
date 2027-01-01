@@ -172,7 +172,7 @@ pub fn hooked(fragment: Fragment) -> String {
         ),
         Fragment::Surface => {
             edit(view_n, &format!("    let us = user_surface(in, n, diffuse, front);\n    diffuse = vec4<f32>(us.color, us.alpha);\n    n = us.normal;\n    \
-                 base_roughness = us.roughness;\n    base_metalness = us.metalness;\n    base_emission = us.emission;\n{view_n}"));
+                 base_roughness = us.roughness;\n    base_metalness = us.metalness;\n    base_emission = us.emission;\n    handed_on = us.data;\n{view_n}"));
         }
     }
     s.push_str("\n@fragment\nfn fs_id(in: VsOut) -> @location(0) vec4<f32> {\n    return vec4<f32>(f32(select(draw.flags.z >> 8u, in.user_instance + engine.first_instance + 1u, draw.flags.z < 256u)), 0.0, 0.0, 1.0);\n}\n");

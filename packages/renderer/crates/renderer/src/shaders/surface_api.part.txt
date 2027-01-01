@@ -39,6 +39,8 @@ struct Surface {
     roughness: f32,
     metalness: f32,
     emission: vec3f,
+    // for the post passes, which read it as `in.data`
+    data: vec4f,
 }
 
 struct Light {
@@ -69,7 +71,7 @@ fn new_vertex(in: VertexIn) -> Vertex {
 }
 
 fn new_surface(in: SurfaceIn) -> Surface {
-    return Surface(ms_draw.color.rgb * in.color, ms_draw.color.a, in.normal, ms_draw.pbr.x, ms_draw.pbr.y, ms_draw.emissive.rgb);
+    return Surface(ms_draw.color.rgb * in.color, ms_draw.color.a, in.normal, ms_draw.pbr.x, ms_draw.pbr.y, ms_draw.emissive.rgb, vec4f(0.0));
 }
 
 // A direction from the mesh's space to the world's.

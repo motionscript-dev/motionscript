@@ -15,6 +15,22 @@ fn fs_marked(in: VsOut, @builtin(front_facing) front: bool) -> Shaded {
     return shade_fragment(met(in, front), front);
 }
 
+@fragment
+fn fs_data(in: VsOut, @builtin(front_facing) front: bool) -> Handed {
+    let s = shade_fragment(met(in, front), front);
+    return Handed(s.color, s.marks, clamp(handed_on, vec4<f32>(-60000.0), vec4<f32>(60000.0)));
+}
+
+// The same of something see-through that leaves no depth: where nothing of it is, what is behind it keeps its own.
+@fragment
+fn fs_data_thin(in: VsOut, @builtin(front_facing) front: bool) -> Handed {
+    let s = shade_fragment(met(in, front), front);
+    if (all(s.color == vec4<f32>(0.0))) {
+        discard;
+    }
+    return Handed(s.color, s.marks, clamp(handed_on, vec4<f32>(-60000.0), vec4<f32>(60000.0)));
+}
+
 // The normal a ray off the surface is sent by: never into the triangle itself, which is flat where its normals are not.
 fn mirroring(n: vec3<f32>, v: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     let across = cross(dpdx(p), dpdy(p));

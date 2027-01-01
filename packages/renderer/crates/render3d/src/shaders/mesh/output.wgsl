@@ -23,6 +23,15 @@ struct Shaded {
     @location(1) marks: vec4<f32>,
 };
 
+// What a script passes on for the passes over the picture: the lighting's, which runs last, or the surface's.
+var<private> handed_on: vec4<f32> = vec4<f32>(0.0);
+
+struct Handed {
+    @location(0) color: vec4<f32>,
+    @location(1) marks: vec4<f32>,
+    @location(2) data: vec4<f32>,
+};
+
 // A surface's light as its pixel: fogged and premultiplied. `through` is how much of the background the light itself
 // already stands in for: below 1 for glass with nothing behind it.
 fn finish(light: vec3<f32>, alpha: f32, through: f32) -> Shaded {
