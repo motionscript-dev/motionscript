@@ -62,6 +62,25 @@ describe.skipIf(!adapter)("fog of type volume", () => {
         expect(between.length).toBeLessThanOrEqual(2);
     });
 
+    it("is no brighter along an edge than on both its sides", async () => {
+        const one = lab(SIZE);
+        for (const behind of [new Graphics3D(), wall()]) {
+            const board = behind.box({ width: 3, height: 1, depth: 0.1, position: [0, -0.6, -2], rotation: [0, 0, 4], material: Mat.lit({ fill: "#000000", roughness: 1, ior: 1, emission: "#b0b0b0" }) });
+            const px = await one.draw(view(board).fog(glowing(16)).tone({ mapping: null }));
+            expect(one.issues()).toEqual([]);
+            let over = 0, edges = 0;
+            for (let x = 4; x < SIZE - 4; x++) {
+                const column = Array.from({ length: SIZE }, (_, y) => at(px, x, y)[2]!), y = column.findIndex((_, i) => i > 8 && at(px, x, i)[1]! > 120);
+                if (y < 0) continue;
+                edges++;
+                over = Math.max(over, Math.max(...column.slice(y - 3, y + 4)) - Math.max(column[y - 4]!, column[y + 4]!));
+            }
+            expect(edges).toBeGreaterThan(150);
+            expect(over).toBeLessThanOrEqual(4);
+        }
+        one.free();
+    });
+
     it("shows in what rays meet as it looks from behind the mirror", async () => {
         const one = lab(SIZE);
         // The eye at 0 and the mirror 2 in front of it, or the eye where the mirror shows it. The air is behind both, with a lamp in it and a board half before that.
@@ -75,19 +94,23 @@ describe.skipIf(!adapter)("fog of type volume", () => {
         const seen = (await one.draw(scene(true, true))).slice(), clear = (await one.draw(scene(true, false))).slice(), truth = await one.draw(scene(false, true));
         expect(one.issues()).toEqual([]);
         one.free();
-        let most = 0, off = 0, n = 0, brightest = 0;
+        let most = 0, off = 0, n = 0, brightest = 0, edges = 0;
         for (let y = 8; y < SIZE - 8; y++) for (let x = 8; x < SIZE - 8; x++) {
             // The lamp itself glints in the mirror.
             if (at(clear, x, y)[1]! > 2) continue;
             // A mirror swaps left and right.
             const want = at(truth, SIZE - 1 - x, y)[1]!, got = at(seen, x, y)[1]!;
-            most = Math.max(most, Math.abs(want - got));
+            // Along the board's edge a reflection's air is softer.
+            const edge = [[2, 0], [-2, 0], [0, 2], [0, -2]].some(([dx, dy]) => Math.abs(at(truth, SIZE - 1 - x + dx!, y + dy!)[1]! - want) > 12);
+            if (edge) edges++;
+            else most = Math.max(most, Math.abs(want - got));
             brightest = Math.max(brightest, want);
             off += Math.abs(want - got);
             n++;
         }
         expect(n).toBeGreaterThan(SIZE * SIZE * 0.6);
         expect(brightest).toBeGreaterThan(100);
+        expect(edges / n).toBeLessThan(0.05);
         expect(off / n).toBeLessThan(1);
         expect(most).toBeLessThan(8);
     });

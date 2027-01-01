@@ -143,7 +143,8 @@ Every scene then goes through the same passes, in linear light until the last.
   small an alpha would leave none of it. So with air the end of a frame (`hung` in `present.part.txt`) takes a see-through pixel's light
   as it is, and its alpha from how that looks over black and over white; over a plain `fill` it is exact.
 - **The air's steps are evened over three by three pixels.** Each of the nine looks at another ninth of every step (`ms_NINTHS`), and
-  `fs_air` (`post.wgsl`) lays their mean over the picture, of those that end as far off or go on as a flat face does. Nothing is random,
+  `fs_air` (`post.wgsl`) lays their mean over the picture, of those that end as far off or go on as a flat face does. Before an edge each of the
+  four samples takes the air as far as that sample goes, so the edge is smooth and no brighter than its sides. Nothing is random,
   so nothing moves from frame to frame.
 - **Glass over an empty canvas** lets the page through: its alpha is what it
   reflects and absorbs, and it takes fog by that share too. One alpha can't

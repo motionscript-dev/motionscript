@@ -207,7 +207,7 @@ impl Passes {
         let slots = match over {
             Over::Depth => vec![Some(Slot::Uniform), Some(Slot::Depth)],
             Over::Bloom(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Picture)],
-            Over::Post(..) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels)],
+            Over::Post(entry, _) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), (entry == "fs_air").then_some(Slot::Depth)],
             Over::Motion(_) | Over::Slid(_) => vec![Some(Slot::Uniform), Some(Slot::Picture), Some(Slot::Sampler), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels), Some(Slot::Texels)],
             Over::End(entry, _) => {
                 let picture = entry.starts_with("fs_picture");

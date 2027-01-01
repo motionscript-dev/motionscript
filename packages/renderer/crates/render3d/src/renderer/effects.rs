@@ -62,7 +62,7 @@ impl Renderer3D {
             let scene = cur;
             full(enc, "r3d-air", &air.shader, air.steps, reach, &mut cur);
             if cur != scene {
-                self.post(enc, "fs_air", &p.views[scene], HDR_FORMAT, &p.views[cur], distance, [[0.0; 4], [reach, 0.0, 0.0, 0.0], [0.0; 4]]);
+                self.post_by(enc, "fs_air", &p.views[scene], HDR_FORMAT, &p.views[cur], distance, Some(&t.depth), [[0.0; 4], [reach, terms[0], terms[1], terms[2]], [0.0; 4]]);
                 cur = scene;
             }
         }
@@ -112,12 +112,19 @@ impl Renderer3D {
     /// there is). An outline and a mark are put onto what is there.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn post(&self, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, format: wgpu::TextureFormat, src: &wgpu::TextureView, data: &wgpu::TextureView, uniforms: [[f32; 4]; 3]) {
+        self.post_by(enc, entry, target, format, src, data, None, uniforms);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn post_by(&self, enc: &mut Recorder, entry: &'static str, target: &wgpu::TextureView, format: wgpu::TextureFormat, src: &wgpu::TextureView, data: &wgpu::TextureView, depth: Option<&wgpu::TextureView>, uniforms: [[f32; 4]; 3]) {
         let over = Over::Post(entry, format);
         let Some(pipeline) = self.pipe(Program::Over(over)) else { return };
         let passes = &self.shared.passes;
         let u = self.scratch.push(bytemuck::cast_slice(&uniforms));
         use wgpu::BindingResource::{Sampler, TextureView};
-        cover(&self.device, enc, entry, target, passes::onto(entry), &passes.layout(over), &pipeline, &[(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data))]);
+        let mut bindings = vec![(0, u.binding()), (1, TextureView(src)), (2, Sampler(&passes.linear)), (3, TextureView(data))];
+        bindings.extend(depth.map(|d| (4, TextureView(d))));
+        cover(&self.device, enc, entry, target, passes::onto(entry), &passes.layout(over), &pipeline, &bindings);
     }
 
     /// Copies a multisampled depth buffer into `target` (R32Float) as view distance: a pixel's first sample, or its

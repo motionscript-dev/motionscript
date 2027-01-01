@@ -19,7 +19,7 @@ struct PostU {
     size: vec4<f32>,
     // dof: focus, blur for each |d - focus| / d as a share of the height, widest blur (px). outline: half thickness (id texels), id texels per pixel. around: width (px), how dark its edge is.
     a: vec4<f32>,
-    // air: how far it goes
+    // air: how far it goes, then proj[2][2], proj[3][2], 1 when orthographic
     // outline, mark, around: the colour
     b: vec4<f32>,
 };
@@ -28,6 +28,9 @@ struct PostU {
 @group(0) @binding(2) var src_sampler: sampler;
 // view distance, object ids, how much of a mark there is, or what of a thing nothing hides (and its grid)
 @group(0) @binding(3) var data: texture_2d<f32>;
+
+// what the scene was drawn with, for the air
+@group(0) @binding(4) var depth: texture_depth_multisampled_2d;
 
 const GOLDEN: f32 = 2.399963229728653;
 
@@ -175,8 +178,17 @@ fn fs_around(o: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(u.b.rgb * alpha, alpha + under);
 }
 
+fn nearness(d: f32) -> f32 {
+    return 1.0 / max(min(d, u.a.x), 1e-4);
+}
+
 fn near_by(p: vec2<i32>) -> f32 {
-    return 1.0 / max(min(at(p), u.a.x), 1e-4);
+    return nearness(at(p));
+}
+
+fn sample_near(p: vec2<i32>, i: i32) -> f32 {
+    let z = textureLoad(depth, p, i);
+    return nearness(select(select(u.a.z / max(z + u.a.y, 1e-9), (u.a.z - z) / u.a.y, u.a.w > 0.5), u.a.x, z <= 0.0));
 }
 
 fn air_at(p: vec2<i32>) -> vec4<f32> {
@@ -205,5 +217,23 @@ fn fs_air(o: Out) -> @location(0) vec4<f32> {
             all = all + 1.0;
         }
     }
-    return sum / all;
+    let here = sum / all;
+    // Before an edge some samples end elsewhere: those take the air of the pixels about that end there.
+    var mixed = vec4<f32>(0.0);
+    for (var i = 0; i < 4; i = i + 1) {
+        let end = sample_near(p, i);
+        var there = vec4<f32>(0.0);
+        var found = 0.0;
+        if (abs(end - own) >= own * 0.05) {
+            for (var k = 0; k < 9; k = k + 1) {
+                let q = p + vec2<i32>(k % 3, k / 3) - 1;
+                if (abs(near_by(q) - end) < end * 0.05) {
+                    there = there + air_at(q);
+                    found = found + 1.0;
+                }
+            }
+        }
+        mixed = mixed + select(here, there / max(found, 1.0), found > 0.0) * 0.25;
+    }
+    return mixed;
 }
