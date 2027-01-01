@@ -228,8 +228,12 @@ bit however it was reached.
 5. `show` reads the four spots around each texel. The sky's own light goes to layer 1, and `sky_seen` puts it in place of the environment's nine colours.
    Under a studio those stay, since its panels' shadows are taken off them.
 
-- **No room for all spots** (thousands of small things): a share of them is left out, told by their cells alone, and all are put down again (`fit`). So it stays the
-  same picture; it costs the rays once more.
+- **No room for all spots** (a long lens, a near camera, a bumpy floor that mirrors all of a room): `table` has far more places than there is room for spots, so
+  `counts` says how many were asked for. `fit` works out how much larger they must be and has all be put down again, up to three times: those the picture shows
+  by `levels_at`, first those only a reflection shows, and those where rays end by joining a share of the cells into the next larger ones (`end_cell`). Both
+  go by parts of a size, so a camera that moves in crosses no step. It costs those rays once more.
+- **Too many things for that** (a thing has a spot of its own, however large they are): a share is left out, told by their cells alone, and `Told` brings it back as an issue.
+  A ray whose end has none counts for nothing but the sky's share: that is out of all rays, or the sky would count more the more were lost.
 - **What light goes through** isn't in the wide view. The nearest of it at each texel gets spots of its own (`look_through`), and two more layers what they say (`show_through`).
 - **What rays don't know** is lit by its place in the wide view and lights nothing itself.
 - **A GPU that can't** says so in an issue and finds light in the picture, as without. A slow one draws the same picture slowly.

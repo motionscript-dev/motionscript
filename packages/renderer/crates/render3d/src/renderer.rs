@@ -491,6 +491,11 @@ impl Renderer3D {
         self.packs.bytes()
     }
 
+    /// What only the GPU knows was wrong with the last frame that was sent: natively it is waited for, in a browser it is there the next time.
+    pub fn late_issue(&self) -> Option<String> {
+        self.rays.issue(&self.device)
+    }
+
     pub fn scene(&self) -> &Scene {
         &self.scene
     }

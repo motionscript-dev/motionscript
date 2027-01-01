@@ -4,6 +4,7 @@ use super::*;
 use super::indirect::Indirect;
 use super::ray_passes::RayPass;
 use super::rays::World;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 /// How wide a spot is, of the picture's height: so many pixels at 1080p, and as wide in a smaller or larger picture.
 const SPOT: f32 = 24.0 / 1080.0;
@@ -11,11 +12,11 @@ const SPOT: f32 = 24.0 / 1080.0;
 const LARGE_SPOT: f32 = 2.0 * SPOT;
 /// How often light goes from spot to spot before the picture gets it. Even: the last round is written where `gather` reads.
 const ROUNDS: u32 = 8;
-/// How often all spots are put down again where there were more than there is room for.
-const AGAIN: u32 = 3;
+/// How often all spots are put down again where there were more than there is room for: three times larger, then not all (`fit`).
+const AGAIN: u32 = 4;
 /// As in shaders/bounced.wgsl.
-const PLACES: u64 = 524_288;
-const SPOT_WORDS: u64 = 819_200 + 131_072 * 5;
+const PLACES: u64 = 2_097_152;
+const SPOT_WORDS: u64 = 819_200 + 131_072 * 5 + 1;
 const RAYS: u64 = 65_536 * 256 + 32_768 * 64;
 const COLOURED: u32 = 131_072;
 const ROW: u32 = 512;
@@ -28,12 +29,12 @@ const COARSE: u32 = 1;
 const COLOURED_KIND: u32 = 2;
 
 /// The passes over spots every frame takes: each with its spots and round (`spots`).
-pub(super) const PASSES: [(&str, u32, u32); 27] = [
+pub(super) const PASSES: [(&str, u32, u32); 29] = [
     ("fit", SEEN, 0), ("wipe", SEEN, 0), ("look", SEEN, 0), ("next", SEEN, 0), ("next", SEEN, 1), ("stand", SEEN, 0), ("spread", SEEN, 0), ("every", SEEN, 0),
-    ("send", SEEN, 0), ("gather", SEEN, 0), ("blend", SEEN, 0), ("show", SEEN, 0),
+    ("send", SEEN, 0), ("send", SEEN, 1), ("gather", SEEN, 0), ("blend", SEEN, 0), ("show", SEEN, 0),
     ("fit", COLOURED_KIND, 0), ("wipe", COLOURED_KIND, 0), ("next", COLOURED_KIND, 0), ("next", COLOURED_KIND, 1), ("stand_coloured", COLOURED_KIND, 0),
     ("every", COLOURED_KIND, 0), ("join", COLOURED_KIND, 0), ("colour", COLOURED_KIND, 0),
-    ("next", COARSE, 0), ("next", COARSE, 1), ("stand", COARSE, 0), ("send", COARSE, 0), ("every", COARSE, 0), ("bounce", COARSE, 0), ("bounce", COARSE, 1),
+    ("next", COARSE, 0), ("next", COARSE, 1), ("stand", COARSE, 0), ("send", COARSE, 0), ("send", COARSE, 1), ("every", COARSE, 0), ("bounce", COARSE, 0), ("bounce", COARSE, 1),
 ];
 
 const STORAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE.union(wgpu::BufferUsages::COPY_DST);
@@ -60,6 +61,44 @@ struct Spots {
     textures: [wgpu::Texture; 2],
     light: wgpu::TextureView,
     color: wgpu::TextureView,
+    told: Told,
+}
+
+/// Whether spots were left out for lack of room, which only the GPU knows: read when a host asks for issues.
+struct Told {
+    buffer: wgpu::Buffer,
+    stage: Arc<AtomicU8>,
+}
+
+impl Told {
+    const IDLE: u8 = 0;
+    const WRITTEN: u8 = 1;
+    const ASKED: u8 = 2;
+    const THERE: u8 = 3;
+
+    fn ask(&self, enc: &mut Recorder, counts: &wgpu::Buffer) {
+        if self.stage.load(Relaxed) < Self::ASKED {
+            enc.encoder.copy_buffer_to_buffer(counts, 48, &self.buffer, 0, Some(16));
+            self.stage.store(Self::WRITTEN, Relaxed);
+        }
+    }
+
+    /// Of a frame that was sent. In a browser the answer is there the next time.
+    fn lost(&self, device: &wgpu::Device) -> bool {
+        if self.stage.load(Relaxed) == Self::WRITTEN {
+            self.stage.store(Self::ASKED, Relaxed);
+            let stage = self.stage.clone();
+            self.buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| stage.store(if r.is_ok() { Self::THERE } else { Self::IDLE }, Relaxed));
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        if self.stage.load(Relaxed) != Self::THERE {
+            return false;
+        }
+        let lost = self.buffer.slice(..).get_mapped_range().is_ok_and(|data| data[..12].iter().any(|b| *b != 0));
+        self.buffer.unmap();
+        self.stage.store(Self::IDLE, Relaxed);
+        lost
+    }
 }
 
 /// Which squares of a picture of hits each thing is in (`shaders/tiles.wgsl`).
@@ -105,10 +144,15 @@ pub(super) struct Sky<'a> {
 }
 
 impl Rays {
+    /// What the GPU found wrong with the last frame.
+    pub(super) fn issue(&self, device: &wgpu::Device) -> Option<String> {
+        self.spots.as_ref().filter(|s| s.told.lost(device)).map(|_| "`rays`: this view shows more separate things than there is room to light one by one, so some take the light of what is beside them. Fewer things, or a picture of less of them, are lit right".into())
+    }
+
     pub(super) fn destroy(&mut self) {
         self.world.destroy();
         if let Some(s) = self.spots.take() {
-            [&s.table, &s.counts, &s.spots, &s.ends, &s.hits, &s.args, &s.again, &s.frame].into_iter().for_each(wgpu::Buffer::destroy);
+            [&s.table, &s.counts, &s.spots, &s.ends, &s.hits, &s.args, &s.again, &s.frame, &s.told.buffer].into_iter().for_each(wgpu::Buffer::destroy);
             s.textures.iter().for_each(wgpu::Texture::destroy);
         }
         self.texels.take().iter().for_each(wgpu::Buffer::destroy);
@@ -261,7 +305,7 @@ impl Renderer3D {
             around: around(frame),
             env: frame.env,
             env_turn: frame.env_turn,
-            asked: [asked.bounce, asked.strength, 0.0, 0.0],
+            asked: [asked.bounce, asked.strength, if far.is_some() { 1.0 } else { 0.0 }, 0.0],
         };
         let u = self.scratch.push(bytemuck::bytes_of(&u));
         let passes = self.shared.bounced();
@@ -287,6 +331,8 @@ impl Renderer3D {
         for buffer in [&s.table, &s.counts] {
             enc.encoder.clear_buffer(buffer, 0, None);
         }
+        // How much larger they are (`larger`).
+        enc.encoder.clear_buffer(&s.spots, (SPOT_WORDS - 1) * 16, None);
 
         let (one, picture) = (Over::All(1, 1), Over::All(area[2].div_ceil(8), area[3].div_ceil(8)));
         self.spot_pass(enc, "r3d-spots-look", s, &bound, |go| {
@@ -319,7 +365,7 @@ impl Renderer3D {
                 }
                 go("every", SEEN, 0, one);
                 go("next", SEEN, again, one);
-                go("send", SEEN, 0, Over::Each);
+                go("send", SEEN, again, Over::Each);
             });
             self.spot_pass(enc, "r3d-spots-further", s, &bound, |go| {
                 for _ in 0..2 {
@@ -327,7 +373,7 @@ impl Renderer3D {
                     go("stand_coloured", COLOURED_KIND, 0, Over::Many);
                     go("next", COARSE, again, one);
                     go("stand", COARSE, 0, Over::Many);
-                    go("send", COARSE, 0, Over::Each);
+                    go("send", COARSE, again, Over::Each);
                 }
                 go("next", COLOURED_KIND, again, one);
                 go("stand_coloured", COLOURED_KIND, 0, Over::Many);
@@ -357,6 +403,7 @@ impl Renderer3D {
                 go("show_through", SEEN, 0, picture);
             }
         });
+        s.told.ask(enc, &s.counts);
         Some(bound)
     }
 
@@ -471,7 +518,7 @@ impl Renderer3D {
             let [light, color] = textures.each_ref().map(|t| t.create_view(&Default::default()));
             Spots {
                 table: make("r3d-spot-table", PLACES * 12, STORAGE),
-                counts: make("r3d-spot-counts", 64, STORAGE),
+                counts: make("r3d-spot-counts", 80, STORAGE | wgpu::BufferUsages::COPY_SRC),
                 spots: make("r3d-spots", SPOT_WORDS * 16, STORAGE),
                 ends: make("r3d-spot-ends", RAYS * 4, STORAGE),
                 hits: make("r3d-spot-hits", ATLAS.0 as u64 * ATLAS.1 as u64 * 32, STORAGE),
@@ -481,6 +528,7 @@ impl Renderer3D {
                 textures,
                 light,
                 color,
+                told: Told { buffer: make("r3d-spots-told", 16, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST), stage: Default::default() },
             }
         });
     }

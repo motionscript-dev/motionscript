@@ -2071,6 +2071,11 @@ impl Gpu {
         self.shaders.get(&id).map_or_else(Vec::new, |(_, shader)| checked::write(&shader.compiled))
     }
 
+    /// What only the GPU knew of the scenes last drawn.
+    pub fn late_issues3d(&self) -> impl Iterator<Item = String> {
+        self.scenes3d.values().filter_map(|r| r.late_issue())
+    }
+
     /// How many pipelines the scenes last drawn still wait for.
     pub fn lacking3d(&mut self) -> usize {
         self.shared3d.as_ref().map_or(0, |s| self.lacks3d.left(s))

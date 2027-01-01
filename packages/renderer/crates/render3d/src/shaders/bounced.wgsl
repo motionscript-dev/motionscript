@@ -21,7 +21,7 @@ struct BouncedU {
     // what the environment is multiplied by; w: 1 when there is one
     env: vec4<f32>,
     env_turn: array<vec4<f32>, 3>,
-    // how much of the bounce there is, what is hidden to the power of; w: the environment is a studio, whose light the picture works out itself
+    // how much of the bounce there is, what is hidden to the power of, 1 where reflections show some of it; w: the environment is a studio, whose light the picture works out itself
     asked: vec4<f32>,
 };
 
@@ -30,7 +30,7 @@ struct BouncedU {
 // For each place: a cell's print, the spot it is (from 1), and where in the cell something was met first (`marked`).
 @group(0) @binding(2) var<storage, read_write> table: array<atomic<u32>>;
 // For each kind: how many spots there are, how many of them the passes before took care of, where those of this pass begin and end.
-// Then for each how many of its cells get none, in 2^16ths, and whether they are put down again (`fit`).
+// Then for each how many of its cells get none, in 2^16ths, and whether they are put down again; and how often they were (`fit`).
 @group(0) @binding(3) var<storage, read_write> counts: array<atomic<u32>>;
 @group(0) @binding(4) var<storage, read_write> spots: array<vec4<u32>>;
 // What each ray ended at: a place in `table`, from 1.
@@ -54,22 +54,26 @@ struct BouncedU {
 @group(2) @binding(0) var<storage, read_write> args: array<u32>;
 
 const PI: f32 = 3.141592653589793;
-// As many for the spots of the picture as for the rest, which are looked for in the half after theirs.
-const PLACES: u32 = 524288u;
-const HALF: u32 = 262144u;
-const TRIES: u32 = 40u;
+// As many for the spots of the picture as for the rest, which are looked for in the half after theirs. Far more than there is room for
+// spots, so that `counts` says how many were asked for.
+const PLACES: u32 = 2097152u;
+const HALF: u32 = 1048576u;
+const TRIES: u32 = 256u;
 
 const SEEN: u32 = 0u;
 const COARSE: u32 = 1u;
 const COLOURED: u32 = 2u;
-// Which kind a pass is for, and which round of the light between spots.
+// Which kind a pass is for, and which round of the light between spots, or that they are put down again.
 override KIND: u32 = 0u;
 override ODD: u32 = 0u;
 
 // As in renderer/bounced.rs: how many there may be of each, and where they lie in `spots`.
-const MOST = array<u32, 3>(65536u, 32768u, 131072u);
+// No more than a pass has groups, and than a link has numbers.
+const MOST = array<u32, 3>(65535u, 32768u, 131072u);
 const FIRST = array<u32, 3>(0u, 655360u, 819200u);
 const WORDS = array<u32, 3>(10u, 5u, 5u);
+// Of `spots`: the word after them.
+const LARGER: u32 = 1474560u;
 const SEEN_RAYS: u32 = 256u;
 const COARSE_RAYS: u32 = 64u;
 // Two by two texels of each coloured spot, so many in a row.
@@ -342,9 +346,21 @@ fn next() {
     args[5] = 1u;
 }
 
-// Where a kind had more cells than there is room for spots, which of them got one hung on which came first. Then they are all put
-// down again, but for a share that is told by their prints alone; what looks for one of those does without. `KIND` is `SEEN`, or
-// any other for the rest together.
+// How many cells of a kind were asked for, of how many there is room for.
+fn crowd(what: u32) -> f32 {
+    return f32(atomicLoad(&counts[what * 4u])) / (f32(MOST[what]) * 0.95);
+}
+
+// How much larger spots are than they would be, as a power of two. Every ray reads it, so it lies away from what they count in.
+fn larger(what: u32) -> f32 {
+    let both = spots[LARGER].xy;
+    return bitcast<f32>(select(both.y, both.x, what == SEEN));
+}
+
+// Where a kind has more cells than there is room for spots, which of them got one hung on which came first. Then they are all put
+// down again, as much larger as it takes. How much hangs on how many there are and not on a step, so nothing jumps as the eye moves.
+// Where things are so many that this doesn't help, a share told by their prints alone gets none at last, and the frame says so. `KIND`
+// is `SEEN`, or any other for the rest together.
 @compute @workgroup_size(1)
 fn fit() {
     var again = false;
@@ -353,10 +369,33 @@ fn fit() {
     for (var k = first; k <= last; k = k + 1u) {
         if (atomicLoad(&counts[k * 4u]) > MOST[k]) {
             again = true;
-            // By steps that are always the same: a table that is full doesn't count all there were.
-            let gone = atomicLoad(&counts[12u + k]);
-            atomicStore(&counts[12u + k], select(select(63000u, 56000u, gone < 56000u), 34000u, gone == 0u));
         }
+    }
+    if (again) {
+        let group = select(1u, 0u, KIND == SEEN);
+        let time = atomicAdd(&counts[16u + group], 1u);
+        var most = 1.0;
+        for (var k = first; k <= last; k = k + 1u) {
+            let over = crowd(k);
+            most = max(most, over);
+            if (time >= 3u && over > 1.0) {
+                atomicStore(&counts[12u + k], u32(65536.0 * (1.0 - 1.0 / over)));
+            }
+        }
+        // What had no room sent no rays of its own, which would have asked for more.
+        most = most * (0.97 + 0.03 * most);
+        let was = larger(KIND);
+        var now = was;
+        if (time < 3u && KIND == SEEN) {
+            now = was + max(0.65 * log2(most), array<f32, 3>(0.0, 0.5, 3.0)[time]) + 0.05;
+        } else if (time < 3u) {
+            // Between two sizes cells are joined here and there (`end_cell`), which leaves 1 - f^2 / 2 - f^4 / 4 of them.
+            let part = fract(was);
+            let left = exp2(-2.0 * floor(was)) * (1.0 - part * part * (0.5 + part * part * 0.25)) / max(most, 1.0 + 0.3 * f32(time));
+            let whole = floor(-0.5 * log2(left));
+            now = whole + sqrt(max(sqrt(1.0 + 4.0 * (1.0 - min(left * exp2(2.0 * whole), 1.0))) - 1.0, 0.0));
+        }
+        spots[LARGER][group] = bitcast<u32>(now);
     }
     let n = select(0u, 1u, again);
     if (again) {
@@ -430,9 +469,9 @@ struct Levels {
     more: f32,
 };
 
-// `far`: how far off it is seen.
-fn levels_at(far: f32) -> Levels {
-    let l = level_at(far);
+// `far`: how far off it is seen. What is seen in something else grows first.
+fn levels_at(far: f32, mirrored: bool) -> Levels {
+    let l = level_at(far) + max(larger(SEEN) - select(u.asked.z * 2.0, 0.0, mirrored), 0.0);
     return Levels(i32(floor(l)), smoothstep(0.7, 1.0, fract(l)));
 }
 
@@ -473,7 +512,7 @@ fn look(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     texels[at] = vec4<u32>(copy, packed_way(face), packed_way(round), bitcast<u32>(t));
     let p = ray.start + ray.way * t;
-    put_around(copy, p, face, distance(p, u.eye.xyz), at);
+    put_around(copy, p, face, distance(p, u.eye.xyz), false, at);
 }
 
 // The same of the nearest thing light goes through in front of that, which has the texels after those.
@@ -495,15 +534,15 @@ fn look_through(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = ray.start + ray.way * met.t;
     let s = surface_at(met.copy, met.triangle, p, ray.way);
     texels[at] = vec4<u32>(met.copy, packed_way(s.face), packed_way(s.round), bitcast<u32>(met.t));
-    put_around(met.copy, p, s.face, distance(p, u.eye.xyz), at);
+    put_around(met.copy, p, s.face, distance(p, u.eye.xyz), false, at);
 }
 
 // Spots for the four cells around a place, of each size it is read at. `at`: the texel that shows it.
-fn put_around(copy: u32, p: vec3<f32>, face: vec3<f32>, far: f32, at: u32) {
+fn put_around(copy: u32, p: vec3<f32>, face: vec3<f32>, far: f32, mirrored: bool, at: u32) {
     let q = onto(copy, p);
     let n = normal_onto(copy, face);
     let axis = axis_faced(n);
-    let l = levels_at(far);
+    let l = levels_at(far, mirrored);
     for (var k = 0; k < 8; k = k + 1) {
         if (k >= 4 && l.more <= 0.0) {
             break;
@@ -559,7 +598,7 @@ fn look_far(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = vec2<f32>(textureDimensions(far_bounce));
     let there = far_at(vec2<u32>((vec2<f32>(id.xy) + 0.5) / vec2<f32>(u.area.zw) * size));
     if (there.ok) {
-        put_around(there.copy, there.p, there.s.face, there.away, 0u);
+        put_around(there.copy, there.p, there.s.face, there.away, true, 0u);
     }
 }
 
@@ -828,6 +867,23 @@ fn first_ray(what: u32, i: u32) -> u32 {
     return select(65536u * SEEN_RAYS + i * COARSE_RAYS, i * SEEN_RAYS, what == SEEN);
 }
 
+// The cell of a place a ray ended at. Of the cells there are too many of, some are joined: those in some of the next larger ones.
+// A pass of its own (`ODD`): what it takes slows every ray.
+fn end_cell(copy: u32, q: vec3<f32>, n: vec3<f32>, level: i32) -> Cell {
+    if (ODD == 0u) {
+        return cell_at(COLOURED, copy, q, n, level);
+    }
+    let more = larger(COLOURED);
+    let own = cell_at(COLOURED, copy, q, n, level + i32(floor(more)));
+    if (fract(more) > 0.0) {
+        let joined = cell_at(COLOURED, copy, q, n, level + i32(floor(more)) + 1);
+        if (f32(print_of(joined).y >> 8u) < fract(more) * 16777216.0) {
+            return joined;
+        }
+    }
+    return own;
+}
+
 fn ended(s: Spot, turn: mat3x3<f32>, across: mat2x3<f32>, ray: u32, rays: u32, l: u32) -> u32 {
     let way = ray_way(s, turn, ray, rays);
     let start = s.p + s.face * s.off;
@@ -846,7 +902,7 @@ fn ended(s: Spot, turn: mat3x3<f32>, across: mat2x3<f32>, ray: u32, rays: u32, l
     // Between two sizes, some of the rays look at either.
     let level = i32(floor(level_at(distance(p, u.eye.xyz)) + fract(f32(ray) * 0.7548776662)));
     let q = onto(met.copy, p);
-    let c = cell_at(COLOURED, met.copy, q, normal_onto(met.copy, there.face), level);
+    let c = end_cell(met.copy, q, normal_onto(met.copy, there.face), level);
     let place = put(c);
     marked(place, c, q);
     return place;
@@ -955,6 +1011,11 @@ fn sent_from(place: u32, odd: u32) -> vec3<f32> {
     return kept(w + 3u).rgb + kept(w + 4u).rgb * coarse_light(spots[w + 2u].x, odd);
 }
 
+// What is met stands for what was met and had no room, of so many rays. The sky can't: it is never lost.
+fn instead(met: f32, lost: f32) -> f32 {
+    return met / max(met - lost, 1.0);
+}
+
 @compute @workgroup_size(64)
 fn bounce(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = taken(id.x);
@@ -967,20 +1028,24 @@ fn bounce(@builtin(global_invocation_id) id: vec3<u32>) {
     if (s.off > 0.0) {
         let turn = stood_on(s.round);
         let at = first_ray(COARSE, i);
+        var sky = vec3<f32>(0.0);
         var open = 0.0;
         var lost = 0.0;
+        var dark = 0.0;
         for (var ray = 0u; ray < COARSE_RAYS; ray = ray + 1u) {
             let end = ends[at + ray];
             if (end == SKY) {
-                light = light + sky_light(ray_way(s, turn, ray, COARSE_RAYS));
+                sky = sky + sky_light(ray_way(s, turn, ray, COARSE_RAYS));
                 open = open + 1.0;
             } else if (end == LOST) {
                 lost = lost + 1.0;
             } else if (end != DARK) {
                 light = light + sent_from(end, 1u - ODD);
+            } else {
+                dark = dark + 1.0;
             }
         }
-        light = (light + around_on(s.round) * open) / max(f32(COARSE_RAYS) - lost, 1.0);
+        light = (light * instead(f32(COARSE_RAYS) - open - dark, lost) + sky + around_on(s.round) * open) / f32(COARSE_RAYS);
     }
     keep(w + 3u + ODD, vec4<f32>(light, 0.0));
 }
@@ -1007,6 +1072,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     var sky = vec3<f32>(0.0);
     var more = vec3<f32>(0.0);
     var lost = 0.0;
+    var dark = 0.0;
     for (var ray = 0u; ray < SEEN_RAYS; ray = ray + 1u) {
         let end = ends[at + ray];
         let way = ray_way(s, turn, ray, SEEN_RAYS);
@@ -1020,12 +1086,14 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
         } else if (end != DARK) {
             light = sent_from(end, 1u);
             met = met + vec4<f32>(light, 0.0);
+        } else {
+            dark = dark + 1.0;
         }
         let up = dot(way, s.round);
         more = more + (way - s.round * up) * (luminance(light) / max(up, 0.2));
     }
-    let share = 1.0 / max(f32(SEEN_RAYS) - lost, 1.0);
-    keep(w + 3u, met * share);
+    let share = 1.0 / f32(SEEN_RAYS);
+    keep(w + 3u, met * vec4<f32>(vec3<f32>(instead(f32(SEEN_RAYS) - met.a - dark, lost)), 1.0) * share);
     spots[w + 4u] = vec4<u32>(bitcast<vec3<u32>>(sky * share), spots[w + 4u].w);
     spots[w + 5u] = vec4<u32>(bitcast<vec3<u32>>(more * share), spots[w + 5u].w);
 }
@@ -1056,6 +1124,11 @@ fn flush_with(s: Spot, c: Cell) -> u32 {
         return 0u;
     }
     return find(cell_at(SEEN, met.copy, onto(met.copy, p), normal_onto(met.copy, there.face), i32(c.kind >> 5u) - 128));
+}
+
+// `v` at one of four places. Direct3D unrolls a loop that writes to a place it works out, with all that is in it.
+fn place(k: u32, v: u32) -> vec4<u32> {
+    return select(vec4<u32>(0u), vec4<u32>(v), vec4<u32>(0u, 1u, 2u, 3u) == vec4<u32>(k));
 }
 
 // Which of a spot's links the cell so far across from its own has: only the eight around it have one.
@@ -1104,7 +1177,7 @@ fn blend(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
                 if (max(abs(to.x), abs(to.y)) == 1) {
                     let link = link_of(to);
-                    links[link / 2u] = links[link / 2u] | ((j & 0xffffu) << ((link & 1u) * 16u));
+                    links = links | place(link / 2u, (j & 0xffffu) << ((link & 1u) * 16u));
                 }
             }
             let o = spot_of(SEEN, j - 1u);
@@ -1144,26 +1217,26 @@ fn read_at(copy: u32, p: vec3<f32>, face: vec3<f32>, round: vec3<f32>, level: i3
     let corner = floor(c);
     let part = c - corner;
     var out = Read(vec4<f32>(0.0), vec3<f32>(0.0), 0.0);
-    var around = vec4<u32>(0u);
+    var own = vec4<u32>(0u);
     for (var k = 0; k < 4; k = k + 1) {
         let j = find(cell_beside(SEEN, copy, q, n, level, axis, vec2<i32>(corner) + vec2<i32>(k & 1, k >> 1u)));
         if (j != 0u && kept(first_of(SEEN, j - 1u) + 2u).w > 0.0) {
-            around[k] = j;
+            own = own | place(u32(k), j);
         }
     }
-    let own = around;
     for (var k = 0; k < 4; k = k + 1) {
         let to = vec2<i32>(k & 1, k >> 1u);
-        for (var m = 0; m < 4 && around[k] == 0u; m = m + 1) {
+        var by = own[k];
+        for (var m = 0; m < 4 && by == 0u; m = m + 1) {
             if (own[m] != 0u) {
                 let link = link_of(to - vec2<i32>(m & 1, m >> 1u));
-                around[k] = (spots[first_of(SEEN, own[m] - 1u) + 9u][link / 2u] >> ((link & 1u) * 16u)) & 0xffffu;
+                by = (spots[first_of(SEEN, own[m] - 1u) + 9u][link / 2u] >> ((link & 1u) * 16u)) & 0xffffu;
             }
         }
-        if (around[k] == 0u) {
+        if (by == 0u) {
             continue;
         }
-        let w = first_of(SEEN, around[k] - 1u);
+        let w = first_of(SEEN, by - 1u);
         var e = select(1.0 - part, part, to == vec2<i32>(1));
         var past = 1.0;
         if (own[k] != 0u) {
@@ -1231,7 +1304,7 @@ fn shown_at(texel: vec2<u32>, beside: u32) -> Lit {
         }
         let ray = seen_through(at);
         let p = ray.start + ray.way * bitcast<f32>(seen.w);
-        out = lit_at(seen.x, p, unpacked_way(seen.y), unpacked_way(select(own.z, seen.z, own.x == EMPTY)), distance(p, u.eye.xyz));
+        out = lit_at(seen.x, p, unpacked_way(seen.y), unpacked_way(select(own.z, seen.z, own.x == EMPTY)), distance(p, u.eye.xyz), false);
         if (out.ok) {
             break;
         }
@@ -1246,8 +1319,8 @@ struct Lit {
 };
 
 // What the spots around a place say, between two sizes some of both.
-fn lit_at(copy: u32, p: vec3<f32>, face: vec3<f32>, round: vec3<f32>, far: f32) -> Lit {
-    let l = levels_at(far);
+fn lit_at(copy: u32, p: vec3<f32>, face: vec3<f32>, round: vec3<f32>, far: f32, mirrored: bool) -> Lit {
+    let l = levels_at(far, mirrored);
     var met = vec4<f32>(0.0);
     var sky = vec3<f32>(0.0);
     var weight = 0.0;
@@ -1286,13 +1359,13 @@ fn show_far(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_i
         textureStore(far_sky, id.xy, vec4<f32>(0.0));
         return;
     }
-    var out = lit_at(own.copy, own.p, own.s.face, own.s.round, own.away);
+    var out = lit_at(own.copy, own.p, own.s.face, own.s.round, own.away, true);
     for (var k = 1u; k < 24u && !out.ok; k = k + 1u) {
         let turned = f32(k) * 2.3999632;
         let at = vec2<u32>(clamp(vec2<i32>(id.xy) + vec2<i32>(round(vec2<f32>(cos(turned), sin(turned)) * exp2(f32(k) * 0.25))), vec2<i32>(0), vec2<i32>(size) - 1));
         let there = far_at(at);
         if (there.ok) {
-            out = lit_at(there.copy, there.p, there.s.face, own.s.round, there.away);
+            out = lit_at(there.copy, there.p, there.s.face, own.s.round, there.away, true);
         }
     }
     textureStore(far_bounce, id.xy, vec4<f32>(out.met.rgb * u.asked.x, pow(saturate(out.met.a), u.asked.y)));
