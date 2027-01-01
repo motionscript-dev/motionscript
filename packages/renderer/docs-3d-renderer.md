@@ -645,9 +645,14 @@ kept layers: what it reflects, found as above, and what is seen through it.
   remade, and the old one destroyed, when the number of layers or their size changes.
 - A scene without shadows compiles its materials with `SHADOWS` off and pays
   nothing. `looks` says which it is, so both are made ahead.
+- **Several heights.** Where what blocks the light blurs unalike, and wider than four
+  texels, `by_height` follows each of the 16 ways to the lamp down through the map: a
+  thing is in the way where it is as high as the way is there. What lies hidden behind
+  something higher is guessed from the other ways. Choosing between two estimates from a
+  pixel's few looks instead tore the edge where a near shadow meets a far one.
 - **Limits.** A map holds one surface along each ray, so behind a thick thing
-  close to the ground the inner penumbra is slightly wide, and along the edge of one
-  shadow inside another single pixels can be dark, or let a little light in. What is lower
+  close to the ground the inner penumbra is slightly wide, and where the edge of one
+  shadow runs into another's it can be a little too light. What is lower
   than 0.7 of a texel casts no sharp shadow.
 
 ### Many lamps

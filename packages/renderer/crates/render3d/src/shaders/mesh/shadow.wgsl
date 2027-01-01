@@ -20,6 +20,8 @@ const KEEP: f32 = 3.5;
 const CORNER: f32 = 0.7;
 // What a texel may be off by, of its width.
 const SLACK: f32 = 0.02;
+// How many texels wide the narrowest blur is that counts as one.
+const LEAST_BLUR: f32 = 3.0;
 // Vogel's spiral, turned by each pixel its own way: `LOOKS` closer together near the middle, `TAPS` evenly over the disk.
 const LOOKS = array<vec2<f32>, 8>(
     vec2<f32>(0.0625, 0.0000), vec2<f32>(-0.1383, 0.1267), vec2<f32>(0.0273, -0.3113), vec2<f32>(0.2662, 0.3472),
@@ -95,6 +97,8 @@ struct Found {
     // summed.
     front: f32,
     aside: f32,
+    // No blur is wider.
+    most: f32,
 }
 
 fn known(lit: f32) -> Found {
@@ -247,7 +251,120 @@ fn seek(layer: i32, size: f32, filtering: f32, sun: bool, on_map: vec4<f32>, l: 
         front = front + dot(covered, one);
         aside = aside + dot(covered - hit, blur);
     }
-    return Found(-1.0, at, slope, slack, widest, looks, front, aside);
+    return Found(-1.0, at, slope, slack, widest, looks, front, aside, most);
+}
+
+// The step a height is on, by how wide it blurs: each is twice as high as the one before, and the lowest is as good as sharp.
+fn step_of(blur: f32) -> u32 {
+    return u32(clamp(floor(log2(max(blur, 1e-3) / LEAST_BLUR)) + 1.0, 0.0, 11.0));
+}
+
+fn foot_of(step: u32) -> f32 {
+    return LEAST_BLUR * exp2(f32(step) - 1.0);
+}
+
+// A number for each of twelve steps, in five bits.
+fn one_at(step: u32) -> vec2<u32> {
+    return select(vec2<u32>(1u, 0u), vec2<u32>(0u, 1u), step > 5u) << vec2<u32>((step % 6u) * 5u);
+}
+
+fn count_at(counts: vec2<u32>, step: u32) -> f32 {
+    return f32((select(counts.x, counts.y, step > 5u) >> ((step % 6u) * 5u)) & 31u);
+}
+
+// How wide what the map holds `aside` blurs on the face; 0 for the face itself.
+fn stands(f: Found, layer: i32, aside: vec2<f32>) -> f32 {
+    let p = floor(f.at.xy + aside);
+    let z = textureLoad(shadow_tex, vec2<i32>(p), layer, 0);
+    let face = f.at.z - f.slack - 0.5 * (abs(f.slope.x) + abs(f.slope.y)) + dot(f.slope, p + 0.5 - f.at.xy);
+    return select(0.0, (f.at.z - z) * frame.shadow_layers[layer].reach.x, z < min(face, 1.0));
+}
+
+// Where things of several heights block the light: each way to the lamp is followed through the map from the top down, and a thing
+// is in the way where it is as high as the way is there. What hides behind something higher is most likely as it is on the
+// other ways. Two blurs laid over each other instead would tear where one gives way to the other.
+fn by_height(f: Found, layer: i32, shape: vec4<f32>, turned: mat2x2<f32>) -> vec4<f32> {
+    let top = step_of(f.most);
+    // On how many ways each step is blocked, and free, and where something of it goes out of sight behind something higher.
+    var blocked = vec2<u32>(0u);
+    var free = vec2<u32>(0u);
+    var goes_on = vec2<u32>(0u);
+    var hiding = 0.0;
+    // Of each way: the steps it does not see, a bit each, and above them the one that blocks it, and one.
+    var ways: array<u32, 16>;
+    for (var i = 0; i < 16; i = i + 1) {
+        let o = onto_lamp(shape, turned * TAPS[i]);
+        var step = top;
+        var high = foot_of(top);
+        var before = 1e9;
+        // What was last seen below the way, and what was where something higher began to hide it.
+        var under = 0.0;
+        var seen = false;
+        var last_seen = -1.0;
+        var counted = 99u;
+        var way = 0u;
+        for (var n = 0; n < 24; n = n + 1) {
+            let lowest = step == 0u;
+            let h = stands(f, layer, o * max(select(high, LEAST_BLUR * 0.6, lowest), f.widest));
+            if (h < select(high * 0.98, 1e-6, lowest)) {
+                under = h;
+                seen = true;
+                free = free + select(one_at(step), vec2<u32>(0u), counted == step);
+                counted = step;
+            } else {
+                var hit = h < before * 1.02;
+                // Less than three times as high, or a little lower where it should be, it is a slanting surface going on.
+                if (!hit) {
+                    way = way | select(0u, 1u << step, h > high * 3.0);
+                    last_seen = select(last_seen, under, seen);
+                    seen = false;
+                } else if (!lowest && h > high * 1.1) {
+                    hit = stands(f, layer, o * max(min(h, before), f.widest)) >= h * 0.7;
+                }
+                under = 0.0;
+                if (hit) {
+                    blocked = blocked + one_at(step);
+                    free = free - select(vec2<u32>(0u), one_at(step), counted == step);
+                    way = way | ((step + 1u) << 16u);
+                    break;
+                }
+            }
+            if (lowest) {
+                break;
+            }
+            if (under < foot_of(step) * 1.02) {
+                before = foot_of(step);
+                step = step - 1u;
+            }
+            high = max(foot_of(step), select(under, 0.0, step == 0u));
+        }
+        ways[i] = way;
+        hiding = hiding + select(0.0, 1.0, last_seen >= 0.0);
+        goes_on = goes_on + select(vec2<u32>(0u), one_at(step_of(last_seen)), last_seen > 0.0);
+    }
+    var lit = 0.0;
+    var slide = vec2<f32>(0.0);
+    var middle = vec2<f32>(0.0);
+    var steeps = 0.0;
+    for (var i = 0; i < 16; i = i + 1) {
+        let o = turned * TAPS[i];
+        let by = ways[i] >> 16u;
+        var open = select(1.0, 0.0, by > 0u);
+        var steep = (1.0 - open) / max(foot_of(by) * 0.7, f.widest);
+        for (var left = ways[i] & 0xffffu; left != 0u; left = left & (left - 1u)) {
+            let step = firstTrailingBit(left);
+            let clear = count_at(free, step);
+            let part = (clear + 2.0 - 2.0 * count_at(goes_on, step) / max(hiding, 1.0)) / (clear + count_at(blocked, step) + 2.0);
+            steep = steep + open * (1.0 - part) / max(foot_of(step) * 1.4, f.widest);
+            open = open * part;
+        }
+        lit = lit + open;
+        slide = slide - o * steep;
+        middle = middle + o;
+        steeps = steeps + steep;
+    }
+    // Where hardly any light is left, no edge changes much.
+    return vec4<f32>(lit / 16.0, off_lamp(shape, slide + middle * (steeps / 16.0)) * (KEEP / 16.0 * min(lit * 0.25, 1.0)), 1.0);
 }
 
 // The samples of what `seek` left open: how much light comes, how fast that changes over the map, a texel on, and whether it
@@ -267,6 +384,13 @@ fn sampled(f: Found, layer: i32, size: f32, sun: bool, looks: vec4<f32>, front: 
     let steep = (abs(f.slope.x) + abs(f.slope.y)) * 0.75;
     let at = f.at.xy / size;
     let shape = lamp_shape(layer, f.at.xy, size, sun);
+    // What shows around the edge of what blocks the light too, and whether all of it blurs alike.
+    let others = max(front - looks.x, 0.0);
+    let uneven = max(spread, abs(aside - others * blur) / max(others, 1.0)) > 0.12 * blur;
+    let wide = max(wider, aside / max(others, 1.0)) > 4.0;
+    if (uneven && wide) {
+        return by_height(f, layer, shape, turned);
+    }
     if (spread > 0.12 * blur) {
         let narrower = max(blur - spread * sqrt(odds / (1.0 - odds)), 0.0);
         let near = max(max(narrower, f.widest), 0.75);
@@ -323,8 +447,7 @@ fn sampled(f: Found, layer: i32, size: f32, sun: bool, looks: vec4<f32>, front: 
     let slide = (more - middle * (sum / 16.0)) / radius;
     // What shows around the edge of that, nearer to the face and blurring at least a third as wide, most likely goes on behind
     // it too: a table under a ball. Light then only passes where neither is.
-    let others = max(front - looks.x, 0.0);
-    let goes_on = saturate((aside / max(others * blur, 1.0) - 0.25) * 10.0) * saturate(front * 1.5 - 9.75) * behind;
+    let goes_on = select(1.0, 0.0, wide) * saturate((aside / max(others * blur, 1.0) - 0.25) * 10.0) * saturate(front * 1.5 - 9.75) * behind;
     let open = (1.0 - goes_on * others / max(8.0 - looks.x, 0.01)) / 16.0;
     return vec4<f32>(sum * open, off_lamp(shape, slide) * (KEEP * open), 1.0);
 }
