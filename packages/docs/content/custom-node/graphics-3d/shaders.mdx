@@ -97,7 +97,20 @@ Start from `new_surface(in)` and `new_vertex(in)` and change what you need:
 
 ### Bumps of your own
 
-A lit material has [`relief`](./materials) for bumps from a picture. In a script, take a height at the point and a little to each side, and lean the normal away from where it rises:
+A lit material has [`relief`](./materials) for bumps from a picture. In a script, `bump_normal(in, height)` leans the normal by a height you work out, in the scene's units:
+
+```wgsl
+fn surface(in: SurfaceIn) -> Surface {
+  var s = new_surface(in);
+  // Worked out from in.local, so that the bumps move with the thing.
+  s.normal = bump_normal(in, noise3(in.local * 9.0) * 0.03);
+  return s;
+}
+```
+
+It takes the slope from one pixel to the next, so the bumps are as steep and as wide in an export as in a preview. Bumps narrower than a few pixels flicker as the camera moves, so let fine ones fade: `height * (1.0 - smoothstep(0.15, 0.3, length(fwidth(in.local * 9.0))))`.
+
+Two pixels share a slope, which shows as a fine grid in the highlights of polished things. For those, take the height at the point and a little to each side, and lean the normal away from where it rises:
 
 ```ts
 const HAMMERED = `
@@ -179,6 +192,7 @@ These ask about the scene. A surface, a volume, volumetric fog, a [lighting](./l
 | `world_normal(n: vec3f) -> vec3f`, `view_normal(n: vec3f) -> vec3f` | A direction from the mesh's space to the world's; from the world's to the camera's |
 | `camera_position() -> vec3f`, `to_screen(world: vec3f) -> vec2f`, `viewport() -> vec2f` | Where the camera is; where a point lands, 0 to 1 with `y` down as `uv` is; the picture's size, in the pixels `in.pixel` counts |
 | `to_camera(world: vec3f) -> vec3f` | The direction from a point to the camera |
+| `bump_normal(in: SurfaceIn, height: f32) -> vec3f` | [The normal of bumps](#bumps-of-your-own) from a height |
 | `to_world(local: vec3f) -> vec3f`, `to_local(world: vec3f) -> vec3f` | A point of the mesh's space in the world, and back. An instance's own transform is not in them. In a material, a lighting and a mask |
 | `scene_color(uv: vec2f) -> vec3f`, `scene_color_level(uv: vec2f, level: f32) -> vec3f` | The opaque scene behind, in linear light, and the same blurred: each `level` is twice as soft |
 | `scene_depth(uv: vec2f) -> f32` | How far away that is, in scene units along the camera's axis. `100000` where nothing is |

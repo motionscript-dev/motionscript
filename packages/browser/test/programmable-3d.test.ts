@@ -188,6 +188,12 @@ describe("3D user shaders", () => {
         expect([middle(px), at(px, 2, 2), one.issues]).toEqual([[255, 0, 0], [0, 0, 255], []]);
     });
 
+    it("lean a normal by a height", async () => {
+        const source = "fn surface(in: SurfaceIn) -> Surface { var s = new_surface(in); let n = bump_normal(in, in.local.x); s.color = vec3f(0.0); s.emission = vec3f(step(abs(n.x + 0.7071), 0.02), step(abs(n.z - 0.7071), 0.02), 0.0); return s; }";
+        const one = await open(probe((g3) => g3.plane({ width: 4, height: 4, material: Mat.shader(source) })), { environment: null });
+        expect([middle(await one.frame(0)), one.issues]).toEqual([[255, 255, 0], []]);
+    });
+
     it("read a generated texture, a computed buffer and a kernel's grid", async () => {
         const c = await open(probe((g3) => {
             const tex = Tex.shader("fn texel(in: TexelIn) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }", { width: 16, height: 16 });

@@ -14,7 +14,7 @@ const API: &str = ms_render3d::bare!(include_str!("shaders/surface_api.part.txt"
 const LIB: &str = ms_render3d::bare!(include_str!("shaders/lib.wgsl"));
 
 /// Joined the contract after 1.0, so each gives way to an author's function of its name.
-const SPACES: [(&str, &str); 3] = [
+const SPACES: [(&str, &str); 4] = [
     ("to_camera", "// The direction from a world point to the camera, the same everywhere for an orthographic one.
 fn to_camera(world: vec3f) -> vec3f {
     if (ms_seen_along()) {
@@ -30,6 +30,11 @@ fn to_world(local: vec3f) -> vec3f {
 "),
     ("to_local", "fn to_local(world: vec3f) -> vec3f {
     return (ms_engine.inv_model * vec4f(world, 1.0)).xyz;
+}
+"),
+    ("bump_normal", "// The normal where a height (in the scene's units) stands out of the surface.
+fn bump_normal(in: SurfaceIn, height: f32) -> vec3f {
+    return ms_bent(in.normal, dpdxFine(in.world), dpdyFine(in.world), dpdxFine(height), dpdyFine(height));
 }
 "),
 ];

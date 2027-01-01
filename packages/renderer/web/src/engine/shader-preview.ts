@@ -117,6 +117,7 @@ struct Traced {
 fn trace(origin: vec3f, dir: vec3f) -> Traced   // what stands that way; not in vertex
 
 // You write one of these, and vertex if it moves:
+fn bump_normal(in: SurfaceIn, height: f32) -> vec3f   // for s.normal: bumps of that height, in the scene's units
 fn surface(in: SurfaceIn) -> Surface    // lit
 fn shade(in: SurfaceIn) -> vec4f        // the final linear colour
 fn vertex(in: VertexIn) -> Vertex
