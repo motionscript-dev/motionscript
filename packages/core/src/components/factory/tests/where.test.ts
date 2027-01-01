@@ -10,6 +10,8 @@ import { Box3D, Group3D } from "@/components/builtins/three/three";
 import type { Node2D } from "@/components/trees/2d/node2d";
 import { laidOut, recorded } from "@/components/trees/tests/recording-context.fixtures";
 import type { BoxBounds } from "@/layout/bounds";
+import { projectNode3DAt } from "@/runtime/node-picking";
+import { SceneCamera } from "@/components/builtins/three/tests/scene-wide.fixtures";
 import { comp, openController, project, track, node as row } from "@/runtime/document.fixtures";
 import { FakeMeasureContext, FakeRenderContext } from "@/runtime/runtime.fixtures";
 import { Graphics3D } from "@/render3d/graphics3d";
@@ -188,7 +190,93 @@ describe("a point on another 2D node", () => {
     });
 });
 
+describe("a point of a 3D scene, for a 2D component", () => {
+    const Flat = component2d({
+        key: "whereLabel",
+        state: { on: Types.nodeRef() },
+        render: (_, s) => void told.set("label", s.on && ask(s.on)),
+    });
+    type Stage = { id?: string; x?: number; y?: number; rotation?: number; at?: Point; eye?: Point };
+    const stage = ({ at = [0, 0, 0], eye = [0, 0, 10], ...props }: Stage = {}, mug: Record<string, unknown> = { id: "mug" }) => new Canvas3D({
+        width: 400, height: 300, ...props, children: [new SceneCamera({ position: eye, lookAt: 0 } as never), new Box3D({ ...mug, position: at } as never)],
+    } as never);
+    const inRoot = (children: unknown[]) => recorded(laidOut(build(Rect, { id: "root", width: 800, height: 600, children }), { x: 0, y: 0, width: 800, height: 600 }));
+    const label = (props: Record<string, unknown> = {}) => build(Flat, { on: "mug", width: 10, height: 10, ...props });
+
+    it("lands where picking says it is drawn, y up", () => {
+        ask = (on) => on.toHere([0.5, 0.5, 0.5]);
+        const canvas = stage({ at: [1, 2, -3] });
+        inRoot([canvas, label()]);
+        const { x, y } = projectNode3DAt(canvas as never, "1", [], [{ x: 0.5, y: 0.5, z: 0.5 }])!.localPoints[0]!;
+        expect(y).toBeGreaterThan(0);
+        near(told.get("label"), [x, y, 0]);
+    });
+
+    it("is from the reader's own centre, whatever moves or turns the canvas and the reader", () => {
+        ask = (on) => on.toHere([0, 0, 0]);
+        inRoot([stage({ x: 100, y: 50 }), label({ x: 30, y: -20 })]);
+        near(told.get("label"), [70, 70, 0]);
+        inRoot([stage({ x: 100 }), label({ rotation: 90 })]);
+        near(told.get("label"), [0, 100, 0]);
+    });
+
+    it("answers as it was asked", () => {
+        ask = (on) => on.toHere({ x: 0, y: 0, z: 0 });
+        inRoot([stage({ x: 10 }), label()]);
+        expect(told.get("label")).toEqual({ x: expect.closeTo(10), y: expect.closeTo(0), z: 0 });
+    });
+
+    it("is null behind the camera, and a point still outside the picture", () => {
+        ask = (on) => on.toHere([0, 0, 0]);
+        inRoot([stage({ at: [0, 0, 20] }), label()]);
+        expect(told.get("label")).toBeNull();
+        inRoot([stage({ at: [50, 0, 0] }), label()]);
+        expect((told.get("label") as Point)[0]).toBeGreaterThan(200);
+    });
+
+    it("is through the canvas the node is in, and through a canvas named itself", () => {
+        ask = (on) => on.toHere([0, 0, 0]);
+        const two = () => [stage({ id: "left", x: -200 }, { id: "other" }), stage({ id: "right", x: 200 })];
+        inRoot([...two(), label()]);
+        near(told.get("label"), [200, 0, 0]);
+        inRoot([...two(), label({ on: "left" })]);
+        near(told.get("label"), [-200, 0, 0]);
+    });
+
+    it("is not changed by a host looking round the scene", () => {
+        ask = (on) => on.toHere([0.5, 0.5, 0.5]);
+        const canvas = stage();
+        inRoot([canvas, label()]);
+        const before = told.get("label");
+        (canvas as unknown as { _sceneView: unknown })._sceneView = { nodeId: "c", orbit: 90, elevation: 40, distance: 30, rect: { x: 0, y: 0, width: 400, height: 300 }, inset: null, background: "#000" };
+        expect(projectNode3DAt(canvas as never, "1", [], [{ x: 0.5, y: 0.5, z: 0.5 }])!.localPoints[0]!.x).not.toBeCloseTo((before as Point)[0], 0);
+        inRoot([canvas, label()]);
+        expect(told.get("label")).toEqual(before);
+    });
+});
+
 describe("while things move", () => {
+    it("lands on the picture where the node is on this very frame, in any order of frames", async () => {
+        ask = (on) => on.toHere([0, 0, 0]);
+        const Label = component2d({ key: "whereTag", state: { on: Types.nodeRef() }, render: (_, s) => void told.set("tag", s.on && ask(s.on)) });
+        const doc = project([track("a", comp([
+            row("label", "whereTag", { on: "land", width: 10, height: 10 }),
+            row("stage", "canvas3d", { width: 400, height: 300 }),
+            row("land", "box3d", {}, "stage"),
+        ], [{ target: "land", type: "moveTo", args: { x: 2 }, duration: 1, ease: "linear" } as never]))], { viewport: { width: 400, height: 300 } });
+        const { controller } = openController(doc, { renderContext: new FakeRenderContext(), registry: new Registry({ nodes: { whereTag: Label as never } }) });
+        const x: number[] = [];
+        for (const frame of [0, 3, 7, 3, 0]) {
+            await controller.seek(frame);
+            x.push((told.get("tag") as Point)[0]);
+        }
+        expect(x[0]).toBeCloseTo(0);
+        expect(x[1]!).toBeGreaterThan(x[0]!);
+        expect(x[2]!).toBeGreaterThan(x[1]!);
+        expect([x[3], x[4]]).toEqual([x[1], x[0]]);
+        controller.dispose();
+    });
+
     it("is where the other stands on this very frame, whichever way it is reached", async () => {
         ask = (on) => on.toHere([0, 0, 0]);
         const doc = project([track("a", comp([

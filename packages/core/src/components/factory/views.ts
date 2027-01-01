@@ -21,6 +21,7 @@ import type { Vector2 } from "@/attributes/layout/vector2";
 import { applyToPoint, translation, type Matrix2D } from "@/attributes/layout/matrix2d";
 import { applyMatrix4, invert4, multiply4, type Matrix4 } from "@/render3d/matrix4";
 import type { Vector3 } from "@/render3d/vector3";
+import { isViewport3D, sceneToCanvas } from "@/runtime/node-picking3d";
 import { worldAnchors } from "@/components/trees/2d/node-transform";
 import type { MergePaint, RepeatCopy, ChildView, Clock, Component, Element, FontSpec, Max, Measurer, NodeView, Piece, RenderContext2D, TileAxis } from "@/components/factory/api";
 import { clipOf } from "@/components/factory/clip-of";
@@ -239,6 +240,18 @@ class NodeViewImpl implements NodeView {
             if (!m) return null;
             const { x, y, z } = applyMatrix4(m, p);
             return listed ? [x, y, z] : { x, y, z };
+        }
+        const scene = node instanceof Node3D ? node._sceneHolder() : node;
+        if (way === "toHere" && isViewport3D(scene) && reader instanceof Node2DClass && (listed ?? Object.keys(point)).length === 3) {
+            const p = listed ? { x: listed[0], y: listed[1], z: listed[2] } : (point as Vector3);
+            if (![p.x, p.y, p.z].every(isNumber)) throw new TypeError("toHere takes a point of a 3D scene as [x, y, z].");
+            const inScene = node instanceof Node3D ? node._standsAt() : null;
+            if (node instanceof Node3D && !inScene) return null;
+            const on = sceneToCanvas(scene)?.(inScene ? applyMatrix4(inScene, p) : p);
+            const m = on && reader._fromFrameOf(scene);
+            if (!m) return null;
+            const at = applyToPoint(m, on);
+            return listed ? [at.x, -at.y, 0] : { x: at.x, y: -at.y, z: 0 };
         }
         const { x, y } = point as Vector2;
         if (listed || !isNumber(x) || !isNumber(y)) throw new TypeError(`In 2D, ${way} takes a point as { x, y }.`);

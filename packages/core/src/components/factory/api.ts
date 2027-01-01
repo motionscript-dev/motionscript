@@ -334,7 +334,8 @@ export interface NodeView<out E extends Element = Element> {
     fromHere(point: readonly [number, number, number]): [number, number, number] | null;
     fromHere(point: Vector3): Vector3 | null;
     fromHere(point: Vector2): Vector2 | null;
-    /** A point on this node, as a point of yours: the way back from {@link fromHere}. Its centre is `[0, 0, 0]`, or `{ x: 0, y: 0 }`. `null` as there, and where you are scaled to nothing. */
+    /** A point on this node, as a point of yours: the way back from {@link fromHere}. Its centre is `[0, 0, 0]`, or `{ x: 0, y: 0 }`. `null` as there, and where you are scaled to nothing.
+     * For a 2D component, a point `[x, y, z]` on a 3D node, or of the scene of a 3D canvas, is where the camera puts it: `[x, y, 0]` from your centre, y up, and `null` behind the camera. */
     toHere(point: readonly [number, number, number]): [number, number, number] | null;
     toHere(point: Vector3): Vector3 | null;
     toHere(point: Vector2): Vector2 | null;

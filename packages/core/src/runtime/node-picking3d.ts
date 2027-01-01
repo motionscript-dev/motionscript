@@ -193,6 +193,14 @@ function projectPoint3(
     projection: Canvas3DProjection,
     frame: Canvas3DFrame,
 ): Vector2 | null {
+    const at = canvasPoint3(matrix, point, projection);
+    if (!at) return null;
+    const p = applyToPoint(frame.matrix, at);
+    return { x: p.x, y: -p.y };
+}
+
+/** In the canvas's own frame, y down. */
+function canvasPoint3(matrix: Matrix4, point: Vector3, projection: Canvas3DProjection): Vector2 | null {
     const world = applyMatrix4(matrix, point);
     const clip = applyMatrix4(projection.clip, { x: world.x, y: world.y, z: world.z });
     if (clip.w <= MIN_CLIP_W) return null;
@@ -202,8 +210,7 @@ function projectPoint3(
     const rectX = projection.centerX + ndcX * (projection.width / 2);
     const rectY = projection.centerY + ndcY * (projection.height / 2);
 
-    const p = applyToPoint(frame.matrix, { x: rectX, y: -rectY });
-    return { x: p.x, y: -p.y };
+    return { x: rectX, y: -rectY };
 }
 
 /**
@@ -322,7 +329,17 @@ interface Canvas3DProjection {
     localBounds: Box3 | null;
 }
 
-function canvas3DProjection(canvas: Viewport3D, boundsKey?: string): Canvas3DProjection | null {
+/**
+ * Carries a point of the scene to where the scene's own camera puts it, in the canvas's local frame (y down); `null` for one
+ * behind the camera. Never through a host's {@link SceneView}: what a component draws by it is in an export too.
+ */
+/** @internal */
+export function sceneToCanvas(canvas: Viewport3D): ((point: Vector3) => Vector2 | null) | null {
+    const projection = canvas3DProjection(canvas, undefined, null);
+    return projection && ((point) => canvasPoint3(identity4(), point, projection));
+}
+
+function canvas3DProjection(canvas: Viewport3D, boundsKey?: string, sceneView = canvas._sceneView): Canvas3DProjection | null {
     const bounds = canvas._localBounds();
     if (!(bounds.width > 0) || !(bounds.height > 0)) return null;
 
@@ -331,7 +348,7 @@ function canvas3DProjection(canvas: Viewport3D, boundsKey?: string): Canvas3DPro
     const walked = walkScene3D(scene, boundsKey);
     if (walked.boxes.size === 0) return null;
 
-    const seen = canvas._sceneView ? sceneViewCamera(canvas._sceneView, walked.descriptor) : null;
+    const seen = sceneView ? sceneViewCamera(sceneView, walked.descriptor) : null;
     const view = invert4(seen ? cameraMatrix4(seen, identity4()) : walked.camera);
     if (!view) return null;
 

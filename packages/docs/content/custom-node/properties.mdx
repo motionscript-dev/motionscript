@@ -322,7 +322,18 @@ The view has the node's `state`, its `size`, and two ways to carry a point betwe
 * **`toHere(point)`** takes a point on that node and answers where it is for you.
 * **`fromHere(point)`** takes a point of yours and answers where it is on that node.
 
-A point is `{ x, y }` in 2D and `[x, y, z]` in 3D, and the answer has the same form. Both count position, turn and scale, and those of every group around either node, as they are on this frame. Both answer `null` where there is no such place: the nodes are in different 3D canvases, one is 2D and the other 3D, or one is scaled to nothing. For 3D, see [Standing on another object](./graphics-3d/custom-component#standing-on-another-object).
+A point is `{ x, y }` in 2D and `[x, y, z]` in 3D, and the answer has the same form. Both count position, turn and scale, and those of every group around either node, as they are on this frame. Both answer `null` where there is no such place: the nodes are in different 3D canvases, one is 2D and the other 3D (but for the case below), or one is scaled to nothing. For 3D, see [Standing on another object](./graphics-3d/custom-component#standing-on-another-object).
+
+A label beside a 3D canvas asks the same way. `toHere` with a point `[x, y, z]` on a 3D node answers where the camera puts it on this frame, as `[x, y, 0]` from your centre, y up, and `null` when it is behind the camera. The point follows the node and the camera as they move. Hold the canvas itself to ask for a point of its scene.
+
+```ts
+state: { target: Types.nodeRef() },            // a mug in a canvas3d
+render: (ctx, state) => {
+  const tip = state.target?.toHere([0, 1.2, 0]);
+  // Graphics2D draws y down.
+  if (tip) ctx.draw(new Graphics2D().circle({ x: tip[0], y: -tip[1], radius: 6 }).fill('white'));
+},
+```
 
 The view is read-only: a node animates another through a command, never by writing its state.
 
