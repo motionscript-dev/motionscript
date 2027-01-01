@@ -29,6 +29,12 @@ fn off(b: (Vec3, Vec3), world: &Mat4, p: Vec3) -> f32 {
 }
 
 fn holds(b: (Vec3, Vec3), world: &Mat4, p: Vec3) -> bool {
+    // Most are nowhere near, which takes no inverse to tell.
+    let (lo, hi) = boxed(b, world);
+    let off = (hi - lo) * 1e-4;
+    if p.cmplt(lo - off).any() || p.cmpgt(hi + off).any() {
+        return false;
+    }
     let p = world.inverse().transform_point3(p);
     p.cmpge(b.0).all() && p.cmple(b.1).all()
 }
@@ -288,8 +294,8 @@ impl Renderer3D {
                 {
                     let (middle, half) = ((own.0 + own.1) * 0.5, ((own.1 - own.0) * 0.5).max(Vec3::splat(1e-12)));
                     let hides = |w: &Mat4| {
-                        !holds(own, w, eye)
-                            && lamps.iter().any(|(_, l)| holds(own, w, l.position) && closes(shape, (w.inverse().transform_point3(l.position) - middle) / half))
+                        lamps.iter().any(|(_, l)| holds(own, w, l.position) && closes(shape, (w.inverse().transform_point3(l.position) - middle) / half))
+                            && !holds(own, w, eye)
                             && !grounds.iter().any(|(k, (lo, hi))| *k != i && holds(own, w, (*lo + *hi) * 0.5))
                     };
                     if r.instances.iter().any(hides) {

@@ -1,5 +1,6 @@
 import type { Graphics3DOp } from "@motionscript/core";
 import type { EncodeReport, Writer } from "./encode";
+import { isAsSent } from "./still-copies";
 
 type InstancesOp = Extract<Graphics3DOp, { kind: "instances" }>;
 
@@ -13,8 +14,8 @@ const AGAIN = 16;
 
 /**
  * The lists of `instances` the renderer keeps across frames, as it does geometry: an id's places never change, and an id no draw
- * refers to in a frame is dropped by both. An op recorded once and drawn again is known by itself; one recorded afresh is written
- * out and compared with the last at the same place, so a component that builds the same list every frame sends it once too.
+ * refers to in a frame is dropped by both. An op recorded once and drawn again is known by itself; one recorded afresh is compared
+ * with what was last sent at the same place, so a component that builds the same list every frame sends it once too.
  */
 export class CopyTable {
     private next = 1;
@@ -35,7 +36,12 @@ export class CopyTable {
     write(w: Writer, slot: string, op: InstancesOp, report: EncodeReport, write: () => void): void {
         const known = this.slots.get(slot);
         if (known) known.live = true;
-        if (known && known.op === op) { w.u(known.id); w.u(0); return; }
+        if (known && (known.op === op || (known.words && isAsSent(known.words, op.instances, op.colors)))) {
+            known.changes = 0;
+            w.u(known.id);
+            w.u(0);
+            return;
+        }
         const at = w.n, said = report.issues?.length ?? 0;
         w.u(0); w.u(1);
         write();

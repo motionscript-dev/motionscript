@@ -35,6 +35,24 @@ describe("a list of copies", () => {
         expect(still.at(-1)).toBeLessThan(200);
     });
 
+    it("is sent again when it was changed in place, whatever a place is written as", () => {
+        const at = [1, 2, 3], turn = { x: 0, y: 0, z: 0 }, size = { x: 1, y: 1, z: 1 }, dye = ["red", "blue"];
+        const list: Transform3D[] = [{ position: at, rotation: turn, scale: size } as never, { quaternion: { x: 0, y: 0, z: 0, w: 1 }, lookAt: [0, 1, 0], scale: 2, visible: false } as never];
+        const flat = { positions: new Float32Array(300), rotations: new Float32Array(300), scales: new Float32Array(100).fill(1) };
+        const table = new GeometryTable();
+        const sent = (g: Graphics3D) => { encodeScene3D(new Scene3D().draw(g), { unsupported: new Set() }, undefined, table); return table.copies.sent; };
+        const changes: (() => void)[] = [() => { at[1] = 9; }, () => { turn.z = 1; }, () => { size.x = 2; }, () => { dye[1] = "green"; }, () => { list[1].visible = true; }, () => { (list[1] as { scale: number }).scale = 3; }, () => { list.pop(); dye.pop(); }];
+        expect([sent(trees(list, dye)), sent(trees(list, dye))]).toEqual([1, 0]);
+        for (const change of changes) {
+            change();
+            expect([sent(trees(list, dye)), sent(trees(list, dye))]).toEqual([1, 0]);
+        }
+        for (const change of [() => {}, () => { flat.positions[299] = 1; }, () => { flat.rotations[0] = 1; }, () => { flat.scales[50] = 2; }]) {
+            change();
+            expect([sent(trees(flat)), sent(trees(flat))]).toEqual([1, 0]);
+        }
+    });
+
     it("is as many numbers as it has, given flat, and as well kept", () => {
         const flat = (up: number): FlatInstances3D => ({ positions: Array.from({ length: 150 }, (_, i) => (i % 3 === 1 ? up : i)), rotations: new Float32Array(150), scales: new Float32Array(50).fill(1) });
         const [, still, moved, bare] = sizes([trees(flat(0)), trees(flat(0)), trees(flat(1)), trees({ positions: flat(1).positions })]);
