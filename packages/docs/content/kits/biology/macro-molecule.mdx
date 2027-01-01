@@ -52,10 +52,8 @@ move the camera (`distance`) or `scale` the node to fit.
 | `chainFills` | `Fill[]` | theme series | A colour for each different chain in turn. Copies of one chain share it. |
 | `ligandFill` | `Fill` | `'#ff9d7e'` | What the chains carry: a heme, a drug, sugars. |
 | `stroke` | `Stroke` | `{ weight: 2, fill: '#16255c' }` | The outline, in pixels of a 1080-line picture. Empty for none. |
-| `shading` | `'print' \| 'soft' \| 'flat' \| 'lit'` | `'print'` | Shade in printed dots, like matte clay, none, or as a material under the scene's lights. |
-| `roughness` | `number` | `0.5` | With `lit`: a mirror gloss at `0`, matt at `1`. |
-| `metalness` | `number` | `0` | With `lit`: plastic at `0`, metal at `1`. |
-| `glass` | `number` | `0` | With `lit`: how much light passes through, tinted by each part's colour. |
+| `parts` | `object` | `{}` | What `Chains` and `Ligands` are made of, each a [material](#materials). |
+| `finish` | `Finish` | theme `finish` | How colour is laid on, for the parts with no material of their own. |
 | `start`, `end` | `number` | `0`, `1` | The part that is drawn: along every chain, or, for twenty pieces or more, piece by piece from the bottom. |
 
 Give the scene a light: shade falls away from it, and shadows with it.
@@ -65,14 +63,44 @@ for each residue at `atoms: 1`.
 
 ## Materials
 
-`shading: 'lit'` lights the molecule as a mesh is lit: it takes every light,
-shadow and reflection in the scene, so give it an environment to reflect. Low
-`roughness` is a gloss. A theme's `finish` takes the place of `shading`, and of
-these.
+A molecule starts in printed ink: shade is dots in the outline's colour. `parts`
+makes the `Chains`, the `Ligands` (what the chains carry) or both of something
+else. A part you leave out stays as it was.
 
-With `glass`, each part bends and tints what is behind it: the background and
-other solid things. The nearest part is the one seen, so one glass molecule does
-not show another, or its own far side.
+```tsx
+{ id: 'hemoglobin', type: 'macroMolecule', parentId: 'view', layerOrder: 0,
+  props: {
+    structure: 'hemoglobin',
+    parts: {
+      Chains: { lighting: { type: 'realistic' }, roughness: 0.3, coat: {} },
+      Ligands: { lighting: { type: 'realistic' }, fill: '#d9a441', metalness: 1, roughness: 0.2 },
+    },
+  } }
+```
+
+`lighting` takes the place of the ink:
+
+| `lighting` | The part is |
+|---|---|
+| unset | Printed in dots of ink. |
+| `{ type: 'realistic' }` | Lit by every light, shadow and reflection in the scene. |
+| `{ type: 'unlit' }` | Its flat colour, with no shade. |
+| `{ type: 'toon' }` | Shaded in flat bands. |
+| `{ type: 'shader', source }` | Shaded by [a script of yours](../../custom-node/graphics-3d/looks). |
+
+Set `realistic` for anything that depends on light, such as metal, and give the
+scene an environment to reflect.
+
+The rest is a [3D material](../../custom-node/graphics-3d/materials):
+`roughness`, `metalness`, `opacity`, `emission`, `coat`, `sheen`, `subsurface`,
+`glass`, `brushed`, `film` and `layers`. Texture maps, relief and pictures as a
+fill aren't drawn on a molecule. A `fill` is one colour for the whole part, in
+place of `chainFills` or `ligandFill`. A metal ion in a ligand, such as the iron
+of a heme, is a darker shade of it.
+
+With `glass`, a part bends and tints what is behind it: the background and other
+solid things. With `glass` or an `opacity` under `1`, the nearest part is the
+one seen, so one clear molecule does not show another, or its own far side.
 
 ## Commands
 
@@ -83,7 +111,7 @@ not show another, or its own far side.
 | `apartTo` | `apart` | `apart` |
 | `openTo` | `open` | `open` |
 | `highlightFillTo` | `highlightFill` | `highlightFill` |
-| `materialTo` | `roughness`, `metalness`, `glass` | With `lit`, what it is made of. |
+| `materialTo` | `part`, and any of a material's settings but `lighting` and `fill` | What `part` is made of, or every part when it is left out. |
 | `progressTo` | `start`, `end` | Builds it: a virus assembles from its pieces. |
 
 `morphTo` lays the second structure over the first and moves each atom to its

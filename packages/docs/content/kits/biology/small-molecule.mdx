@@ -42,13 +42,28 @@ export default {
 | `fill` | `Fill` | `'#33406b'` | The carbon atoms. |
 | `hydrogenFill` | `Fill` | `'#fff4e2'` | The hydrogen atoms. Empty leaves them out. |
 | `stroke` | `Stroke` | `{ weight: 2, fill: '#16255c' }` | The outline, in pixels of a 1080-line picture. |
-| `shading` | `'print' \| 'soft' \| 'flat' \| 'lit'` | `'print'` | As on [`MacroMolecule`](./macro-molecule#materials). |
-| `roughness`, `metalness`, `glass` | `number` | `0.5`, `0`, `0` | With `lit`, as on `MacroMolecule`. |
+| `parts` | `object` | `{}` | What `Atoms` and `Bonds` are made of, each a [material](#materials). |
+| `finish` | `Finish` | theme `finish` | How colour is laid on, for the parts with no material of their own. |
 | `start`, `end` | `number` | `0`, `1` | The part that is drawn, out along the bonds from its left end. |
 
 The other elements keep the colours chemists read them by: oxygen red, nitrogen
 blue, sulphur yellow, phosphorus orange, the halogens green and metals violet. A
 double or triple bond is drawn as two or three rods.
+
+## Materials
+
+`parts` takes the same materials as on
+[`MacroMolecule`](./macro-molecule#materials), for the `Atoms` and the `Bonds`:
+
+```tsx
+parts: {
+  Atoms: { lighting: { type: 'realistic' }, roughness: 0.15, coat: {} },
+  Bonds: { lighting: { type: 'realistic' }, fill: '#c9ccd2', metalness: 1, roughness: 0.25 },
+}
+```
+
+A `fill` on `Atoms` is one colour for every element. Leave it out to keep the
+colours above, and change carbon and hydrogen with `fill` and `hydrogenFill`.
 
 ## Commands
 
@@ -57,5 +72,5 @@ double or triple bond is drawn as two or three rods.
 | `morphTo` | `molecule` | Changes into another molecule. Atoms of the same name in both slide across, and the rest shrink or grow. |
 | `atomsTo` | `atoms` | `atoms` |
 | `fillTo` | `fill` | `fill` |
-| `materialTo` | `roughness`, `metalness`, `glass` | With `lit`, what it is made of. |
+| `materialTo` | `part`, and any of a material's settings but `lighting` and `fill` | What `part` is made of, or every part when it is left out. |
 | `progressTo` | `start`, `end` | Grows it along its bonds. |
