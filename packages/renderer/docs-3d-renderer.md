@@ -550,6 +550,9 @@ kept layers: what it reflects, found as above, and what is seen through it.
   screen) and white paper lit to 1 is 0.90, with room above it: 2 is 0.97. The target holds
   sRGB-encoded colour, premultiplied by coverage. `NormalBlending` only when
   `transparent`; `depthWrite = !blends` unless stated.
+- What the curve must leave alone (unlit colours, fog) is written to a second target beside the picture (`Plan::marks`,
+  `r3d-marks`). A frame with a curve and none of it has no such target, and neither has one where it is all there is
+  (`Plan::own`): that is presented with no curve. `looks.rs` tells the same ahead of the first frame.
 
 ### Shadows
 

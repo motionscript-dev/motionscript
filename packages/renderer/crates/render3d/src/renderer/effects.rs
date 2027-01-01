@@ -24,7 +24,8 @@ impl Renderer3D {
         let marks = t.marks.as_ref().filter(|_| plan.marks);
         let toned = scene.settings.toned.as_ref().and_then(|s| Some((s, programs.get(&s.program)?)));
         let single = scene.settings.single;
-        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [[frame.tone[0], frame.tone[1], f32::from(plan.air.is_some()), f32::from(single)], frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
+        let [tone, exposure] = if plan.own { [ToneMapping::None as u32 as f32, 1.0] } else { [frame.tone[0], frame.tone[1]] };
+        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [[tone, exposure, f32::from(plan.air.is_some()), f32::from(single)], frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
             return self.present(enc, target, Shows::Samples, &present, toned, frame);
         };

@@ -43,6 +43,8 @@ pub(super) struct Plan<'a> {
     pub(super) many: bool,
     /// Some of the colour is a display colour already, and there is a tone curve to keep off it.
     pub(super) marks: bool,
+    /// All of it is, so there is no tone curve.
+    pub(super) own: bool,
     /// A script passes values on and an effect reads them.
     pub(super) data: bool,
     /// Where the layers array holds each picture. A pass draws into a later layer than any it reads.
@@ -96,6 +98,7 @@ impl<'a> Plan<'a> {
                 PostDesc::Ssr { .. } | PostDesc::Outline(_) => {}
             }
         }
+        let own = !effects && settings.toned.is_none() && settings.fog == 0 && draws.items().all(|it| it.marked);
         let data = read && draws.uses & user_programs::SENDS_DATA != 0;
         let rays = traced && settings.mirrored_by_rays().is_some();
         // What light goes through has only what the picture shows.
@@ -138,7 +141,8 @@ impl<'a> Plan<'a> {
             shadows: settings.shadows,
             areas,
             many,
-            marks: data || settings.tone as u32 != 0 && draws.marked(settings.fog > 0),
+            marks: data || !own && settings.tone as u32 != 0 && draws.marked(settings.fog > 0),
+            own,
             data,
             mirrored,
             capture,

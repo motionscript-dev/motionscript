@@ -275,7 +275,9 @@ impl Ahead {
             let many = (on(does::MANY) && pipe.many, on(does::FEW));
             areas.flat_map(move |areas| ways(shadows.0, shadows.1).flat_map(move |shadows| ways(many.0, many.1).map(move |many| PipeKey { shadows, areas, many, ..pipe })))
         };
-        let marks = on(does::MARKS | does::FOG) || looks.iter().any(|(_, _, l, _)| l.marked);
+        // As `Plan::own` has it, of a scene that brings neither a background nor a ground.
+        let own = !on(does::BACKGROUND | does::SHADOWS | does::AIR | does::LENS_BLUR | does::BLOOM | does::MOTION_BLUR) && looks.iter().all(|(_, _, l, _)| l.marked);
+        let marks = on(does::MARKS | does::FOG) || !own && looks.iter().any(|(_, _, l, _)| l.marked);
         let mut passes = Vec::new();
         if marks {
             passes.push(Into::Marked);
