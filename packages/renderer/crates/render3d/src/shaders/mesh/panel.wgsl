@@ -222,10 +222,16 @@ fn panel_off(slot: i32, light: LightU) -> vec2<f32> {
         dot(to, light.ground.xyz) / dot(light.ground.xyz, light.ground.xyz));
 }
 
+// Whether a script gets to know a light's shadow.
+fn tells(light: LightU) -> bool {
+    return RESPONDS || (SHADES && light.info.w > 0.0);
+}
+
 // How much of the panel's light comes, and how much would: from `least` to `most` of the way to it, over `rays`. One of an export's
 // samples is looked at whole. Each has a map seen from another point of the panel, but the light comes from all of it in
 // every one: it guesses at the whole panel, and takes back what is wrong with that by what it sees of the part around its point.
-fn panel_seen(light: LightU, n: vec3<f32>, frag: vec2<f32>, flux: f32, p: Panel, off: vec2<f32>, least: f32, most: f32, rays: i32) -> vec2<f32> {
+// `told`: a script gets to know it, which may do anything with it, so that each sample has to be a share.
+fn panel_seen(light: LightU, n: vec3<f32>, frag: vec2<f32>, flux: f32, p: Panel, off: vec2<f32>, least: f32, most: f32, rays: i32, told: bool) -> vec2<f32> {
     let slot = i32(light.info.y);
     let sample = frame.shadows[slot].info.w == SHARP;
     let part = select(0.0, frame.shadows[slot].at.w, sample);
@@ -243,7 +249,17 @@ fn panel_seen(light: LightU, n: vec3<f32>, frag: vec2<f32>, flux: f32, p: Panel,
     // What is around that point sends more or less than the rest. Over all samples that evens out, and only how they differ from this
     // one's guess is left to them.
     let area = 4.0 * length(cross(light.direction.xyz, light.ground.xyz));
-    let share = area / (f32(count) * PI * max(flux, 1e-6) * frame.shadow_layers[p.layer].blend.x);
+    let even = area / (f32(count) * PI);
+    let dense = frame.shadow_layers[p.layer].blend.x;
+    if (told) {
+        // `flux` takes off what is under the face's horizon, down to nothing and less, but no light comes from there.
+        let middle = p.middle + light.direction.xyz * off.x + light.ground.xyz * off.y;
+        let whole = dot(middle, n) > abs(dot(light.direction.xyz, n)) + abs(dot(light.ground.xyz, n));
+        let comes = max(select(got.all.y * even, flux, whole), 1e-20);
+        let near = got.around.x / max(got.around.y, 1e-20);
+        return vec2<f32>(mix(guess, near, min(got.around.y * even / (comes * dense), 1.0)), 1.0);
+    }
+    let share = area / (f32(count) * PI * max(flux, 1e-6) * dense);
     return vec2<f32>(max(guess + (got.around.x - guess * got.around.y) * share, 0.0), 1.0);
 }
 
@@ -299,7 +315,7 @@ fn panel_shadow(light: LightU, world: vec3<f32>, n: vec3<f32>, frag: vec2<f32>, 
             } else {
                 // All of a shadow is looked for where nothing was found: it has no edge there.
                 let none = count == 0.0;
-                let all = panel_seen(light, n, frag, flux, p, off, select(exp2(-ends.x), 1.0, none), select(min(1.1 * exp2(ends.y), p.most), max(p.most, 1.0), none), select(RAYS, 2, none));
+                let all = panel_seen(light, n, frag, flux, p, off, select(exp2(-ends.x), 1.0, none), select(min(1.1 * exp2(ends.y), p.most), max(p.most, 1.0), none), select(RAYS, 2, none), tells(light));
                 // One look that finds something among all of them says little: a shadow begins there, and doesn't jump in.
                 got = select(mix(1.0, (all.x + 1e-20) / (all.y + 1e-20), select(saturate(2.0 * count), 1.0, thorough)), all.x, sample);
             }
@@ -330,7 +346,7 @@ fn own_light_shadow(light: LightU, world: vec3<f32>, n: vec3<f32>, frag: vec2<f3
         let p = panel_of(slot, light, world);
         var seen = 1.0;
         if (frame.shadows[slot].info.w == SHARP || p.most > 0.5) {
-            let all = panel_seen(light, n, frag, dot(from_panel.xyz, n) * from_panel.w, p, off, 1.0, max(p.most, 1.0), LONE_RAYS);
+            let all = panel_seen(light, n, frag, dot(from_panel.xyz, n) * from_panel.w, p, off, 1.0, max(p.most, 1.0), LONE_RAYS, true);
             seen = select(1.0, all.x / all.y, all.y > 0.0);
         }
         return select(seen, mix(1.0, seen, saturate(4.0 * dot(lit_normal, from_panel.xyz))), bands);
