@@ -44,7 +44,8 @@ core Scene3D ──encode.ts──▶ u32 word stream ──scene::decode──�
    standard Z, each fitted to what is in it.
 3. Lights (`lights`): 16 beside the ambient ones, of which 4 cast: those whose
    author asked before a sky's sun, then the strongest (`strength`: what it gives where it is measured). `shadows` fits
-   their maps, see [Shadows](#shadows). The ground (`renderer/ground.rs`) is a draw of the frame's own, after all else is
+   their maps, see [Shadows](#shadows). Of more than 16, the lamps and spots that need no place among them, up to 240, go
+   to a grid: see [Many lamps](#many-lamps). The ground (`renderer/ground.rs`) is a draw of the frame's own, after all else is
    placed: a shadow catcher as wide as the shadows of its bodies reach, and a tenth more to each side to fade out in. Its
   level is the encoder's (`web/src/r3d/ground.ts`): 0, or under what reaches lower in the clip as its document writes it,
   before a command moves anything, so it lies still while things go through it. A scene of no clip goes by its frame.
@@ -124,9 +125,10 @@ Every scene then goes through the same passes, in linear light until the last.
   drawn larger and averaged down averages its 3D as light too
   (`docs-export.md`, Supersampling).
 - **A pixel in a script** is one of the picture's, however large it is drawn: `in.pixel` and `viewport()` are the drawn ones over
-  `frame.pixel.x`, which the host's stream says and by which it has multiplied a line's `weight`. What the renderer itself looks up or
+  `frame.pixel.xy`, which the host's stream says and by which it has multiplied a line's `weight`. What the renderer itself looks up or
   shifts by a pixel (shadows, noise, the wide view) goes by the drawn one. In a grid of its own size (`Gpu.scene`) one is the
-  picture's as large as it lies there, so dots and patterns cover the same share of it.
+  picture's as large as it lies there, across and up by themselves (`aside.rs`), so dots and patterns cover the same share of it, and
+  are round again when a grid of another shape is laid over the picture.
 - **Colours that are already display colours** (`toneMapped: false`, normal and
   depth materials, fog, whose colour is matched to the page behind) skip the
   curve, with or without effects. Present needs to know how much of a pixel
@@ -252,6 +254,19 @@ bit however it was reached.
 - **Between roughness 0.35 and 0.5** it gives way to the environment, darkened by what stands near.
 - **A mirror in a mirror** shows the environment and the light nearby. A planar `mirror` keeps its own pass, and what light goes through marches as before, but for glass.
 - An RTX 5070 Ti takes 2.9 ms for it at 1440 x 1440, over what the light that bounces takes.
+
+### A preview with fewer rays
+
+`rays` on the surface (`RenderSurface`, core) is the host's and no part of a scene; the encoder writes it into what the scene asks for, so a changed setting
+is a changed scene. An export's surface leaves it at `"full"`.
+
+| | Bounced light | Reflections and glass |
+|---|---|---|
+| `"full"` | as above | four rays a pixel of a smooth surface |
+| `"balanced"` (`Settings::fewer_rays`) | spots twice as wide, so a quarter as many (`LARGE_SPOT`) | the first of the four |
+| `"light"` | the scene is sent as if it asked for no rays, with an issue (`3d:rays`) | the same |
+
+None of them goes by how fast the GPU is or by the frame before. What scripts send with `trace()` stays.
 
 ### Glass by rays
 
@@ -434,9 +449,11 @@ kept layers: what it reflects, found as above, and what is seen through it.
   replaces the bumps under it, one without adds its own. Without `RICH` a layer is 8 vec4s and `made` stays the draw's.
   The layers' pictures are slices of two `Rgba8Unorm` arrays: a layer's colour with what is cut out of it, read as sRGB, and its
   normal, roughness and metalness, read as they are. An array is as large as the largest picture in it, and every slice takes that
-  much: 5 MB at 1024 texels a side, 21 at 2048, 89 at 4096, 358 at 8192. One that would take more than 512 MB (`MOST`: more than
-  five of 4096) is halved until it doesn't. `stats().packed3dMiB` counts them.
-  An array is keyed by its pictures, a slice redrawn when one of its own changes, and freed 120 frames after its last draw. Slices
+  much: 5 MB at 1024 texels a side, 21 at 2048, 89 at 4096, 358 at 8192. A material's two may take 512 MB together (`MOST`:
+  six of 4096). While they would take more, the one that takes more is halved, and of two alike the colours stay (`room`); an issue
+  says which was, from what to what. `stats().packed3dMiB` counts them.
+  An array is keyed by its pictures and its size, which goes by the material's other array: two materials with the same colours and
+  different bumps may each have their own. A slice is redrawn when one of its pictures changes, and an array freed 120 frames after its last draw. Slices
   repeat, and the shader holds one that ends. All gradients are taken before the first branch.
 - **A light for some objects** (`only`, `Light::only`). The encoder turns names into ops (`r3d/chosen.ts`), and each draw has a bit for
   each light that isn't for it (`Lighting::for_others`), which every loop over the lights passes by. It costs that one test. All cast
@@ -604,6 +621,20 @@ kept layers: what it reflects, found as above, and what is seen through it.
   shadow inside another single pixels can be dark, or let a little light in. What is lower
   than 0.7 of a texel casts no sharp shadow.
 
+### Many lamps
+
+A scene of 16 lights or fewer has them in the frame's uniform, and its shaders know of no others. Of more (`lamps::split`):
+
+- Those that need a place there keep one: suns, skies, soft boxes, lights with a script, the strongest lamp (`main_light`),
+  lamps that ask for a shadow, and the strongest 8 of those that cast by themselves, twice as many as get a map.
+- The other lamps and spots, 240 at most, lie in the buffer of the material layers, behind those, with a grid of at most 4096
+  cells over the space they reach. A cell has a bit for each lamp that reaches it, 20 in a float; the outermost cells have no
+  end, so there is no outside. `frame.env_turn[1].w` says where it starts.
+- A lamp without a `distance` reaches to where its light, by the exposure, is 1/4096 of white, and fades out over the last fifth.
+- `PipeKey.many` turns on `MANY`, with which each loop over the lights (`shade.wgsl`, `light.wgsl`, `subsurface.wgsl`, a
+  script's) goes on with those of the point's cell, by `next_lamp` and `light_by` (`mesh/lamps.wgsl`). Air and post passes have
+  the same switch. A clip's looks say whether its scene has so many (`manyLights`), so either is compiled ahead.
+
 ### A material's pictures
 
 Nine slots, one sampler each, in bind group 2: 0 colour, 1 the toon ramp or a layer stack's atlas, 2 normal, 3 occlusion,
@@ -677,13 +708,13 @@ slot is `u has, f r, g, b, a` with core's gamma-encoded values. A segments slot
 is `u kind (0 unset, 1 scalar, 2 tuple), f, f, f`.
 
 ```
-header      u MAGIC 0x52334431 ("R3D1"), u VERSION 40, f how many drawn pixels one of the picture's is wide (v37)
+header      u MAGIC 0x52334431 ("R3D1"), u VERSION 41, f how many drawn pixels one of the picture's is wide (v37)
 settings    u tone (0 none 1 linear 2 reinhard 3 cineon 4 aces 5 agx 6 neutral), f exposure (a factor)
             u shadows on, u quality (0 low 1 medium 2 high)
             u fog (0 none 1 linear 2 exp2), colour fog, f near, f far, f density
             u background, f blur, u n (at most 2) + environment*n (v9)
             u ground, [f its height, NaN under all there is] (v14)
-            u indirect (2: by rays (v40)), [f reach, f ownReach (how much of the renderer's own comes on top: a fifth of the picture's height where the camera looks), f strength, f bounce] (v18)
+            u indirect (2: by rays (v40), 3: by fewer (v41)), [f reach, f ownReach (how much of the renderer's own comes on top: a fifth of the picture's height where the camera looks), f strength, f bounce] (v18)
 environment u kind (0 studio 1 image 2 shader), f intensity, f weight, f rotation xyz in degrees, f shadow: how much of a studio's own is left (v16), then
             0: colour floor, colour backdrop, u n + (f position xyz, f width, f height, f softness, colour, f intensity)*n
             1: u panorama id, u has + (f direction xyz, f irradiance rgb) of the sun taken out of it
@@ -766,18 +797,18 @@ picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag ne
 ```
 
 then, after the ops (and, v5, after the settings' environments: u has + shader air, u steps, f reach; u n + post*n (0 shader | 1 bloom f threshold
-strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7) | 6 the same by rays (v40))):
+strength radius | 4 outline colour, f thickness in px | 5 ssr f strength reach thickness (v7) | 6 the same by rays (v40), 7 by fewer (v41))):
 
 ```
 defs        u count, then per def: u id, geometry      (v3)
 programs    u count, then per program (v5): u slot, f time, f step, u checkpoint, u target, f seed,
             u n + resource*n (0 buffer u count, u n + u init*n | 1 grid u w h d, u is3d, u format),
             u n + texture*n, u n + buffer*n,
-            u n + (u surface id, u n + 12 f*n: three rows, for each step or once)*n (v41), u n + pass*n (init), u n + pass*n
+            u n + (u surface id, u n + 12 f*n: three rows, for each step or once)*n (v42), u n + pass*n (init), u n + pass*n
 pass        u kind, u program, (u 0, u resource | u 1, u x y z), u repeat, u n + (u n + u params*n)*n,
             u n + (u 0 own | 1 texture | 2 buffer | 3 surface, u at)*n,
             u isDraw, [u count, u instances, u blend, u topology, u clear, u n + u target*n, u indirect, u depth]
-surfaces    u n + (u id, u n + word*n)*n: those not sent yet, four words a corner: its place, and its normal packed (v41)
+surfaces    u n + (u id, u n + word*n)*n: those not sent yet, four words a corner: its place, and its normal packed (v42)
 dropped     u n + u texture id*n: what the scene draws with no more (v11)
 ```
 
@@ -786,7 +817,7 @@ material fields after `map`. Version 3 added geometry defs and references;
 version 4 the `polygonOffset` flag and fields; version 6 the material layers;
 version 7 a lit material's `mirror` and `mirrorFade` and the `ssr` pass; version 8 a standard or physical
 material's layer stack, behind a flag bit, so a material without one writes the words 1.11 wrote; version 9 the photo studio, two environments
-that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 a mesh's second uvs, and which pictures lie by them; version 37 how many drawn pixels one of the picture's is wide; version 38 heights by a mesh's pixels, passes that draw the scene (kind 16: after a pass's words, `u 1 list` of the ops it draws or `u 0`, and `u 1 material` or `u 0`), and grids as large as the picture (0 by 0), and, before the programs, the lights that are for some objects only: how many, and of each its place among the lights and the list of ops it lights; version 41 the surfaces programs ask about. Encoder and decoder ship
+that give way to one another and a sky's sun; version 10 plain shapes as the modeler takes them and materials by the name of a part; version 11 the one lit material, whose groups are written only where there are any, and dropped textures; version 12 the scale a file gives a model's part; version 13 a light's `size` for its shadow's softness and extent, the shot's aspect ratio, which way a brushed map's green points, and what is painted under a scene with glass; version 14 the box a GPU program's mesh stays in; version 15 the lights on one scale, the camera's lens and the ground; version 16 how much of a studio's own shadow is left; version 17 indirect light; version 18 scattered copies; version 19 how far indirect light reaches by itself; version 20 light inside a material; version 22 the box around a set of copies, and how wide a blade of grass is; version 23 where a mesh bends, layers there and on top, and pictures that hide their repeat; version 25 a `fill`'s picture laid by itself; version 26 layers that are whole materials, and a lit material's `strength`, before its roughness; version 27 lists of copies that stay; version 28 motion blur: the viewport's after the post passes, `u 1 blur` or `u 0`, and only with one where the camera (`u 1` and its words again, after the camera's) and each transform were a frame before; version 34 lines with a width, caps, corners and dashes; version 35 copies placed by flat arrays, and a mesh whose vertices alone moved; version 36 a mesh's second uvs, and which pictures lie by them; version 37 how many drawn pixels one of the picture's is wide; version 38 heights by a mesh's pixels, passes that draw the scene (kind 16: after a pass's words, `u 1 list` of the ops it draws or `u 0`, and `u 1 material` or `u 0`), and grids as large as the picture (0 by 0), and, before the programs, the lights that are for some objects only: how many, and of each its place among the lights and the list of ops it lights; version 42 the surfaces programs ask about. Encoder and decoder ship
 together, so the decoder reads only the current version.
 
 ### Retained geometry (v3)

@@ -96,6 +96,7 @@ fn read_key(w: &mut Words) -> Option<PipeKey> {
         reflections: has(5),
         shadows: has(6),
         areas: has(7),
+        many: has(29),
         lit: has(8),
         toon: has(9),
         ground: has(10),
@@ -164,7 +165,7 @@ fn write(program: &Program, overs: &[Over], shader: &impl Fn(&Of) -> Option<u32>
                     write_key(key, &mut out);
                 }
                 Stage::Sky => out.push(SKY),
-                Stage::Post => out.push(POST),
+                Stage::Post(many) => out.extend([POST, *many as u32]),
                 Stage::End(over) => out.extend([OVER, place(overs, over)?]),
             }
         }
@@ -188,7 +189,7 @@ fn read(w: &mut Words, overs: &[Over], shader: &impl Fn(u32) -> Option<Of>) -> O
                 SHADOW => Stage::Shadow(read_shape(w)?),
                 TOLD => Stage::Told(w.of(&TELLINGS)?, read_key(w)?),
                 SKY => Stage::Sky,
-                POST => Stage::Post,
+                POST => Stage::Post(w.u()? != 0),
                 OVER => Stage::End(w.of(overs)?),
                 _ => return None,
             };

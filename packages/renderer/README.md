@@ -95,7 +95,7 @@ than a plain shape: see [docs-3d-renderer.md](docs-3d-renderer.md#solids).
   decoded; a render's misses are kept only until the next render starts.
 - `WgpuSurfaceContext` is the adapter's render context mounted on a canvas,
   with the preview knobs a host sets (`pixelRatio`, `view`, `frame`,
-  `clipToFrame`, `frameBackground`). Mounting is asynchronous (WebGPU device
+  `clipToFrame`, `frameBackground`, `rays`). Mounting is asynchronous (WebGPU device
   creation); frames recorded before it finishes are drawn when it does. A frame
   is shown whole or not at all: while a shader compiles or a picture decodes the
   canvas keeps the frame before, and `shown` is false until it has the new one. A

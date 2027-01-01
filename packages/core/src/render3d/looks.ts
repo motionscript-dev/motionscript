@@ -24,7 +24,7 @@ export type Look3D = LitBy3D & (
     /** A model's own materials, with what is different in them; `copies` of it, for `scatter`. */
     | { readonly kind: "model"; readonly src: string; readonly parts?: MaterialParts3D; readonly copies?: true; readonly lighting?: LightingData3D }
     /** What a scene does with all it draws. */
-    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean; readonly litByRays?: boolean; readonly mirroredByRays?: boolean; readonly tone?: ShaderSource3D }
+    | { readonly kind: "frame"; readonly fog?: boolean; readonly indirect?: boolean; readonly bounce?: boolean; readonly reflections?: boolean; readonly background?: boolean; readonly shadows?: boolean; readonly lensBlur?: boolean; readonly bloom?: boolean; readonly softBoxes?: boolean; readonly manyLights?: boolean; readonly litByRays?: boolean; readonly mirroredByRays?: boolean; readonly tone?: ShaderSource3D }
 );
 
 const PICTURE = "picture";
@@ -92,7 +92,7 @@ export function looksOf3D(g3: Graphics3D | Scene3D): Look3D[] {
             ...(lensBlurs(g3) && { lensBlur: true }),
             // Said to have none, too: a clip may draw the same things with them.
             ...(g3.shadowSettings() !== null && { shadows: g3.shadowSettings() !== false }),
-            ...(lights.length > 0 && { softBoxes: lights.includes("softBox") }),
+            ...(lights.length > 0 && { softBoxes: lights.includes("softBox"), manyLights: lights.filter((type) => type !== "ambient").length > 16 }),
             ...(tone?.type === "shader" && { tone: bareInputs(tone) }),
         };
         if (Object.keys(frame).length > 0) add({ kind: "frame", ...frame });

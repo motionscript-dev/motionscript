@@ -48,6 +48,7 @@ mod environment;
 mod felt;
 mod ground;
 mod indirect;
+mod lamps;
 mod lights;
 mod lists;
 mod looks;
@@ -550,6 +551,8 @@ impl Renderer3D {
         let studio = lights::studio(&scene);
         let lights = scene.lights.clone();
         lights::keep_written(&mut scene.lights, programs);
+        lights::keep_listed(&mut scene.lights, &mut self.issues);
+        let lamps = lamps::split(&mut scene.lights, scene.settings.shadows, studio.len(), &mut self.issues);
         scene.draws.iter_mut().flat_map(|d| &mut d.materials).for_each(|m| m.gather_masks(programs, true));
         self.too_deep(&scene, &placed);
         self.let_out(&mut scene, programs, &mut placed, studio.len());
@@ -570,7 +573,7 @@ impl Renderer3D {
         let filter = self.shadow_filter(settings);
         let written = Written::new(&scene.lights, programs);
         let scripts = user::sends_rays(&scene, programs);
-        let mut lighting = Lighting::new(&scene, &written, &studio, &self.sample, &shadows::Stage {
+        let mut lighting = Lighting::new(&scene, &lamps, &written, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
             shot: &shot,
             all: scene.shot.is_some() || mirrors || settings.lit_by_rays() || settings.mirrored_by_rays().is_some() || scripts,
@@ -602,7 +605,7 @@ impl Renderer3D {
         }
         let before = scene.motion.as_ref().map(|m| Eye::sampled(m.camera.as_ref().or(scene.camera.as_ref()), &self.sample, span, width, height));
         let motion = before.as_ref().and_then(|before| Motion::of(&scene, &mut draws, &placed, &eye, before, (width, height), false));
-        let plan = Plan::new(settings, &draws, motion.as_ref(), mirror, traced, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels), span, &eye, looks, (width, height));
+        let plan = Plan::new(settings, &draws, motion.as_ref(), mirror, traced, programs, self.sample.whole(), (scene.lights.iter().any(|l| l.kind == LightKind::Area), lighting.panels, !lamps.is_empty()), span, &eye, looks, (width, height));
 
         self.shared.learn(plan.does(background));
         let moves = before.as_ref().filter(|_| plan.moves).and_then(|before| Motion::of(&scene, &mut draws, &placed, &eye, before, (width, height), true));
@@ -638,10 +641,12 @@ impl Renderer3D {
         if settings.post.iter().any(|p| matches!(p, PostDesc::Bloom { .. })) {
             self.ensure_bloom(width, height);
         }
+        let lamps_at = lighting.lay(&lamps, &mut self.stacks.staged, exposed(settings));
         self.upload(&draws, &lighting.layers);
         self.map_groups_of(&draws);
 
         let mut frame = FrameU::new(settings, &eye, &lighting, around.as_ref(), width, height);
+        frame.env_turn[1][3] = lamps_at;
         frame.places = plan.places(lighting.studio);
         if let Some([reach, thickness, strength]) = plan.ssr {
             frame.reflections = [reach, thickness, strength, 0.0];
@@ -673,7 +678,7 @@ impl Renderer3D {
         let sh = self.shared.clone();
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
         let first = self.shared.depth_first && self.depth_first(&draws, &placed, &eye, plan.shadows, (width, height));
-        let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: plan.shadows, areas: plan.areas, first };
+        let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: plan.shadows, areas: plan.areas, many: plan.many, first };
         let views = [Some((View::Picture, &frame, height)), wide.as_ref().zip(plan.wide.as_ref()).map(|(w, v)| (View::Wide, w, v.size.1)), mirrored.as_ref().map(|m| (View::Mirror, m, height))];
         f.cuts = self.cut_clusters(&f, &plan, moves.as_ref(), &placed, &views.into_iter().flatten().collect::<Vec<_>>(), &lighting.layers);
         if self.awaits_clusters() {
@@ -705,13 +710,13 @@ impl Renderer3D {
         let reflected = rays.reflected.take();
         let rayed = reflected.as_ref().zip(plan.reflected).zip(rays.world.buffer().cloned());
         let beyond = reflected::Beyond { sky: &sky, seen: background };
-        let aimed = rayed.as_ref().map(|((r, told), world)| self.aim(r, encoder, &f, &frame, &plan, *told, settings.mirrored_by_rays().unwrap_or(0.0), &eye, world, &beyond));
+        let aimed = rayed.as_ref().map(|((r, told), world)| self.aim(r, encoder, &f, &frame, &plan, *told, settings, &eye, world, &beyond));
         let mut spots = None;
         if let Some(view) = &plan.wide {
             let group = self.frame_group_for(&self.wide_frame_buf, &shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
             self.draw_wide(encoder, &f, &group, plan.indirect.as_ref().map(|i| i.bounce > 0.0), plan.traced);
             match &plan.indirect {
-                Some(i) if plan.traced => spots = self.draw_bounced(&mut rays, encoder, &f, &frame, wide.as_ref().unwrap(), &eye, i, view, &around_rays, reflected.as_ref()),
+                Some(i) if plan.traced => spots = self.draw_bounced(&mut rays, encoder, &f, &frame, wide.as_ref().unwrap(), &eye, settings, i, view, &around_rays, reflected.as_ref()),
                 Some(i) => self.draw_indirect(encoder, &frame, i, view),
                 None => {}
             }

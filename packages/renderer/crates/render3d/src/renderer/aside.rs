@@ -158,13 +158,16 @@ impl Renderer3D {
         let shot = Eye::of(shot.0, extent.span, shot.1);
         let studio = if lit { lights::studio(&scene) } else { Vec::new() };
         lights::keep_written(&mut scene.lights, programs);
+        // The picture says what is too many.
+        lights::keep_listed(&mut scene.lights, &mut Vec::new());
+        let lamps = lamps::split(&mut scene.lights, scene.settings.shadows, studio.len(), &mut Vec::new());
         scene.draws.iter_mut().flat_map(|d| &mut d.materials).for_each(|m| m.gather_masks(programs, true));
         self.let_out(&mut scene, programs, &mut placed, studio.len());
         let bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let eye = Eye::new(&scene, &self.sample, extent.span, frame.0, frame.1);
         let written = Written::new(&scene.lights, programs);
         let filter = self.shadow_filter(&scene.settings);
-        let mut lighting = Lighting::new(&scene, &written, &studio, &self.sample, &shadows::Stage { bodies: &bodies, shot: &shot, all: scene.shot.is_some(), size: scene.settings.shadow_map_size, filter });
+        let mut lighting = Lighting::new(&scene, &lamps, &written, &studio, &self.sample, &shadows::Stage { bodies: &bodies, shot: &shot, all: scene.shot.is_some(), size: scene.settings.shadow_map_size, filter });
         let maps = lighting.layers.len();
         if maps > 0 {
             self.fit_shadow_maps(&scene, &mut lighting, filter);
@@ -174,13 +177,15 @@ impl Renderer3D {
         let mut draws = self.collect(encoder, &scene, programs, &placed, &eye, Canvas::new(frame, (width, height)), &lighting, &written.uses, false, &mut stats);
         self.sort_particles(encoder, &scene, programs, eye.world);
         let users = self.user_draws(&mut draws);
+        let lamps_at = lighting.lay(&lamps, &mut self.stacks.staged, exposed(&scene.settings));
         self.upload(&draws, &lighting.layers);
         self.map_groups_of(&draws);
         let mut uniform = FrameU::new(&scene.settings, &eye, &lighting, around.as_ref(), width, height);
+        uniform.env_turn[1][3] = lamps_at;
         uniform.places = [-1.0; 4];
         // A grid of a size of its own holds the whole picture, whose pixels are larger or smaller there.
-        let pixel = scene.settings.pixel * height as f32 / frame.1 as f32;
-        (uniform.pixel[0], uniform.pixel[1]) = (pixel, 1.0 / pixel);
+        let [x, y] = [width as f32 / frame.0 as f32, height as f32 / frame.1 as f32].map(|share| scene.settings.pixel * share);
+        uniform.pixel = [x, y, 1.0 / x, 1.0 / y];
         self.cull(&mut draws, &placed, &Views { eye: &eye, picture: eye.proj * eye.view, wide: None, mirror: None, maps: &lighting.layers, size: scene.settings.shadow_map_size, lowest: f32::NEG_INFINITY, height });
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&uniform));
         around.iter().for_each(|a| a.light(encoder, &self.frame_buf));
@@ -188,7 +193,7 @@ impl Renderer3D {
         let sh = self.shared.clone();
         let shadow = self.shadow_maps.as_ref().filter(|_| maps > 0).map_or_else(|| sh.no_shadow.clone(), |m| m.view.clone());
         let standins = self.frame_group_for(&self.frame_buf, &sh.no_shadow, &sh.no_layers, &sh.far, &sky, &sh.no_layers);
-        let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: scene.settings.shadows, areas: scene.lights.iter().any(|l| l.kind == LightKind::Area), first: false };
+        let mut f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins, shadows: scene.settings.shadows, areas: scene.lights.iter().any(|l| l.kind == LightKind::Area), many: !lamps.is_empty(), first: false };
         self.clusters.aside = true;
         f.cuts = self.cut_clusters(&f, &Plan::default(), None, &placed, &[(View::Picture, &uniform, height)], &lighting.layers);
         self.clusters.aside = false;

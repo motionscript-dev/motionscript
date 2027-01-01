@@ -153,8 +153,24 @@ describe.runIf(adapter)("layers of whole materials", () => {
         // At 2048 they would be 1365.
         expect(one.stats().packed3dMiB! - before).toBeGreaterThan(300);
         expect(one.stats().packed3dMiB! - before).toBeLessThanOrEqual(512);
-        expect(one.issues()).toEqual([]);
+        expect(one.issues()).toEqual([expect.objectContaining({ message: expect.stringMatching(/colours are held to 1024x1024 pixels, where the largest is 2048x2048/) })]);
         one.free();
+    });
+
+    it("share that room between their colours and the rest, and say what is smaller", { timeout: 60_000 }, async () => {
+        const one = lab(192), before = one.stats().packed3dMiB!, [color, normal] = [90, 255].map((b) => picture(2048, () => [128, 128, b])) as [DataTexture3D, DataTexture3D];
+        const layers = (rest: boolean) => Array.from({ length: 14 }, (_, i): MaterialLayer3D => ({ strength: 0.5, material: { maps: { color: i ? picture(4, () => [i * 4, 90, 0]) : color, ...(rest && { normal: i ? picture(4, () => [128, 128, 255 - i]) : normal }) } } }));
+        const [alone, more] = [layers(false), layers(true)];
+        await one.draw(board({ fill: "#0000ff", layers: alone }));
+        expect(one.stats().packed3dMiB! - before).toBeGreaterThan(290);
+        expect(one.issues()).toEqual([]);
+        const fresh = lab(192), start = fresh.stats().packed3dMiB!, drawn = await one.draw(board({ fill: "#0000ff", layers: more }));
+        expect(one.issues()).toEqual([expect.objectContaining({ message: expect.stringMatching(/most: the bumps, roughness and metalness are held to 1024x1024/) })]);
+        // Whatever was drawn before it.
+        expect(most(drawn, await fresh.draw(board({ fill: "#0000ff", layers: more })))).toBe(0);
+        expect(fresh.stats().packed3dMiB! - start).toBeGreaterThan(370);
+        expect(fresh.stats().packed3dMiB! - start).toBeLessThan(380);
+        [one, fresh].forEach((l) => l.free());
     });
 
     it("follow a picture that changes, in what it holds and in its size", { timeout: 60_000 }, async () => {

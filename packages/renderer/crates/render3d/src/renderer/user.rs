@@ -276,9 +276,10 @@ impl Renderer3D {
 }
 
 impl Shared3D {
-    /// A fullscreen pipeline of a post pass or a sky.
-    pub(super) fn make_full(&self, program: &Program3D, entry: &str, sky: bool) -> Recipe {
-        let told = Switches::all().told("ms_");
+    /// A fullscreen pipeline of a sky, or of a post pass, with `PipeKey.many`.
+    pub(super) fn make_full(&self, program: &Program3D, entry: &str, post: Option<bool>) -> Recipe {
+        let sky = post.is_none();
+        let told = Switches { many: post == Some(true), ..Switches::all() }.told("ms_");
         let told = told.each_ref().map(|(name, v)| (name.as_str(), *v));
         // A sky's module is without the meshes'.
         let module = program.module(if sky { &[] } else { &told }, &["ms_vs_full", entry]);

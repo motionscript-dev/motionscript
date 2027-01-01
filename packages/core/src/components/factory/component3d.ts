@@ -139,7 +139,7 @@ export function component3d<
             }
             if (!s.render) return;
             if (this.on && this._stands() && this._rendersCamera()) {
-                (ctx as Partial<Pick<Scene3D, "issues">>).issues?.push({ kind: "data", feature: "3d:on", message: "A camera can't stand `on` something: it stays where its `position` or orbit puts it. Put it inside a `group3d` that does.", nodeId: this.id });
+                (ctx as Partial<Pick<Scene3D, "issues">>).issues?.push({ kind: "data", feature: "3d:on", message: "A camera can't stand `on` something: it stays where its `position` or orbit puts it. Put it inside a `group3d` that has the `on`, with `upright: 1` to keep the camera level.", nodeId: this.id });
             }
             const c = this._ctx3d;
             const data = this._dataNow();

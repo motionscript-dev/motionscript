@@ -1,6 +1,6 @@
 import type { Color } from "@/attributes/shape/fill/color/parser";
 import type { BufferGeometry3D, Geometry3D } from "./geometry";
-import { instancesIssue3D, type Instances3DInput } from "./copies";
+import { instancesIssue3D, isFlat3D, type Instances3DInput } from "./copies";
 import { shape, Solid } from "./solid/solid";
 import { shapeWords } from "./solid/shapes";
 import type {
@@ -199,6 +199,12 @@ function othersOf(what: string, options: object, takes: ReadonlySet<string>): { 
         (out ??= {})[key] = `${what} has no \`${key}\`: ${guess(key, takes, false)}`;
     }
     return strayed(out);
+}
+
+/** With what to write for copies that are to stand on something, which only the whole set can. */
+function standing(places: Instances3DInput, strays: Strays | undefined): Strays | undefined {
+    if (isFlat3D(places) || !places.some((t) => t?.on !== undefined)) return strays;
+    return { ...strays, on: "A copy in `instances` has no `on`: it stays at its `position`. Use `scatter` to lay many on a surface, a `mesh` with `on` for each of a few, or `on` beside `instances` for the whole set." };
 }
 
 /** Stops a call written as the engine took it before 2.0: its shape, then its material, then where it stands. */
@@ -455,7 +461,7 @@ export class Graphics3D {
             instances: options.instances,
             colors: options.colors,
             transform: pickTransform(options),
-            ...strayed(straysOf("A set of instances", options, INSTANCES_WORDS)),
+            ...strayed(standing(options.instances, straysOf("A set of instances", options, INSTANCES_WORDS))),
         });
         return this;
     }

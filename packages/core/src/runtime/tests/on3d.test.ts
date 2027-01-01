@@ -31,6 +31,8 @@ const Marker = component3d({
     },
 });
 
+const Eye = component3d({ key: "eye", state: {}, render: (ctx) => ctx.camera({ type: "perspective", target: [0, 2, -5] }) });
+
 function clip(commands: CommandSpec[], meshes: Meshes3D | undefined, more: object[] = []): { at(t: number): Scene3D; instance: ClipInstance } {
     const doc = {
         kind: "composition", commands,
@@ -42,7 +44,7 @@ function clip(commands: CommandSpec[], meshes: Meshes3D | undefined, more: objec
         ],
     } as unknown as CompositionDocument;
     const measurer = Object.assign(new FakeMeasureContext(), { meshes3D: meshes });
-    const instance = new ClipInstance(doc, documentDuration(doc), runtimeScope({ registry: new Registry({ nodes: { marker: Marker as never } }), measurer }));
+    const instance = new ClipInstance(doc, documentDuration(doc), runtimeScope({ registry: new Registry({ nodes: { marker: Marker as never, eye: Eye as never } }), measurer }));
     instance.build();
     return { instance, at: (t) => { instance.evaluateAt(t); return (instance.canvas.children[0] as unknown as { _scene3D(): Scene3D })._scene3D(); } };
 }
@@ -76,6 +78,18 @@ describe("a node of a document that stands on another", () => {
         expect(middle(scene).y).toBeCloseTo(5, 6);
         expect(scene._settle(meshes).issues).toEqual([]);
         expect(middle(scene).y).toBeCloseTo(0.5, 6);
+    });
+
+    it("carries a camera in a group, and says so to a camera with an `on` of its own", () => {
+        const own = clip([], meshes, [{ id: "cam", type: "eye", parentId: "view", layerOrder: 3, props: { position: [0, 2, 0], on: { node: "land" } } }]).at(0);
+        expect(own.issues.map((i) => i.message)).toEqual([expect.stringContaining("Put it inside a `group3d` that has the `on`")]);
+        const held = clip([], meshes, [
+            { id: "rig", type: "group3d", parentId: "view", layerOrder: 3, props: { position: [0, 7, 0], on: { node: "land", upright: 1 } } },
+            { id: "cam", type: "eye", parentId: "rig", layerOrder: 0, props: { position: [0, 2, 0] } },
+        ]).at(0);
+        expect(held.issues).toEqual([]);
+        expect(nodePlace3D(held, "cam")!.y).toBeCloseTo(1, 6);
+        expect(held.ops().find((o) => o.kind === "push" && o.transform?.key === "rig")).toMatchObject({ transform: { quaternion: { x: 0, y: 0, z: 0, w: 1 } } });
     });
 
     it("has the modeler and what it names loaded", () => {

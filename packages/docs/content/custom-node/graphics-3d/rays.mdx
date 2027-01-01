@@ -1,0 +1,74 @@
+---
+sidebar_position: 11
+---
+
+# Rays
+
+By itself a scene finds its bounced light and its reflections in the picture: what the camera doesn't see neither lights nor shows. With rays they are looked for in the whole scene, behind the camera and around corners too. It costs more, so you ask for it, where it shows:
+
+```ts
+Canvas3D({ indirect: { rays: true } })             // light that bounces
+Canvas3D({ post: Post.ssr({ rays: true }) })       // reflections and glass
+Canvas3D({ indirect: { rays: true }, post: [Post.ssr({ rays: true }), Post.bloom()] })
+```
+
+A document says the same: `indirect: { rays: true }` and `post: [{ type: 'ssr', rays: true }]` on the viewport.
+
+| Ask for | What changes |
+|---|---|
+| `indirect: { rays: true }` | Light bounces on from wall to wall, and none comes through a wall. A room is lit by its window alone, a red wall behind the camera tints what is before it. `strength` and `bounce` work as [without](./scene#indirect-light); `reach` says nothing, for a ray goes on until it meets something |
+| `Post.ssr({ rays: true })` | A mirror shows what is behind the camera, with each thing's own script and pictures. A satin surface shows it softer the farther off it is. `reach` still ends it, and unset it never ends |
+| The same, for [glass](./materials) | Light is followed into the thing and out on its other side, so a marble turns the scene over. Give it `thickness`: a pane, or a thickness of `0`, lets light go straight on |
+
+A room that rays light is as dark as it is. Bring its windows and lamps up to what they would be, or raise `exposure`, before you add a fill light.
+
+**There is no noise, and nothing to wait for.** A frame is the same picture whether you play to it, seek to it or export it.
+
+A script sends rays of its own with [`trace(origin, dir)`](./shaders#rays), whether or not the scene asks for `rays`.
+
+## What rays meet
+
+Solid things as they are drawn: moved by a `vertex` script or a height map, cut by `discard` or `alphaTest`, posed by a skeleton, morphed, and each copy of an instance. Things light goes through show in a reflection too.
+
+They don't meet scattered copies, particles, `gpu` meshes, sprites, and lines measured in pixels. Those are drawn as ever, but no reflection shows them and they keep no light off. [Relief by pixels](./materials) is flat to them.
+
+## What it costs
+
+Milliseconds of GPU time for a whole frame. The first card is an RTX 5070 Ti at as many pixels as 1920 x 1080, the second the small one built into a Ryzen 9700X, at less than half of them.
+
+| Scene | `rays` of the [preview](#a-lighter-preview) | RTX 5070 Ti | Radeon, built in |
+|---|---|---|---|
+| A room lit by its window | `'full'` | 4.1 | 385 |
+| | `'balanced'` | 2.9 | 126 |
+| | `'light'` | 0.5 | 13 |
+| A room with mirrors | `'full'` | 7.1 | 531 |
+| | `'balanced'` | 4.3 | 191 |
+| | `'light'` | 1.0 | 21 |
+| Five things of glass on a smooth floor | `'full'` | 14.9 | 678 |
+| | `'balanced'` | 7.2 | 248 |
+| | `'light'` | 1.6 | 35 |
+
+Things that move cost a little on the processor, by how many there are. Things that stand still cost next to nothing there.
+
+## A lighter preview
+
+Where a GPU is too slow for that, let the preview do less. It is a setting of the surface you show the scene on, not of the scene:
+
+```tsx
+<MotionStage player={player} rays="balanced" />
+```
+
+```ts
+session.surface.rays = 'balanced';
+session.controller.repaint();
+```
+
+| `rays` | What the preview shows |
+|---|---|
+| `'full'` | What an export does. The default |
+| `'balanced'` | Nearly the same picture from fewer rays: light is a little coarser in corners, and edges in a mirror are less smooth |
+| `'light'` | The scene as if it had asked for no rays. A room can be much brighter so, and the frame reports an issue that says it is another picture |
+
+Each is the same picture every time. **An export always does all of it**, whatever the preview says, and so does a still. `player.screenshot()` copies the preview as it is. `trace()` in a script is never left out: a look is made of it.
+
+A GPU that can't send rays at all, or has no memory for the scene, draws as `'light'` does and says so in an issue.

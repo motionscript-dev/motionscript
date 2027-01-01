@@ -57,6 +57,7 @@ class FakeSurface extends FakeRenderContext {
     frame: { width: number; height: number } | null = null;
     clipToFrame = true;
     frameBackground: "black" | "transparent" = "black";
+    rays: "full" | "balanced" | "light" = "full";
 
     mount(target: unknown): void { this.mounted.push(target); }
     override unmount(): void { this.unmountCount++; }

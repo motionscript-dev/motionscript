@@ -6,7 +6,7 @@
 import {
     activeTheme, alignmentOps, AUTOFIT_PROBE_SIZE, resolveEffectColors, forEachTexture3D, isStrokeMarker, isSurfaceTexture3D, readsMotion3D, resolveSurfaceSource, resolveVideoTimestamp,
     type Alignment, type BooleanOperation, CanvasRenderContext2D, type Clip, type FillResolved, fillOps, type FontStyle, type Graphics2D,
-    type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
+    type MaskOptions, type NodeRenderState, type RenderContext2D, type RenderIssue, type RenderSurface, type ShadowResolved, shadowOps, type Size2D, type StrokeResolved, strokeOps,
     type TextSegment, type TileRect, type TransformState, type SceneViewDraw, type Color, parseColor, type Vector2, type EnvironmentData3D, type RenderSample, isUneven, type Scene3D, inheritMotionBlur, type MotionBlurResolved, type MotionTrace, type MaterialMarkDraw, type OutlineDraw,
 } from "@motionscript/core";
 import { smearMotion, type Tracked } from "./motion";
@@ -207,6 +207,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
     override readonly readsSpaceRects = true;
     override readonly drawsVisibleOnly = true;
     override pixelRatio = 1;
+    /** What an export leaves as it is. */
+    rays: RenderSurface["rays"] = "full";
     /** What is behind all a frame draws. */
     frameBackground: "black" | "transparent" = "black";
     doc!: Doc;
@@ -238,6 +240,7 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
             const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null, solids: storage?.solids });
             a.theme3d = activeTheme();
             a.scale3d = ratio;
+            a.rays3d = this.rays;
             a.of3d = { nodeId: this.currentNodeStack[this.currentNodeStack.length - 1] ?? "" };
             a.motion3d = this.motion3d(scene as Scene3D, a.of3d.nodeId);
             if (this.mark) a.mark3d = { ...this.mark, color: rgba(this.mark.color) };

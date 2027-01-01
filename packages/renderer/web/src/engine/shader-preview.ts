@@ -127,8 +127,8 @@ struct Light {
     color: vec3f,                       // what gets here without shadows: 1 makes white as white as the page
     shadow: f32,                        // 0 in full shadow, 1 in none
 }
-fn light_count() -> u32                 // for \`fn lighting\`: the scene's lights,
-fn light_here(i: u32) -> Light          // and each of them, here
+fn light_count() -> u32                 // for \`fn lighting\`: the lights that reach here,
+fn light_here(i: u32) -> Light          // and each of them
 
 // You write either of the first two, or both, or the last:
 fn respond(in: SurfaceIn, s: Surface, l: Light) -> vec3f        // what goes back of one light

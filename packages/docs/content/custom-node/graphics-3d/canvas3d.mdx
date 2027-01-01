@@ -31,7 +31,7 @@ These are settings of the thing doing the rendering rather than objects in the s
 | `maxPixelRatio` | `number` | `2` | Ceiling on the 3D buffer's device-pixel ratio |
 | `antialias` | `boolean` | `true` | Multisample the 3D pass |
 | `shadows` | `boolean \| { quality }` | `true` | Shadows, at `'low'`, `'medium'` (unless you say so) or `'high'` quality |
-| `indirect` | `boolean \| { strength, reach, bounce }` | on | Corners and creases darken, and things lend their colour to what is near them. `false` for none, as with `tone: null`. See [Indirect light](./scene#indirect-light) |
+| `indirect` | `boolean \| { strength, reach, bounce, rays }` | on | Corners and creases darken, and things lend their colour to what is near them. `false` for none, as with `tone: null`. See [Indirect light](./scene#indirect-light) |
 | `tone` | `Tone3D \| null` | `{ type: 'neutral' }` | How HDR colour is compressed to what the screen shows. `null` for [exact colours](./scene#exact-colours) |
 | `clock` | `{ fps, camera } \| null` | `null` | The steps the scene moves in. See [Stop motion](#stop-motion) |
 | `exposure` | `number` | `0` | Brighter or darker before tone mapping, in stops: `1` is twice as bright |

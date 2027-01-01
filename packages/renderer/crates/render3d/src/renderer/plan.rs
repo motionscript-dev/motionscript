@@ -39,6 +39,8 @@ pub(super) struct Plan<'a> {
     pub(super) shadows: bool,
     /// A soft box is among the lights.
     pub(super) areas: bool,
+    /// Some of the lamps are in the grid (`lamps.rs`).
+    pub(super) many: bool,
     /// Some of the colour is a display colour already, and there is a tone curve to keep off it.
     pub(super) marks: bool,
     /// Where the layers array holds each picture. A pass draws into a later layer than any it reads.
@@ -53,7 +55,7 @@ impl<'a> Plan<'a> {
         self.reflected.is_some() && it.glossy && (it.prepass || it.bent) && !self.mirror.is_some_and(|m| m.shows_in(it))
     }
 
-    pub(super) fn new(settings: &'a Settings, draws: &Draws, motion: Option<&'a Motion>, mirror: Option<Mirror>, traced: bool, programs: &Programs3D, sampled: bool, (areas, panels): (bool, bool), span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
+    pub(super) fn new(settings: &'a Settings, draws: &Draws, motion: Option<&'a Motion>, mirror: Option<Mirror>, traced: bool, programs: &Programs3D, sampled: bool, (areas, panels, many): (bool, bool, bool), span: Option<f32>, eye: &Eye, looks: f32, (w, h): (u32, u32)) -> Plan<'a> {
         let indirect = settings.indirect.as_ref().and_then(|asked| Indirect::new(asked, eye, looks));
         let ssr = settings.post.iter().find_map(|p| match p {
             PostDesc::Ssr { strength, reach, thickness, .. } if *strength > 0.0 => {
@@ -122,6 +124,7 @@ impl<'a> Plan<'a> {
             prepass: marches || draws.uses & user_programs::USES_DEPTH != 0,
             shadows: settings.shadows,
             areas,
+            many,
             marks: settings.tone as u32 != 0 && draws.marked(settings.fog > 0),
             mirrored,
             capture,
@@ -144,6 +147,8 @@ impl<'a> Plan<'a> {
             (!self.shadows, does::UNSHADOWED),
             (self.areas, does::AREAS),
             (!self.areas, does::NO_AREAS),
+            (self.many, does::MANY),
+            (!self.many, does::FEW),
             (self.blur.is_some(), does::LENS_BLUR),
             (self.motion.is_some(), does::MOTION_BLUR),
         ]

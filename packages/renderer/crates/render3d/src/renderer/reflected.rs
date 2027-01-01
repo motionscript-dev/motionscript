@@ -62,7 +62,7 @@ pub(super) const MEAN: wgpu::BlendState = {
 };
 /// `SIDE` in shaders/tiles.wgsl.
 const SIDE: u32 = 8;
-/// How many rays are sent off a pixel of a mirror (`PLACES` in shaders/reflected.wgsl).
+/// How many rays are sent off a pixel of a mirror (`PLACES` in shaders/reflected.wgsl), but for a preview that asks for fewer.
 const RAYS: usize = 4;
 /// How many things light goes through each of them shows, one behind the other.
 const THROUGH: usize = 4;
@@ -250,7 +250,7 @@ pub(super) struct Beyond<'a> {
 impl Renderer3D {
     /// Which way what rays are sent off faces, and what the first ray of each pixel meets.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn aim(&self, r: &Reflected, enc: &mut Recorder, f: &Frame, frame: &FrameU, plan: &Plan, told: Told, reach: f32, eye: &Eye, world: &wgpu::Buffer, beyond: &Beyond) -> Aimed {
+    pub(super) fn aim(&self, r: &Reflected, enc: &mut Recorder, f: &Frame, frame: &FrameU, plan: &Plan, told: Told, settings: &Settings, eye: &Eye, world: &wgpu::Buffer, beyond: &Beyond) -> Aimed {
         self.cut_view(enc, f, View::Picture);
         let sent_off = |it: &Item| it.glossy && !plan.mirror.is_some_and(|m| m.shows_in(it));
         let faces = |enc: &mut Recorder, onto: &Facing, glass: bool| {
@@ -272,12 +272,13 @@ impl Renderer3D {
         let (w, h) = r.size;
         let passes = self.shared.reflected();
         let unproject = mat((eye.proj * eye.view).inverse());
+        let (reach, each) = (settings.mirrored_by_rays().unwrap_or(0.0), if settings.fewer_rays { 1 } else { RAYS });
         let rays = EVERY.map(|seen| {
             if !told.has(seen) {
                 return Vec::new();
             }
             let facing = &r.facing_of(seen).views;
-            let rays = (0..RAYS).map(|k| {
+            let rays = (0..each).map(|k| {
                 let u = self.scratch.push(bytemuck::bytes_of(&ReflectedU {
                     unproject,
                     eye: v4(eye.position(), if eye.ortho { 1.0 } else { 0.0 }),
@@ -377,7 +378,7 @@ impl Renderer3D {
             });
             (self.frame_group_of(&t.frame, sky.shadow, &t.behind, &sh.far, sky.view, wide, Some([world, &t.hits])), past)
         });
-        for ray in 0..RAYS {
+        for ray in 0..rays.len() {
             if ray > 0 {
                 self.send(r, enc, aimed, seen, ray);
             }

@@ -245,7 +245,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                     break;
                 }
                 let light = frame.lights[i];
-                if (light.info.x != 5.0 || for_others(i)) {
+                if (light.info.x != 5.0 || for_others(i, light.position.w)) {
                     continue;
                 }
                 let shows = (!RESPONDS && panel_shows(light, in.world_pos, n)) || (COATED && coat > 0.0 && panel_shows(light, in.world_pos, coat_n));
@@ -319,8 +319,23 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             }
         }
 
-        for (var i = 0u; i < MAX_LIGHTS; i = i + 1u) {
-            if (RESPONDS) {
+        var near = 0u;
+        var turns: Turns;
+        if (MANY) {
+            near = lamps_near(in.world_pos);
+            if (TOON) {
+                turns = Turns(dpdx(n), dpdy(n), dpdx(in.world_pos), dpdy(in.world_pos));
+            }
+        }
+        for (var i = 0u; i < MAX_LIGHTS + u32(MANY) * NO_LIGHT; i = i + 1u) {
+            if (MANY) {
+                if (i >= light_count + u32(RESPONDS) * u32(max(frame.places.w, 0.0))) {
+                    i = next_lamp(near, i);
+                    if (i == NO_LIGHT) {
+                        break;
+                    }
+                }
+            } else if (RESPONDS) {
                 // An author answers for a studio's panels as for any light; they come after the scene's own.
                 if (i >= light_count + u32(max(frame.places.w, 0.0))) {
                     break;
@@ -328,10 +343,10 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             } else if (i >= light_count) {
                 break;
             }
-            if (for_others(i)) {
+            let light = light_by(i, in.world_pos);
+            if (for_others(i, light.position.w)) {
                 continue;
             }
-            let light = frame.lights[i];
             let lk = u32(light.info.x);
             if (lk == 1u) {
                 let w = 0.5 * dot(n, light.position.xyz) + 0.5;
@@ -343,6 +358,9 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             }
             let slot = slot_of(light);
             var incident = incident_light(light, in.world_pos);
+            if (MANY && all(incident.color == vec3<f32>(0.0))) {
+                continue;
+            }
             // The environment has a panel's mirror image already.
             if (RESPONDS && lk == 6u) {
                 incident.color = incident.color * PI;
@@ -380,7 +398,12 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
             } else {
                 // The ramp's red from dark to bright, or two bands, their edge anti-aliased by fwidth.
                 let coord = dot(n, l) * 0.5 + 0.5;
-                let fw = fwidth(coord) * 0.5;
+                var fw = 0.0;
+                if (MANY) {
+                    fw = turn_width(turns, light, in.world_pos, n, l) * 0.5;
+                } else {
+                    fw = fwidth(coord) * 0.5;
+                }
                 var gy = 0.0;
                 if ((draw.flags.z & (1u << S_RAMP)) != 0u) {
                     gy = 1.0;
@@ -591,7 +614,7 @@ fn shade_fragment(in: VsOut, front: bool) -> Shaded {
                 if (i >= light_count) {
                     break;
                 }
-                if (SHADOWS && frame.lights[i].info.y >= 0.0 && !for_others(i)) {
+                if (SHADOWS && frame.lights[i].info.y >= 0.0 && !for_others(i, frame.lights[i].position.w)) {
                     shadow_mask = shadow_mask * seen_by[i32(frame.lights[i].info.y)];
                 }
             }
@@ -636,6 +659,22 @@ fn toon_surroundings(n: vec3<f32>, environment: f32, visibility: f32, open: f32,
     return (even * visibility + key.color.rgb * (band - 0.3)) * environment;
 }
 
+// How the normal and the place change from pixel to pixel, to the right and down.
+struct Turns {
+    n_x: vec3<f32>,
+    n_y: vec3<f32>,
+    p_x: vec3<f32>,
+    p_y: vec3<f32>,
+};
+
+// `fwidth` of half of dot(n, l) for the way `l` to `light`: Direct3D's older compiler takes none in a loop it can't unroll.
+fn turn_width(t: Turns, light: LightU, p: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
+    // A sun and a sky look the same way from everywhere.
+    let near = select(1.0 / max(length(light.position.xyz - p), 1e-5), 0.0, light.info.x == 2.0 || light.info.x == 6.0);
+    let across = (l * dot(n, l) - n) * near;
+    return 0.5 * (abs(dot(t.n_x, l) + dot(t.p_x, across)) + abs(dot(t.n_y, l) + dot(t.p_y, across)));
+}
+
 // Whether a toon surface is on the bright side of a studio's panel.
 fn panel_band(n: vec3<f32>, key: LightU) -> f32 {
     let coord = dot(n, key.position.xyz) * 0.5 + 0.5;
@@ -655,7 +694,7 @@ fn find_shadows(in: VsOut, n: vec3<f32>, ground: bool) {
         let light = frame.lights[i];
         let slot = slot_of(light);
         // A soft box lights by its parts, in a loop of its own.
-        if (slot < 0 || for_others(i) || (AREA && LIT && !RESPONDS && light.info.x == 5.0)) {
+        if (slot < 0 || for_others(i, light.position.w) || (AREA && LIT && !RESPONDS && light.info.x == 5.0)) {
             continue;
         }
         var place = in.world_pos;

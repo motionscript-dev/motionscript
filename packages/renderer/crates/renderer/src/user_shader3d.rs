@@ -376,7 +376,7 @@ fn surface_in(source: &str, time: &str) -> String {
     format!(
         "fn ms_surface_in(in: ms_VsOut, n: vec3f, front: bool) -> SurfaceIn {{\n{matrix}    \
          let view = select(normalize(ms_seen_from() - in.world_pos), ms_frame.camera_dir.xyz, ms_seen_along());\n{side}    \
-         return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy * ms_frame.pixel.y, in.depth_and_off.x, {time}, {instance}, front);\n}}\n"
+         return SurfaceIn(in.world_pos, {local}, n, view, in.uv, in.color, in.clip.xy * ms_frame.viewport.zw, in.clip.xy * ms_frame.pixel.zw, in.depth_and_off.x, {time}, {instance}, front);\n}}\n"
     )
 }
 
@@ -424,11 +424,25 @@ const LIGHTING_STEPS: [(&str, u32, &str, &str); 3] = [
 
 /// The scene's lights one by one, for a `fn lighting`: their shadows are worked out before it.
 const LIGHTS_HERE: [(&str, &str); 2] = [("light_count", "fn light_count() -> u32 {
-    return ms_light_count() + u32(max(ms_frame.places.w, 0.0));
+    let own = ms_light_count() + u32(max(ms_frame.places.w, 0.0));
+    if (ms_MANY) {
+        return own + ms_lamp_count(ms_lamps_near(ms_own_in.world));
+    }
+    return own;
 }
 "), ("light_here", "fn light_here(i: u32) -> Light {
-    let light = ms_frame.lights[i];
-    if (light.info.x == 1.0 || ms_passes_by(i)) {
+    var at = i;
+    if (ms_MANY) {
+        let own = ms_light_count() + u32(max(ms_frame.places.w, 0.0));
+        if (i >= own) {
+            at = ms_nth_lamp(ms_lamps_near(ms_own_in.world), i - own);
+            if (at == ms_NO_LIGHT) {
+                return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
+            }
+        }
+    }
+    let light = ms_light_by(at, ms_own_in.world);
+    if (light.info.x == 1.0 || ms_passes_by(at, light.position.w)) {
         return Light(vec3f(0.0, 1.0, 0.0), vec3f(0.0), 1.0);
     }
     let incident = ms_incident_light(light, ms_own_in.world);
@@ -501,7 +515,7 @@ const LIGHT_STEPS: [(&str, u32, &str, &str); 2] = [
     ("shadow", SHADES, "(in: ShadowIn) -> vec3f", "fn ms_own_shadow(lamp: ms_LightU, p: vec3f, frag: vec2f, seen: f32) -> vec3f {
     ms_take(u32(lamp.ground.w));
     let at = ms_light_in(lamp, p, vec3f(0.0));
-    return shadow(ShadowIn(seen, p, at.direction, at.distance, at.local, frag * ms_frame.viewport.zw, frag * ms_frame.pixel.y, ms_time));
+    return shadow(ShadowIn(seen, p, at.direction, at.distance, at.local, frag * ms_frame.viewport.zw, frag * ms_frame.pixel.zw, ms_time));
 }
 "),
 ];
@@ -563,16 +577,26 @@ fn ms_phase(cos_theta: f32, g: f32) -> f32 {
 }
 fn ms_scatter(world: vec3f, toward: vec3f, g: f32) -> vec3f {
     var sum = ms_around();
-    for (var i = 0u; i < ms_light_count(); i++) {
-        if (ms_passes_by(i)) {
+    var near = 0u;
+    if (ms_MANY) {
+        near = ms_lamps_near(world);
+    }
+    for (var i = 0u; i < ms_light_count() + u32(ms_MANY) * ms_NO_LIGHT; i++) {
+        if (ms_MANY && i >= ms_light_count()) {
+            i = ms_next_lamp(near, i);
+            if (i == ms_NO_LIGHT) {
+                break;
+            }
+        }
+        let light = ms_light_by(i, world);
+        if (ms_passes_by(i, light.position.w)) {
             continue;
         }
-        let light = ms_frame.lights[i];
         if (u32(light.info.x) == 1u) {
             sum += mix(light.ground.rgb, light.color.rgb, 0.5) * 0.31830988;
             continue;
         }
-        let l = ms_light(i, world, vec3f(0.0), vec2f(0.0), true);
+        let l = ms_light(light, world, vec3f(0.0), vec2f(0.0), true);
         sum += l.color * l.shadow * ms_phase(dot(-l.direction, toward), g);
     }
     return sum;
@@ -706,7 +730,7 @@ fn scene_shadow(uv: vec2f) -> f32 {
     ms_lit_normal = n;
     ms_lit_face = n;
     ms_lit_pixel = select(far, 1.0, ms_frame.camera.w > 0.5) / (ms_frame.proj[1][1] * ms_frame.viewport.y);
-    let l = ms_light(u32(i), ms_placed(uv, far), n, uv * ms_frame.viewport.xy, false);
+    let l = ms_light(ms_frame.lights[u32(i)], ms_placed(uv, far), n, uv * ms_frame.viewport.xy, false);
     return l.shadow * smoothstep(0.0, 0.1, dot(n, l.direction));
 }
 
@@ -743,7 +767,7 @@ fn post_bridge(source: &str) -> String {
 @fragment
 fn ms_fs_post(in: ms_FullOut) -> @location(0) vec4f {{
     let size = ms_frame.viewport.xy;
-    return clamp(post(PostIn(in.uv, in.pos.xy * ms_frame.pixel.y, viewport(), ms_engine.time, ms_layer_at(ms_frame.places.z, in.uv, 0.0){given})), vec4f(0.0), vec4f(60000.0));
+    return clamp(post(PostIn(in.uv, in.pos.xy * ms_frame.pixel.zw, viewport(), ms_engine.time, ms_layer_at(ms_frame.places.z, in.uv, 0.0){given})), vec4f(0.0), vec4f(60000.0));
 }}
 "
     )
@@ -854,8 +878,8 @@ pub fn assemble(kind: u32, packed: &Packed, source: &str) -> Result<Assembly, St
     };
     if !matches!(kind, KIND_TONE | KIND_SKY | KIND_TEXEL | KIND_ELEMENT | KIND_KERNEL | KIND_DRAW) {
         // Whether a light is for other objects only. The air and a pass over the picture are none.
-        let others = if matches!(kind, KIND_POST | KIND_AIR) { "ms_frame.lights[i].position.w > 0.5" } else { "ms_for_others(i)" };
-        out.push_str(&format!("fn ms_passes_by(i: u32) -> bool {{ return {others}; }}\n"));
+        let others = if matches!(kind, KIND_POST | KIND_AIR) { "list > 0.5" } else { "ms_for_others(i, list)" };
+        out.push_str(&format!("fn ms_passes_by(i: u32, list: f32) -> bool {{ return {others}; }}\n"));
     }
     match kind {
         KIND_SURFACE | KIND_VOLUME => {

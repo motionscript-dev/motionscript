@@ -103,7 +103,7 @@ g.mesh(ball, { position: [x, 0, z], fill: 'tomato', on: { geometry: land } }) //
 
 `rotation` and `scale` come first, so a tumbling box keeps touching. The children of a node are part of it, but what stands on a node is no part of that node. Things can stand on things that stand on things. The camera's focus, clicks, callouts, scatters and other nodes all find it where it was put.
 
-It stays at its `position`, with an issue that says why, where there is nothing along that way, no node of that name, or two stand on each other. A camera has no `on`: put it in a `Group3D` that has one. Copies of `instances` have none either, [`scatter`](./scattering) stands many. Ground that only a WGSL script moves can't be stood on, since only the GPU knows where it is: write it as a `Geo.parametric`. A model that moves by its own clip counts as it is at rest.
+It stays at its `position`, with an issue that says why, where there is nothing along that way, no node of that name, or two stand on each other. A camera has no `on`: put it in a `Group3D` that has one, with `upright: 1` to keep it level. Copies of `instances` have none either, and an issue says so: [`scatter`](./scattering) stands many. Ground that only a WGSL script moves can't be stood on, since only the GPU knows where it is: write it as a `Geo.parametric`. A model that moves by its own clip counts as it is at rest.
 
 A surface is gone through once: about 0.1 s for 100,000 triangles, and under 0.1 ms each time something is put on it. One that changes shape on every frame is gone through on every frame.
 

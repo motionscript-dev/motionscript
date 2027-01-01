@@ -17,7 +17,7 @@ struct LightU {
     // w: the same of its shadow's; of a sun, a lamp and a spot xyz is up where it is aimed
     ground: vec4<f32>,
     // world position (point, spot), or the direction towards the light (directional,
-    // hemisphere; normalized); w: 1 where it is for some objects only
+    // hemisphere; normalized); w: which list of objects it is for, 0 where that is all
     position: vec4<f32>,
     // spot: normalized direction from target to light; w: how much of a light it is, where one was made two (`let_out`)
     direction: vec4<f32>,
@@ -66,8 +66,8 @@ struct FrameU {
     tone: vec4<f32>,
     // width, height, 1/width, 1/height
     viewport: vec4<f32>,
-    // how many of those one pixel of the picture is wide (more where it is drawn larger, as for an export), and one over that:
-    // scripts count in the picture's
+    // how many of those one pixel of the picture is wide and high (more where it is drawn larger, as for an export; not as many in a
+    // grid of another shape), and one over each: scripts count in the picture's
     pixel: vec4<f32>,
     // which of `wide_tex` holds how much of the soft boxes is seen, and in the next how sharply it ends (x; `panels.wgsl`), and where
     // `layers` holds the mirror's picture (y) and the opaque scene (z), -1 when this frame has none;
@@ -91,7 +91,8 @@ struct FrameU {
     rays: vec4<f32>,
     // from 1, which of `layers` holds what rays found behind the glass, and which what that reflects; 0 where none does
     glass: vec4<f32>,
-    // world to panorama directions, columns
+    // world to panorama directions, columns; w of the second: where the lamps past the first sixteen lights start in `stack`, from 1
+    // on, 0 for none
     env_turn: array<vec4<f32>, 3>,
     // its light on matt surfaces (`environment.wgsl`'s `basis`)
     env_light: array<vec4<f32>, 9>,
@@ -263,6 +264,8 @@ override SCATTER: bool;
 override CUTS: bool;
 // It is drawn for scattered copies: `VsIn` holds a set's (`stood`).
 override COPIES: bool;
+// There may be more than sixteen lights (`lamps.wgsl`).
+override MANY: bool;
 // It is shaded where a ray met it (`hit.wgsl`).
 override HIT: bool;
 // Only which way it faces and how rough it is are asked (`fs_facing`).
@@ -287,6 +290,8 @@ override CLUSTERED: bool;
 // Depths as they are.
 @group(0) @binding(11) var depth_sampler: sampler;
 @group(1) @binding(0) var<uniform> draw: DrawU;
+// The frame's material layers (paint_stack; their pictures are an atlas in the ramp's slot), and after them its lamps (lamps.wgsl).
+@group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
 @group(2) @binding(0) var map_tex: texture_2d<f32>;
 @group(2) @binding(1) var map_sampler: sampler;
 @group(2) @binding(2) var ramp_tex: texture_2d<f32>;
@@ -310,8 +315,6 @@ override CLUSTERED: bool;
 @group(2) @binding(15) var cover_color_sampler: sampler;
 @group(2) @binding(16) var cover_data: texture_2d_array<f32>;
 @group(2) @binding(17) var cover_data_sampler: sampler;
-// The frame's material layers (paint_stack); their pictures are an atlas in the ramp's slot.
-@group(1) @binding(1) var<storage, read> stack: array<vec4<f32>>;
 // Where the mesh folds (`folds.rs`).
 @group(1) @binding(2) var<storage, read> folds: array<vec4<u32>>;
 // What `near_folds` says at each of its vertices, if anybody asked (`felt.wgsl`).
@@ -319,13 +322,10 @@ override CLUSTERED: bool;
 
 // @end
 
-// How many layers the material has; above those eight bits, by a light's place, whether it is for others only.
+// How many layers the material has, 64 at most; from the ninth bit on, by a light's place, whether that is for others only;
+// where there are many lights, by the lists of objects some are for.
 fn layer_count() -> u32 {
     return draw.feat.w & 255u;
-}
-
-fn for_others(light: u32) -> bool {
-    return ((draw.feat.w >> (8u + light)) & 1u) != 0u;
 }
 
 fn has(bit: u32) -> bool {

@@ -19,4 +19,10 @@ export interface RenderSurface {
     clipToFrame: boolean;
     /** What the frame's backdrop is painted with; `"transparent"` lets whatever is behind the canvas show where nothing was drawn. */
     frameBackground: "black" | "transparent";
+    /**
+     * How much of what 3D scenes ask of `rays` a preview does: all of it (`"full"`, the default); a quarter of the spots light is kept at and
+     * of the rays off a mirror (`"balanced"`); or none, with a render issue, as if nothing had asked (`"light"`). Each is the same picture
+     * every time, `trace()` in a script stays as it is, and exports, which draw on surfaces of their own, are always `"full"`.
+     */
+    rays: "full" | "balanced" | "light";
 }

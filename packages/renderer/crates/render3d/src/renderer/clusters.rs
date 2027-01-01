@@ -350,8 +350,9 @@ pub(super) struct Passes {
     shadow_pipe_layout: wgpu::PipelineLayout,
     dressed_shadow_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
-    /// In the order they run.
-    steps: [wgpu::ComputePipeline; 4],
+    /// In the order they run. Made by the first frame that takes them and not with the layouts, which are asked for while a page has its
+    /// device answer with pipelines that aren't there yet (`compiler.ts`).
+    steps: std::cell::OnceCell<[wgpu::ComputePipeline; 4]>,
 }
 
 pub(super) fn storage(binding: u32, visibility: wgpu::ShaderStages, read_only: bool) -> wgpu::BindGroupLayoutEntry {
@@ -381,12 +382,19 @@ impl Shared3D {
                 label: Some("r3d-clusters"),
                 entries: &std::iter::once(uniform(0, S::COMPUTE, false)).chain((1..8).map(|i| storage(i, S::COMPUTE, i < 4))).collect::<Vec<_>>(),
             });
-            let own = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-clusters"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+            Passes { draw_layout, bare_layout, shadow_layout, pipe_layout, shadow_pipe_layout, dressed_shadow_layout, layout, steps: Default::default() }
+        })
+    }
+
+    fn cluster_steps(&self) -> &[wgpu::ComputePipeline; 4] {
+        let passes = self.cluster_passes();
+        passes.steps.get_or_init(|| {
+            let device = &self.device;
+            let own = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("r3d-clusters"), bind_group_layouts: &[Some(&passes.layout)], immediate_size: 0 });
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("r3d-clusters"), source: wgpu::ShaderSource::Wgsl(crate::hooks::CLUSTERS_WGSL.into()) });
-            let steps = ["mark", "add", "total", "write"].map(|entry| {
+            ["mark", "add", "total", "write"].map(|entry| {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("r3d-clusters"), layout: Some(&own), module: &module, entry_point: Some(entry), compilation_options: Default::default(), cache: None })
-            });
-            Passes { draw_layout, bare_layout, shadow_layout, pipe_layout, shadow_pipe_layout, dressed_shadow_layout, layout, steps }
+            })
         })
     }
 
@@ -775,7 +783,7 @@ impl Renderer3D {
         let mut pass = encoder.compute("r3d-clusters");
         pass.set_bind_group(0, &group, &[]);
         let each = (count.min(ACROSS), count.div_ceil(ACROSS));
-        for (step, ((x, y), at)) in passes.steps.iter().zip([(each, Some(0)), ((blocks, 1), Some(12)), ((1, 1), None), (each, Some(0))]) {
+        for (step, ((x, y), at)) in self.shared.cluster_steps().iter().zip([(each, Some(0)), ((blocks, 1), Some(12)), ((1, 1), None), (each, Some(0))]) {
             pass.set_pipeline(step);
             match at.filter(|_| chosen.crowd.is_some()) {
                 Some(at) => pass.dispatch_workgroups_indirect(sizes, at),

@@ -142,6 +142,7 @@ That is the whole integration. Things worth knowing about it:
 
 - **`engine` is nullable on purpose.** The player no-ops until one arrives, which is what keeps the hook out of a conditional — React forbids that.
 - **`renderScale` is not a zoom.** It is how many device pixels are rasterized per viewport unit. A 1920×1080 project in a 700px-wide panel rasterizes about seven times the pixels anyone can see; `0.5` is a quarter of the fill, the shader work and the effect offscreens. Quantize it to a few steps rather than driving it from a resize observer — every change re-creates the GPU surface.
+- **`rays` is how much of a 3D scene's [rays](/docs/custom-node/graphics-3d/rays#a-lighter-preview) the preview does**: `"balanced"` or `"light"` for a GPU they are too much for. An export does all of it.
 - **A new document keeps your place.** Hand the player a different `document` and it is reconciled onto the running session — tracks patched in place, playhead where it was, playback still running. Treat documents as immutable: an edit made in place to one the player already holds is not seen.
 - **One session drives one surface**, so one stage per player. Two independent timelines are two `useMotionPlayer` calls sharing one engine.
 

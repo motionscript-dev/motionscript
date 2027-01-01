@@ -59,7 +59,8 @@ impl Renderer3D {
             let program = &if program.uses(user_programs::READS_LIGHTS) { program.with(&self.device, lights.0.iter().map(|l| l.1.clone()).collect()) } else { program.clone() };
             let (buf, at, uses) = self.full_uniforms(program, shader, lights, engine_bytes(&engine));
             let Some(group) = self.user_group(program, &uses, &buf, ENGINE_SIZE, &self.no_order) else { return };
-            let Some(pipeline) = self.user_pipe(program, Stage::Post) else { return };
+            let many = plan.many && program.uses(user_programs::READS_LIGHTS);
+            let Some(pipeline) = self.user_pipe(program, Stage::Post(many)) else { return };
             let read = self.frame_group_for(&self.post_frame_buf, shadow, &p.arrays[*cur], distance, sky, asked.map_or(&self.shared.no_layers, |a| &a.view));
             for (k, tile) in enc.tiles().into_iter().enumerate() {
                 enc.next();
@@ -146,7 +147,7 @@ impl Renderer3D {
         let over = passes::end(shows, from.marks.is_some(), self.format);
         let own = toned.and_then(|(shader, program)| {
             let none = Uses::default();
-            let (buf, at, uses) = self.full_uniforms(program, shader, &none, bytemuck::cast_slice(&[frame.viewport[0], frame.viewport[1], shader.time, frame.pixel[1]]));
+            let (buf, at, uses) = self.full_uniforms(program, shader, &none, bytemuck::cast_slice(&[frame.viewport[0], frame.viewport[1], shader.time, frame.pixel[2]]));
             let given = self.user_group(program, &uses, &buf, 16, &self.no_order)?;
             Some((self.user_pipe(program, Stage::End(over))?, (given, at)))
         });
