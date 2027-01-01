@@ -93,10 +93,15 @@ export async function createWgpuRenderer(options: WgpuRendererOptions): Promise<
             return measureContextFor(storage);
         },
         prepareShaders: (list, options) => ahead.prepare(list, options),
-        prepareModel: (file) => withClusters(file, async (words) => {
+        prepareModel: (file) => withClusters(file, async (words, had) => {
             const mesh = mesh_for_clusters3d(words);
             if (!mesh) return null;
-            const key = mesh.key(), made = clusters.get({ key, part: mesh.part(), lists: () => [mesh.positions(), mesh.normals(), mesh.uvs(), mesh.colors(), mesh.indices()] });
+            const key = mesh.key();
+            if (had.includes(key)) {
+                mesh.free();
+                return null;
+            }
+            const made = clusters.get({ key, part: mesh.part(), lists: () => [mesh.positions(), mesh.normals(), mesh.uvs(), mesh.colors(), mesh.indices()] });
             mesh.free();
             const list = await made;
             return list && { key, list };

@@ -3,7 +3,7 @@
 
 use crate::{Cluster, Clusters, Mesh, NONE};
 
-/// Goes up when what `pack` writes changes, or what the builder makes of a mesh.
+/// Goes up when what `pack` writes changes, or what the builder makes of a mesh. `CLUSTERS_VERSION` in web/src/r3d/gltf.ts goes with it.
 const FORM: u32 = 0x4d43_0005;
 /// Numbers a group has.
 const GROUP: usize = 6;

@@ -314,3 +314,10 @@ fn what_a_flat_plate_shows_stays_while_it_is_seen() {
     let (near, far) = (of_a_plate(2.0, picture(0.03)), of_a_plate(1000.0, picture(0.03)));
     assert!(near > few && far < few, "a picture: {near}, {far}");
 }
+
+#[test]
+fn a_model_file_says_the_version_of_its_clusters() {
+    let m = meshes::statue();
+    let made = pack(&m.mesh(), &build(&m.mesh(), 6));
+    assert!(include_str!("../../../web/src/r3d/gltf.ts").contains(&format!("CLUSTERS_VERSION = {};", made[0] & 0xffff)));
+}
