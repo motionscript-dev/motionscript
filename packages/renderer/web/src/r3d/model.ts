@@ -1,7 +1,7 @@
 // A glTF file posed at a time: what a `model` op draws, part by part.
 
 import { partMaterial3D, type BufferGeometry3D, type Material3D, type MaterialParts3D, type ModelAnimation3D } from "@motionscript/core";
-import { compose, type ModelChannel, type ModelFile, type ModelGeometry, type ModelPrimitive } from "./gltf";
+import { type ModelChannel, type ModelFile, type ModelGeometry, type ModelPrimitive } from "./gltf";
 
 export interface ModelPart {
     primitive: ModelPrimitive;
@@ -23,10 +23,8 @@ const IDENTITY = Float32Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0,
 
 /** What `file` shows with `animations` blended over its rest pose. */
 export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D[] = [], own: MaterialParts3D = {}): ModelPart[] {
-    const pose = file.nodes.map((n) => ({ translation: n.position, rotation: n.rotation, scale: n.scale, weights: n.weights ?? (n.mesh === undefined ? undefined : file.meshes[n.mesh].weights) }));
-    blend(file, animations, pose);
-
-    const world = worldOf(file, pose);
+    const pose = poseOf(file, animations);
+    const world = worldOf(file, pose.now);
     const units = unitsOf(file);
     const skins = new Map<number, Float32Array>();
     const jointsOf = (index: number): Float32Array => {
@@ -34,10 +32,7 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
         if (!out) {
             const { joints, inverse } = file.skins[index];
             skins.set(index, (out = new Float32Array(joints.length * 12)));
-            joints.forEach((node, j) => {
-                const m = jointAt(world, node, inverse, j);
-                for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) out![j * 12 + row * 4 + col] = m[col * 4 + row];
-            });
+            for (let j = 0; j < joints.length; j++) multiplyRows(world, joints[j] * 16, inverse, j * 16, out, j * 12);
         }
         return out;
     };
@@ -56,10 +51,10 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
             let matrices: Float32Array = skinned ? IDENTITY : placed;
             if (node.instances && !skinned) {
                 matrices = new Float32Array(node.instances.length);
-                for (let k = 0; k < matrices.length; k += 16) multiply(placed, node.instances.subarray(k, k + 16), matrices.subarray(k, k + 16));
+                for (let k = 0; k < matrices.length; k += 16) multiply(placed, 0, node.instances, k, matrices, k);
             }
             const count = primitive.geometry.morphs?.length ?? 0;
-            const given = pose[i].weights ?? [];
+            const given = pose.weights.get(i) ?? node.weights ?? mesh.weights ?? [];
             parts.push({
                 primitive,
                 material: by === undefined ? material : partMaterial3D(material, own[by]!),
@@ -76,21 +71,23 @@ export function poseModel(file: ModelFile, animations: readonly ModelAnimation3D
 }
 
 /** Where every node is, in the model. */
-function worldOf(file: ModelFile, pose: readonly Pick<Pose, "translation" | "rotation" | "scale">[]): Float32Array {
+function worldOf(file: ModelFile, pose: Float64Array): Float32Array {
     const world = new Float32Array(file.nodes.length * 16);
-    const local = new Float32Array(16);
     for (const i of file.order) {
-        compose(pose[i].translation, pose[i].rotation, pose[i].scale, local);
         const parent = file.nodes[i].parent;
-        multiply(parent < 0 ? IDENTITY : world.subarray(parent * 16, parent * 16 + 16), local, world.subarray(i * 16, i * 16 + 16));
+        if (parent < 0) composeAt(pose, i * PLACE, world, i * 16);
+        else {
+            composeAt(pose, i * PLACE, local, 0);
+            multiply(world, parent * 16, local, 0, world, i * 16);
+        }
     }
     return world;
 }
 
-const scratch = new Float32Array(16);
+const local = new Float32Array(16), scratch = new Float32Array(16);
 
 function jointAt(world: Float32Array, node: number, inverse: Float32Array, j: number): Float32Array {
-    multiply(world.subarray(node * 16, node * 16 + 16), inverse.subarray(j * 16, j * 16 + 16), scratch);
+    multiply(world, node * 16, inverse, j * 16, scratch, 0);
     return scratch;
 }
 
@@ -101,7 +98,7 @@ const fileUnits = new WeakMap<ModelFile, { nodes: Unit[]; skins: Unit[] }>();
 function unitsOf(file: ModelFile): { nodes: Unit[]; skins: Unit[] } {
     let units = fileUnits.get(file);
     if (!units) {
-        const world = worldOf(file, file.nodes.map((n) => ({ translation: n.position, rotation: n.rotation, scale: n.scale })));
+        const world = worldOf(file, poserOf(file).rest);
         const usable = (v: number) => (Number.isFinite(v) && v > 0 ? v : 1);
         const nodes = file.nodes.map((_, i): Unit => {
             const along = (c: number) => usable(Math.hypot(world[i * 16 + c * 4], world[i * 16 + c * 4 + 1], world[i * 16 + c * 4 + 2]));
@@ -185,87 +182,178 @@ function merge(primitives: readonly ModelPrimitive[]): BufferGeometry3D | null {
     };
 }
 
-type Pose = { translation: ArrayLike<number>; rotation: ArrayLike<number>; scale: ArrayLike<number>; weights: ArrayLike<number> | undefined };
+/** How many numbers say where a node is: three of a translation, four of a rotation, three of a scale. */
+const PLACE = 10;
+const PARTS = { translation: { at: 0, width: 3, nth: 0 }, rotation: { at: 3, width: 4, nth: 1 }, scale: { at: 7, width: 3, nth: 2 } } as const;
 
-/** Mixes the clips by weight, over the rest pose where they don't add up to one. */
-function blend(file: ModelFile, animations: readonly ModelAnimation3D[], pose: Pose[]): void {
-    const mixed = new Map<string, { channel: ModelChannel; value: Float32Array; total: number }>();
+/** What a file's poses are worked out in, one after another: a crowd poses the same file hundreds of times a frame. */
+interface Poser {
+    /** Every node's place as the file has it, and as it is posed. */
+    rest: Float64Array;
+    now: Float64Array;
+    /** How much of each of a node's three parts the clips so far have said. */
+    said: Float64Array;
+    weights: Map<number, ArrayLike<number>>;
+}
+
+const posers = new WeakMap<ModelFile, Poser>();
+
+function poserOf(file: ModelFile): Poser {
+    let poser = posers.get(file);
+    if (!poser) {
+        const rest = new Float64Array(file.nodes.length * PLACE);
+        file.nodes.forEach((n, i) => { rest.set(n.position, i * PLACE); rest.set(n.rotation, i * PLACE + 3); rest.set(n.scale, i * PLACE + 7); });
+        posers.set(file, poser = { rest, now: rest.slice(), said: new Float64Array(file.nodes.length * 3), weights: new Map() });
+    }
+    return poser;
+}
+
+const value = new Float64Array(4);
+
+/** Mixes the clips by weight, over the rest pose where they don't add up to one. Good until the file is posed again. */
+function poseOf(file: ModelFile, animations: readonly ModelAnimation3D[]): Poser {
+    const poser = poserOf(file), { rest, now, said } = poser;
+    now.set(rest);
+    poser.weights = new Map();
+    said.fill(0);
+    const morphs = new Map<number, { weights: Float64Array; total: number }>();
     for (const a of animations) {
         const weight = a.weight ?? 1;
         const clip = typeof a.clip === "string" ? file.clips.find((c) => c.name === a.clip) : file.clips[a.clip ?? 0];
         if (!clip || !(weight > 0)) continue;
         const time = clip.duration > 0 && Number.isFinite(a.time) ? ((a.time % clip.duration) + clip.duration) % clip.duration : 0;
         for (const channel of clip.channels) {
-            const value = sample(channel, time);
-            const key = `${channel.node}|${channel.path}`;
-            const had = mixed.get(key);
-            if (!had) mixed.set(key, { channel, value, total: weight });
-            else {
-                had.total += weight;
-                had.value = mix(channel.path, had.value, value, weight / had.total);
+            if (channel.path === "weights") {
+                const width = widthOf(channel), had = morphs.get(channel.node), here = new Float64Array(width);
+                sample(channel, time, width, here);
+                const total = (had?.total ?? 0) + weight;
+                if (had) towards(here, had.weights, here, 1 - weight / total);
+                morphs.set(channel.node, { weights: here, total });
+                continue;
             }
+            const { at, width, nth } = PARTS[channel.path], to = channel.node * PLACE + at, told = channel.node * 3 + nth;
+            if (!channel.times.length) continue;
+            sample(channel, time, width, value);
+            const total = (said[told] += weight);
+            if (total === weight) for (let i = 0; i < width; i++) now[to + i] = value[i];
+            else if (width === 4) slerp(now, to, value, 0, weight / total, now, to);
+            else for (let i = 0; i < width; i++) now[to + i] += (value[i] - now[to + i]) * (weight / total);
         }
     }
-    for (const { channel, value, total } of mixed.values()) {
-        const at = pose[channel.node], rest = at[channel.path];
-        at[channel.path] = total >= 1 || !rest ? value : mix(channel.path, Float32Array.from(rest), value, total);
+    for (const part of Object.values(PARTS)) {
+        for (let node = 0; node < file.nodes.length; node++) {
+            const total = said[node * 3 + part.nth], to = node * PLACE + part.at;
+            if (!(total > 0 && total < 1)) continue;
+            if (part.width === 4) slerp(rest, to, now, to, total, now, to);
+            else for (let i = 0; i < part.width; i++) now[to + i] = rest[to + i] + (now[to + i] - rest[to + i]) * total;
+        }
     }
+    for (const [node, { weights, total }] of morphs) {
+        const n = file.nodes[node], still = n.weights ?? (n.mesh === undefined ? undefined : file.meshes[n.mesh].weights);
+        if (total < 1 && still) towards(weights, still, weights, total);
+        poser.weights.set(node, weights);
+    }
+    return poser;
 }
 
-function mix(path: ModelChannel["path"], a: Float32Array, b: Float32Array, t: number): Float32Array {
-    if (path === "rotation") return slerp(a, b, t);
-    return a.map((v, i) => v + ((b[i] ?? v) - v) * t);
+/** `a` moved by `t` to `b`, into `out`; one has nothing to move to where `b` ends. */
+function towards(out: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, t: number): void {
+    for (let i = 0; i < out.length; i++) out[i] = (a[i] ?? 0) + ((b[i] ?? a[i] ?? 0) - (a[i] ?? 0)) * t;
 }
 
-function slerp(a: ArrayLike<number>, b: ArrayLike<number>, t: number): Float32Array {
-    let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-    const sign = dot < 0 ? -1 : 1;
-    dot = Math.abs(dot);
+function slerp(a: ArrayLike<number>, at: number, b: ArrayLike<number>, bt: number, t: number, out: Float64Array, to: number): void {
+    const ax = a[at], ay = a[at + 1], az = a[at + 2], aw = a[at + 3], bx = b[bt], by = b[bt + 1], bz = b[bt + 2], bw = b[bt + 3];
+    const dot = ax * bx + ay * by + az * bz + aw * bw, near = Math.abs(dot);
     let ka = 1 - t, kb = t;
-    if (dot < 0.9995) {
-        const angle = Math.acos(dot), s = Math.sin(angle);
+    if (near < 0.9995) {
+        const angle = Math.acos(near), s = Math.sin(angle);
         ka = Math.sin((1 - t) * angle) / s;
         kb = Math.sin(t * angle) / s;
     }
-    const out = Float32Array.from({ length: 4 }, (_, i) => a[i] * ka + b[i] * kb * sign);
-    const length = Math.hypot(...out) || 1;
-    return out.map((v) => v / length);
+    if (dot < 0) kb = -kb;
+    out[to] = ax * ka + bx * kb;
+    out[to + 1] = ay * ka + by * kb;
+    out[to + 2] = az * ka + bz * kb;
+    out[to + 3] = aw * ka + bw * kb;
+    unit(out, to);
 }
 
-function sample(c: ModelChannel, time: number): Float32Array {
+function unit(q: Float64Array, at: number): void {
+    const length = Math.sqrt(q[at] * q[at] + q[at + 1] * q[at + 1] + q[at + 2] * q[at + 2] + q[at + 3] * q[at + 3]) || 1;
+    for (let i = 0; i < 4; i++) q[at + i] /= length;
+}
+
+const widthOf = (c: ModelChannel): number => (c.times.length ? c.values.length / c.times.length / (c.interpolation === "CUBICSPLINE" ? 3 : 1) : 0);
+
+/** The `width` numbers `c` says at `time`, into the start of `out`. */
+function sample(c: ModelChannel, time: number, width: number, out: Float64Array): void {
     const { times, values, interpolation } = c;
-    const cubic = interpolation === "CUBICSPLINE";
-    const width = values.length / times.length / (cubic ? 3 : 1);
-    const value = (key: number, part = 1) => values.subarray((cubic ? key * 3 + part : key) * width, (cubic ? key * 3 + part : key) * width + width);
+    const cubic = interpolation === "CUBICSPLINE", step = cubic ? width * 3 : width, mid = cubic ? width : 0;
     const last = times.length - 1;
-    if (last < 0) return new Float32Array(width || 0);
-    if (time <= times[0]) return Float32Array.from(value(0));
-    if (time >= times[last]) return Float32Array.from(value(last));
+    if (last < 0) return;
     let lo = 0, hi = last;
-    while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1;
-        if (times[mid] <= time) lo = mid;
-        else hi = mid;
+    if (time <= times[0]) hi = 0;
+    else if (time >= times[last]) lo = last;
+    else {
+        while (hi - lo > 1) {
+            const half = (lo + hi) >> 1;
+            if (times[half] <= time) lo = half;
+            else hi = half;
+        }
+        if (interpolation === "STEP") hi = lo;
     }
-    if (interpolation === "STEP") return Float32Array.from(value(lo));
+    const a = lo * step + mid, b = hi * step + mid;
+    if (lo === hi || hi === 0) {
+        for (let i = 0; i < width; i++) out[i] = values[a + i];
+        return;
+    }
     const span = times[hi] - times[lo], t = (time - times[lo]) / span;
     if (cubic) {
         const t2 = t * t, t3 = t2 * t;
-        const p0 = value(lo), m0 = value(lo, 2), p1 = value(hi), m1 = value(hi, 0);
-        const out = Float32Array.from({ length: width }, (_, i) =>
-            (2 * t3 - 3 * t2 + 1) * p0[i] + (t3 - 2 * t2 + t) * span * m0[i] + (-2 * t3 + 3 * t2) * p1[i] + (t3 - t2) * span * m1[i]);
-        if (c.path !== "rotation") return out;
-        const length = Math.hypot(...out) || 1;
-        return out.map((v) => v / length);
+        for (let i = 0; i < width; i++) out[i] = (2 * t3 - 3 * t2 + 1) * values[a + i] + (t3 - 2 * t2 + t) * span * values[a + width + i] + (-2 * t3 + 3 * t2) * values[b + i] + (t3 - t2) * span * values[b - width + i];
+        if (c.path === "rotation") unit(out, 0);
     }
-    return mix(c.path, Float32Array.from(value(lo)), value(hi), t);
+    else if (c.path === "rotation") slerp(values, a, values, b, t, out, 0);
+    else for (let i = 0; i < width; i++) out[i] = values[a + i] + (values[b + i] - values[a + i]) * t;
 }
 
-/** a × b, column-major. */
-function multiply(a: ArrayLike<number>, b: ArrayLike<number>, out: Float32Array): void {
-    for (let c = 0; c < 4; c++) {
-        const x = b[c * 4], y = b[c * 4 + 1], z = b[c * 4 + 2], w = b[c * 4 + 3];
-        for (let r = 0; r < 4; r++) out[c * 4 + r] = a[r] * x + a[4 + r] * y + a[8 + r] * z + a[12 + r] * w;
+/** The place at `at` of `pose` as a column-major matrix. */
+function composeAt(pose: Float64Array, at: number, out: Float32Array, to: number): void {
+    const x = pose[at + 3], y = pose[at + 4], z = pose[at + 5], w = pose[at + 6], sx = pose[at + 7], sy = pose[at + 8], sz = pose[at + 9];
+    out[to] = (1 - 2 * (y * y + z * z)) * sx;
+    out[to + 1] = 2 * (x * y + z * w) * sx;
+    out[to + 2] = 2 * (x * z - y * w) * sx;
+    out[to + 3] = 0;
+    out[to + 4] = 2 * (x * y - z * w) * sy;
+    out[to + 5] = (1 - 2 * (x * x + z * z)) * sy;
+    out[to + 6] = 2 * (y * z + x * w) * sy;
+    out[to + 7] = 0;
+    out[to + 8] = 2 * (x * z + y * w) * sz;
+    out[to + 9] = 2 * (y * z - x * w) * sz;
+    out[to + 10] = (1 - 2 * (x * x + y * y)) * sz;
+    out[to + 11] = 0;
+    out[to + 12] = pose[at];
+    out[to + 13] = pose[at + 1];
+    out[to + 14] = pose[at + 2];
+    out[to + 15] = 1;
+}
+
+/** a × b, column-major, each from its own place on; `out` may be neither's. */
+function multiply(a: Float32Array, at: number, b: Float32Array, bt: number, out: Float32Array, to: number): void {
+    for (let c = 0; c < 16; c += 4) {
+        const x = b[bt + c], y = b[bt + c + 1], z = b[bt + c + 2], w = b[bt + c + 3];
+        for (let r = 0; r < 4; r++) out[to + c + r] = a[at + r] * x + a[at + 4 + r] * y + a[at + 8 + r] * z + a[at + 12 + r] * w;
+    }
+}
+
+/** The first three rows of it. */
+function multiplyRows(a: Float32Array, at: number, b: Float32Array, bt: number, out: Float32Array, to: number): void {
+    for (let r = 0; r < 3; r++) {
+        const x = a[at + r], y = a[at + 4 + r], z = a[at + 8 + r], w = a[at + 12 + r];
+        for (let c = 0; c < 4; c++) {
+            const k = bt + c * 4;
+            out[to + r * 4 + c] = x * b[k] + y * b[k + 1] + z * b[k + 2] + w * b[k + 3];
+        }
     }
 }
 
@@ -282,7 +370,7 @@ function boxAround(points: ArrayLike<number>): Float32Array {
 }
 
 /** The box its vertices are in once its morph targets, by weight, and then its joints have moved them; none where nothing does. */
-function movedBox({ geometry, jointBounds }: ModelPart["primitive"], joints: Float32Array | undefined, weights: readonly number[]): Float32Array | undefined {
+function movedBox({ geometry, jointBounds }: ModelPart["primitive"], joints: Float32Array | undefined, weights: ArrayLike<number>): Float32Array | undefined {
     const skinned = joints !== undefined && jointBounds !== undefined;
     if (!geometry.morphs?.length) return skinned ? boxOf(joints, jointBounds) : undefined;
     let known = reaches.get(geometry);

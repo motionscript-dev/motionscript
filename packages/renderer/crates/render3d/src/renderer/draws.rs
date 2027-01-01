@@ -406,6 +406,7 @@ impl Renderer3D {
         let mut meshes: Vec<GpuMesh> = Vec::new();
         let mut fields: Vec<Field> = Vec::new();
         let mut uses = 0u32;
+        let mut moving = deform::Moving::default();
 
         if background {
             uniforms.push(DrawU { flags: [4, F_TONE_MAPPED | F_OPAQUE, 0, 0], ..DrawU::zeroed() });
@@ -518,7 +519,7 @@ impl Renderer3D {
             }
             let mut laid = r.laid.map(|l| self.laid[&l].buf.clone());
             if let Some(pose) = &d.deform
-                && let Some((vertices, moved)) = self.deform(encoder, r.geom, laid.as_ref(), d.order, pose)
+                && let Some((vertices, moved)) = self.deform(&mut moving, r.geom, laid.as_ref(), d.order, pose)
             {
                 let g = &self.geoms[&r.geom];
                 mesh_count = g.count;
@@ -806,6 +807,7 @@ impl Renderer3D {
         opaque.sort_by(|a, b| cmp(&a.render_order, &b.render_order).then(cmp(&a.z, &b.z)).then(a.order.cmp(&b.order)));
         transparent.sort_by(back_to_front);
         readers.sort_by(back_to_front);
+        self.moved(encoder, &moving);
         Draws { instances, uniforms, opaque, readers, transparent, casters, staged, pending, meshes, fields, culled: Culled::default(), uses }
     }
 }

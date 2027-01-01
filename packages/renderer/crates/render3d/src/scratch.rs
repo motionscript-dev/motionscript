@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-const ALIGN: u64 = 256;
+pub const ALIGN: u64 = 256;
 
 /// Handed out from the start again each frame. One that fills up is replaced, and destroyed at the next frame: passes
 /// already recorded read it.

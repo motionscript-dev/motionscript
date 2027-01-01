@@ -1,5 +1,5 @@
-//! Skinned and morphed models: a compute pass moves a geometry's vertices into a buffer of the draw's own, which the
-//! scene and its shadows then draw as they draw any mesh.
+//! Skinned and morphed models: a compute pass moves the vertices of every one in the frame, each into a buffer of its draw's own,
+//! which the scene and its shadows then draw as they draw any mesh.
 
 use super::*;
 use crate::scene::{BufferDesc, DeformDesc};
@@ -57,6 +57,33 @@ pub(super) struct Deformed {
     /// one reads that. The scratch won't do: what is written may be nothing else in the same pass.
     laid: wgpu::Buffer,
     used: u64,
+    /// What the pass reads and writes for it, and the buffers that names: the same from frame to frame.
+    group: Option<([wgpu::Buffer; 4], u64, wgpu::BindGroup)>,
+}
+
+/// What a frame's one pass moves: for each draw, where in `bytes` its numbers and its pose are.
+#[derive(Default)]
+pub(super) struct Moving {
+    bytes: Vec<u8>,
+    draws: Vec<Moved>,
+}
+
+struct Moved {
+    order: u32,
+    geom: u64,
+    laid: Option<wgpu::Buffer>,
+    told: u32,
+    pose: u32,
+    pose_size: u64,
+}
+
+impl Moving {
+    fn push(&mut self, bytes: &[u8]) -> u32 {
+        let at = self.bytes.len();
+        self.bytes.extend_from_slice(bytes);
+        self.bytes.resize(self.bytes.len().next_multiple_of(crate::scratch::ALIGN as usize), 0);
+        at as u32
+    }
 }
 
 impl Deformed {
@@ -67,8 +94,9 @@ impl Deformed {
 }
 
 impl Renderer3D {
-    /// Moves `geom`'s vertices as `pose` says, for draw `order`, with how their uvs lie; `None` where nothing moves them.
-    pub(super) fn deform(&mut self, enc: &mut Recorder, geom: u64, laid: Option<&wgpu::Buffer>, order: u32, pose: &DeformDesc) -> Option<(wgpu::Buffer, Option<wgpu::Buffer>)> {
+    /// Where `geom`'s vertices will be once `moving` is [`moved`](Self::moved) as `pose` says, for draw `order`, with how their uvs
+    /// lie; `None` where nothing moves them.
+    pub(super) fn deform(&mut self, moving: &mut Moving, geom: u64, laid: Option<&wgpu::Buffer>, order: u32, pose: &DeformDesc) -> Option<(wgpu::Buffer, Option<wgpu::Buffer>)> {
         let g = &self.geoms[&geom];
         let source = g.deform.as_ref()?;
         let joints = if source.skinned { (pose.joints.len() / 12) as u32 } else { 0 };
@@ -81,37 +109,56 @@ impl Renderer3D {
         let laid_size = laid.map_or(16, wgpu::Buffer::size);
         if !matches!(self.deformed.get(&order), Some(d) if d.vertices.size() == size && d.laid.size() == laid_size) {
             let made = |label, size| buffer(&self.device, label, size, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC);
-            let new = Deformed { vertices: made("r3d-deformed", size), laid: made("r3d-deformed-laid", laid_size), used: frame_no };
+            let new = Deformed { vertices: made("r3d-deformed", size), laid: made("r3d-deformed-laid", laid_size), used: frame_no, group: None };
             if let Some(old) = self.deformed.insert(order, new) {
                 old.destroy();
             }
         }
         let out = self.deformed.get_mut(&order).unwrap();
         out.used = frame_no;
+        let told = moving.push(bytemuck::cast_slice(&[source.vertices, joints, targets, source.deltas, laid.is_some() as u32, 0, 0, 0]));
         let mut floats: Vec<f32> = pose.joints[..joints as usize * 12].to_vec();
         floats.extend_from_slice(&pose.weights[..targets as usize]);
-        let pose_buf = self.scratch.push(bytemuck::cast_slice(&floats));
-        let u = self.scratch.push(bytemuck::cast_slice(&[source.vertices, joints, targets, source.deltas, laid.is_some() as u32, 0, 0, 0]));
-        let blank = self.scratch.push(&[0; 16]);
+        let at = moving.push(bytemuck::cast_slice(&floats));
+        moving.draws.push(Moved { order, geom, laid: laid.cloned(), told, pose: at, pose_size: (floats.len() as u64 * 4).max(16) });
+        Some((out.vertices.clone(), laid.map(|_| out.laid.clone())))
+    }
+
+    /// Moves them all, before anything draws them.
+    pub(super) fn moved(&mut self, enc: &mut Recorder, moving: &Moving) {
+        if moving.draws.is_empty() {
+            return;
+        }
+        let all = self.scratch.push(&moving.bytes);
+        let blank = &self.shared.no_lay;
         let (layout, pipeline) = self.shared.deform();
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("r3d-deform"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: u.binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: g.vbuf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: source.buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: pose_buf.binding() },
-                wgpu::BindGroupEntry { binding: 4, resource: out.vertices.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 5, resource: laid.map_or_else(|| blank.binding(), wgpu::Buffer::as_entire_binding) },
-                wgpu::BindGroupEntry { binding: 6, resource: out.laid.as_entire_binding() },
-            ],
-        });
         let mut pass = enc.compute("r3d-deform");
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(source.vertices.div_ceil(64), 1, 1);
-        Some((out.vertices.clone(), laid.map(|_| out.laid.clone())))
+        for m in &moving.draws {
+            let g = &self.geoms[&m.geom];
+            let Some(source) = &g.deform else { continue };
+            let Some(out) = self.deformed.get_mut(&m.order) else { continue };
+            let lay = m.laid.as_ref().unwrap_or(blank);
+            if !out.group.as_ref().is_some_and(|(of, size, _)| *size == m.pose_size && of.iter().eq([&all.buffer, &g.vbuf, &source.buffer, lay])) {
+                let part = |size| wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &all.buffer, offset: 0, size: wgpu::BufferSize::new(size) });
+                let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("r3d-deform"),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: part(32) },
+                        wgpu::BindGroupEntry { binding: 1, resource: g.vbuf.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 2, resource: source.buffer.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 3, resource: part(m.pose_size) },
+                        wgpu::BindGroupEntry { binding: 4, resource: out.vertices.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 5, resource: lay.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 6, resource: out.laid.as_entire_binding() },
+                    ],
+                });
+                out.group = Some(([all.buffer.clone(), g.vbuf.clone(), source.buffer.clone(), lay.clone()], m.pose_size, group));
+            }
+            pass.set_bind_group(0, &out.group.as_ref().unwrap().2, &[all.offset + m.told, all.offset + m.pose]);
+            pass.dispatch_workgroups(source.vertices.div_ceil(64), 1, 1);
+        }
     }
 
     /// Drops the moved vertices no draw of this frame read.
@@ -133,7 +180,7 @@ impl Shared3D {
             let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+                ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: matches!(binding, 0 | 3), min_binding_size: None },
                 count: None,
             };
             let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };
