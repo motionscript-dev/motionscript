@@ -244,8 +244,9 @@ describe("the textures of a scene", () => {
     it("are let go of once nothing has drawn them for a while", () => {
         const textures = new TextureTable();
         frame(textures, "a.png");
-        for (let i = 0; i < 119; i++) expect(frame(textures, "b.png").at(-1)).toBe(0);
-        expect(frame(textures, "b.png").slice(-2)).toEqual([1, 1]);
+        // How many went and which, then whether a pixel shows one place.
+        for (let i = 0; i < 119; i++) expect(frame(textures, "b.png").slice(-2)).toEqual([0, 0]);
+        expect(frame(textures, "b.png").slice(-3)).toEqual([1, 1, 0]);
         expect([...textures.all.keys()]).toEqual([2]);
         textures.pending.length = 0;
         frame(textures, "a.png");

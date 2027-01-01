@@ -39,7 +39,7 @@ export type Canvas3D = NodeOf<typeof Canvas3D>;
 export interface Canvas3DProps extends RectProps {
     /** Ceiling on the 3D buffer's device-pixel ratio, default 2; lower it for an expensive scene (renders smaller, scaled up on composite). */
     maxPixelRatio: number;
-    /** Multisample the 3D pass. Default true. */
+    /** Smooth edges, on by default. `false`: each pixel shows one place of the scene, unblended, in an export too. */
     antialias: boolean;
     /** Soft shadows from every light that casts them, on by default at medium quality: `{ quality: "high" }`, or `false` for none. */
     shadows: Shadows3D;

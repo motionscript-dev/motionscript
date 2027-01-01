@@ -747,7 +747,7 @@ impl Renderer3D {
         self.finish(encoder, target, ghosts, &scene, &f, &plan, moves.as_ref(), &frame, &eye, area, &shadow, &sky, looks + span.unwrap_or(looks) * 1.5, programs, &written.uses);
         for p in &settings.post {
             let PostDesc::Outline { color, thickness } = p else { continue };
-            self.draw_outline(encoder, target, width, height, &f, *color, *thickness);
+            self.draw_outline(encoder, target, width, height, &f, *color, *thickness, scene.settings.single);
         }
         self.draw_mark(encoder, target, width, height, &f, &frame);
         self.draw_outlines(encoder, target, width, height, &f, &frame);

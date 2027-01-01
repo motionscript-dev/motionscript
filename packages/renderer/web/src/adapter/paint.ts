@@ -38,9 +38,11 @@ function solidPaint([r, g, b, a]: readonly number[]): Paint {
 export interface PaintAssets {
     image(src: string): ImageAsset | null;
     /** A 3D scene rendered at `ratio` device px per logical px over `w`×`h`. */
-    scene3d(scene: unknown, w: number, h: number, ratio: number): ImageAsset;
+    scene3d(scene: unknown, w: number, h: number, ratio: number, single?: boolean): ImageAsset;
     /** The current device scale (canvas3d sizes its buffer by it). */
     deviceScale(): number;
+    /** How many device px across are averaged into one of what is written. */
+    oversample?(): number;
     /** An image drawn `edge` device px along its long side (a vector may rasterize sharper). */
     imageEdge?(src: string, edge: number): void;
     /** A video fill's frame at the node's elapsed time (or at `time` s), or null while it decodes. */
@@ -74,10 +76,12 @@ export function fillPaint(f: FillResolved, bounds: Bounds, missing: Set<string>,
             const w = bounds[2] - bounds[0], h = bounds[3] - bounds[1];
             if (!(w > 0) || !(h > 0)) return null;
             // canvas3d.ts: min(maxPixelRatio ?? 2, max(deviceScale, 1)), stretched over the box.
-            const ratio = Math.min(any.maxPixelRatio ?? 2, Math.max(assets.deviceScale(), 1));
-            const asset = assets.scene3d(any.scene, w, h, ratio);
+            // Without antialiasing, drawn at the size of what is written and shown pixel by pixel.
+            const block = any.antialias === false ? assets.oversample?.() ?? 1 : 0;
+            const ratio = Math.min(any.maxPixelRatio ?? 2, block ? Math.max(assets.deviceScale() / block, 1e-3) : Math.max(assets.deviceScale(), 1));
+            const asset = assets.scene3d(any.scene, w, h, ratio, block > 0);
             const [dx, dy] = assets.sampleShift?.() ?? [0, 0];
-            return { kind: "image", image: asset, box: [bounds[0] - dx, bounds[1] - dy, w, h], fit: "stretch" };
+            return { kind: "image", image: asset, box: [bounds[0] - dx, bounds[1] - dy, w, h], fit: "stretch", ...(block && { block }) };
         }
         case "image": {
             const asset = image?.(any.src);

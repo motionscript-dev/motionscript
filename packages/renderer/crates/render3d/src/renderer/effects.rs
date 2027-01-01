@@ -23,7 +23,8 @@ impl Renderer3D {
         let t = self.target.as_ref().unwrap();
         let marks = t.marks.as_ref().filter(|_| plan.marks);
         let toned = scene.settings.toned.as_ref().and_then(|s| Some((s, programs.get(&s.program)?)));
-        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [frame.tone, frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
+        let single = scene.settings.single;
+        let present = Present { samples: &t.color, marks, picture: None, moving: None, uniforms: [[frame.tone[0], frame.tone[1], f32::from(single), 0.0], frame.fog, scene.settings.under.map_or([0.0; 4], |c| c.to_array())], area };
         let Some(p) = self.pictures.as_ref().filter(|_| plan.effects) else {
             return self.present(enc, target, Shows::Samples, &present, toned, frame);
         };
@@ -32,7 +33,7 @@ impl Renderer3D {
         let terms = [eye.proj.z_axis.z, eye.proj.w_axis.z, if eye.ortho { 1.0 } else { 0.0 }, FAR];
         let distance = match &self.prepass {
             Some(d) if plan.late_depth => {
-                self.copy_depth(enc, &t.depth, &d.distance, terms, plan.blur.is_some());
+                self.copy_depth(enc, &t.depth, &d.distance, terms, plan.blur.is_some() && !single);
                 &d.distance
             }
             _ => &self.shared.far,
@@ -85,7 +86,7 @@ impl Renderer3D {
             let distance = match &self.seen {
                 Some(seen) if plan.through => {
                     self.draw_through(enc, f, &self.frame_group_for(&self.post_frame_buf, &self.shared.no_shadow, &self.shared.no_layers, distance, sky, &self.shared.no_layers));
-                    self.copy_depth(enc, &t.depth, &seen.distance, terms, true);
+                    self.copy_depth(enc, &t.depth, &seen.distance, terms, !single);
                     &seen.distance
                 }
                 _ => distance,
@@ -175,12 +176,12 @@ impl Renderer3D {
 
     /// Draws which object each pixel shows, then a line where they change.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_outline(&mut self, enc: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, f: &Frame, color: Vec4, thickness: f32) {
+    pub(super) fn draw_outline(&mut self, enc: &mut Recorder, target: &wgpu::TextureView, width: u32, height: u32, f: &Frame, color: Vec4, thickness: f32, single: bool) {
         if thickness <= 0.0 || color.w <= 0.0 {
             return;
         }
-        // Twice the picture's size, so the line's edge is smooth.
-        let k = if width.max(height) * 2 <= self.device.limits().max_texture_dimension_2d { 2 } else { 1 };
+        // Twice the picture's size, so the line's edge is smooth where it may be.
+        let k = if !single && width.max(height) * 2 <= self.device.limits().max_texture_dimension_2d { 2 } else { 1 };
         let (w, h) = (width * k, height * k);
         if !matches!(&self.ids, Some(t) if t.w == w && t.h == h) {
             if let Some(old) = self.ids.take() {
@@ -223,7 +224,7 @@ impl Renderer3D {
                 self.draw_told(&mut pass, f, it, Told::Object);
             }
         }
-        let u = [[width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, 0.0, 0.0], color.to_array()];
+        let u = [[width as f32, height as f32, 0.0, 0.0], [thickness * 0.5 * k as f32, k as f32, f32::from(single), 0.0], color.to_array()];
         self.post(enc, "fs_outline", target, self.format, &self.shared.white, &ids.view, u);
     }
 

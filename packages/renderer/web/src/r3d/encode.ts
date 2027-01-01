@@ -32,7 +32,7 @@ import type { SkySun } from "./sun";
 import { colorTexels, gpuSampler, isPicture3D, writePicture, type Picture3D, type TextureTable } from "./textures";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 41;
+export const VERSION = 42;
 
 type Vec = { x: number; y: number; z: number };
 type VecIn = Vec | readonly number[] | number | undefined;
@@ -619,6 +619,8 @@ export interface SceneHost {
     panorama?(environment: EnvironmentData3D): { id: number; sun?: SkySun } | null;
     /** Drawn pixels in one of the viewport's. */
     pixelRatio?: number;
+    /** A pixel shows one place of the scene: none of its samples are mixed. */
+    single?: boolean;
     /** How much of what the scene asks of rays is done. */
     rays?: RenderSurface["rays"];
     /** A model file, once it is loaded. */
@@ -1273,6 +1275,7 @@ export function encodeScene3D(
     const gone = textures?.end() ?? [];
     w.u(gone.length);
     w.words(gone);
+    w.u(host?.single ? 1 : 0);
     const { under } = scene;
     if (under) {
         if (under.color !== undefined) {

@@ -29,7 +29,7 @@ These are settings of the thing doing the rendering rather than objects in the s
 | Prop | Type | Default | Description |
 |---|---|---|---|
 | `maxPixelRatio` | `number` | `2` | Ceiling on the 3D buffer's device-pixel ratio |
-| `antialias` | `boolean` | `true` | Multisample the 3D pass |
+| `antialias` | `boolean` | `true` | Smooth edges. `false` for [hard pixels](#hard-pixels) |
 | `shadows` | `boolean \| { quality }` | `true` | Shadows, at `'low'`, `'medium'` (unless you say so) or `'high'` quality |
 | `indirect` | `boolean \| { strength, reach, bounce, rays }` | on | Corners and creases darken, and things lend their colour to what is near them. `false` for none, as with `tone: null`. See [Indirect light](./scene#indirect-light) |
 | `lighting` | `LightingData3D` | as the real thing | How surfaces answer light where a material says no `lighting` of its own: `Lighting.toon({ ramp })`, `Lighting.unlit()` or a script. See [Lighting](./scene#lighting) |
@@ -41,6 +41,19 @@ These are settings of the thing doing the rendering rather than objects in the s
 `maxPixelRatio` is the knob for an expensive scene. Lower it and the 3D renders into a smaller buffer that is scaled up when composited, trading sharpness for fill rate.
 
 `shadows` is only half of casting a shadow; see [Shadows](./scene#shadows) for what lights and objects must opt into.
+
+### Hard pixels
+
+With `antialias: false`, every pixel of the stage shows one place of the scene, and no two are mixed. An edge is a staircase, `Post.outline` draws a hard line, and a colour your script writes as data arrives as it was written. The preview, a still and a video of one size show the same pixels, also where the rest of the video's frame is drawn larger and averaged down.
+
+For pixels you can see, lower `maxPixelRatio` too. At `0.25`, each is four of the document's pixels wide:
+
+```tsx
+{ id: 'viewport', type: 'canvas3d', parentId: null, layerOrder: 0,
+  props: { antialias: false, maxPixelRatio: 0.25 } }
+```
+
+What mixes colours on purpose still does: see-through things, glass, `Post.bloom`, `fStop` and motion blur. So does a video's compression.
 
 ### Stop motion
 
@@ -286,7 +299,7 @@ It runs inside the render pass on every frame, so every entry read there samples
 The 3D pass renders into its own buffer and is composited into the 2D frame. It is not free, so the usual levers are:
 
 * Lower `maxPixelRatio` on large viewports.
-* Turn `antialias` off when the scene has no long straight edges.
+* Turn `antialias` off where hard edges will do: a video then draws the stage at the size it is written in, not at twice that.
 * Prefer `Instances3D` over many separate meshes. Where thousands move, give their places as flat arrays. See [Objects](./objects#instances).
 * Prepare a model of millions of triangles once, when it comes in, and it is drawn with what the picture can show of it. See [Large models](./objects#large-models).
 * Avoid tweening geometry parameters. See [Animating](./animating#what-is-cheap-to-change).

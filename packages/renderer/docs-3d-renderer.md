@@ -124,6 +124,14 @@ Every scene then goes through the same passes, in linear light until the last.
   resolve weighs each sample by `1 / (1 + brightest channel)` instead. A frame
   drawn larger and averaged down averages its 3D as light too
   (`docs-export.md`, Supersampling).
+- **Without antialiasing a pixel is its first sample** (`Settings::single`):
+  present, the resolve for effects, the marks and the depth a pass reads all take
+  that one, and an outline is drawn from ids at the picture's size with a hard
+  edge. The scene is still drawn with four, so no pipeline is compiled for it
+  and it costs what it did. What is seen is decided at that sample, and its
+  colour worked out at the pixel's middle, as multisampling does: at an outline
+  a script may be asked up to 0.4 px past the end of a surface. What lies behind
+  glass is read from the averaged picture.
 - **A pixel in a script** is one of the picture's, however large it is drawn: `in.pixel` and `viewport()` are the drawn ones over
   `frame.pixel.xy`, which the host's stream says and by which it has multiplied a line's `weight`. What the renderer itself looks up or
   shifts by a pixel (shadows, noise, the wide view) goes by the drawn one. In a grid of its own size (`Gpu.scene`) one is the
@@ -808,6 +816,7 @@ pass        u kind, u program, (u 0, u resource | u 1, u x y z), u repeat, u n +
             u n + (u 0 own | 1 texture | 2 buffer, u at)*n,
             u isDraw, [u count, u instances, u blend, u topology, u clear, u n + u target*n, u indirect, u depth]
 dropped     u n + u texture id*n: what the scene draws with no more (v11)
+single      u: a pixel shows one of its samples (v42)
 ```
 
 Version 2 added the light's width/height, geometry types 10-15 and the

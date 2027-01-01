@@ -69,6 +69,8 @@ export interface ImageAsset {
     theme3d?: ThemeScope;
     /** Device px per logical px a 3D scene renders at (default: the viewport's). */
     scale3d?: number;
+    /** Each pixel of a 3D scene shows one place of it, unblended. */
+    single3d?: boolean;
     /** How much of what it asks of rays is done; all of it unset. */
     rays3d?: RenderSurface["rays"];
     /** A sampled frame's subframe, for a 3D scene: shift x, y in its texels, lens point x, y, light point x, y, and how much of a light's width it stands for; last, whether only soft boxes are sampled. */
@@ -109,7 +111,9 @@ export type Paint =
     /** An image placed in `box` (x, y, w, h, local units) by `fit`. */
     | { kind: "image"; image: ImageAsset; fit?: ImageFit; box: [number, number, number, number];
         /** Image px → local, overriding fit/box (adapter/geometry/image-matrix.ts). */
-        matrix?: Mat; tile?: TileMode }
+        matrix?: Mat; tile?: TileMode;
+        /** Each block of so many device px across shows the one pixel of the image at its middle; unset, the image is filtered. */
+        block?: number }
     /** One of the engine's procedural fills, resolved by @motionscript/core,
      *  over the shape's bounds `box` (x, y, w, h, local units). */
     | { kind: "procedural"; fill: ProceduralFill; box: [number, number, number, number] }

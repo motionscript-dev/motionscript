@@ -16,7 +16,7 @@ use ms_model::math::Affine;
 use ms_model::shapes::{Bevel, Outline, Shape, Turn};
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 41;
+pub const VERSION: u32 = 42;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -646,6 +646,8 @@ pub enum ToneMapping {
 pub struct Settings {
     /// How many drawn pixels one of the picture's is wide: what scripts and lines count in.
     pub pixel: f32,
+    /// A pixel shows one place of the scene: none of its samples are mixed.
+    pub single: bool,
     pub tone: ToneMapping,
     /// An author's curve in its place, wherever its program is there.
     pub toned: Option<ShaderUse>,
@@ -694,6 +696,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             pixel: 1.0,
+            single: false,
             tone: ToneMapping::Neutral,
             toned: None,
             exposure: 1.0,
@@ -1988,6 +1991,10 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
     }
     scene.programs = r.list(read_program)?;
     scene.dropped_textures = r.list(|r| r.u())?;
+    // v42: whether a pixel shows one place.
+    if r.i < words.len() {
+        scene.settings.single = r.u()? != 0;
+    }
     if r.i < words.len() {
         scene.settings.under = r.color()?;
     }
