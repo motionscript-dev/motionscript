@@ -139,7 +139,7 @@ export interface NativeModule {
     };
     MsText: new () => NativeText;
     buildSolid(recipe: string): BuiltSolid;
-    meshClusters3D(words: Uint32Array): MeshClusters | null;
+    meshClusters3D(words: Uint32Array, had?: string[]): MeshClusters | null;
     measureUvs(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint32Array, unit: number[]): Float32Array;
     mergeRings(points: Float32Array, counts: Uint32Array): number[];
     validateShader(kind: number, source: string): string;

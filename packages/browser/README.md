@@ -47,6 +47,8 @@ A browser without WebGPU cannot draw: every entry that draws rejects with
   triangles take about 3 s and 8 million about 8, and the page's own thread stands still for
   up to a second of it. A mesh of 2 million triangles or more, in all its copies, is then
   drawn by them, in previews and exports alike (the renderer's `docs-3d-clusters.md`).
+  Call it again for a stored file when the engine is updated: it gives the same bytes
+  back and makes nothing, unless another version prepared it.
 - **Concat**: `concatVideoSegments` joins separately encoded MP4 (or WebM)
   segments into one file of the same container without re-encoding, so an export can be split across workers. A segment is
   `exportVideo({ frames: { start, end } })` (or `session.export({ frames })`):

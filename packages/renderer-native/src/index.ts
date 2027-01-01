@@ -327,9 +327,9 @@ export function measureUvs(positions: Float32Array, normals: Float32Array, uvs: 
     return native.measureUvs(positions, normals, uvs, indices, [...unit]);
 }
 
-/** The clusters of a large mesh, for `prepareModel3D` (`@motionscript/renderer`) to keep in its file: `words` are a geometry of the scene stream. */
-export function meshClusters3D(words: Uint32Array): MeshClusters | null {
-    return native.meshClusters3D(words);
+/** The clusters of a large mesh, for `prepareModel3D` (`@motionscript/renderer`) to keep in its file: `words` are a geometry of the scene stream. Null for one whose key is among `had`. */
+export function meshClusters3D(words: Uint32Array, had?: string[]): MeshClusters | null {
+    return native.meshClusters3D(words, had);
 }
 
 /** The WASM `validate_shader`: user WGSL (`kind` 0 = fill, 1 = effect, 11 = brush) checked without a device, as JSON. */

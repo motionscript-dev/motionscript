@@ -24,7 +24,7 @@ export declare function solidMesh(solid: Solid, storage: WgpuStorageAdapter): Bu
 export declare function modelInfo3D(src: string, storage: WgpuStorageAdapter): ModelInfo3D | null;
 
 /** The clusters of a geometry of the scene stream, and what they are known by (`mesh_for_clusters3d`, `@motionscript/renderer-native`'s `meshClusters3D`); `null` for one that is always drawn whole. */
-export type MeshClusters = (words: Uint32Array) => { key: string; list: Uint32Array } | null | Promise<{ key: string; list: Uint32Array } | null>;
+export type MeshClusters = (words: Uint32Array, had: string[]) => { key: string; list: Uint32Array } | null | Promise<{ key: string; list: Uint32Array } | null>;
 
 /** A model file with what its large meshes are drawn by saved in it, for a platform's `prepareModel3D`; the same bytes where there is nothing to save. */
 export declare function withClusters(file: Uint8Array, clustersOf: MeshClusters): Promise<Uint8Array>;

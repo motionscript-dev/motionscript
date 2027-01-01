@@ -672,9 +672,10 @@ pub struct MeshClusters {
     pub list: Uint32Array,
 }
 
-/// The clusters of a buffer geometry as the scene stream has it; nothing for one that is always drawn whole.
+/// The clusters of a buffer geometry as the scene stream has it; nothing for one that is always drawn whole, or whose key is among `had`.
 #[napi(js_name = "meshClusters3D")]
-pub fn mesh_clusters3d(words: &[u32]) -> Option<MeshClusters> {
+pub fn mesh_clusters3d(words: &[u32], had: Option<Vec<String>>) -> Option<MeshClusters> {
     let of = ms_render3d::WantedClusters::of(words)?;
-    Some(MeshClusters { key: format!("{:016x}", of.key), list: Uint32Array::new(of.build()) })
+    let key = format!("{:016x}", of.key);
+    (!had.unwrap_or_default().contains(&key)).then(|| MeshClusters { key, list: Uint32Array::new(of.build()) })
 }

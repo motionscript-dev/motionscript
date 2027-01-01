@@ -340,6 +340,28 @@ describe("withClusters", () => {
         expect(new TextDecoder().decode(saved)).toContain('"OTHER":1');
         expect(await withClusters(saved, kept)).toBe(saved);
         expect(await withClusters(file, () => null)).toBe(file);
+        const had: string[][] = [];
+        await withClusters(saved, (_, of) => { had.push(of); return null; });
+        expect(had).toEqual([["k3"], ["k3"]]);
+    });
+
+    it("makes those of another version anew, in their place", async () => {
+        const g = new Glb(), attributes = { POSITION: position(g), NORMAL: position(g) };
+        g.node({ mesh: g.mesh({ attributes }) });
+        const saved = await withClusters(g.file(), kept);
+        const versioned = (to: string) => {
+            const old = saved.slice(), at = new TextDecoder("latin1").decode(saved).indexOf('"version":5,"meshes"');
+            expect(at).toBeGreaterThan(0);
+            old.set(new TextEncoder().encode(to), at);
+            return old;
+        };
+        for (const old of [versioned('"version":4,'), versioned('            ')]) {
+            const { clusters, meshes } = await readGltf(old, source);
+            expect(clusters).toBeUndefined();
+            expect(meshes[0]!.primitives[0]!.geometry.prepared).toBe(true);
+            expect(await withClusters(old, kept)).toEqual(saved);
+            expect(await withClusters(old, () => null)).toBe(old);
+        }
     });
 
     it("leaves a file alone whose data is elsewhere", async () => {
