@@ -216,20 +216,22 @@ export function encodeScene3D(
     };
     let opAt = 0;
     const drawnWith = (materials: DrawnMaterials["materials"]) => report.drawn?.set(opAt, { node: here().node, materials });
-    /** The words of this frame's plain materials: of many meshes few differ in what they are made of. */
-    const plain = new Map<string | Material3D, Uint32Array>();
+    /** Where this frame's materials are written: of many meshes few differ in what they are made of. By all there is to one, and by itself where it means the same: `at` is null of one that means the same anywhere. */
+    const written = new Map<string | Material3D, { from: number; to: number; at: ShaderScope3D | null }>();
     /** What a mesh of `g` is made of, and each part of it that is something else. */
     const surface = (g: Geometry3D, material: Material3D, parts: MaterialParts3D = NO_PARTS) => {
-        let known = plain.get(material), key: string | null = null;
-        if (!known && (key = plainKey(material)) !== null && (known = plain.get(key))) plain.set(material, known);
-        if (known) w.words(known);
+        let known = written.get(material), key: string | null = null;
+        if (known?.at && known.at !== here()) known = undefined;
+        if (!known && (key = plainKey(material)) !== null && (known = written.get(key))) written.set(material, known);
+        if (known) w.again(known.from, known.to);
         else {
             const from = w.n, said = report.issues?.length ?? 0;
             writeMaterial(w, material, ctx());
             // What is wrong with it is said of each that has it.
-            if (key !== null && (report.issues?.length ?? 0) === said) {
-                const words = w.slice(from);
-                plain.set(key, words).set(material, words);
+            if ((report.issues?.length ?? 0) === said) {
+                const place = { from, to: w.n, at: key === null ? here() : null };
+                written.set(material, place);
+                if (key !== null) written.set(key, place);
             }
         }
         if (parts === NO_PARTS) {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Buf, Env, Gpu, Graphics3D, Mat, Scene3D, Tex } from "@motionscript/core";
 import { encodeScene3D } from "../encode";
+import { GeometryTable } from "../geometry-table";
+import { TextureTable } from "../textures";
 import { packShader, ProgramTable, structsOf } from "../programs";
 import type { UserProgram } from "../../user-shaders";
 
@@ -48,6 +50,25 @@ describe("packed shaders", () => {
 });
 
 describe("encoding user shaders", () => {
+    it("write a material that many draw as they would one for each", () => {
+        const looks = () => [
+            Mat.shader("fn surface(in: SurfaceIn) -> Surface { var o = new_surface(in); o.glow = vec3f(in.time); return o; }"),
+            Mat.lit({ fill: "red", roughness: 0.2 }), Mat.lit({ fill: { type: "image", src: "/a.png" }, layers: [{ fill: "blue", strength: 0.5 }] } as never),
+        ];
+        const shared = looks();
+        const words = (of: () => ReturnType<typeof looks>) => {
+            const scene = new Scene3D();
+            for (const [key, time] of [["a", 1], ["b", 2]] as const) {
+                scene.begin({ id: key, transform: {}, time } as never);
+                for (let i = 0; i < 3; i++) for (const material of of()) scene.draw(new Graphics3D().sphere({ radius: 1 + i, material } as never));
+                scene.end();
+            }
+            const h = host();
+            return encodeScene3D(scene, report() as never, new TextureTable(), new GeometryTable(), { host: h, table: new ProgramTable() });
+        };
+        expect(words(() => shared)).toEqual(words(looks));
+    });
+
     it("says what doesn't compile, with its place and node", () => {
         const r = report();
         const scene = new Scene3D();

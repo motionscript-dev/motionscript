@@ -183,6 +183,8 @@ export class GeometryTable {
     private next = 1;
     /** Those written out whole, by a hash of their words. */
     private byWords = new Map<number, { id: number; words: Uint32Array }[]>();
+    /** Plain shapes by what was drawn: one recorded once is written out once. */
+    private shapes = new Map<Geometry3D, number>();
     private slots = new Map<string, Slot>();
     /** What is drawn of solids and models: themselves, and the lines over them. */
     private kept = new Map<BufferGeometry3D, Map<string, number>>();
@@ -250,6 +252,7 @@ export class GeometryTable {
             if (left.length > 0) this.byWords.set(k, left);
             else this.byWords.delete(k);
         }
+        for (const [k, id] of this.shapes) if (!this.live.has(id)) this.shapes.delete(k);
         for (const [k, s] of this.slots) if (!this.live.has(s.id)) this.slots.delete(k);
         for (const [k, s] of this.buffers) if (!this.live.has(s.id)) this.buffers.delete(k);
         for (const [k, ids] of this.kept) {
@@ -261,6 +264,8 @@ export class GeometryTable {
 
     /** The def id for `g`, drawn by an op of `kind` in node scope `scope`. */
     ref(given: Geometry3D, scope: string, kind: string, report: EncodeReport): number {
+        const shape = given.type === "solid" ? this.shapes.get(given) : undefined;
+        if (shape !== undefined) return this.use(shape);
         const d = this.defs, g = workedOut(given), lit = takesLight(kind);
         if ("solid" in g) return this.model(g as SolidMesh);
         if ((g.type === "edges" || g.type === "wireframe") && "solid" in g.source) {
@@ -268,19 +273,22 @@ export class GeometryTable {
         }
         const buffer = bufferIn(g);
         if (!buffer) {
-            const start = d.n;
+            const start = d.n, said = report.issues?.length ?? 0;
             d.u(0);
             writeGeometry(d, g, report);
+            const same = g.type === "solid" && (report.issues?.length ?? 0) === said;
             const hash = d.hash(start + 1), alike = this.byWords.get(hash);
             const known = alike?.find((of) => d.holds(start + 1, of.words));
             if (known) {
                 d.n = start;
+                if (same) this.shapes.set(given, known.id);
                 return this.use(known.id);
             }
             const words = d.slice(start + 1), id = this.add(start);
             if (alike) alike.push({ id, words });
             else this.byWords.set(hash, [{ id, words }]);
             if (g.type === "solid") this.solids.set(id, solidOf(g));
+            if (same) this.shapes.set(given, id);
             return id;
         }
         const { revision } = buffer, arrays = arraysOf(buffer);

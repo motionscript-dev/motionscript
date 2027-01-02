@@ -84,6 +84,12 @@ export class Writer {
     result(): Uint32Array { return this.u32.slice(0, this.n); }
     /** The words themselves, until more are written. */
     view(): Uint32Array { return this.u32.subarray(0, this.n); }
+    /** Writes again what it wrote from `from` up to `to`. */
+    again(from: number, to: number): void {
+        this.room(to - from);
+        this.u32.copyWithin(this.n, from, to);
+        this.n += to - from;
+    }
     /** The words from `from` on as one number, mostly another for others. */
     hash(from: number): number {
         let h = 0x811c9dc5;
