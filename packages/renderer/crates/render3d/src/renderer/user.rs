@@ -312,17 +312,10 @@ impl Renderer3D {
     /// Uploads the frame's user uniforms and makes each use's bind group, then drops the draws of any shader whose inputs
     /// aren't there.
     pub(super) fn user_draws(&mut self, draws: &mut Draws) -> Vec<Option<UserDraw>> {
-        let bytes = (draws.staged.data.len() as u64).max(UNIFORM_STRIDE);
-        if bytes > self.user_cap {
-            self.user_cap = bytes.next_power_of_two();
-            let grown = buffer(&self.device, "r3d-user", self.user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-            std::mem::replace(&mut self.user_buf, grown).destroy();
+        if self.user_buf.fill(&self.device, &self.queue, &draws.staged.data) {
             self.bare_groups.clear();
         }
         self.bare_groups.retain(|_, (program, _)| program.strong_count() > 0);
-        if !draws.staged.data.is_empty() {
-            self.queue.write_buffer(&self.user_buf, 0, &draws.staged.data);
-        }
         // Of many draws of one program most bind the same.
         type Uses<'a> = [(&'a ShaderUse, u32)];
         let mut made: HashMap<*const Program3D, Vec<(&Uses, wgpu::BindGroup)>> = HashMap::default();
@@ -402,7 +395,7 @@ impl Renderer3D {
     }
 
     /// Draws it, with what it reads of the `frame`.
-    pub(super) fn lay(&self, pass: &mut wgpu::RenderPass, laid: &Laid, frame: &wgpu::BindGroup) {
+    pub(super) fn lay(&self, pass: &mut crate::record::Pass, laid: &Laid, frame: &wgpu::BindGroup) {
         pass.set_pipeline(&laid.pipeline);
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(1, &self.draw_group, &[0]);

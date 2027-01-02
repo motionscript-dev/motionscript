@@ -450,7 +450,7 @@ impl Renderer3D {
     }
 
     /// Binds what shades `it` where rays met it, or says where it is cut away. False where nothing can.
-    pub(super) fn bind_hit(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, into: Into) -> bool {
+    pub(super) fn bind_hit(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, into: Into) -> bool {
         let key = PipeKey { blend: it.pipe.blend, ..f.key(it, How { into: Into::Scene, flip: false }, false) }.hit(into);
         let user = it.shader(into);
         let pipeline = match user {

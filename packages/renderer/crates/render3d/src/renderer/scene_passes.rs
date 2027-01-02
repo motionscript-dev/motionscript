@@ -397,7 +397,7 @@ impl Renderer3D {
     }
 
     /// Binds what `it` is made of, for the pipeline of `key` with an author's shader (`user`) or without.
-    pub(super) fn bind_look(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, user: Option<usize>, key: PipeKey) {
+    pub(super) fn bind_look(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, user: Option<usize>, key: PipeKey) {
         match user.and_then(|u| f.users[u].as_ref()) {
             Some(d) => {
                 pass.set_bind_group(3, &d.group, &[d.params, d.engine]);
@@ -449,7 +449,7 @@ impl Renderer3D {
         }
     }
 
-    pub(super) fn draw_item(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, how: How, reflections: bool) {
+    pub(super) fn draw_item(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, how: How, reflections: bool) {
         let view = match how.into {
             Into::Wide | Into::WideLit | Into::FarSides => View::Wide,
             _ if how.flip => View::Mirror,
@@ -461,7 +461,7 @@ impl Renderer3D {
         self.draw_with(pass, f, it, f.key(it, how, reflections), view);
     }
 
-    fn draw_with(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, key: PipeKey, view: View) {
+    fn draw_with(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, key: PipeKey, view: View) {
         let key = key.clustered(f.cuts.of(it.uniform, view).is_some());
         let user = it.shader(key.into);
         let pipeline = match user {
@@ -475,7 +475,7 @@ impl Renderer3D {
     }
 
     /// Draws `it` with the pipeline that is set, one of the shader of `user` if of any, by its clusters where `view` has them.
-    fn draw_cut(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View, user: Option<usize>) {
+    fn draw_cut(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, view: View, user: Option<usize>) {
         match f.cuts.of(it.uniform, view) {
             Some(cut) => cut.draw(pass, f, user, it.uniform),
             None => self.draw_mesh(pass, f, it, view),
@@ -483,12 +483,12 @@ impl Renderer3D {
     }
 
     /// Draws `it` with the pipeline that is set, as `view` sees it.
-    pub(super) fn draw_mesh(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View) {
+    pub(super) fn draw_mesh(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, view: View) {
         self.draw_mesh_by(pass, f, it, view, it.uniform);
     }
 
     /// The same, with other uniforms than its own.
-    pub(super) fn draw_mesh_by(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, view: View, uniform: u32) {
+    pub(super) fn draw_mesh_by(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, view: View, uniform: u32) {
         self.bind_draw(pass, it, uniform);
         if it.pipe.background {
             pass.draw(0..3, 0..1);
@@ -504,13 +504,13 @@ impl Renderer3D {
     }
 
     /// Binds its uniforms, and what is known of its folds.
-    pub(super) fn bind_draw(&self, pass: &mut wgpu::RenderPass, it: &Item, uniform: u32) {
+    pub(super) fn bind_draw(&self, pass: &mut crate::record::Pass, it: &Item, uniform: u32) {
         let folds = it.folds.and_then(|k| self.felt[&k].group.as_ref());
         pass.set_bind_group(1, folds.unwrap_or(&self.draw_group), &[(uniform as u64 * DRAW_STRIDE) as u32]);
     }
 
     /// Binds its vertices and copies.
-    pub(super) fn bind_vertices(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item) {
+    pub(super) fn bind_vertices(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item) {
         let g = &self.geoms[&it.geom];
         let mesh = it.mesh.map(|m| &f.draws.meshes[m]);
         pass.set_vertex_buffer(0, mesh.map_or(&g.vbuf, |m| &m.vertices).slice(..));

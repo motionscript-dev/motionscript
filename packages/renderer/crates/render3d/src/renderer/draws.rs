@@ -308,7 +308,7 @@ impl Draws<'_> {
 
 impl Renderer3D {
     /// Whether layers only lie where this mesh doesn't fold.
-    fn lies_nowhere(&self, materials: &[MaterialDesc], folds: &FoldsKey) -> bool {
+    fn lies_nowhere(&self, materials: &[Arc<MaterialDesc>], folds: &FoldsKey) -> bool {
         let has = self.folded[folds].has;
         materials.iter().flat_map(|m| &m.layers).all(|l| l.masks().any(|k| stack::channel(k).is_some_and(|c| !has[c])))
     }
@@ -333,7 +333,7 @@ impl Renderer3D {
                 }
             };
             // What a program makes can't be measured.
-            let measured = mode == Mode::Tri && !matches!(d.geometry, GeometryDesc::Gpu { .. }) && d.materials.iter().any(MaterialDesc::reads_lay);
+            let measured = mode == Mode::Tri && !matches!(d.geometry, GeometryDesc::Gpu { .. }) && d.materials.iter().any(|m| m.reads_lay());
             let mesh = d.kind == DrawKind::Mesh;
             let folds = (mesh && !matches!(d.geometry, GeometryDesc::Gpu { .. })).then_some((&d.materials[..], d.unit));
             let pushed = mesh && d.pushed();
@@ -345,7 +345,7 @@ impl Renderer3D {
                 self.issues.extend(d.materials.iter().flat_map(|m| &m.layers).filter_map(|l| stack::unfit(l, self.geoms[&geom].bounds, d.unit)));
             }
             if let (Some(flaw), GeometryDesc::Ref(id)) = (laid.and_then(|l| self.laid[&l].flaw.clone()), &d.geometry)
-                && d.materials.iter().any(MaterialDesc::in_metres)
+                && d.materials.iter().any(|m| m.in_metres())
             {
                 self.shape_errors.push((*id, flaw));
             }
@@ -364,7 +364,7 @@ impl Renderer3D {
                 None => moved.or(stated).or(self.geoms[&geom].bounds).map(|(lo, hi)| (lo - reach, hi + reach)),
             };
             let stays = |m: &MaterialDesc| m.surface.as_ref().is_none_or(|s| s.reach > 0.0 || programs.get(&s.shader.program).is_some_and(|p| !p.uses(user_programs::HAS_VERTEX)));
-            let stays = d.materials.iter().all(stays) && match &d.geometry {
+            let stays = d.materials.iter().all(|m| stays(m)) && match &d.geometry {
                 GeometryDesc::Gpu { .. } => stated.is_some() && d.indirect.is_none(),
                 _ => d.deform.is_none() || moved.is_some(),
             };

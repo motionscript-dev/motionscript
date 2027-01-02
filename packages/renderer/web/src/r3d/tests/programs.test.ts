@@ -50,10 +50,10 @@ describe("packed shaders", () => {
 });
 
 describe("encoding user shaders", () => {
-    it("write a material that many draw as they would one for each", () => {
+    it("write a material that many draw once in a scope, and after that where it was", () => {
         const looks = () => [
             Mat.shader("fn surface(in: SurfaceIn) -> Surface { var o = new_surface(in); o.glow = vec3f(in.time); return o; }"),
-            Mat.lit({ fill: "red", roughness: 0.2 }), Mat.lit({ fill: { type: "image", src: "/a.png" }, layers: [{ fill: "blue", strength: 0.5 }] } as never),
+            Mat.lit({ fill: "red", roughness: 0.2 }), Mat.lit({ fill: "green", layers: [{ material: { fill: "blue" }, strength: 0.5 }] } as never),
         ];
         const shared = looks();
         const words = (of: () => ReturnType<typeof looks>) => {
@@ -66,7 +66,13 @@ describe("encoding user shaders", () => {
             const h = host();
             return encodeScene3D(scene, report() as never, new TextureTable(), new GeometryTable(), { host: h, table: new ProgramTable() });
         };
-        expect(words(() => shared)).toEqual(words(looks));
+        const AGAIN = 0xffff, one = words(() => shared), apart = words(looks);
+        const places = [...one.keys()].filter((i) => one[i] === AGAIN).map((i) => one[i + 1]);
+        // Two reads the time of its scope, and the layered one is no plain value: in each scope each is written once.
+        expect(places).toHaveLength(3 * 6 - 5);
+        expect(new Set(places).size).toBe(5);
+        for (const at of places) expect(one.subarray(at, at + 2)).not.toContain(AGAIN);
+        expect(apart.length).toBeGreaterThan(one.length);
     });
 
     it("says what doesn't compile, with its place and node", () => {

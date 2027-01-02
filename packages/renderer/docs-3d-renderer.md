@@ -845,6 +845,7 @@ layers      u n (at most 64), per layer bottom first: u where (0 all 1 rim 2 fac
 shader      u program (0xffffffff: none, draws nothing), f time, u n + u params*n,
             u n + texture*n (u kind: 0 none | 1 picture | 2 u program slot, u resource, u sampler),
             u n + buffer*n (u program slot, u resource; 0xffffffff none)
+again       u 0xffff, u at: in place of a material, the one written at that word of the stream (v45)
 picture     u texture id, u sampler (wrap s 0-1, wrap t 2-3, 16 flipY, 32 mag nearest, 64 min nearest, anisotropy 7-8, 512 by the mesh's second uvs (v36))
 ```
 

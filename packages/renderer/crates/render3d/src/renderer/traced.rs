@@ -193,21 +193,21 @@ impl Renderer3D {
     }
 
     /// Draws `it` as what is `asked` of it.
-    pub(super) fn draw_told(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told) {
+    pub(super) fn draw_told(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, asked: Told) {
         self.draw_told_by(pass, f, it, asked, it.uniform);
     }
 
     /// The same at another size than the picture's, of which its clusters were picked.
-    pub(super) fn draw_told_whole(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told) {
+    pub(super) fn draw_told_whole(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, asked: Told) {
         self.draw_told_cut(pass, f, it, asked, it.uniform, false);
     }
 
     /// The same, with other uniforms than its own.
-    pub(super) fn draw_told_by(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told, uniform: u32) {
+    pub(super) fn draw_told_by(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, asked: Told, uniform: u32) {
         self.draw_told_cut(pass, f, it, asked, uniform, true);
     }
 
-    fn draw_told_cut(&self, pass: &mut wgpu::RenderPass, f: &Frame, it: &Item, asked: Told, uniform: u32, cuts: bool) {
+    fn draw_told_cut(&self, pass: &mut crate::record::Pass, f: &Frame, it: &Item, asked: Told, uniform: u32, cuts: bool) {
         // Of what the picture was, whose depth it is held against.
         let cut = f.cuts.of(it.uniform, View::Picture).filter(|_| cuts && matches!(asked, Told::Motion | Told::Seen));
         let pipe = it.pipe.clustered(cut.is_some());

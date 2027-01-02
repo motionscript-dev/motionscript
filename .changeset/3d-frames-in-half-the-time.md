@@ -14,6 +14,7 @@
 - The renderer's WebAssembly uses SIMD, which every browser with WebGPU has.
 - Thousands of nodes added to an open scene, or taken from it, are there in less than half the time: an asset they share is looked at once, not once for each.
 - A 3D component whose `render` read only plain values of its own state isn't run again until one changes. One that reads something else that changes (a module's variable) has to take it as state, `data` or `ctx.time`.
+- Objects of one shape or one material are drawn with about a third of the graphics calls, and share one copy of what they are made of.
 - Model files load sooner: their numbers are copied whole, where they were read one by one, and written out once.
 - Copies drawn again as they were, and materials with pictures, cost less to recognize.
 - What `distance` fog hides completely takes no time: shadow maps end where it does, and copies past it aren't drawn where its color is the background's.

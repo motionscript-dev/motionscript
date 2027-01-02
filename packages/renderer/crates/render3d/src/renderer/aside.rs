@@ -161,7 +161,7 @@ impl Renderer3D {
         // The picture says what is too many.
         lights::keep_listed(&mut scene.lights, &mut Vec::new());
         let lamps = lamps::split(&mut scene.lights, scene.settings.shadows, studio.len(), &mut Vec::new());
-        scene.draws.iter_mut().flat_map(|d| &mut d.materials).for_each(|m| m.gather_masks(programs, true));
+        stack::gather_masks(&mut scene.draws, programs);
         self.let_out(&mut scene, programs, &mut placed, studio.len());
         let bodies = self.bodies(&scene, programs, &mut placed, &shot);
         let eye = Eye::new(&scene, &self.sample, extent.span, frame.0, frame.1);

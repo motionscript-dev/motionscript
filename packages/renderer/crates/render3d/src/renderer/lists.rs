@@ -113,7 +113,7 @@ impl Renderer3D {
             }
             kept
         });
-        let as_written: HashSet<u32> = scene.draws.iter().filter(|d| !d.materials.iter().all(in_any_order)).filter_map(|d| d.list).collect();
+        let as_written: HashSet<u32> = scene.draws.iter().filter(|d| !d.materials.iter().all(|m| in_any_order(m))).filter_map(|d| d.list).collect();
         for (id, l) in &mut self.lists {
             let by_place = l.desc.places.len() >= FEW && !as_written.contains(id);
             // One that takes another's place is likely one that moves: it is put in order once it stays.

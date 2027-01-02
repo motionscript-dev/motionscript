@@ -23,28 +23,13 @@ struct Alike {
     motion: u32,
 }
 
-/// The materials of a stream by their words, and which draws are alike.
+/// Which draws are alike.
 #[derive(Default)]
-pub(crate) struct Gather<'a> {
-    materials: Vec<(&'a [u32], MaterialDesc)>,
+pub(crate) struct Gather {
     alike: HashMap<Alike, Vec<usize>>,
 }
 
-/// Among how many of the last materials one is looked for.
-const LATELY: usize = 16;
-
-impl<'a> Gather<'a> {
-    /// The material whose words `words` begins with, which one it is and how many words it takes, if it was read before.
-    pub(crate) fn material(&self, words: &[u32]) -> Option<(u32, usize, &MaterialDesc)> {
-        let from = self.materials.len().saturating_sub(LATELY);
-        self.materials[from..].iter().enumerate().rev().find(|(_, (w, _))| words.starts_with(w)).map(|(k, (w, m))| ((from + k) as u32, w.len(), m))
-    }
-
-    pub(crate) fn learn(&mut self, words: &'a [u32], material: &MaterialDesc) -> u32 {
-        self.materials.push((words, material.clone()));
-        self.materials.len() as u32 - 1
-    }
-
+impl Gather {
     /// Notes the draw at `at`, made of `material`, where it may go with others like it.
     pub(crate) fn note(&mut self, at: usize, d: &Draw, material: u32) {
         let GeometryDesc::Ref(geometry) = d.geometry else { return };
@@ -136,7 +121,7 @@ mod tests {
             motion: 0,
             kind: DrawKind::Mesh,
             geometry: GeometryDesc::Ref(9),
-            materials: vec![MaterialDesc::default()],
+            materials: vec![Default::default()],
             parts: Vec::new(),
             world: Mat4::from_translation(Vec3::X * k as f32),
             unit: Vec3::ONE,

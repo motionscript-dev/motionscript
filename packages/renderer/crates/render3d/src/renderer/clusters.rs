@@ -202,12 +202,12 @@ pub(super) struct Cut {
 
 impl Cut {
     /// With the pipeline that is set, one of a [`PipeKey::clustered`] and of the shader of `user`, if of any.
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass, f: &Frame, user: Option<usize>, uniform: u32) {
+    pub(super) fn draw(&self, pass: &mut crate::record::Pass, f: &Frame, user: Option<usize>, uniform: u32) {
         let bare = user.and_then(|u| f.users[u].as_ref()).is_some_and(|d| !d.program.source.has_maps());
         self.draw_with(pass, self.bare.as_ref().filter(|_| bare).unwrap_or(&self.group), &[(uniform as u64 * DRAW_STRIDE) as u32]);
     }
 
-    pub(super) fn draw_with(&self, pass: &mut wgpu::RenderPass, group: &wgpu::BindGroup, offsets: &[u32]) {
+    pub(super) fn draw_with(&self, pass: &mut crate::record::Pass, group: &wgpu::BindGroup, offsets: &[u32]) {
         pass.set_bind_group(1, group, offsets);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed_indirect(&self.args, 0);

@@ -87,8 +87,22 @@ fn reach<'a>(layers: impl Iterator<Item = &'a StackLayer>, middle: f32) -> [f32;
     })
 }
 
+/// Gathers the masks of each material, once of one that many draws share.
+pub(super) fn gather_masks(draws: &mut [Draw], programs: &Programs3D) {
+    let mut done: HashMap<*const MaterialDesc, [Arc<MaterialDesc>; 2]> = HashMap::default();
+    for m in draws.iter_mut().flat_map(|d| &mut d.materials).filter(|m| !m.layers.is_empty()) {
+        let [_, now] = done.entry(Arc::as_ptr(m)).or_insert_with(|| {
+            let mut now = MaterialDesc::clone(m);
+            now.gather_masks(programs, true);
+            // The one it was is held on to: its address is the key.
+            [m.clone(), Arc::new(now)]
+        });
+        *m = now.clone();
+    }
+}
+
 /// The folds that `materials` on a mesh of these bounds ask for.
-pub(super) fn asked(materials: &[MaterialDesc], bounds: Option<(Vec3, Vec3)>, unit: Vec3) -> Option<crate::folds::Asked> {
+pub(super) fn asked(materials: &[Arc<MaterialDesc>], bounds: Option<(Vec3, Vec3)>, unit: Vec3) -> Option<crate::folds::Asked> {
     let reach = reach(materials.iter().filter(|m| m.folds(m.wireframe)).flat_map(|m| &m.layers), middle(bounds, unit));
     (reach != [0.0; 2]).then(|| crate::folds::Asked::new(reach, unit))
 }

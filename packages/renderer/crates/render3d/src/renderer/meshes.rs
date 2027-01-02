@@ -262,7 +262,7 @@ impl Renderer3D {
 
     /// `desc` on the GPU, and where `unit` says how long its units are, how its uvs lie on it. `shadows`: some may fall on it; `inner`: light gets into it;
     /// `folds`: the materials on it, which may lie where it folds, and how long its units are.
-    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, shadows: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
+    pub(super) fn ensure_geometry(&mut self, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, shadows: bool, inner: bool, folds: Option<(&[Arc<MaterialDesc>], Vec3)>, pushed: bool) -> Kept {
         let defs = std::mem::take(&mut self.defs);
         let mut built = None;
         let keys = self.ensure_geometry_of(&mut built, &defs, desc, mode, unit, shadows && mode == Mode::Tri, inner && mode == Mode::Tri, folds.filter(|_| mode == Mode::Tri), pushed && mode == Mode::Tri);
@@ -274,7 +274,7 @@ impl Renderer3D {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn ensure_geometry_of(&mut self, built: &mut Option<MeshData>, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[MaterialDesc], Vec3)>, pushed: bool) -> Kept {
+    fn ensure_geometry_of(&mut self, built: &mut Option<MeshData>, defs: &HashMap<u32, GeometryDesc>, desc: &GeometryDesc, mode: Mode, unit: Option<Vec3>, bulges: bool, inner: bool, folds: Option<(&[Arc<MaterialDesc>], Vec3)>, pushed: bool) -> Kept {
         // A def is keyed by its id alone (its content never changes); one
         // that never arrived draws nothing under a key of its own.
         let of = if let GeometryDesc::Line { source, .. } = desc { source } else { desc };
@@ -520,7 +520,7 @@ pub(super) fn colors(m: Vertices, bulges: bool) -> Vec<f32> {
 }
 
 /// Draws a geometry's range, or the mesh a GPU program filled in its place, once for each copy. `indirect` says by itself how many.
-pub(super) fn draw_geometry(pass: &mut wgpu::RenderPass, g: &GpuGeom, mesh: Option<&GpuMesh>, range: (u32, u32), copies: impl IntoIterator<Item = Run>, indirect: Option<&wgpu::Buffer>) {
+pub(super) fn draw_geometry(pass: &mut crate::record::Pass, g: &GpuGeom, mesh: Option<&GpuMesh>, range: (u32, u32), copies: impl IntoIterator<Item = Run>, indirect: Option<&wgpu::Buffer>) {
     let indirect = mesh.and_then(|m| m.indirect.as_ref()).or(indirect);
     let range = range.0..range.0 + range.1;
     let indices = match mesh {

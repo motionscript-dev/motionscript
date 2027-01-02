@@ -6,9 +6,48 @@ pub(crate) struct Reader<'a> {
     refs: Vec<u32>,
     w: &'a [u32],
     i: usize,
+    /// The materials that differ, and where each stands in the words.
+    made: Vec<(&'a [u32], Arc<MaterialDesc>)>,
+    /// Where a material was written, in order, and which of `made` it is.
+    written: Vec<(usize, u32)>,
 }
 
-impl Reader<'_> {
+/// In place of a material: the one written at the word after (v45).
+const AGAIN: u32 = 0xffff;
+/// Among how many of the last materials one that is written out is looked for.
+const LATELY: usize = 16;
+
+impl<'a> Reader<'a> {
+    fn new(w: &'a [u32]) -> Reader<'a> {
+        Reader { refs: Vec::new(), w, i: 0, made: Vec::new(), written: Vec::new() }
+    }
+
+    /// What a draw is made of, which those of one material have together, and which one that is.
+    fn material(&mut self) -> Result<(u32, Arc<MaterialDesc>), String> {
+        let from = self.i;
+        let which = if self.w.get(from) == Some(&AGAIN) {
+            self.i += 1;
+            let at = self.u()? as usize;
+            self.written[self.written.binary_search_by_key(&at, |w| w.0).map_err(|_| "scene stream: no material is there")?].1
+        } else {
+            let (rest, late) = (&self.w[from.min(self.w.len())..], self.made.len().saturating_sub(LATELY));
+            let which = match self.made[late..].iter().rposition(|(words, _)| rest.starts_with(words)) {
+                Some(k) => {
+                    self.i += self.made[late + k].0.len();
+                    late + k
+                }
+                None => {
+                    let m = read_material(self)?;
+                    self.made.push((&self.w[from..self.i], Arc::new(m)));
+                    self.made.len() - 1
+                }
+            } as u32;
+            self.written.push((from, which));
+            which
+        };
+        Ok((which, self.made[which as usize].1.clone()))
+    }
+
     pub(crate) fn at(&self) -> usize {
         self.i
     }
@@ -474,7 +513,7 @@ pub(super) fn read_pass(r: &mut Reader) -> Result<PassDesc, String> {
     };
     let scene = if kind == KIND_SCENE {
         let ops = if r.flag()? { Some(r.list(|r| r.u())?) } else { None };
-        let material = if r.flag()? { Some(read_material(r)?) } else { None };
+        let material = if r.flag()? { Some(Arc::new(read_material(r)?)) } else { None };
         Some(Box::new(SceneUse { ops, material }))
     } else {
         None
@@ -572,7 +611,7 @@ pub(super) fn read_camera(r: &mut Reader, parent: &Mat4) -> Result<CameraDesc, S
 pub(crate) const COLORED: u32 = 16;
 
 pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32], DrawKind, MaterialDesc)) -> Result<(u32, Vec<ShaderUse>), String> {
-    let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
+    let mut r = Reader::new(words);
     let does = r.u()?;
     let lights = r.list(|r| Ok(read_shader(r)?.timed()))?;
     let tones = r.list(read_shader)?;
@@ -598,11 +637,11 @@ pub(crate) fn read_looks(words: &[u32], each: &mut dyn FnMut(&[ShaderUse], &[u32
 
 /// One geometry by itself.
 pub(crate) fn decode_geometry(words: &[u32]) -> Result<GeometryDesc, String> {
-    read_geometry(&mut Reader { refs: Vec::new(), w: words, i: 0 })
+    read_geometry(&mut Reader::new(words))
 }
 
 pub fn decode(words: &[u32]) -> Result<Scene, String> {
-    let mut r = Reader { refs: Vec::new(), w: words, i: 0 };
+    let mut r = Reader::new(words);
     if r.u()? != MAGIC {
         return Err("not a scene stream (bad magic)".into());
     }
@@ -783,23 +822,13 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             }
             5..=9 => {
                 let geometry = if op == 9 { GeometryDesc::SpriteQuad } else { read_geometry(&mut r)? };
-                let (which, material) = match gather.material(&words[r.i..]) {
-                    Some((which, len, m)) => {
-                        r.i += len;
-                        (which, m.clone())
-                    }
-                    None => {
-                        let from = r.i;
-                        let m = read_material(&mut r)?;
-                        (gather.learn(&words[from..r.i], &m), m)
-                    }
-                };
+                let (which, material) = r.material()?;
                 let mut materials = vec![material];
                 let mut parts = Vec::new();
                 if matches!(op, 5 | 6) {
                     for _ in 0..r.u()? {
                         parts.push(r.text()?);
-                        materials.push(read_material(&mut r)?);
+                        materials.push(r.material()?.1);
                     }
                 }
                 let line = if op == 8 { Some(read_line(&mut r)?) } else { None };
@@ -895,7 +924,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 scene.draws.push(Draw {
                     kind: DrawKind::Particles,
                     geometry,
-                    materials: vec![material],
+                    materials: vec![Arc::new(material)],
                     parts: Vec::new(),
                     world: placed.world,
                     motion: placed.motion,
@@ -921,7 +950,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
             }
             12 => {
                 let size = Vec3::new(or(r.f()?, 1.0), or(r.f()?, 1.0), or(r.f()?, 1.0));
-                let material = read_material(&mut r)?;
+                let material = r.material()?.1;
                 let t = Transform::read(&mut r)?;
                 let placed = scope.within(&t, &mut scene.motion);
                 if !placed.visible {
@@ -971,7 +1000,7 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                         _ => DrawKind::Mesh,
                     };
                     let geometry = read_geometry(&mut r)?;
-                    let material = read_material(&mut r)?;
+                    let material = r.material()?.1;
                     let unit = r.v3()?;
                     let mut places = Vec::new();
                     for _ in 0..r.u()? {
@@ -1065,11 +1094,11 @@ pub fn decode(words: &[u32]) -> Result<Scene, String> {
                 }
                 let unit = r.v3()?;
                 let geometry = read_geometry(&mut r)?;
-                let mut materials = vec![read_material(&mut r)?];
+                let mut materials = vec![r.material()?.1];
                 let mut parts = Vec::new();
                 for _ in 0..r.u()? {
                     parts.push(r.text()?);
-                    materials.push(read_material(&mut r)?);
+                    materials.push(r.material()?.1);
                 }
                 let t = Transform::read(&mut r)?;
                 let placed = scope.within(&t, &mut scene.motion);

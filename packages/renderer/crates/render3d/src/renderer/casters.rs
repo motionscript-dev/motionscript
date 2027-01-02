@@ -339,7 +339,7 @@ impl Renderer3D {
         let stands = |m: &MaterialDesc| m.visible && m.side != Side::Back && !m.transparent;
         placed
             .iter()
-            .filter(|p| scene.draws[p.draw].materials.iter().any(stands))
+            .filter(|p| scene.draws[p.draw].materials.iter().any(|m| stands(m)))
             .flat_map(|p| {
                 let d = &scene.draws[p.draw];
                 let body = |(lo, hi, solid)| Body { lo, hi, casts: true, receives: true, spares: 0, solid, scatters: false };
@@ -370,7 +370,7 @@ impl Renderer3D {
         let straight = |v: Vec4| v.truncate().abs().max_element() >= v.truncate().length() * 0.99999;
         (self.geoms.get(&geom).is_some_and(|g| g.is_box) || matches!(shape, Some(GeometryDesc::Shape(s)) if s.place.is_none() && matches!(s.shape, Shape::Box { .. } | Shape::Plane { .. })))
             && d.deform.is_none()
-            && !d.materials.iter().any(MaterialDesc::cut_out)
+            && !d.materials.iter().any(|m| m.cut_out())
             && [world.x_axis, world.y_axis, world.z_axis].into_iter().all(straight)
     }
 }

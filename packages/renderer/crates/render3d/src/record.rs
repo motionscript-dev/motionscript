@@ -82,6 +82,76 @@ struct Apart {
     tiles: Vec<Tile>,
 }
 
+/// The most offsets that are remembered of a bind group.
+const OFFSETS: usize = 4;
+type Bound = (wgpu::BindGroup, [u32; OFFSETS], usize);
+
+/// A render pass that leaves out what it is told and has already: of a thousand meshes drawn one after another most have
+/// their buffers in common, and in a browser each call costs.
+pub struct Pass<'a> {
+    pass: wgpu::RenderPass<'a>,
+    pipeline: Option<wgpu::RenderPipeline>,
+    groups: [Option<Bound>; 4],
+    vertices: [Option<(wgpu::Buffer, u64, u64)>; 8],
+    indices: Option<(wgpu::Buffer, u64, u64, wgpu::IndexFormat)>,
+}
+
+impl<'a> Pass<'a> {
+    fn new(pass: wgpu::RenderPass<'a>) -> Pass<'a> {
+        Pass { pass, pipeline: None, groups: Default::default(), vertices: Default::default(), indices: None }
+    }
+
+    pub fn set_pipeline(&mut self, pipeline: &wgpu::RenderPipeline) {
+        if self.pipeline.as_ref() != Some(pipeline) {
+            self.pass.set_pipeline(pipeline);
+            self.pipeline = Some(pipeline.clone());
+        }
+    }
+
+    pub fn set_bind_group(&mut self, index: u32, group: &wgpu::BindGroup, offsets: &[u32]) {
+        let slot = &mut self.groups[index as usize];
+        if slot.as_ref().is_some_and(|(g, at, n)| g == group && at[..*n] == *offsets) {
+            return;
+        }
+        self.pass.set_bind_group(index, group, offsets);
+        *slot = (offsets.len() <= OFFSETS).then(|| {
+            let mut at = [0; OFFSETS];
+            at[..offsets.len()].copy_from_slice(offsets);
+            (group.clone(), at, offsets.len())
+        });
+    }
+
+    pub fn set_vertex_buffer(&mut self, index: u32, slice: wgpu::BufferSlice) {
+        let slot = &mut self.vertices[index as usize];
+        if !slot.as_ref().is_some_and(|(b, at, size)| b == slice.buffer() && (*at, *size) == (slice.offset(), slice.size())) {
+            self.pass.set_vertex_buffer(index, slice);
+            *slot = Some((slice.buffer().clone(), slice.offset(), slice.size()));
+        }
+    }
+
+    pub fn set_index_buffer(&mut self, slice: wgpu::BufferSlice, format: wgpu::IndexFormat) {
+        if !self.indices.as_ref().is_some_and(|(b, at, size, f)| b == slice.buffer() && (*at, *size, *f) == (slice.offset(), slice.size(), format)) {
+            self.pass.set_index_buffer(slice, format);
+            self.indices = Some((slice.buffer().clone(), slice.offset(), slice.size(), format));
+        }
+    }
+}
+
+/// For all else a pass does.
+impl<'a> std::ops::Deref for Pass<'a> {
+    type Target = wgpu::RenderPass<'a>;
+
+    fn deref(&self) -> &wgpu::RenderPass<'a> {
+        &self.pass
+    }
+}
+
+impl<'a> std::ops::DerefMut for Pass<'a> {
+    fn deref_mut(&mut self) -> &mut wgpu::RenderPass<'a> {
+        &mut self.pass
+    }
+}
+
 pub struct Recorder<'a> {
     pub encoder: &'a mut wgpu::CommandEncoder,
     timers: Option<&'a mut Timers>,
@@ -121,16 +191,16 @@ impl<'a> Recorder<'a> {
         Some((&t.queries, at))
     }
 
-    pub fn render(&mut self, label: &str, color: &[Option<wgpu::RenderPassColorAttachment>], depth: Option<wgpu::RenderPassDepthStencilAttachment>) -> wgpu::RenderPass<'_> {
+    pub fn render(&mut self, label: &str, color: &[Option<wgpu::RenderPassColorAttachment>], depth: Option<wgpu::RenderPassDepthStencilAttachment>) -> Pass<'_> {
         let queries = self.slot(label).map(|(q, at)| (q.clone(), at));
-        self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        Pass::new(self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
             color_attachments: color,
             depth_stencil_attachment: depth,
             timestamp_writes: queries.as_ref().map(|(q, at)| wgpu::RenderPassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(*at), end_of_pass_write_index: Some(at + 1) }),
             occlusion_query_set: None,
             multiview_mask: None,
-        })
+        }))
     }
 
     pub fn compute(&mut self, label: &str) -> wgpu::ComputePass<'_> {
@@ -142,11 +212,11 @@ impl<'a> Recorder<'a> {
     }
 
     /// A pass over the whole of `target`, on what is there already or on nothing.
-    pub fn over(&mut self, label: &str, target: &wgpu::TextureView, keep: bool) -> wgpu::RenderPass<'_> {
+    pub fn over(&mut self, label: &str, target: &wgpu::TextureView, keep: bool) -> Pass<'_> {
         self.over_all(label, &[target], keep)
     }
 
-    pub fn over_all(&mut self, label: &str, targets: &[&wgpu::TextureView], keep: bool) -> wgpu::RenderPass<'_> {
+    pub fn over_all(&mut self, label: &str, targets: &[&wgpu::TextureView], keep: bool) -> Pass<'_> {
         let load = if keep { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) };
         let to: Vec<_> = targets.iter().map(|view| Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })).collect();
         self.render(label, &to, None)

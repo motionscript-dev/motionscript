@@ -191,6 +191,34 @@ fn geometry_defs_and_refs() {
 }
 
 #[test]
+fn a_material_written_before_is_the_same_one() {
+    let scene = |third: &dyn Fn(&mut W, u32)| {
+        let mut w = W(Vec::new());
+        w.u(scene::MAGIC).u(scene::VERSION).f(1.0);
+        w.u(4).f(f32::NAN).u(0).u(1).u(0).color(None).f(f32::NAN).f(f32::NAN).f(f32::NAN).bare();
+        w.u(3);
+        let mut at = Vec::new();
+        for color in [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0]] {
+            w.u(5).cube();
+            at.push(w.0.len() as u32);
+            w.material(0, color).u(0).u(0);
+        }
+        w.u(5).cube();
+        third(&mut w, at[0]);
+        w.u(0).u(0);
+        w.u(0).u(0).u(0).u(0).u(0).u(0);
+        scene::decode(&w.0)
+    };
+    let (out, again) = (scene(&|w, _| { w.material(0, [1.0, 0.0, 0.0, 1.0]); }).unwrap(), scene(&|w, at| { w.u(0xffff).u(at); }).unwrap());
+    assert_eq!(format!("{:?}", out.draws), format!("{:?}", again.draws));
+    for s in [&out, &again] {
+        let [a, b, c] = [0, 1, 2].map(|k| &s.draws[k].materials[0]);
+        assert!(std::sync::Arc::ptr_eq(a, c) && a.color != b.color);
+    }
+    assert!(scene(&|w, at| { w.u(0xffff).u(at + 1); }).is_err());
+}
+
+#[test]
 fn decodes_polygon_offset() {
     let mut w = W(Vec::new());
     w.u(scene::MAGIC).u(scene::VERSION).f(1.0);

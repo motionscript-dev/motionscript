@@ -211,6 +211,49 @@ pub(super) fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu:
     device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
 }
 
+/// As much as is kept of what a buffer holds, to leave out writing the same again.
+const KEPT: usize = 1 << 20;
+
+/// A buffer written anew each frame, as large as the most it held.
+pub(super) struct Refilled {
+    buf: wgpu::Buffer,
+    label: &'static str,
+    /// What it begins with; empty where that isn't known.
+    held: Vec<u8>,
+}
+
+impl Refilled {
+    pub(super) fn new(device: &wgpu::Device, label: &'static str, size: u64, usage: wgpu::BufferUsages) -> Refilled {
+        Refilled { buf: buffer(device, label, size, usage | wgpu::BufferUsages::COPY_DST), label, held: Vec::new() }
+    }
+
+    /// Writes `data` at its beginning; whether it is another buffer now.
+    pub(super) fn fill(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8]) -> bool {
+        if data.is_empty() || self.held.starts_with(data) {
+            return false;
+        }
+        let grows = data.len() as u64 > self.buf.size();
+        if grows {
+            let grown = buffer(device, self.label, (data.len() as u64).next_power_of_two(), self.buf.usage());
+            std::mem::replace(&mut self.buf, grown).destroy();
+        }
+        queue.write_buffer(&self.buf, 0, data);
+        self.held.clear();
+        if data.len() <= KEPT {
+            self.held.extend_from_slice(data);
+        }
+        grows
+    }
+}
+
+impl std::ops::Deref for Refilled {
+    type Target = wgpu::Buffer;
+
+    fn deref(&self) -> &wgpu::Buffer {
+        &self.buf
+    }
+}
+
 pub(super) fn init_buffer(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
     let b = buffer(device, label, padded_size(data), usage | wgpu::BufferUsages::COPY_DST);
     fill_buffer(queue, &b, data);

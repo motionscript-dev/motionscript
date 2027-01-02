@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::scene::{CopySetDesc, CopiesDesc};
-use sight::{Sides, Sight};
+use sight::Sight;
 
 /// A copy is this many bytes: position and size, a quaternion, a linear colour and its rank.
 pub(super) const COPY_SIZE: u64 = 48;
@@ -305,7 +305,7 @@ impl Renderer3D {
 mod tests {
     use super::*;
     use crate::scene::WindDesc;
-    use sight::{Map, Shines};
+    use sight::{Map, Shines, Sides};
 
     fn field(error: f32, simpler: f32) -> Field {
         let desc = CopiesDesc { set: 1, error, simpler, base: 0.0, height: 0.1, high: 0.1, fine: 0.01, tall: true, blades: 0.0, grow: 1.0, wind: WindDesc { way: 0.0, strength: 0.0, speed: 1.0, gust: 1.0, time: 0.0 } };

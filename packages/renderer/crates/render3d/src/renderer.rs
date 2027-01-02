@@ -183,10 +183,8 @@ pub struct Renderer3D {
     wide_frame_buf: wgpu::Buffer,
     post_frame_buf: wgpu::Buffer,
     traced_frame_buf: wgpu::Buffer,
-    draw_buf: wgpu::Buffer,
-    draw_cap: u64,
-    inst_buf: wgpu::Buffer,
-    inst_cap: u64,
+    draw_buf: Refilled,
+    inst_buf: Refilled,
     shadow_pass_buf: wgpu::Buffer,
     shadow_maps: Option<targets::ShadowMaps>,
     draw_group: wgpu::BindGroup,
@@ -205,8 +203,7 @@ pub struct Renderer3D {
     scratch: Scratch,
     /// User shaders: what the scene's GPU programs keep, their uniforms, and the images they read.
     gpu: GpuPrograms,
-    user_buf: wgpu::Buffer,
-    user_cap: u64,
+    user_buf: Refilled,
     no_order: wgpu::Buffer,
     /// What those of `user_buf`'s programs bind that are given numbers alone.
     bare_groups: HashMap<*const crate::Program3D, (std::rc::Weak<crate::Program3D>, wgpu::BindGroup)>,
@@ -352,14 +349,11 @@ impl Renderer3D {
         let wide_frame_buf = buffer(device, "r3d-frame-wide", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let post_frame_buf = buffer(device, "r3d-frame-post", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let traced_frame_buf = buffer(device, "r3d-frame-traced", frame_size, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let user_cap = 4 * UNIFORM_STRIDE;
-        let user_buf = buffer(device, "r3d-user", user_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let user_buf = Refilled::new(device, "r3d-user", 4 * UNIFORM_STRIDE, wgpu::BufferUsages::UNIFORM);
         let no_order = buffer(device, "r3d-no-order", 16, wgpu::BufferUsages::STORAGE);
         let no_world = rays::empty_world(device, &shared.queue);
-        let draw_cap = 64 * UNIFORM_STRIDE;
-        let draw_buf = buffer(device, "r3d-draws", draw_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let inst_cap = 256 * std::mem::size_of::<InstanceU>() as u64;
-        let inst_buf = buffer(device, "r3d-instances", inst_cap, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+        let draw_buf = Refilled::new(device, "r3d-draws", 64 * UNIFORM_STRIDE, wgpu::BufferUsages::UNIFORM);
+        let inst_buf = Refilled::new(device, "r3d-instances", 256 * std::mem::size_of::<InstanceU>() as u64, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE);
         let shadow_pass_buf = buffer(
             device,
             "r3d-shadow-pass",
@@ -389,9 +383,7 @@ impl Renderer3D {
             post_frame_buf,
             traced_frame_buf,
             draw_buf,
-            draw_cap,
             inst_buf,
-            inst_cap,
             shadow_pass_buf,
             shadow_maps: None,
             draw_group,
@@ -408,7 +400,6 @@ impl Renderer3D {
             scratch: Scratch::new(device, &shared.queue),
             gpu: GpuPrograms::default(),
             user_buf,
-            user_cap,
             no_order,
             bare_groups: HashMap::default(),
             sent_through: None,
@@ -565,7 +556,7 @@ impl Renderer3D {
         lights::keep_written(&mut scene.lights, programs);
         lights::keep_listed(&mut scene.lights, &mut self.issues);
         let lamps = lamps::split(&mut scene.lights, scene.settings.shadows, studio.len(), &mut self.issues);
-        scene.draws.iter_mut().flat_map(|d| &mut d.materials).for_each(|m| m.gather_masks(programs, true));
+        stack::gather_masks(&mut scene.draws, programs);
         self.too_deep(&scene, &placed);
         self.let_out(&mut scene, programs, &mut placed, studio.len());
         let mut bodies = self.bodies(&scene, programs, &mut placed, &shot);
@@ -814,35 +805,19 @@ impl Renderer3D {
 
     /// Writes what the draws read: their uniforms, layer stacks, instances and the shadow passes' projections.
     fn upload(&mut self, draws: &Draws, maps: &[shadows::Layer]) {
-        let draw_bytes = draws.uniforms.len().max(1) as u64 * DRAW_STRIDE;
-        let mut moved = false;
-        if draw_bytes > self.draw_cap {
-            moved = true;
-            self.draw_cap = draw_bytes.next_power_of_two();
-            let grown = buffer(&self.device, "r3d-draws", self.draw_cap, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-            std::mem::replace(&mut self.draw_buf, grown).destroy();
-        }
-        let mut staged = vec![0u8; draw_bytes as usize];
+        let mut staged = vec![0u8; draws.uniforms.len() * DRAW_STRIDE as usize];
         for (i, u) in draws.uniforms.iter().enumerate() {
             let o = i * DRAW_STRIDE as usize;
             staged[o..o + std::mem::size_of::<DrawU>()].copy_from_slice(bytemuck::bytes_of(u));
         }
-        self.queue.write_buffer(&self.draw_buf, 0, &staged);
+        let mut moved = self.draw_buf.fill(&self.device, &self.queue, &staged);
         moved |= self.stacks.upload(&self.device, &self.queue);
         if moved {
             self.felt.values_mut().for_each(|f| f.group = None);
             self.draw_group = stack::draw_group(&self.device, &self.shared.draw_layout, &self.draw_buf, &self.stacks.buf, &self.shared.no_folds, &self.shared.no_folds);
         }
         self.felt_groups();
-        let inst_bytes = (draws.instances.len().max(1) * std::mem::size_of::<InstanceU>()) as u64;
-        if inst_bytes > self.inst_cap {
-            self.inst_cap = inst_bytes.next_power_of_two();
-            let grown = buffer(&self.device, "r3d-instances", self.inst_cap, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
-            std::mem::replace(&mut self.inst_buf, grown).destroy();
-        }
-        if !draws.instances.is_empty() {
-            self.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&draws.instances));
-        }
+        self.inst_buf.fill(&self.device, &self.queue, bytemuck::cast_slice(&draws.instances));
         let mut svp_bytes = vec![0u8; MAX_SHADOW_LAYERS * UNIFORM_STRIDE as usize];
         for (i, m) in maps.iter().enumerate() {
             let o = i * UNIFORM_STRIDE as usize;

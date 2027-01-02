@@ -25,7 +25,7 @@ pub use turn::{srgb_to_linear, euler_quat, look_rotation, rectangle_share};
 pub use read::decode;
 
 pub const MAGIC: u32 = 0x5233_4431; // "R3D1"
-pub const VERSION: u32 = 44;
+pub const VERSION: u32 = 45;
 
 /// No program, or no resource.
 pub const NONE: u32 = u32::MAX;
@@ -291,7 +291,7 @@ pub struct SceneUse {
     /// The ops that draw what it shows; `None` for all of them.
     pub ops: Option<Vec<u32>>,
     /// What its meshes are made of there, in place of what they are.
-    pub material: Option<MaterialDesc>,
+    pub material: Option<Arc<MaterialDesc>>,
 }
 
 impl PartialEq for SceneUse {
@@ -374,7 +374,7 @@ pub struct Draw {
     pub motion: u32,
     pub geometry: GeometryDesc,
     /// The mesh's own, then one for each of `parts`.
-    pub materials: Vec<MaterialDesc>,
+    pub materials: Vec<Arc<MaterialDesc>>,
     /// The named parts of the geometry with a material of their own.
     pub parts: Vec<String>,
     pub world: Mat4,

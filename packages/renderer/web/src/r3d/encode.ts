@@ -29,7 +29,9 @@ import { colorTexels, gpuSampler, isPicture3D, writePicture, type TextureTable }
 import { type VecIn, type EncodeReport, type DrawnMaterials, Writer, writeTransform, writePlaces } from "./writer";
 
 export const MAGIC = 0x52334431;
-export const VERSION = 44;
+export const VERSION = 45;
+/** In place of a material: the one written at the word after. */
+const AGAIN = 0xffff;
 
 const NO_TONE = 0;
 const TONE: Record<ToneData3D["type"], number> = { linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 5, neutral: 6, shader: 7 };
@@ -217,19 +219,19 @@ export function encodeScene3D(
     let opAt = 0;
     const drawnWith = (materials: DrawnMaterials["materials"]) => report.drawn?.set(opAt, { node: here().node, materials });
     /** Where this frame's materials are written: of many meshes few differ in what they are made of. By all there is to one, and by itself where it means the same: `at` is null of one that means the same anywhere. */
-    const written = new Map<string | Material3D, { from: number; to: number; at: ShaderScope3D | null }>();
+    const written = new Map<string | Material3D, { from: number; at: ShaderScope3D | null }>();
     /** What a mesh of `g` is made of, and each part of it that is something else. */
     const surface = (g: Geometry3D, material: Material3D, parts: MaterialParts3D = NO_PARTS) => {
         let known = written.get(material), key: string | null = null;
         if (known?.at && known.at !== here()) known = undefined;
         if (!known && (key = plainKey(material)) !== null && (known = written.get(key))) written.set(material, known);
-        if (known) w.again(known.from, known.to);
+        if (known) { w.u(AGAIN); w.u(known.from); }
         else {
             const from = w.n, said = report.issues?.length ?? 0;
             writeMaterial(w, material, ctx());
             // What is wrong with it is said of each that has it.
             if ((report.issues?.length ?? 0) === said) {
-                const place = { from, to: w.n, at: key === null ? here() : null };
+                const place = { from, at: key === null ? here() : null };
                 written.set(material, place);
                 if (key !== null) written.set(key, place);
             }

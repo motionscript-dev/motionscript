@@ -81,7 +81,7 @@ pub(super) fn draw(scene: &Scene, span: Option<f32>, placed: &[Placed], bodies: 
         kind: DrawKind::Mesh,
         motion: 0,
         geometry: GeometryDesc::SpriteQuad,
-        materials: vec![material],
+        materials: vec![material.into()],
         parts: Vec::new(),
         world: Mat4::from_translation(middle) * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2) * Mat4::from_scale(Vec3::new(size.x, size.z, 1.0)),
         unit: Vec3::ONE,
