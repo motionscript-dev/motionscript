@@ -106,13 +106,22 @@ fn around(points: impl IntoIterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
 /// is the box's own corners, or a frustum's, in the order of [`corners`].
 fn cut(solid: [Vec3; 8], planes: &[Vec4], out: &mut Vec<Vec3>) {
     const SIDES: [[usize; 4]; 6] = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
+    // Thousands are cut a frame: these are made once for all six sides.
+    let (mut face, mut from, mut far) = (Vec::with_capacity(16), Vec::with_capacity(16), Vec::with_capacity(16));
     for side in SIDES {
-        let mut face = side.map(|i| solid[i]).to_vec();
+        face.clear();
+        face.extend(side.map(|i| solid[i]));
         for plane in planes {
-            let from = std::mem::take(&mut face);
-            for (i, &a) in from.iter().enumerate() {
-                let b = from[(i + 1) % from.len()];
-                let (da, db) = (plane.dot(a.extend(1.0)), plane.dot(b.extend(1.0)));
+            far.clear();
+            far.extend(face.iter().map(|p: &Vec3| plane.dot(p.extend(1.0))));
+            if far.iter().all(|d| *d >= 0.0) {
+                continue;
+            }
+            std::mem::swap(&mut face, &mut from);
+            face.clear();
+            for (i, (&a, &da)) in from.iter().zip(&far).enumerate() {
+                let next = (i + 1) % from.len();
+                let (b, db) = (from[next], far[next]);
                 if da >= 0.0 {
                     face.push(a);
                 }
@@ -120,8 +129,11 @@ fn cut(solid: [Vec3; 8], planes: &[Vec4], out: &mut Vec<Vec3>) {
                     face.push(a.lerp(b, da / (da - db)));
                 }
             }
+            if face.is_empty() {
+                break;
+            }
         }
-        out.extend(face);
+        out.extend_from_slice(&face);
     }
 }
 
@@ -150,7 +162,7 @@ impl Frustum<'_> {
 
     /// The corners of what it sees of a box, no farther than `to`.
     fn seen(&self, (lo, hi): (Vec3, Vec3), to: f32) -> Vec<Vec3> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(32);
         let deepest = corners(lo, hi).iter().map(|c| self.depth(*c)).fold(f32::NEG_INFINITY, f32::max);
         let to = to.min(deepest).min(self.far);
         if to <= self.near {
@@ -544,6 +556,20 @@ mod tests {
 
     fn body(lo: [f32; 3], hi: [f32; 3]) -> Body {
         Body { lo: lo.into(), hi: hi.into(), casts: true, receives: true, spares: 0, solid: true, scatters: false }
+    }
+
+    #[test]
+    fn what_is_cut_is_inside_every_plane() {
+        let box_ = corners(Vec3::splat(-1.0), Vec3::ONE);
+        let points = |planes: &[Vec4]| {
+            let mut out = Vec::new();
+            cut(box_, planes, &mut out);
+            out
+        };
+        let half = Vec4::new(1.0, 0.0, 0.0, 0.0);
+        assert_eq!(points(&[Vec4::new(1.0, 0.0, 0.0, 2.0)]).len(), 24);
+        assert_eq!(around(points(&[half])), Some((Vec3::new(0.0, -1.0, -1.0), Vec3::ONE)));
+        assert!(points(&[half, Vec4::new(1.0, 0.0, 0.0, -2.0), half]).is_empty());
     }
 
     #[test]

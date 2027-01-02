@@ -19,3 +19,16 @@ it("forgets the shapes of a component that builds them anew each frame", () => {
     for (let i = 0; i < 30; i++) expect(frame(20)).toBe(0);
     expect(held()).toBe(after);
 });
+
+it("holds on to shapes only while they are drawn again", () => {
+    const table = new GeometryTable(), textures = new TextureTable();
+    const frame = (g: Graphics3D) => encodeScene3D(new Scene3D().draw(g), { unsupported: new Set(), issues: [] } as never, textures, table);
+    const held = () => (table as unknown as { before: Map<unknown, unknown> }).before.size;
+    const boxes = () => { const g = new Graphics3D(); for (let i = 0; i < 9; i++) g.box({ width: 1 + i } as never); return g; };
+    let frames = 0;
+    for (let i = 0; i < 90; i++) { frame(boxes()); if (held() > 0) frames++; }
+    expect(frames).toBeLessThan(10);
+    const kept = boxes();
+    for (let i = 0; i < 40; i++) frame(kept);
+    expect(held()).toBe(9);
+});

@@ -186,6 +186,9 @@ export class GeometryTable {
     /** Plain shapes by what was drawn, of this frame and the last: one recorded once is written out once. */
     private shapes = new Map<Geometry3D, number>();
     private before = new Map<Geometry3D, number>();
+    /** How many were found there this frame, and how many more frames go without it. */
+    private found = 0;
+    private rests = 0;
     private slots = new Map<string, Slot>();
     /** What is drawn of solids and models: themselves, and the lines over them. */
     private kept = new Map<BufferGeometry3D, Map<string, number>>();
@@ -253,9 +256,11 @@ export class GeometryTable {
             if (left.length > 0) this.byWords.set(k, left);
             else this.byWords.delete(k);
         }
-        // One that is recorded anew each frame is another each time.
-        [this.before, this.shapes] = [this.shapes, this.before];
-        this.shapes.clear();
+        // Shapes recorded anew each frame are never found again, and to hold on to them makes them slow to clear away.
+        if (this.rests > 0) this.rests--;
+        else if (this.before.size > 0 && this.found < this.shapes.size) this.rests = LOOKS;
+        [this.before, this.shapes] = [this.rests > 0 ? new Map() : this.shapes, new Map()];
+        this.found = 0;
         for (const [k, s] of this.slots) if (!this.live.has(s.id)) this.slots.delete(k);
         for (const [k, s] of this.buffers) if (!this.live.has(s.id)) this.buffers.delete(k);
         for (const [k, ids] of this.kept) {
@@ -269,6 +274,7 @@ export class GeometryTable {
     ref(given: Geometry3D, scope: string, kind: string, report: EncodeReport): number {
         const shape = given.type === "solid" ? this.shapes.get(given) ?? this.before.get(given) : undefined;
         if (shape !== undefined) {
+            this.found++;
             this.shapes.set(given, shape);
             return this.use(shape);
         }
@@ -282,7 +288,7 @@ export class GeometryTable {
             const start = d.n, said = report.issues?.length ?? 0;
             d.u(0);
             writeGeometry(d, g, report);
-            const same = g.type === "solid" && (report.issues?.length ?? 0) === said;
+            const same = this.rests === 0 && g.type === "solid" && (report.issues?.length ?? 0) === said;
             const hash = d.hash(start + 1), alike = this.byWords.get(hash);
             const known = alike?.find((of) => d.holds(start + 1, of.words));
             if (known) {
