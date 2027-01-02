@@ -1,11 +1,11 @@
-import type { Graphics3DOp } from "@motionscript/core";
+import { activeTheme, type Graphics3DOp } from "@motionscript/core";
 import type { EncodeReport, Writer } from "./writer";
 import { isAsSent } from "./still-copies";
 
 type InstancesOp = Extract<Graphics3DOp, { kind: "instances" }>;
 
-/** A list at one place in the scene: the op that drew it last, where the op alone says what it draws, what was sent of it, and how often it came out different. */
-interface Slot { id: number; op: InstancesOp | null; words: Uint32Array | null; changes: number; live: boolean }
+/** A list at one place in the scene: the op that drew it last, or `null` where that is to be looked at each frame, the theme it did so in, what was sent of it, and how often it came out different. */
+interface Slot { id: number; op: InstancesOp | null; theme: unknown; words: Uint32Array | null; changes: number; live: boolean }
 
 /** After this many changes on end a list is taken for one that moves, and is no longer compared each frame... */
 const MOVES = 3;
@@ -34,12 +34,12 @@ export class CopyTable {
 
     /** Refers to the list `op` draws at `slot`, and brings it with `write` where the renderer hasn't got it. */
     write(w: Writer, slot: string, op: InstancesOp, report: EncodeReport, write: () => void): void {
-        const known = this.slots.get(slot);
+        const known = this.slots.get(slot), theme = activeTheme();
         if (known) known.live = true;
-        if (known && (known.op === op || (known.words && isAsSent(known.words, op.instances, op.colors)))) {
+        if (known && ((known.op === op && known.theme === theme) || (known.words && isAsSent(known.words, op.instances, op.colors)))) {
             known.changes = 0;
-            // `null` is one to look at each frame.
             if (known.op !== null) known.op = op;
+            known.theme = theme;
             w.u(known.id);
             w.u(0);
             return;
@@ -47,8 +47,8 @@ export class CopyTable {
         const at = w.n, said = report.issues?.length ?? 0;
         w.u(0); w.u(1);
         write();
-        // A colour by name may be a theme's, and what is wrong with a list is said each frame.
-        const drawn = (report.issues?.length ?? 0) > said || op.colors?.some((c) => typeof c === "string") ? null : op;
+        // What is wrong with a list is said each frame.
+        const drawn = (report.issues?.length ?? 0) > said ? null : op;
         // One that moves is held on to now and then, to compare the frame after with.
         const holds = !known || known.changes < MOVES || known.changes % AGAIN === 0;
         const words = holds || known.words ? w.slice(at + 2) : null;
@@ -56,13 +56,14 @@ export class CopyTable {
             w.n = at;
             w.u(known.id); w.u(0);
             known.op = drawn;
+            known.theme = theme;
             known.changes = 0;
             return;
         }
         const id = this.next++;
         w.set(at, id);
         this.sent++;
-        this.slots.set(slot, { id, op: drawn, words: holds ? words : null, changes: known ? known.changes + 1 : 0, live: true });
+        this.slots.set(slot, { id, op: drawn, theme, words: holds ? words : null, changes: known ? known.changes + 1 : 0, live: true });
     }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Graphics3D, Scene3D, Solid, type FlatInstances3D, type RenderIssue, type Transform3D } from "@motionscript/core";
+import { Graphics3D, Scene3D, Solid, withTheme, type FlatInstances3D, type RenderIssue, type Transform3D } from "@motionscript/core";
 
 import { encodeScene3D } from "../encode";
 import { GeometryTable } from "../geometry-table";
@@ -32,6 +32,12 @@ describe("a list of copies", () => {
         reads = 0;
         sizes([trees(row(50)), kept, kept, kept]);
         expect([once > 0, reads]).toEqual([true, once]);
+    });
+
+    it("is sent again when another theme gives its colours", () => {
+        const kept = trees(row(50), ["accent"]), table = new GeometryTable();
+        const sent = (accent: string) => withTheme({ colors: { accent } }, () => { encodeScene3D(new Scene3D().draw(kept), { unsupported: new Set() }, undefined, table); return table.copies.sent; });
+        expect([sent("red"), sent("red"), sent("blue"), sent("blue")]).toEqual([1, 0, 1, 0]);
     });
 
     it("is sent again when a place or a colour in it changes", () => {
