@@ -78,6 +78,12 @@ impl Sides {
         Sides(all, [Lanes::new([a, b, c, d]), Lanes::new([e, f, e, f])])
     }
 
+    /// The same, and no farther than `end`.
+    fn up_to(self, end: Vec4) -> Sides {
+        let Sides([a, b, c, d, e, _], _) = self;
+        Sides([a, b, c, d, e, end], [Lanes::new([a, b, c, d]), Lanes::new([e, end, e, end])])
+    }
+
     /// Whether no part of a box is between them. A box that isn't finite is never missed.
     pub(super) fn miss(&self, middle: Vec3, half: Vec3) -> bool {
         self.1.iter().any(|l| l.miss(middle, half))
@@ -182,6 +188,8 @@ pub(super) struct Sight<'a> {
     pub(super) of: View,
     pub(super) view_proj: Mat4,
     pub(super) sides: Sides,
+    /// Where a picture ends before all that could be in it.
+    end: Option<Vec4>,
     /// How large copies are in it, which says how many of a set are left far off.
     pub(super) pixels: Pixels,
     pub(super) map: Option<Map<'a>>,
@@ -189,7 +197,19 @@ pub(super) struct Sight<'a> {
 
 impl<'a> Sight<'a> {
     pub(super) fn new(of: View, view_proj: Mat4, pixels: Pixels, map: Option<Map<'a>>) -> Sight<'a> {
-        Sight { of, view_proj, sides: Sides::of(view_proj, map.is_some()), pixels, map }
+        Sight { of, view_proj, sides: Sides::of(view_proj, map.is_some()), end: None, pixels, map }
+    }
+
+    fn up_to(mut self, end: Option<Vec4>) -> Sight<'a> {
+        self.end = end;
+        self.sides = self.sides_in(Mat4::IDENTITY);
+        self
+    }
+
+    /// Its sides in the space that `world` takes to the scene's.
+    pub(super) fn sides_in(&self, world: Mat4) -> Sides {
+        let sides = Sides::of(self.view_proj * world, self.map.is_some());
+        self.end.map_or(sides, |end| sides.up_to(world.transpose() * end))
     }
 
     /// Whether this is a light's map, and no view sees a shadow of anything within `half` of `middle`.
@@ -203,6 +223,8 @@ pub(super) struct Views<'a> {
     pub(super) eye: &'a Eye,
     /// What of the eye's picture is drawn: all of it, or the few pixels a host asks about.
     pub(super) picture: Mat4,
+    /// Nothing that is all deeper shows in it.
+    pub(super) shown: f32,
     pub(super) wide: Option<&'a FrameU>,
     pub(super) mirror: Option<&'a FrameU>,
     pub(super) maps: &'a [shadows::Layer],
@@ -210,6 +232,8 @@ pub(super) struct Views<'a> {
     pub(super) size: u32,
     /// Nothing is lower, for a shadow to fall on.
     pub(super) lowest: f32,
+    /// Nor deeper in the picture, for one to show.
+    pub(super) deepest: f32,
     /// How many pixels the picture is high.
     pub(super) height: u32,
 }
@@ -363,11 +387,15 @@ impl Renderer3D {
         let of = |f: &FrameU| Mat4::from_cols_array_2d(&f.proj) * Mat4::from_cols_array_2d(&f.view);
         let lines = v.height as f32;
         let pixels = Pixels::new(v.eye.view, v.eye.proj, (!v.eye.ortho).then(|| v.eye.position()), lines);
-        let mut sights = vec![Sight::new(View::Picture, v.picture, pixels, None)];
+        let end = |deep: f32| deep.is_finite().then(|| v.eye.view.transpose().z_axis + Vec4::new(0.0, 0.0, 0.0, deep));
+        let mut sights = vec![Sight::new(View::Picture, v.picture, pixels, None).up_to(end(v.shown))];
         // As the picture counts pixels, not as the wide view does: it draws the same copies.
         sights.extend(v.wide.map(|w| Sight::new(View::Wide, of(w), Pixels::of(w, lines / w.wide[3]), None)));
         sights.extend(v.mirror.map(|m| Sight::new(View::Mirror, of(m), Pixels::of(m, lines), None)));
-        let views: Vec<Sides> = sights.iter().map(|s| s.sides).collect();
+        let mut views: Vec<Sides> = sights.iter().map(|s| s.sides).collect();
+        if let Some(end) = end(v.deepest) {
+            views[0] = views[0].up_to(end);
+        }
         // What the picture shows casts its shadow, and nothing else does: a map goes by the picture's pixels.
         sights.extend(v.maps.iter().enumerate().map(|(k, map)| {
             Sight::new(View::Shadow(k), map.view_proj, pixels, Some(Map::new(map.view_proj, v.size >> map.halved as u32, &views, v.lowest, Shines::of(map))))
@@ -456,6 +484,23 @@ mod tests {
         let low = Vec3::new(0.0, 30.0, 200.0);
         assert_eq!(cast(low, -5.0), [0, 1]);
         assert_eq!(cast(low, -50.0), [0, 1, 2]);
+    }
+
+    #[test]
+    fn what_shades_only_what_fog_hides_casts_nothing() {
+        let (proj, light) = (perspective_reversed(0.6, 1.0, 0.01, f32::INFINITY), Mat4::orthographic_rh(-100.0, 100.0, -100.0, 100.0, 0.0, 400.0) * Mat4::look_at_rh(Vec3::new(0.0, 200.0, 1.0), Vec3::ZERO, Vec3::Z));
+        let end = Vec4::new(0.0, 0.0, 1.0, 50.0);
+        let up_to = [Sides::of(proj, false).up_to(end)];
+        let map = Map::new(light, 4096, &up_to, -5.0, Shines::Along(Vec3::NEG_Y));
+        let (end, half) = (Sides::of(light, true).0[5], Vec3::splat(0.5));
+        assert!(!map.shades_nothing(end, Vec3::new(0.0, 0.0, -20.0), half));
+        assert!(map.shades_nothing(end, Vec3::new(0.0, 0.0, -90.0), half));
+        // Nor is it in the picture, whichever space it is asked about in.
+        let pixels = Pixels::new(EYE, proj, Some(Vec3::ZERO), 1080.0);
+        let sight = Sight::new(View::Picture, proj, pixels, None).up_to(Some(up_to[0].0[5]));
+        let moved = sight.sides_in(Mat4::from_translation(Vec3::new(0.0, 0.0, -40.0)));
+        assert_eq!([-20.0, -50.2, -90.0].map(|z| sight.sides.miss(Vec3::new(0.0, 0.0, z), half)), [false, false, true]);
+        assert_eq!([0.0, -10.2, -50.0].map(|z| moved.miss(Vec3::new(0.0, 0.0, z), half)), [false, false, true]);
     }
 
     #[test]

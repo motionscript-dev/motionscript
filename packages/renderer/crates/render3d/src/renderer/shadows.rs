@@ -67,6 +67,8 @@ pub(super) struct Stage<'a> {
     pub(super) shot: &'a Eye,
     /// Something shows what the shot's camera doesn't see: a mirror, or a host's own view.
     pub(super) all: bool,
+    /// Nothing deeper in the shot shows a shadow: fog hides it.
+    pub(super) deepest: f32,
     pub(super) size: u32,
     pub(super) filter: Filter,
 }
@@ -127,13 +129,14 @@ fn cut(solid: [Vec3; 8], planes: &[Vec4], out: &mut Vec<Vec3>) {
 struct Frustum<'a> {
     eye: &'a Eye,
     near: f32,
+    far: f32,
 }
 
 impl Frustum<'_> {
-    fn new(eye: &Eye) -> Frustum<'_> {
+    fn new(eye: &Eye, far: f32) -> Frustum<'_> {
         // Reversed depth: `near` is where it is 1.
         let near = if eye.ortho { (eye.proj.w_axis.z - 1.0) / eye.proj.z_axis.z } else { eye.proj.w_axis.z / (1.0 + eye.proj.z_axis.z) };
-        Frustum { eye, near: if near.is_finite() { near.abs() } else { 0.0 } }
+        Frustum { eye, near: if near.is_finite() { near.abs() } else { 0.0 }, far }
     }
 
     fn depth(&self, p: Vec3) -> f32 {
@@ -149,7 +152,7 @@ impl Frustum<'_> {
     fn seen(&self, (lo, hi): (Vec3, Vec3), to: f32) -> Vec<Vec3> {
         let mut out = Vec::new();
         let deepest = corners(lo, hi).iter().map(|c| self.depth(*c)).fold(f32::NEG_INFINITY, f32::max);
-        let to = to.min(deepest);
+        let to = to.min(deepest).min(self.far);
         if to <= self.near {
             return out;
         }
@@ -204,7 +207,7 @@ pub(super) fn sun(stage: &Stage, light: usize, to_light: Vec3, spread: f32) -> V
     let x = glam::Quat::from_rotation_arc(Vec3::Y, to_light) * Vec3::X;
     let axes = Mat3::from_cols(x, to_light.cross(x), to_light).transpose();
     let flat = |points: &[Vec3]| around(points.iter().map(|p| axes * *p)).map(|(lo, hi)| (lo.truncate(), hi.truncate()));
-    let frustum = Frustum::new(stage.shot);
+    let frustum = Frustum::new(stage.shot, if stage.all { f32::INFINITY } else { stage.deepest });
     // Past where anything can shade something, all is lit, map or not: a floor that goes on takes none of it.
     let Some((shaded, large, small)) = shaded(stage.bodies, to_light, flat) else { return Vec::new() };
     let clipped = |(lo, hi): (Vec2, Vec2), to: (Vec2, Vec2)| Some((lo.max(to.0), hi.min(to.1))).filter(|(lo, hi)| lo.cmple(*hi).all());
@@ -245,7 +248,7 @@ pub(super) fn sun(stage: &Stage, light: usize, to_light: Vec3, spread: f32) -> V
 
     let mut layers = Vec::new();
     if let Some(shown) = shown {
-        let deepest = corners(ground.0, ground.1).iter().map(|c| frustum.depth(*c)).fold(0.0, f32::max);
+        let deepest = corners(ground.0, ground.1).iter().map(|c| frustum.depth(*c)).fold(0.0, f32::max).min(frustum.far);
         layers.push(layer(shown, wide_blur, 1.0, least));
         let mut width = side(shown, wide_blur);
         if let Some(rect) = most.filter(|r| side(*r, blur) < width * 0.99) {
@@ -571,6 +574,24 @@ mod tests {
         let bird = Body { solid: false, ..body([50.0, 5.0, 0.0], [50.05, 5.05, 0.05]) };
         let (everything, large, _) = shaded(&[floor, ball, bird], sun, flat).unwrap();
         assert_eq!((everything.1.x, large), (50.05, (Vec2::NEG_ONE, Vec2::ONE)));
+    }
+
+    #[test]
+    fn a_sun_s_maps_end_where_fog_hides_all() {
+        let floor = body([-400.0, -0.1, -400.0], [400.0, 0.0, 400.0]);
+        let mut bodies = vec![floor];
+        bodies.extend((0..40).map(|k| Body { solid: false, ..body([k as f32 * 8.0 - 160.0, 0.0, -390.0], [k as f32 * 8.0 - 159.0, 3.0, 10.0]) }));
+        let world = Mat4::from_translation(Vec3::new(0.0, 5.0, 0.0));
+        let shot = Eye { world, view: world.inverse(), proj: perspective_reversed(0.7, 1.6, 0.1, f32::INFINITY), ortho: false, blur: None };
+        let widest = |deepest: f32, all: bool| {
+            let maps = sun(&Stage { bodies: &bodies, shot: &shot, all, deepest, size: 2048, filter: Filter::Soft }, 0, Vec3::new(0.3, 1.0, 0.2).normalize(), 0.0);
+            maps.iter().map(|m| m.uniform.reach[3] * 2048.0).fold(0.0, f32::max)
+        };
+        let whole = widest(f32::INFINITY, false);
+        assert!(widest(100.0, false) < 0.5 * whole);
+        assert_eq!(widest(1e4, false), whole);
+        // Something else may look there.
+        assert_eq!(widest(100.0, true), widest(f32::INFINITY, true));
     }
 
     #[test]

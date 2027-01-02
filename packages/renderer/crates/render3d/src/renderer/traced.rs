@@ -332,7 +332,7 @@ impl Renderer3D {
         let still = crate::sample::Sample3D::default();
         let eye = Eye::new(&scene, &still, extent.span, width, height);
         let none = Written::default();
-        let lighting = Lighting::new(&scene, &[], &none, &[], &still, &shadows::Stage { bodies: &[], shot: &eye, all: false, size: scene.settings.shadow_map_size, filter: shadows::Filter::Few });
+        let lighting = Lighting::new(&scene, &[], &none, &[], &still, &shadows::Stage { bodies: &[], shot: &eye, all: false, deepest: f32::INFINITY, size: scene.settings.shadow_map_size, filter: shadows::Filter::Few });
         let mut draws = self.collect(&mut enc, &scene, programs, &placed, &eye, Canvas::new((width, height), (width, height)), &lighting, &none.uses, false, &mut Stats::default());
         self.sent_through = None;
         let users = self.user_draws(&mut draws);
@@ -355,7 +355,7 @@ impl Renderer3D {
         let proj = Mat4::from_translation(middle) * Mat4::from_scale(Vec3::new(w / s, h / s, 1.0)) * eye.proj;
         let picture = proj * eye.view;
         let back = picture.inverse();
-        self.cull(&mut draws, &placed, &Views { eye: &eye, picture, wide: None, mirror: None, maps: &[], size: 1, lowest: 0.0, height });
+        self.cull(&mut draws, &placed, &Views { eye: &eye, picture, shown: f32::INFINITY, wide: None, mirror: None, maps: &[], size: 1, lowest: 0.0, deepest: f32::INFINITY, height });
         let frame = FrameU { proj: mat(proj), ..FrameU::new(&scene.settings, &eye, &lighting, None, side, side) };
         let f = Frame { draws: &draws, users: &users, cuts: Default::default(), standins: self.traced_group(&frame), shadows: false, areas: false, many: false, first: false };
         let told = target(&self.device, (side, side), 1, Told::Material.format(), wgpu::TextureUsages::COPY_SRC);

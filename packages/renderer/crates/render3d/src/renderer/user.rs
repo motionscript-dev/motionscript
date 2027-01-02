@@ -181,6 +181,12 @@ pub(super) fn sends_rays(scene: &Scene, programs: &Programs3D) -> bool {
             || scene.draws.iter().flat_map(|d| &d.materials).any(|m| m.surface.iter().map(|s| &s.shader).chain(&m.lighting).chain(&m.masks).any(sends)))
 }
 
+/// Whether something is there, and not only lit, by what shadows fall on it: fog over it hides none of them.
+pub(super) fn covers_by_shade(scene: &Scene, programs: &Programs3D) -> bool {
+    let asks = |s: &ShaderUse| programs.get(&s.program).is_some_and(|p| p.uses(READS_LIGHTS));
+    scene.draws.iter().flat_map(|d| &d.materials).any(|m| m.kind == MaterialKind::Shadow || (m.transparent && m.surface.as_ref().is_some_and(|s| asks(&s.shader))))
+}
+
 impl Renderer3D {
     /// Everything the scripts of `program` bind, `uses` them in its order with where the parameters of all but the first lie; `None`
     /// when something one reads isn't there.

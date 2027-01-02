@@ -585,10 +585,13 @@ impl Renderer3D {
         let filter = self.shadow_filter(settings);
         let written = Written::new(&scene.lights, programs);
         let scripts = user::sends_rays(&scene, programs);
+        let all = scene.shot.is_some() || mirrors || settings.lit_by_rays() || settings.mirrored_by_rays().is_some() || scripts;
+        let deepest = Some(settings.fogged_past()).filter(|d| !all && d.is_finite() && !user::covers_by_shade(&scene, programs)).unwrap_or(f32::INFINITY);
         let mut lighting = Lighting::new(&scene, &lamps, &written, &studio, &self.sample, &shadows::Stage {
             bodies: &bodies,
             shot: &shot,
-            all: scene.shot.is_some() || mirrors || settings.lit_by_rays() || settings.mirrored_by_rays().is_some() || scripts,
+            all,
+            deepest,
             size: settings.shadow_map_size,
             filter,
         });
@@ -675,7 +678,8 @@ impl Renderer3D {
         }
         let lowest = if loose { f32::NEG_INFINITY } else { bodies.iter().map(|b| b.lo.y).fold(f32::INFINITY, f32::min) };
         let mirrored = plan.mirror.as_ref().filter(|_| plan.mirrored.is_some()).map(|m| m.frame(&frame, &eye));
-        self.cull(&mut draws, &placed, &Views { eye: &eye, picture: eye.proj * eye.view, wide: wide.as_ref(), mirror: mirrored.as_ref(), maps: &lighting.layers, size: settings.shadow_map_size, lowest, height });
+        let shown = if settings.fades_away() && eye.blur.is_none() && draws.all_fogged() { deepest } else { f32::INFINITY };
+        self.cull(&mut draws, &placed, &Views { eye: &eye, picture: eye.proj * eye.view, shown, wide: wide.as_ref(), mirror: mirrored.as_ref(), maps: &lighting.layers, size: settings.shadow_map_size, lowest, deepest, height });
         for it in draws.items() {
             let copies = draws.seen(it.field, it.placed, View::Picture).map_or(it.instances, |runs| runs.iter().map(|r| r.count).sum());
             stats.copies += if it.field.is_some() { copies } else { 0 };

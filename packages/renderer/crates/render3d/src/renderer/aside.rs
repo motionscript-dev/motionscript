@@ -167,7 +167,7 @@ impl Renderer3D {
         let eye = Eye::new(&scene, &self.sample, extent.span, frame.0, frame.1);
         let written = Written::new(&scene.lights, programs);
         let filter = self.shadow_filter(&scene.settings);
-        let mut lighting = Lighting::new(&scene, &lamps, &written, &studio, &self.sample, &shadows::Stage { bodies: &bodies, shot: &shot, all: scene.shot.is_some(), size: scene.settings.shadow_map_size, filter });
+        let mut lighting = Lighting::new(&scene, &lamps, &written, &studio, &self.sample, &shadows::Stage { bodies: &bodies, shot: &shot, all: scene.shot.is_some(), deepest: f32::INFINITY, size: scene.settings.shadow_map_size, filter });
         let maps = lighting.layers.len();
         if maps > 0 {
             self.fit_shadow_maps(&scene, &mut lighting, filter);
@@ -186,7 +186,7 @@ impl Renderer3D {
         // A grid of a size of its own holds the whole picture, whose pixels are larger or smaller there.
         let [x, y] = [width as f32 / frame.0 as f32, height as f32 / frame.1 as f32].map(|share| scene.settings.pixel * share);
         uniform.pixel = [x, y, 1.0 / x, 1.0 / y];
-        self.cull(&mut draws, &placed, &Views { eye: &eye, picture: eye.proj * eye.view, wide: None, mirror: None, maps: &lighting.layers, size: scene.settings.shadow_map_size, lowest: f32::NEG_INFINITY, height });
+        self.cull(&mut draws, &placed, &Views { eye: &eye, picture: eye.proj * eye.view, shown: f32::INFINITY, wide: None, mirror: None, maps: &lighting.layers, size: scene.settings.shadow_map_size, lowest: f32::NEG_INFINITY, deepest: f32::INFINITY, height });
         self.queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&uniform));
         around.iter().for_each(|a| a.light(encoder, &self.frame_buf));
         let sky = around.map_or_else(|| self.shared.white.clone(), |a| a.view);

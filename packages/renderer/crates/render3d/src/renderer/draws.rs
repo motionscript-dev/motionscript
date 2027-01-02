@@ -280,6 +280,11 @@ impl Draws<'_> {
         self.items().any(|it| it.marked || (fog && self.has_flag(it, F_FOG)))
     }
 
+    /// Whether fog takes all of them, and none shows through it or asks what is behind.
+    pub(super) fn all_fogged(&self) -> bool {
+        self.readers.is_empty() && self.items().all(|it| it.pipe.blend <= 1 && self.has_flag(it, F_FOG))
+    }
+
     /// What of the glass rays can see behind is drawn as what needs no picture of the scene: among all that is seen through, each over
     /// what is farther.
     pub(super) fn bend(&mut self) {
@@ -293,7 +298,7 @@ impl Draws<'_> {
             self.uniforms[it.uniform as usize].flags[1] |= F_FACING;
         }
         self.transparent.append(&mut bent);
-        self.transparent.sort_by(back_to_front);
+        in_order(&mut self.transparent, true);
     }
 
     pub(super) fn refracts(&self) -> bool {
@@ -804,9 +809,9 @@ impl Renderer3D {
                 }
             }
         }
-        opaque.sort_by(|a, b| cmp(&a.render_order, &b.render_order).then(cmp(&a.z, &b.z)).then(a.order.cmp(&b.order)));
-        transparent.sort_by(back_to_front);
-        readers.sort_by(back_to_front);
+        in_order(&mut opaque, false);
+        in_order(&mut transparent, true);
+        in_order(&mut readers, true);
         self.moved(encoder, &moving);
         Draws { instances, uniforms, opaque, readers, transparent, casters, staged, pending, meshes, fields, culled: Culled::default(), uses }
     }
@@ -816,8 +821,20 @@ fn cmp(a: &f32, b: &f32) -> std::cmp::Ordering {
     a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
 }
 
-fn back_to_front(a: &Item, b: &Item) -> std::cmp::Ordering {
-    cmp(&a.render_order, &b.render_order).then(cmp(&b.z, &a.z)).then(a.order.cmp(&b.order))
+/// Puts `items` in the order they are drawn: as their author says, then the nearest first, or the farthest. An item is large, so each
+/// is moved once.
+fn in_order(items: &mut Vec<Item>, farthest: bool) {
+    let mut keys: Vec<_> = items.iter().enumerate().map(|(at, it)| (it.render_order, if farthest { -it.z } else { it.z }, it.order, at)).collect();
+    if keys.is_sorted_by(|a, b| order(a, b).is_le()) {
+        return;
+    }
+    keys.sort_by(order);
+    let mut from: Vec<_> = std::mem::take(items).into_iter().map(Some).collect();
+    items.extend(keys.iter().filter_map(|k| from[k.3].take()));
+}
+
+fn order(a: &(f32, f32, u32, usize), b: &(f32, f32, u32, usize)) -> std::cmp::Ordering {
+    cmp(&a.0, &b.0).then(cmp(&a.1, &b.1)).then(a.2.cmp(&b.2))
 }
 
 /// Which material draws which run of indices: 0 is the mesh's own, for whatever no part covers too, and 1 on are

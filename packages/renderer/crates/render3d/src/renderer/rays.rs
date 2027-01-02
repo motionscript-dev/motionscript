@@ -307,7 +307,7 @@ impl Renderer3D {
                 }
                 let color = colors.get(k).copied().unwrap_or(Vec3::ONE);
                 let flags = culled | if (determinant < 0.0) != it.pipe.cw { MIRRORED } else { 0 };
-                copies.push(Copy { mesh: key, model: *m, instance: lists::instance(k, m, color), item: it.uniform, ii: it.first_instance + k as u32, flags, own: None, posed: None, more: [0; 4], glass: glass.unwrap_or_default() });
+                copies.push(Copy { mesh: key, model: *m, instance: lists::instance(self.written(d.list, k), m, color), item: it.uniform, ii: it.first_instance + k as u32, flags, own: None, posed: None, more: [0; 4], glass: glass.unwrap_or_default() });
             }
             let cuts = (it.pipe.cuts || it.does(user_programs::DISCARDS)) && copies.len() > from && mesh.count > 0;
             all.push(Raised {

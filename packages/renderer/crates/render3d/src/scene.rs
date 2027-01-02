@@ -424,6 +424,27 @@ pub struct ListDesc {
     pub colors: Vec<Vec3>,
 }
 
+impl ListDesc {
+    /// Puts copy `from[k]` at `k`.
+    pub fn arrange(&mut self, from: &[u32]) {
+        fn by<T: Copy>(all: &[T], from: &[u32], each: usize) -> Vec<T> {
+            from.iter().flat_map(|f| &all[*f as usize * each..][..each]).copied().collect()
+        }
+        if !self.colors.is_empty() {
+            self.colors.resize(from.len(), Vec3::ONE);
+            self.colors = by(&self.colors, from, 1);
+        }
+        match &mut self.places {
+            Places::Each(all) => *all = by(all, from, 1),
+            Places::Flat { at, turns, scales } => {
+                for all in [at, turns, scales] {
+                    *all = by(all, from, all.len() / from.len());
+                }
+            }
+        }
+    }
+}
+
 /// Where the copies of a list stand.
 #[derive(Clone, Debug)]
 pub enum Places {
@@ -448,6 +469,27 @@ impl Places {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// The copies, those near each other close together.
+    pub fn by_place(&self) -> Vec<u32> {
+        let at = |k: usize| match self {
+            Places::Each(all) => all[k].w_axis.truncate(),
+            Places::Flat { at, .. } => Vec3::new(at[k * 3], at[k * 3 + 1], at[k * 3 + 2]),
+        };
+        let (lo, hi) = (0..self.len()).map(at).filter(|p| p.is_finite()).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(p), hi.max(p)));
+        let fine = 1023.0 / (hi - lo).max_element().max(1e-9);
+        // Every third bit of a number is one way's (a Z-order curve).
+        let spread = |v: u32| [(16, 0x30000ff), (8, 0x300f00f), (4, 0x30c30c3), (2, 0x9249249)].iter().fold(v, |v, (by, keep)| (v | v << by) & keep);
+        let mut all: Vec<u64> = (0..self.len())
+            .map(|k| {
+                let cell = ((at(k) - lo) * fine).as_uvec3();
+                let along = spread(cell.x) | spread(cell.y) << 1 | spread(cell.z) << 2;
+                (along as u64) << 32 | k as u64
+            })
+            .collect();
+        all.sort_unstable();
+        all.into_iter().map(|k| k as u32).collect()
     }
 
     /// Every copy's place in `world`.
@@ -717,6 +759,21 @@ impl Settings {
     /// The light that bounces is found by rays.
     pub fn lit_by_rays(&self) -> bool {
         self.indirect.as_ref().is_some_and(|i| i.rays && i.strength > 0.0)
+    }
+
+    /// How deep in the picture fog hides all light and shade: infinite where it never does, or something else than the surfaces there
+    /// shows them.
+    pub fn fogged_past(&self) -> f32 {
+        let told = self.air.is_some() || self.indirect.is_some() || self.ground.is_some() || self.post.iter().any(|p| matches!(p, PostDesc::Shader(_)));
+        match self.fog {
+            1 if !told && self.fog_far > self.fog_near => self.fog_far.max(0.0),
+            _ => f32::INFINITY,
+        }
+    }
+
+    /// Fog ends in the very colour that is under the scene: what it hides all of is as good as not there.
+    pub fn fades_away(&self) -> bool {
+        self.post.is_empty() && !self.env_background && self.under.is_some_and(|u| u.w == 1.0 && u.truncate() == self.fog_color)
     }
 
     /// So are reflections, looked for as far as this.

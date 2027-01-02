@@ -148,6 +148,11 @@ Every scene then goes through the same passes, in linear light until the last.
 - **Fog mixes in linear light** and arrives at exactly its colour. The capture
   is the picture, fog included; what reads it takes out the fog it will add
   itself (`behind` in `mesh/capture.wgsl`).
+- **What `distance` fog hides all of costs nothing.** A sun's maps end where it
+  does (`Settings::fogged_past`), and where its colour is the plain one under
+  the scene, copies past it aren't drawn (`fades_away`). Neither holds where
+  something else may show them: a mirror, rays, bounced light, the air, an
+  effect, or a material that is there by the shadows on it.
 - **The air (`Fog.volume`) lies over nothing too.** It is light that covers next to nothing, and the curve over colour divided by so
   small an alpha would leave none of it. So with air the end of a frame (`hung` in `present.part.txt`) takes a see-through pixel's light
   as it is, and its alpha from how that looks over black and over white; over a plain `fill` it is exact.
@@ -1092,9 +1097,13 @@ line lists, a skinned or morphed model's lines and `wireframe` are the GPU's lin
 map see, by the boxes around them. Passes ask `Draws::seen` for the runs to draw.
 
 - **Of `instances`** each copy has its own box, asked about by itself or, where a copy is a few triangles, in groups of up to 64. A
-  list keeps its order, so `instance_index`, colours, ids and which of two equal depths wins stay as they are. A run goes on over
+  copy keeps its number, colour and id as they were written, wherever it ends up in the list (below). A run goes on over
   copies nobody sees worth 2,048 triangles or less, as a draw call costs about that. It takes about 80 ns a copy for four views. There are
   no cells as scattered copies have: the list comes new with every frame, and its boxes are worked out anyway.
+  One that stays (`lists.rs`) is put in order by where its copies are
+  (`Places::by_place`), so that what a view sees of them is few runs however an
+  author wrote them; one that moves is not, and neither is one whose order
+  shows: see-through copies, and those an author's shader numbers.
 - **A caster is left out** of a map when it is outside it, or when its shadow falls where no view looks (`Map::shades_nothing`):
   not when it is only outside the picture.
 - **Where a box isn't known nothing is left out**: lines, points and sprites, meshes a program fills or deforms without stated bounds, and

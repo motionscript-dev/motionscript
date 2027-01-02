@@ -204,7 +204,7 @@ impl Field {
     fn seen(&self, set: &Cells, sight: &Sight) -> Vec<Run> {
         let mut out: Vec<Run> = Vec::new();
         // In the set's own space.
-        let sides = Sides::of(sight.view_proj * self.world, sight.map.is_some());
+        let sides = sight.sides_in(self.world);
         let axes = Mat3::from_mat4(self.world);
         for c in &set.all {
             let (metre, least_metre) = sight.pixels.over(&self.world, c);
