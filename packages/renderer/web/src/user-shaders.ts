@@ -125,6 +125,8 @@ export interface UserProgram {
     settled: Promise<void>;
     /** The renderer let go of it: what was defined with it is to be defined again. */
     dropped?: boolean;
+    /** When it was last asked for, counted in askings. */
+    used: number;
 }
 
 /** Max programs kept per device before the least recently used go. */
@@ -147,7 +149,9 @@ function withinTimeout<T>(work: Promise<T>, what: string): Promise<T> {
 
 /** One device's user programs, by scope and source. */
 export class UserShaders {
-    private programs = new Map<string, UserProgram>();
+    /** By source alone in each scope: a string made for the key would be hashed again at every asking. */
+    private programs = new Map<ShaderScope, Map<string, UserProgram>>();
+    private askings = 0;
     private nextId = 0;
     private stopped = false;
 
@@ -155,25 +159,28 @@ export class UserShaders {
 
     /** The program for `source`, added (and compiling) on first use. `checked`: what {@link checked} gave for it in this build. */
     program(scope: ShaderScope, source: string, checked?: Uint8Array): UserProgram {
-        const key = `${scope}\n${source}`;
-        const known = this.programs.get(key);
+        let those = this.programs.get(scope);
+        if (!those) this.programs.set(scope, (those = new Map()));
+        const known = those.get(source), used = this.askings++;
         if (known) {
-            // Most recently used last.
-            this.programs.delete(key);
-            this.programs.set(key, known);
+            known.used = used;
             return known;
         }
         const id = this.nextId++;
         const report = parse(checked ? this.r.shader_add_checked(id, KIND[scope], source, checked) : this.r.shader_add(id, KIND[scope], source));
-        const p: UserProgram = { id, scope, source, report, state: report.ok ? "compiling" : "failed", browser: [], settled: Promise.resolve() };
+        const p: UserProgram = { id, scope, source, report, state: report.ok ? "compiling" : "failed", browser: [], settled: Promise.resolve(), used };
         if (report.ok) p.settled = this.compile(p);
-        this.programs.set(key, p);
+        those.set(source, p);
         return p;
     }
 
     /** Those that are drawn with, longest unused first. */
     ready(): UserProgram[] {
-        return [...this.programs.values()].filter((p) => p.state === "ready");
+        return this.byUse().filter((p) => p.state === "ready");
+    }
+
+    private byUse(): UserProgram[] {
+        return [...this.programs.values()].flatMap((those) => [...those.values()]).sort((a, b) => a.used - b.used);
     }
 
     /** What naga found in `p`, which takes tens of milliseconds to find again. */
@@ -183,10 +190,14 @@ export class UserShaders {
 
     /** Lets go of the programs over the limit, those used longest ago first; none `inUse`. */
     trim(inUse: ReadonlySet<UserProgram>): void {
-        for (const [key, p] of this.programs) {
-            if (this.programs.size <= MAX_PROGRAMS) return;
+        let over = -MAX_PROGRAMS;
+        for (const those of this.programs.values()) over += those.size;
+        if (over <= 0) return;
+        for (const p of this.byUse()) {
+            if (over <= 0) return;
             if (inUse.has(p) || p.state === "compiling") continue;
-            this.programs.delete(key);
+            over--;
+            this.programs.get(p.scope)!.delete(p.source);
             p.dropped = true;
             this.r.shader_remove(p.id);
         }

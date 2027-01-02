@@ -14,7 +14,7 @@ function host(fields: UserProgram["report"]["fields"] = [], failed = false) {
         program(scope: string, source: string): UserProgram {
             const key = `${scope}|${source}`;
             if (!packed.includes(key)) packed.push(key);
-            return { id: packed.indexOf(key), scope: scope as never, source, state: failed ? "failed" : "ready", browser: [], settled: Promise.resolve(), report: { ok: !failed, diagnostics: failed ? [{ line: 2, column: 5, length: 1, message: "no definition", source: "naga" }] : [], fields, size: 16, uses: 8 } };
+            return { id: packed.indexOf(key), scope: scope as never, source, state: failed ? "failed" : "ready", browser: [], settled: Promise.resolve(), used: 0, report: { ok: !failed, diagnostics: failed ? [{ line: 2, column: 5, length: 1, message: "no definition", source: "naga" }] : [], fields, size: 16, uses: 8 } };
         },
     };
 }

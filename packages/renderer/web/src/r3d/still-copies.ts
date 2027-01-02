@@ -13,7 +13,7 @@ const FEW = 8;
 /** Whether `of` and `colors` would be written as `words`. False where it takes writing them to tell. */
 export function isAsSent(words: Uint32Array, of: Instances3DInput, colors: readonly Color[] | undefined): boolean {
     const floats = new Float32Array(words.buffer, words.byteOffset, words.length);
-    const at = isFlat3D(of) ? flatEnd(words, floats, of) : listEnd(words, floats, of);
+    const at = isFlat3D(of) ? flatEnd(words, floats, of) : plainEnd(words, floats, of) ?? listEnd(words, floats, of);
     return at > 0 && sameColors(words, floats, at, colors ?? []);
 }
 
@@ -25,6 +25,45 @@ function flatEnd(words: Uint32Array, floats: Float32Array, { positions, rotation
         if (!numbers) continue;
         for (let i = 0; i < numbers.length; i++) if (floats[at + i] !== fround(numbers[i])) return 0;
         at += numbers.length;
+    }
+    return at;
+}
+
+/**
+ * `listEnd` of a list whose places are all written one way, as most are: a position, a turn of three angles and a scale, each in an
+ * array, or some of them. Null of any other. Apart from `listEnd` because a loop that has met places of many kinds reads each
+ * several times slower.
+ */
+function plainEnd(words: Uint32Array, floats: Float32Array, of: readonly Transform3D[]): number | null {
+    if (words[0] !== 0 || words[1] !== of.length) return 0;
+    const flags = words[2], n = of.length;
+    if (n === 0 || flags & ~(POSITION | ROTATION | SCALE)) return null;
+    let at = 2;
+    for (let i = 0; i < n; i++) {
+        const t = of[i];
+        if (!t || t.quaternion !== undefined || t.lookAt !== undefined || t.shadow != null || t.renderOrder !== undefined || t.visible === false) return null;
+        if (words[at++] !== flags) return null;
+        const { position, rotation, scale } = t;
+        if (flags & POSITION) {
+            if (!Array.isArray(position) || position.length !== 3) return null;
+            if (floats[at] !== fround(position[0]) || floats[at + 1] !== fround(position[1]) || floats[at + 2] !== fround(position[2])) return 0;
+            at += 3;
+        } else if (position !== undefined) return 0;
+        if (flags & ROTATION) {
+            if (!Array.isArray(rotation) || rotation.length !== 3 || words[at + 3] !== TURNED_XYZ) return null;
+            if (floats[at] !== fround(rotation[0]) || floats[at + 1] !== fround(rotation[1]) || floats[at + 2] !== fround(rotation[2])) return 0;
+            at += 4;
+        } else if (rotation !== undefined) return 0;
+        if (flags & SCALE) {
+            if (typeof scale === "number") {
+                const s = fround(scale);
+                if (floats[at] !== s || floats[at + 1] !== s || floats[at + 2] !== s) return 0;
+            } else {
+                if (!Array.isArray(scale) || scale.length !== 3) return null;
+                if (floats[at] !== fround(scale[0]) || floats[at + 1] !== fround(scale[1]) || floats[at + 2] !== fround(scale[2])) return 0;
+            }
+            at += 3;
+        } else if (scale !== undefined) return 0;
     }
     return at;
 }

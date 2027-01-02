@@ -15,3 +15,4 @@
 - Thousands of nodes added to an open scene, or taken from it, are there in less than half the time: an asset they share is looked at once, not once for each.
 - Model files load sooner: their numbers are copied whole, where they were read one by one, and written out once.
 - Copies drawn again as they were, and materials with pictures, cost less to recognize.
+- A shader is found by its source as it is, where a copy of it was made and read each frame.

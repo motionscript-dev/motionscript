@@ -14,7 +14,7 @@ const program = (surfaces: GpuInputs3D["surfaces"], step?: number) => {
     return step ? Gpu.sim({ ...o, step }) : Gpu.program(o);
 };
 const found = (of: GpuInputs3D["surfaces"]): FoundSurface3D => surfacesOf3D(new Scene3D(), "", program(of))[0]!;
-const host = { program: (scope: string, source: string): UserProgram => ({ id: 0, scope: scope as never, source, state: "ready", browser: [], settled: Promise.resolve(), report: { ok: true, diagnostics: [], fields: [], size: 16, uses: 8 } }) };
+const host = { program: (scope: string, source: string): UserProgram => ({ id: 0, scope: scope as never, source, state: "ready", browser: [], settled: Promise.resolve(), used: 0, report: { ok: true, diagnostics: [], fields: [], size: 16, uses: 8 } }) };
 
 /** The normal a corner's fourth word holds, as the shader reads it. */
 function unpacked(word: number): number[] {
