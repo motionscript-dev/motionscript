@@ -706,7 +706,7 @@ export class WgpuBackend {
      *  from the image store (converted on the GPU). Image ids restart with
      *  every frame's doc, so a bind made on an earlier frame can name another
      *  asset now, the scene's own target included: every image and surface the
-     *  scene has asked for is bound again, to this frame's id, on every sync. */
+     *  scene has asked for is looked up on every sync, and bound again where its id is another. */
     private bindTextures3d(img: ImageAsset, table: TextureTable) {
         const fresh = new Set(table.pending.splice(0));
         for (const req of fresh) {
@@ -716,9 +716,11 @@ export class WgpuBackend {
         for (const req of table.all.values()) {
             const t = req.texture;
             if ("data" in t) continue;
-            const source = "src" in t ? img.links3d?.images?.[t.src] : img.links3d?.surfaces?.get(t);
-            if (source) this.r.scene3d_bind(img.id, req.id, source.id, req.kind);
-            else if (fresh.has(req)) this.missing3d.add("src" in t ? "image-not-loaded" : "surface");
+            const source = "src" in t ? img.links3d?.image?.(t.src) : img.links3d?.surfaces?.get(t);
+            if (source) {
+                if (req.bound !== source.id) this.r.scene3d_bind(img.id, req.id, source.id, req.kind);
+                req.bound = source.id;
+            } else if (fresh.has(req)) this.missing3d.add("src" in t ? "image-not-loaded" : "surface");
         }
     }
     /** What the last frame's 3D scenes got wrong, and what the GPU could not do for them. */
@@ -932,7 +934,7 @@ export class WgpuBackend {
                 const solids = img.links3d?.solids;
                 const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
                 // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: img.scale3d ?? pw / img.width, single: img.single3d, rays: img.rays3d, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.images?.[src]), mask: (src) => { const source = img.links3d?.images?.[src]?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
+                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: img.scale3d ?? pw / img.width, single: img.single3d, rays: img.rays3d, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.image?.(src)), mask: (src) => { const source = img.links3d?.image?.(src)?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
                 let faces = this.faces3d.get(img.id);
                 if (!faces) this.faces3d.set(img.id, (faces = new SharedFaces()));
                 report.issues.push(...faces.find(img.scene3d!, (s) => solids?.mesh(s, "", []) ?? null, solids?.playing()));

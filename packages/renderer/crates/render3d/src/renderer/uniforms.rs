@@ -214,6 +214,32 @@ pub(super) fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu:
 /// As much as is kept of what a buffer holds, to leave out writing the same again.
 const KEPT: usize = 1 << 20;
 
+/// `starts_with`, which in WebAssembly goes byte by byte.
+fn begins_with(held: &[u8], data: &[u8]) -> bool {
+    const AT_ONCE: usize = 64;
+    let Some(held) = held.get(..data.len()) else { return false };
+    let (a, b) = (held.chunks_exact(AT_ONCE), data.chunks_exact(AT_ONCE));
+    let rest = a.remainder() == b.remainder();
+    rest && a.zip(b).all(|(a, b)| a.iter().zip(b).fold(0, |differ, (a, b)| differ | (a ^ b)) == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn begins_with_what_starts_with() {
+        let held: Vec<u8> = (0..200).map(|k| k as u8).collect();
+        for n in [0, 1, 63, 64, 65, 130, 200] {
+            assert!(super::begins_with(&held, &held[..n]));
+            for at in [0, n / 2, n.saturating_sub(1)].into_iter().filter(|at| *at < n) {
+                let mut other = held[..n].to_vec();
+                other[at] ^= 1;
+                assert!(!super::begins_with(&held, &other));
+            }
+        }
+        assert!(!super::begins_with(&held[..64], &held));
+    }
+}
+
 /// A buffer written anew each frame, as large as the most it held.
 pub(super) struct Refilled {
     buf: wgpu::Buffer,
@@ -229,7 +255,7 @@ impl Refilled {
 
     /// Writes `data` at its beginning; whether it is another buffer now.
     pub(super) fn fill(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8]) -> bool {
-        if data.is_empty() || self.held.starts_with(data) {
+        if data.is_empty() || begins_with(&self.held, data) {
             return false;
         }
         let grows = data.len() as u64 > self.buf.size();

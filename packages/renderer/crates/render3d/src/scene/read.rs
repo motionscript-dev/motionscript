@@ -1,5 +1,6 @@
 //! The words a scene is sent as, read into what it says (`web/src/r3d/encode.ts` writes them).
 
+use foldhash::HashMap;
 use super::*;
 
 pub(crate) struct Reader<'a> {
@@ -8,18 +9,18 @@ pub(crate) struct Reader<'a> {
     i: usize,
     /// The materials that differ, and where each stands in the words.
     made: Vec<(&'a [u32], Arc<MaterialDesc>)>,
+    /// Which of `made` has words of this hash.
+    told: HashMap<u64, u32>,
     /// Where a material was written, in order, and which of `made` it is.
     written: Vec<(usize, u32)>,
 }
 
 /// In place of a material: the one written at the word after (v45).
 const AGAIN: u32 = 0xffff;
-/// Among how many of the last materials one that is written out is looked for.
-const LATELY: usize = 16;
 
 impl<'a> Reader<'a> {
     fn new(w: &'a [u32]) -> Reader<'a> {
-        Reader { refs: Vec::new(), w, i: 0, made: Vec::new(), written: Vec::new() }
+        Reader { refs: Vec::new(), w, i: 0, made: Vec::new(), told: HashMap::default(), written: Vec::new() }
     }
 
     /// What a draw is made of, which those of one material have together, and which one that is.
@@ -30,18 +31,13 @@ impl<'a> Reader<'a> {
             let at = self.u()? as usize;
             self.written[self.written.binary_search_by_key(&at, |w| w.0).map_err(|_| "scene stream: no material is there")?].1
         } else {
-            let (rest, late) = (&self.w[from.min(self.w.len())..], self.made.len().saturating_sub(LATELY));
-            let which = match self.made[late..].iter().rposition(|(words, _)| rest.starts_with(words)) {
-                Some(k) => {
-                    self.i += self.made[late + k].0.len();
-                    late + k
-                }
-                None => {
-                    let m = read_material(self)?;
-                    self.made.push((&self.w[from..self.i], Arc::new(m)));
-                    self.made.len() - 1
-                }
-            } as u32;
+            let m = read_material(self)?;
+            let (words, next) = (&self.w[from..self.i], self.made.len() as u32);
+            let mut which = *self.told.entry(m.told).or_insert(next);
+            if which == next || self.made[which as usize].0 != words {
+                which = next;
+                self.made.push((words, Arc::new(m)));
+            }
             self.written.push((from, which));
             which
         };

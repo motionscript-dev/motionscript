@@ -8,7 +8,7 @@ import { drawRibbon } from "../adapter/brush/ribbon";
 import { spines } from "../adapter/brush/spine";
 import { WgpuBackend } from "../backend-wgpu";
 import { loadRendererWasm } from "../device";
-import { Doc, type ImageAsset, type Node, type Paint, PathBuilder } from "../doc";
+import { Doc, type Node, type Paint, PathBuilder } from "../doc";
 import { packFill, type ShaderDiagnostic, type ShaderReport, type ShaderScope, validateShader as validate } from "../user-shaders";
 
 export type { ShaderDiagnostic, ShaderField, ShaderReport, ShaderScope } from "../user-shaders";
@@ -475,8 +475,7 @@ export class ShaderPreview {
         scene.light({ type: "ambient", intensity: 0.1 });
         if (input.scope !== "light") scene.light({ type: "sun", temperature: 5600, intensity: 0.8, orbit: 39, elevation: 48 });
         scene.light({ type: "sun", color: "#b9ccff", intensity: 0.2, orbit: 219, elevation: 17, shadow: false });
-        const images: Record<string, ImageAsset> = texture ? { texture } : {};
-        const asset = doc.addScene3D(scene, w, h, { images, surfaces: new Map() });
+        const asset = doc.addScene3D(scene, w, h, { image: (src) => (src === "texture" ? texture ?? null : null), surfaces: new Map() });
         asset.scale3d = 1;
         asset.version = ++this.version;
         doc.rect(parent, { w, h, fill: { kind: "image", image: asset, box: [0, 0, w, h], fit: "stretch" } });

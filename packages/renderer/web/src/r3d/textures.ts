@@ -19,6 +19,8 @@ export interface TextureRequest {
     id: number;
     kind: number;
     texture: ImageTexture3D | DataTexture3D | SurfaceTexture3D;
+    /** The image it is bound to. */
+    bound?: number;
 }
 
 interface Held {

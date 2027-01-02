@@ -111,9 +111,8 @@ export class WgpuRenderContext extends CanvasRenderContext2D {
                     if (asset) surfaces.set(t, asset);
                 }
             });
-            const images = new Proxy({} as Record<string, ImageAsset>, { get: (_, src) => (typeof src === "string" ? this.image(src) ?? undefined : undefined) });
             const storage = this.storage;
-            const a = this.doc.addScene3D(scene as never, w, h, { images, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null, solids: storage?.solids });
+            const a = this.doc.addScene3D(scene as never, w, h, { image: this.image, surfaces, panorama: (e) => storage?.panorama?.(e) ?? null, model: (src) => storage?.model?.(src) ?? null, solids: storage?.solids });
             a.theme3d = activeTheme();
             a.scale3d = ratio;
             a.single3d = single;

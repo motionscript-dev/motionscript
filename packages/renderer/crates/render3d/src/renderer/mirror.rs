@@ -11,13 +11,18 @@ pub fn flat_plane(world: Mat4, bounds: Option<(Vec3, Vec3)>, eye: Vec3) -> Optio
     if size[k] > size[(k + 1) % 3].min(size[(k + 2) % 3]) * 0.1 {
         return None;
     }
-    face(world, (lo, hi), k, eye)
+    face(world, upright(world), (lo, hi), k, eye)
+}
+
+/// What turns a side's normal as `world` turns the side.
+fn upright(world: Mat4) -> Mat3 {
+    Mat3::from_mat4(world).inverse().transpose()
 }
 
 /// The side of a mesh's box toward `eye` across its axis `k`, as (normal, offset).
-fn face(world: Mat4, (lo, hi): (Vec3, Vec3), k: usize, eye: Vec3) -> Option<[f32; 4]> {
+fn face(world: Mat4, upright: Mat3, (lo, hi): (Vec3, Vec3), k: usize, eye: Vec3) -> Option<[f32; 4]> {
     let axis = Vec3::AXES[k];
-    let normal = (Mat3::from_mat4(world).inverse().transpose() * axis).normalize_or_zero();
+    let normal = (upright * axis).normalize_or_zero();
     if normal == Vec3::ZERO {
         return None;
     }
@@ -39,8 +44,9 @@ impl Stand {
     pub(super) fn new(world: Mat4, bounds: (Vec3, Vec3), eye: Vec3) -> Stand {
         let center = world.transform_point3((bounds.0 + bounds.1) * 0.5);
         let half = Mat3::from_mat4(world);
+        let upright = upright(world);
         let half = Mat3::from_cols(half.x_axis.abs(), half.y_axis.abs(), half.z_axis.abs()) * ((bounds.1 - bounds.0) * 0.5);
-        Stand { lo: center - half, hi: center + half, faces: [0, 1, 2].map(|k| face(world, bounds, k, eye)) }
+        Stand { lo: center - half, hi: center + half, faces: [0, 1, 2].map(|k| face(world, upright, bounds, k, eye)) }
     }
 
     /// Whether a side of one may lie in a side of the other, where depth can't tell them apart.

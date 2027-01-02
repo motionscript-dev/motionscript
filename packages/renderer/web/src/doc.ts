@@ -46,7 +46,7 @@ export interface Panorama {
 
 /** What a 3D scene's descriptors name, as the backend asks for it. */
 export interface Links3D {
-    images?: Record<string, ImageAsset>;
+    image?(src: string): ImageAsset | null;
     surfaces?: Map<object, ImageAsset>;
     /** An environment's panorama, once its files are loaded. */
     panorama?(environment: EnvironmentData3D): Panorama | null;

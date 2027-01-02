@@ -84,14 +84,14 @@ export function validateShader(scope: ShaderScope, source: string): ShaderReport
 
 type Values = Record<string, number | readonly number[]>;
 
+const one = new Float32Array(1), bitsOfOne = new Uint32Array(one.buffer);
+
 /**
  * Named values as `Params` bytes (as u32 words, so integer bit patterns cross
  * intact). A field without a value reads as 0; a value with no field is ignored.
  */
 export function packParams(fields: readonly ShaderField[], size: number, values: Values): Uint32Array {
     const words = new Uint32Array(Math.ceil(size / 4));
-    const f32 = new Float32Array(words.buffer);
-    const i32 = new Int32Array(words.buffer);
     for (const f of fields) {
         const v = values[f.name];
         if (v === undefined) continue;
@@ -102,8 +102,10 @@ export function packParams(fields: readonly ShaderField[], size: number, values:
                 if (x === undefined) continue;
                 const at = (f.offset + e * f.stride + c * 4) >> 2;
                 if (at >= words.length) continue;
-                if (f.scalar === 0) f32[at] = x;
-                else if (f.scalar === 1) i32[at] = Math.round(x);
+                if (f.scalar === 0) {
+                    one[0] = x;
+                    words[at] = bitsOfOne[0];
+                } else if (f.scalar === 1) words[at] = Math.round(x);
                 else words[at] = Math.max(0, Math.round(x));
             }
         }
