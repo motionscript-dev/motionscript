@@ -47,18 +47,40 @@ const EYES: u32 = 0b111;
 /// The planes around what a view shows, which is on the positive side of all of them. The first is the eye's, the last the far end of
 /// a light's map.
 #[derive(Clone, Copy)]
-pub(super) struct Sides([Vec4; 6]);
+pub(super) struct Sides([Vec4; 6], [Lanes; 2]);
+
+/// Four planes at once: their normals' parts, how long each part is, and where they stand.
+#[derive(Clone, Copy)]
+struct Lanes {
+    n: [Vec4; 3],
+    long: [Vec4; 3],
+    d: Vec4,
+}
+
+impl Lanes {
+    fn new(planes: [Vec4; 4]) -> Lanes {
+        let rows = Mat4::from_cols_array_2d(&planes.map(|p| p.to_array())).transpose();
+        let n = [rows.x_axis, rows.y_axis, rows.z_axis];
+        Lanes { n, long: n.map(Vec4::abs), d: rows.w_axis }
+    }
+
+    fn miss(&self, m: Vec3, h: Vec3) -> bool {
+        let ([a, b, c], [u, v, w]) = (self.n, self.long);
+        (a * m.x + b * m.y + c * m.z + self.d + (u * h.x + v * h.y + w * h.z)).cmplt(Vec4::ZERO).any()
+    }
+}
 
 impl Sides {
     /// `map`: a light's, in which what is farther than it reaches is not. What is nearer than it begins still casts.
     pub(super) fn of(view_proj: Mat4, map: bool) -> Sides {
         let r = view_proj.transpose();
-        Sides([r.w_axis, r.w_axis + r.x_axis, r.w_axis - r.x_axis, r.w_axis + r.y_axis, r.w_axis - r.y_axis, if map { r.w_axis - r.z_axis } else { Vec4::W }])
+        let all @ [a, b, c, d, e, f] = [r.w_axis, r.w_axis + r.x_axis, r.w_axis - r.x_axis, r.w_axis + r.y_axis, r.w_axis - r.y_axis, if map { r.w_axis - r.z_axis } else { Vec4::W }];
+        Sides(all, [Lanes::new([a, b, c, d]), Lanes::new([e, f, e, f])])
     }
 
     /// Whether no part of a box is between them. A box that isn't finite is never missed.
     pub(super) fn miss(&self, middle: Vec3, half: Vec3) -> bool {
-        self.0.iter().any(|p| p.dot(middle.extend(1.0)) + p.truncate().abs().dot(half) < 0.0)
+        self.1.iter().any(|l| l.miss(middle, half))
     }
 
     /// How deep in the view the nearest of a box is.
@@ -361,6 +383,24 @@ impl Renderer3D {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn four_planes_at_once_say_what_each_does() {
+        let sides = [Sides::of(perspective_reversed(0.9, 1.6, 0.01, f32::INFINITY) * Mat4::from_rotation_y(0.4), false), Sides::of(Mat4::orthographic_rh(-9.0, 9.0, -9.0, 9.0, 0.0, 30.0), true)];
+        let at = |i: u32, k: f32| (i as f32 * k).sin() * 20.0;
+        let mut missed = 0;
+        for (i, s) in (0..4000).flat_map(|i| sides.iter().map(move |s| (i, s))) {
+            let (middle, half) = (Vec3::new(at(i, 1.3), at(i, 2.7), at(i, 0.9)), Vec3::new(at(i, 3.1), at(i, 0.7), at(i, 5.3)).abs() * 0.2);
+            let each = s.0.map(|p| p.dot(middle.extend(1.0)) + p.truncate().abs().dot(half));
+            // Rounded otherwise, they may differ on a box that only just touches.
+            if each.iter().all(|d| d.abs() > 1e-3) {
+                assert_eq!(s.miss(middle, half), each.iter().any(|d| *d < 0.0));
+                missed += s.miss(middle, half) as u32;
+            }
+        }
+        assert!((1000..7000).contains(&missed), "{missed}");
+        assert!(sides.iter().all(|s| !s.miss(Vec3::splat(f32::NAN), Vec3::ONE)));
+    }
 
     const EYE: Mat4 = Mat4::IDENTITY;
 

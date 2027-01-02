@@ -38,13 +38,16 @@ const POST_TYPES: ReadonlySet<string> = new Set(["shader", "bloom", "outline", "
 const hasNoUvs = (g: Geometry3D) => g.type === "gpu" || (g.type === "buffer" && !g.uv);
 const NO_PARTS: MaterialParts3D = {};
 
+const LONGEST = 64;
+
 /** All there is to a material that has only numbers, words and switches, as a key; null of any other. */
 function plainKey(material: Material3D): string | null {
     if (typeof material !== "object" || material === null) return null;
     let key = "";
     for (const name in material) {
         const value: unknown = (material as Record<string, unknown>)[name];
-        if (typeof value === "string") key += `${name}="${value}"`;
+        // A shader's source costs more to read than it saves.
+        if (typeof value === "string") { if (value.length > LONGEST) return null; key += `${name}="${value}"`; }
         else if (typeof value === "number" || typeof value === "boolean") key += `${name}=${value} `;
         else if (value !== undefined) return null;
     }
@@ -214,16 +217,20 @@ export function encodeScene3D(
     let opAt = 0;
     const drawnWith = (materials: DrawnMaterials["materials"]) => report.drawn?.set(opAt, { node: here().node, materials });
     /** The words of this frame's plain materials: of many meshes few differ in what they are made of. */
-    const plain = new Map<string, Uint32Array>();
+    const plain = new Map<string | Material3D, Uint32Array>();
     /** What a mesh of `g` is made of, and each part of it that is something else. */
     const surface = (g: Geometry3D, material: Material3D, parts: MaterialParts3D = NO_PARTS) => {
-        const key = plainKey(material), known = key === null ? undefined : plain.get(key);
+        let known = plain.get(material), key: string | null = null;
+        if (!known && (key = plainKey(material)) !== null && (known = plain.get(key))) plain.set(material, known);
         if (known) w.words(known);
         else {
             const from = w.n, said = report.issues?.length ?? 0;
             writeMaterial(w, material, ctx());
             // What is wrong with it is said of each that has it.
-            if (key !== null && (report.issues?.length ?? 0) === said) plain.set(key, w.slice(from));
+            if (key !== null && (report.issues?.length ?? 0) === said) {
+                const words = w.slice(from);
+                plain.set(key, words).set(material, words);
+            }
         }
         if (parts === NO_PARTS) {
             if (report.drawn) drawnWith([{ material }]);
