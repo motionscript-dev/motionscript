@@ -23,6 +23,17 @@ describe("a list of copies", () => {
         expect(afresh).toBe(again);
     });
 
+    it("is compared once with an op that says the same, which is known after", () => {
+        let reads = 0;
+        const list = row(50), kept = trees(new Proxy(list, { get: (of, key) => { if (key === "0") reads++; return Reflect.get(of, key) as unknown; } }));
+        reads = 0;
+        sizes([trees(row(50)), kept]);
+        const once = reads;
+        reads = 0;
+        sizes([trees(row(50)), kept, kept, kept]);
+        expect([once > 0, reads]).toEqual([true, once]);
+    });
+
     it("is sent again when a place or a colour in it changes", () => {
         const [, still, moved, dyed] = sizes([trees(row(50)), trees(row(50)), trees(row(50, 1)), trees(row(50, 1), ["red"])]);
         // A place is four words: which of its parts it has, and where it is.

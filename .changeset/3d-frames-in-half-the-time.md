@@ -13,6 +13,10 @@
 - Many materials and shaders cost less each frame: what a shader that is given only numbers binds is kept, and so is the list of a material's pictures.
 - The renderer's WebAssembly uses SIMD, which every browser with WebGPU has.
 - Thousands of nodes added to an open scene, or taken from it, are there in less than half the time: an asset they share is looked at once, not once for each.
+- A 3D component whose `render` read only plain values of its own state isn't run again until one changes. One that reads something else that changes (a module's variable) has to take it as state, `data` or `ctx.time`.
 - Model files load sooner: their numbers are copied whole, where they were read one by one, and written out once.
 - Copies drawn again as they were, and materials with pictures, cost less to recognize.
+- What `distance` fog hides completely takes no time: shadow maps end where it does, and copies past it aren't drawn where its color is the background's.
+- Copies that stay where they are kept in order of place, so those out of view are left out of the picture and its shadows however a scene lists them.
+- Many draws are put in order by small keys, and a material or shape that many share is written once a frame.
 - A shader is found by its source as it is, where a copy of it was made and read each frame.

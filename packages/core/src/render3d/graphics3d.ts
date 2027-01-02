@@ -353,6 +353,13 @@ export class Graphics3D {
         return this._bare;
     }
 
+    /** What is drawn so far, whatever is added to this after. @internal */
+    _asDrawn(): Graphics3D {
+        const out = new Graphics3D();
+        out._ops = this._ops.slice();
+        return out;
+    }
+
     private record(op: Graphics3DOp): void {
         this._ops.push(op);
     }

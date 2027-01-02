@@ -24,6 +24,8 @@ import { componentBase, finishComponent, lowering, type CoreSpec } from "@/compo
 import type { TypeDef } from "@/components/factory/type-def";
 import { childView, setKeyLookup } from "@/components/factory/views";
 import { reading } from "@/components/trees/three/settled";
+import { observeSlots } from "@/props/observer";
+import { _observer, type PropSlot } from "@/props/slot";
 import { PropWatch } from "@/props/watch";
 
 setKeyLookup((n) => getNodeDescriptor(n.constructor as new () => object)?.key);
@@ -49,6 +51,14 @@ export function drawnFrom(ctx: RenderContext3D, keys: readonly string[], make: (
     return drawn;
 }
 
+/** What a `render` drew from its state alone, to draw again while that is the same. */
+interface Kept {
+    readonly watch: PropWatch;
+    readonly theme: ThemeScope;
+    /** `null` once the state changed: one that moves is not kept each frame. */
+    drawn: readonly Graphics3D[] | null;
+}
+
 /** What a 3D `render` draws into: the scene being built, with a camera placed where its node stands. */
 class RenderContext3DImpl implements RenderContext3D {
     target: SceneTarget | null = null;
@@ -63,32 +73,41 @@ class RenderContext3DImpl implements RenderContext3D {
     watch: PropWatch | null = null;
     drawn: Graphics3D | null = null;
     theme: ThemeScope | null = null;
+    /** All it drew since this was set, and whether it did more than draw, or asked for the time. */
+    drew: Graphics3D[] | null = null;
+    more = false;
 
     constructor(readonly host: Host3D) { }
 
     get time(): Clock {
+        this.more = true;
         return this.host.time;
     }
 
     draw(graphics: Graphics3D | null | undefined): void {
-        if (graphics) this.target?.draw(graphics);
+        if (!graphics) return;
+        this.target?.draw(graphics);
+        this.drew?.push(graphics._asDrawn());
     }
 
     light(light: LightData3D): void {
+        this.more = true;
         this.target?.light(light);
     }
 
     camera(camera: CameraData3D): void {
-        this.camera3D = true;
+        this.more = this.camera3D = true;
         this.lastCamera = { ...this.host._ownTransform(), ...camera } as CameraData3D;
         this.target?.camera(this.lastCamera);
     }
 
     fog(fog: FogData3D | null): void {
+        this.more = true;
         this.target?.fog(fog);
     }
 
     environment(environment: Environment3D | null): void {
+        this.more = true;
         this.environment3D = environmentData3D(environment);
         this.target?.environment(environment);
     }
@@ -120,9 +139,14 @@ export function component3d<
         return out;
     };
 
+    // Data comes when it is loaded, and another node is not its state.
+    const keeps = !s.data && ![...l.entries.values()].some((def) => def.editor.kind === "data" || def.editor.kind === "nodeRef");
+
     class Generated extends componentBase(Node3D, l) implements Host3D {
         declare _ctx3d: RenderContext3DImpl;
         declare _isCamera: boolean | undefined;
+        /** `null` for one that draws from more than its state. */
+        declare _kept: Kept | null | undefined;
         /** What it was given in code that it doesn't have; a document says its own (`timeline.issues()`). */
         declare _strays: readonly string[] | undefined;
 
@@ -149,10 +173,38 @@ export function component3d<
             c.data = data;
             c.target = ctx;
             try {
-                reading(() => s.render!(c, this._view as never));
+                reading(() => this._drawSelf(c));
             } finally {
                 c.target = before;
             }
+        }
+
+        /** Runs `render`, or draws what it drew where that came of plain values that are what they were. */
+        private _drawSelf(c: RenderContext3DImpl): void {
+            const render = () => s.render!(c, this._view as never), kept = this._kept, theme = activeTheme();
+            if (!keeps || kept === null || c.declaring || _observer !== null) return render();
+            if (kept?.watch.reads(this)) {
+                const changed = kept.watch.values.length > 0 && kept.watch.changed();
+                if (changed || kept.theme !== theme) {
+                    this._kept = { watch: kept.watch, theme, drawn: null };
+                    return render();
+                }
+                if (kept.drawn) return kept.drawn.forEach((g) => c.target?.draw(g));
+            }
+            const read = new Set<string>();
+            let own = true;
+            const see = (slot: PropSlot<unknown>) => void (slot._cells !== null && slot._cells === this.__cells ? read.add(slot._name) : (own = false));
+            const drew: Graphics3D[] = (c.drew = []);
+            c.more = false;
+            try {
+                observeSlots({ read: see, write: () => void (own = false), clock: () => void (own = false) }, render);
+            } finally {
+                c.drew = null;
+            }
+            const watch = own && !c.more ? PropWatch.of(this, [...read]) : null;
+            watch?.changed();
+            // An object could be written to and stay the same one.
+            this._kept = watch?.values.every((v) => (typeof v !== "object" || v === null) && typeof v !== "function") ? { watch, theme, drawn: drew } : null;
         }
 
         /** A node that stands a camera places the camera, not a group: its children stay in the parent's space. */

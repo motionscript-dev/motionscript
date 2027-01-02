@@ -38,6 +38,8 @@ export class CopyTable {
         if (known) known.live = true;
         if (known && (known.op === op || (known.words && isAsSent(known.words, op.instances, op.colors)))) {
             known.changes = 0;
+            // `null` is one to look at each frame.
+            if (known.op !== null) known.op = op;
             w.u(known.id);
             w.u(0);
             return;
