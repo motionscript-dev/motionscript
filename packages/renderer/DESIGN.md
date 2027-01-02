@@ -1245,6 +1245,7 @@ web/src/
   user-shaders.ts  user WGSL programs per device: async compile, Params packing (§6.3); USER_LAYOUTS (held to gpu.rs by layout_parity_test.rs)
   effects/      built-in effect ports (<type>.ts, _port.ts, _pack.ts)
   r3d/encode.ts  core's Scene3D into ms-render3d's word stream (writer.ts, geometry-table.ts, settings.ts beside it)
+  r3d/scenes.ts  a frame's 3D scenes told to the renderer, and what is kept of each between frames
   shaders-page.ts  the shader preview page (web/shaders.html, pnpm dev)
 scripts/        build-wasm.sh, build-wasm-text.sh, build-wasm-r3d.sh, wasm-env.sh, validate-wgsl.mjs, gen-effect-params.mjs + effect-params.test.mjs, check-package.mjs, third-party-notices.*
 ```

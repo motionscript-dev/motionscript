@@ -978,7 +978,7 @@ that doesn't load is logged, and reported as missing where it would be drawn.
 | Skins and morphs: a compute pass into the draw's own vertices | `crates/render3d/src/renderer/deform.rs`, `deform.wgsl` |
 
 **Panoramas.** Decoded to linear half floats, at most 4096 wide, uploaded once (`scene3d_env`, `SCENE3D_ENV` in an export
-stream) and kept while each frame draws them; the page's list of what is uploaded (`backend-wgpu.ts`) and the renderer's
+stream) and kept while each frame draws them; the page's list of what is uploaded (`r3d/scenes.ts`) and the renderer's
 drop the same ones. Cube faces are laid out as three shows them (its lookup turns x around).
 
 **The sun.** `Sky` (`sun.ts`) looks for it in the float picture: the brightest texel, moved to the middle of what is

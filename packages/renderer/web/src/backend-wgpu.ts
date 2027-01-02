@@ -3,30 +3,24 @@
 // crosses into WASM once.
 
 import {
-    type DrawnMaterialPlace, type EnvironmentData3D, isWgslShader, normalizeUniforms, type PrepareShadersOptions, type RenderIssue, type ShaderList, type Solid, withTheme,
+    type DrawnMaterialPlace, isWgslShader, normalizeUniforms, type PrepareShadersOptions, type RenderIssue, type ShaderList,
 } from "@motionscript/core";
 import { breath, Compiler } from "./compiler";
 import { loadRendererWasm, prewarmDevice } from "./device";
 import {
-    BLEND_LIGHT, BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type Panorama, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp,
+    BLEND_LIGHT, BLEND_MODES, type BrushProgram, D, Doc, type ImageAsset, type RgbaImage, imageMatrix, isProjective, KIND_CODE, letterWords, MASK_CODE, MEMBER_OP, memberOp,
     Node, type Paint, type PathData, pathBounds,
 } from "./doc";
-import { layersOf, placeOf, outlinesOf } from "./drawn-places";
+import { layersOf } from "./drawn-places";
 import { type AuxTexture, type Packed, PORTS } from "./effects/_port";
 import { EffectPrograms } from "./effects/_programs";
 import { hashPath, pathHashA, pathHashB } from "./path-key";
 import { DeltaWriter, NONE, OP } from "./protocol";
 import { Renderer } from "../pkg/ms_renderer.js";
 import { Clusters3D } from "./r3d/clusters";
-import { encodeScene3D } from "./r3d/encode";
-import { GeometryTable } from "./r3d/geometry-table";
 import { encodeLook3D, Pipelines3D, type ReadLook3D } from "./r3d/looks";
-import { grayOf } from "./r3d/mask-picture";
-import { type ProgramHost, ProgramTable, shaderLacks } from "./r3d/programs";
-import { SharedFaces } from "./r3d/shared-faces";
-import { stepIssue } from "./r3d/solid-store";
-import { texelBytes, TextureTable } from "./r3d/textures";
-import type { DrawnMaterials } from "./r3d/writer";
+import type { ProgramHost } from "./r3d/programs";
+import { Scenes3D } from "./r3d/scenes";
 import { EFFECT_BLEND, packParams, shaderPlace, type ShaderScope, type UserProgram, UserShaders } from "./user-shaders";
 
 /** An `OP_EFFECTS` index at or above this is a user program (gpu.rs `USER_EFFECT`). */
@@ -93,18 +87,6 @@ const sameNumbers = (a: readonly number[] | undefined, b: readonly number[] | un
 
 const sameImagePaint = (a: ImagePaint, b: ImagePaint) => a.fit === b.fit && a.tile === b.tile && a.block === b.block && sameNumbers(a.box, b.box) && sameNumbers(a.matrix, b.matrix);
 
-// After each multiply, the shift folds the high bits down. A multiply alone carries a word's bit 31 (a float's
-// sign) only to bit 31, so flipping every sign of an even count of words (a path or gradient mirrored through the
-// origin) would cancel out and hash the same.
-function hashWords(words: ArrayLike<number>): number {
-    let h = 0x811c9dc5;
-    for (let i = 0; i < words.length; i++) {
-        h = Math.imul(h ^ words[i], 0x01000193);
-        h ^= h >>> 15;
-    }
-    return h >>> 0;
-}
-
 export class WgpuBackend {
     readonly name = "wgpu";
     private r!: Renderer;
@@ -157,12 +139,14 @@ export class WgpuBackend {
         this.effectPrograms = new EffectPrograms(this.r);
         this.pipelines3d = new Pipelines3D(this.r, this.shaders);
         this.clusters3d = new Clusters3D(this.r);
+        this.scenes3d = new Scenes3D(this.r);
     }
 
     /** User WGSL programs on this device. */
     shaders!: UserShaders;
     private pipelines3d!: Pipelines3D;
     private clusters3d!: Clusters3D;
+    private scenes3d!: Scenes3D;
     private effectPrograms!: EffectPrograms;
     private stopped = false;
     /** Has what is going to be drawn in 3D compiled ahead of it. */
@@ -692,88 +676,14 @@ export class WgpuBackend {
 
     private uploaded = new Map<number, number>();
     /** What 3D scenes recorded that the encoder doesn't carry yet. */
-    readonly missing3d = new Set<string>();
-    /** Per 3D scene asset, its texture ids (stable across versions). */
-    private textures3d = new Map<number, TextureTable>();
-    /** Per 3D scene asset, the GPU programs its renderer keeps, and what its shaders got wrong. */
-    private programs3d = new Map<number, ProgramTable>();
-    readonly issues3d = new Map<number, readonly RenderIssue[]>();
-    private faces3d = new Map<number, SharedFaces>();
-    /** Per 3D scene asset, the geometry its renderer keeps. */
-    private geometries3d = new Map<number, GeometryTable>();
-
-    /** Uploads a scene's new data textures, and binds its images and surfaces
-     *  from the image store (converted on the GPU). Image ids restart with
-     *  every frame's doc, so a bind made on an earlier frame can name another
-     *  asset now, the scene's own target included: every image and surface the
-     *  scene has asked for is looked up on every sync, and bound again where its id is another. */
-    private bindTextures3d(img: ImageAsset, table: TextureTable) {
-        const fresh = new Set(table.pending.splice(0));
-        for (const req of fresh) {
-            const t = req.texture;
-            if ("data" in t) this.r.scene3d_pixels(img.id, req.id, texelBytes(t, req.kind), t.width, t.height, req.kind);
-        }
-        for (const req of table.all.values()) {
-            const t = req.texture;
-            if ("data" in t) continue;
-            const source = "src" in t ? img.links3d?.image?.(t.src) : img.links3d?.surfaces?.get(t);
-            if (source) {
-                if (req.bound !== source.id) this.r.scene3d_bind(img.id, req.id, source.id, req.kind);
-                req.bound = source.id;
-            } else if (fresh.has(req)) this.missing3d.add("src" in t ? "image-not-loaded" : "surface");
-        }
+    /** What 3D scenes recorded that can't be drawn. */
+    get missing3d(): ReadonlySet<string> {
+        return this.scenes3d.missing;
     }
     /** What the last frame's 3D scenes got wrong, and what the GPU could not do for them. */
     shaderIssues3d(): RenderIssue[] {
-        const gpu = this.r.scene3d_issues().map((message): RenderIssue => {
-            // `draw_scenes3d`: the scene, the geometry, and what is wrong with it.
-            const [, scene, def, flaw] = /^geometry (\d+) (\d+): (.*)$/s.exec(message) ?? [];
-            if (flaw === undefined) {
-                const refused = /^a (\w+) shader passes every check/.exec(message);
-                return { kind: "shader", feature: "3d:program", message: `In 3D, ${message}.`, ...(refused && { lacks: shaderLacks(refused[1]) }) };
-            }
-            const table = this.geometries3d.get(Number(scene));
-            const nodeId = table?.nodeOf(Number(def));
-            const at = nodeId && { nodeId };
-            if (flaw.startsWith("`maps.size`")) return { kind: "missing", feature: "material:maps.size", message: `${flaw}.`, ...at };
-            const solid = table?.solids.get(Number(def));
-            if (solid) {
-                const flat = solid.flattened();
-                return { ...stepIssue({ step: flat.recipe.root, message: flaw }, flat, "gone"), ...at };
-            }
-            return { kind: "missing", feature: "mesh:geometry", message: `Something is wrong with this mesh's geometry: ${flaw}.`, ...at };
-        });
-        // A geometry that is sent anew each frame is another to the renderer, and the same to who reads this.
-        const once = new Map(gpu.map((issue) => [JSON.stringify(issue), issue]));
-        return [...[...this.issues3d.values()].flat(), ...once.values()];
+        return this.scenes3d.issues();
     }
-    /** Per 3D scene asset, the ids of the panoramas its renderer holds: those its last frame named, as the renderer keeps them. */
-    private panoramas3d = new Map<number, { held: Map<Panorama, number>; next: number }>();
-    private scene3dSigs = new Map<number, string>();
-    /** Ids are positional per frame, so a scene's id can turn into a surface or
-     *  an image; the renderer drops that scene, and so must what is kept for it. */
-    private forgetScene3d(id: number) {
-        this.sampled3d.delete(id);
-        this.marked3d.delete(id);
-        this.outlined3d.delete(id);
-        this.drawn3d.delete(id);
-        this.textures3d.delete(id);
-        this.geometries3d.delete(id);
-        this.programs3d.delete(id);
-        this.issues3d.delete(id);
-        this.faces3d.delete(id);
-        this.panoramas3d.delete(id);
-        this.scene3dSigs.delete(id);
-    }
-    /** Scenes last told a subframe of their own, which must be told when there is none. */
-    private sampled3d = new Set<number>();
-    private marked3d = new Set<number>();
-    private outlined3d = new Set<number>();
-    private drawn3d = new Map<number, ReadonlyMap<number, DrawnMaterials>>();
-    /** The last sync's 3D encode (and signature) time and words. */
-    private encode3dMs = 0;
-    private words3d = 0;
-    private sent3d = 0;
     private effectIndex = new Map<string, number>();
     private auxIds = new Map<string, number>();
     /** Effect types with no WGSL port, as met. */
@@ -895,91 +805,17 @@ export class WgpuBackend {
                 return p;
             },
         };
-        this.encode3dMs = 0;
-        this.words3d = 0;
-        // Ids restart with every frame's doc: what an earlier frame's scene got wrong is not this one's.
-        for (const id of this.issues3d.keys()) {
-            const img = doc.images[id];
-            if (!img?.scene3d || img.dropped) { this.issues3d.delete(id); this.faces3d.delete(id); }
-        }
+        this.scenes3d.begin(doc);
         // Images first: a GPU copy per new asset or video frame version.
         for (const img of doc.images) {
             if (img.dropped || this.uploaded.get(img.id) === img.version) continue;
-            if (img.ghostOf) this.forgetScene3d(img.id);
+            if (img.ghostOf) this.scenes3d.forget(img.id);
             else if (img.surface) {
-                this.forgetScene3d(img.id);
+                this.scenes3d.forget(img.id);
                 this.r.set_surface(img.id, img.surface.id, img.width, img.height);
-            } else if (img.scene3d) {
-                const k = this.viewport.w / doc.width;
-                const report = { unsupported: new Set<string>(), issues: [] as RenderIssue[], drawn: new Map<number, DrawnMaterials>() };
-                let programs = this.programs3d.get(img.id);
-                if (!programs) this.programs3d.set(img.id, (programs = new ProgramTable()));
-                let table = this.textures3d.get(img.id);
-                if (!table) this.textures3d.set(img.id, (table = new TextureTable()));
-                const [pw, ph] = img.scale3d && img.single3d ? [img.width, img.height].map((side) => Math.max(1, Math.round(side * img.scale3d!)))
-                    : img.scale3d ? [Math.ceil(img.width * img.scale3d), Math.ceil(img.height * img.scale3d)] : [Math.round(img.width * k), Math.round(img.height * k)];
-                const t0 = performance.now();
-                let geometries = this.geometries3d.get(img.id);
-                if (!geometries) this.geometries3d.set(img.id, (geometries = new GeometryTable()));
-                const { held: before, next } = this.panoramas3d.get(img.id) ?? { held: new Map<Panorama, number>(), next: 1 };
-                const panoramas = { held: new Map<Panorama, number>(), next };
-                this.panoramas3d.set(img.id, panoramas);
-                const panorama = (environment: EnvironmentData3D) => {
-                    const picture = img.links3d?.panorama?.(environment);
-                    if (!picture) return null;
-                    const id = panoramas.held.get(picture) ?? before.get(picture) ?? panoramas.next++;
-                    panoramas.held.set(picture, id);
-                    return { id, sun: picture.sun };
-                };
-                const solids = img.links3d?.solids;
-                const solid = solids && ((s: Solid, node: string) => solids.mesh(s, node, report.issues));
-                // Encoded at sync, after the frame was recorded: its colour names resolve against the theme it was recorded in.
-                const words = withTheme(img.theme3d, () => encodeScene3D(img.scene3d!, report, table, geometries, { host, table: programs }, { panorama, pixelRatio: img.scale3d ?? pw / img.width, single: img.single3d, rays: img.rays3d, model: img.links3d?.model, solid, picture: (src) => Boolean(img.links3d?.image?.(src)), mask: (src) => { const source = img.links3d?.image?.(src)?.source; return source ? grayOf(source) : null; } }, img.motion3d && { ...img.motion3d, ghosts: img.ghosts?.id }));
-                let faces = this.faces3d.get(img.id);
-                if (!faces) this.faces3d.set(img.id, (faces = new SharedFaces()));
-                report.issues.push(...faces.find(img.scene3d!, (s) => solids?.mesh(s, "", []) ?? null, solids?.playing()));
-                this.issues3d.set(img.id, report.issues);
-                this.drawn3d.set(img.id, report.drawn);
-                // A scene handed over again unchanged (every frame, when the
-                // caller rebuilds its document) keeps what is already drawn.
-                // One that sends geometry or copies has changed, and its words are many: they aren't read through.
-                const sig = geometries.sent + geometries.copies.sent > 0 ? `sent:${this.sent3d++}` : `${pw}x${ph}:${words.length}:${hashWords(words)}`;
-                this.encode3dMs += performance.now() - t0;
-                this.words3d += words.length;
-                if (this.scene3dSigs.get(img.id) !== sig) {
-                    try {
-                        this.r.set_scene3d(img.id, pw, ph, words);
-                    } catch (e) {
-                        // The renderer didn't take this frame's defs: start over.
-                        this.geometries3d.delete(img.id);
-                        this.scene3dSigs.delete(img.id);
-                        this.panoramas3d.delete(img.id);
-                        throw e;
-                    }
-                    this.scene3dSigs.set(img.id, sig);
-                }
-                for (const u of report.unsupported) this.missing3d.add(u);
-                for (const [p, id] of panoramas.held) {
-                    if (!before.has(p)) this.r.scene3d_env(img.id, id, new Uint8Array(p.data.buffer, p.data.byteOffset, p.data.byteLength), p.width, p.height);
-                }
-                const sample = img.sample3d;
-                if (sample) {
-                    const [jx, jy, lx, ly, gx, gy, part, boxes] = sample;
-                    this.r.scene3d_sample(img.id, boxes ? 2 : 1, jx, jy, lx, ly, gx, gy, part);
-                    this.sampled3d.add(img.id);
-                } else if (this.sampled3d.delete(img.id)) this.r.scene3d_sample(img.id, 0, 0, 0, 0, 0, 0, 0, 0);
-                if (img.mark3d) {
-                    const { made, entry } = placeOf(report.drawn, img.mark3d);
-                    this.r.scene3d_mark(img.id, made, entry, ...img.mark3d.color);
-                    this.marked3d.add(img.id);
-                } else if (this.marked3d.delete(img.id)) this.r.scene3d_mark(img.id, new Uint32Array(0), 0, 0, 0, 0, 0);
-                if (img.outlines3d) {
-                    this.r.scene3d_outline(img.id, ...outlinesOf(report.drawn, img.outlines3d));
-                    this.outlined3d.add(img.id);
-                } else if (this.outlined3d.delete(img.id)) this.r.scene3d_outline(img.id, new Uint32Array(0), new Uint32Array(0), new Float32Array(0));
-                this.bindTextures3d(img, table);
-            } else {
-                this.forgetScene3d(img.id);
+            } else if (img.scene3d) this.scenes3d.sync(img, this.viewport.w / doc.width, host);
+            else {
+                this.scenes3d.forget(img.id);
                 this.r.upload_image(img.id, this.colorCorrect(img), img.mipmaps);
             }
             this.uploaded.set(img.id, img.version);
@@ -1056,12 +892,12 @@ export class WgpuBackend {
     private redefine() {
         this.synced = false;
         this.paintIds = new WeakMap();
-        for (const id of this.scene3dSigs.keys()) this.uploaded.delete(id);
+        for (const id of this.scenes3d.told()) this.uploaded.delete(id);
     }
 
     /** Which material shows at a point of 3D scene `id`, `u` and `v` across and down it from 0 to 1, or nearest to it at most `reach` of its texels off. */
     async materialAt(id: number, u: number, v: number, reach = 0): Promise<DrawnMaterialPlace | null> {
-        const drawn = this.drawn3d.get(id);
+        const drawn = this.scenes3d.drawn(id);
         if (!drawn || !(u >= 0 && u < 1 && v >= 0 && v < 1)) return null;
         let found: Uint32Array | null | undefined;
         while ((found = (await this.r.scene3d_at(id, u, v, Math.round(reach))) as Uint32Array | null | undefined) === undefined) {
@@ -1118,7 +954,7 @@ export class WgpuBackend {
             buildMs: s[0], encodeMs: s[1], applyMs: s[2], prims: s[3], ops: s[4], layers: s[5],
             passes: s[6], draws: s[7], culled: s[8], tessellated: s[9], poolTextures: s[10],
             poolMiB: s[11], geomVertices: s[12], reusedPrims: s[13], cleanPrims: s[14], deltaWords: this.lastDeltaWords,
-            scene3dEncodeMs: this.encode3dMs, scene3dWords: this.words3d, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20], pipelines3d: s[21], pictures3d: s[22], packed3dMiB: s[23], targets3dMiB: s[24], copies3d: s[25], copies3dMiB: s[26], keptMiB: s[27], draws3d: s[28], clustered3d: s[29], clusters3dMiB: s[30],
+            scene3dEncodeMs: this.scenes3d.encodeMs, scene3dWords: this.scenes3d.words, scene3dSetMs: s[15], scene3dDrawMs: s[16], scene3dMapsMs: s[17], surfacesDrawn: s[18], surfaces: s[19], banded: s[20], pipelines3d: s[21], pictures3d: s[22], packed3dMiB: s[23], targets3dMiB: s[24], copies3d: s[25], copies3dMiB: s[26], keptMiB: s[27], draws3d: s[28], clustered3d: s[29], clusters3dMiB: s[30],
         };
     }
 
